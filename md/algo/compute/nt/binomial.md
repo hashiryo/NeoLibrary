@@ -20,3 +20,5 @@ $m = \prod p^e$ と分け、素数べき $p^e$ ごとに Granville の方法で 
 今の Library の `BinomialCoefficient` と同じ算法で、因数分解に `factorize_pairs`、逆元に `inv_mod` を使います。`yosupo-binomial-coefficient` ($T = 2 \times 10^5$、$n \le 10^{18}$、$m \le 10^6$) の手元の Apple M2 Max で、新しい実装は最大 1358 ms、今の Library は 1372 ms でした。
 
 $p = 2$ のシフトは、手元の同じ問題で合計 25357 ms に対し、割り算のままの版が 25766 ms でした。法に 2 の高い冪が入るケースが少なく、差は 1 割に届きません。書き比べの版は procon-judge の `_shared/nt/binomial_div.hpp` に置いています。
+
+CI の x64-gcc (AMD EPYC 9V74) は 131 ms、11 MB で、x64-clang が 122 ms、arm (Neoverse-N2) は gcc が 156 ms、clang が 154 ms でした。今の Library の x64-gcc は 190 ms、11 MB (Intel Xeon 6975P-C) で、CPU モデルが違います。
