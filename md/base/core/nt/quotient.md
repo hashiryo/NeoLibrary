@@ -25,7 +25,7 @@ template <class T> struct CumSumQuotient {
 
 区間は 1 つあたり割り算 1 回で区切ります。小さい $q$ の側は $q$ を 1 から上げて $\lfloor N/q \rfloor$ で区切り、残りの 1 個ずつの区間は $l$ を $\lfloor\sqrt N\rfloor$ から下げて $\lfloor N/l \rfloor$ で区切ります。割り算は double で取ります。$N < 2^{53}$ なら、丸めの誤差が $1/(q+1)$ より小さいので floor は正しく出ます ($N \le 10^{12}$ で使っています)。
 
-前の版は $l$ を 1 から進めて $q = \lfloor N/l \rfloor$、$r = \lfloor N/q \rfloor$ で飛ばし、最後に逆順にする形で、区間 1 つあたり整数の割り算が 2 回でした。CI の x64-gcc (AMD EPYC 9V74) で合計が 748 ms、前の版が 866 ms、arm-gcc で 777 ms 対 868 ms です。手元の M2 Max は回ごとのぶれが大きく (合計が 2100 ms から 2700 ms の幅)、CI の値で比べています。前の版は procon-judge の `_shared/nt/quotient_two_div.hpp` と `lib-neo-two-div.cpp` に残しています。
+前の版は $l$ を 1 から進めて $q = \lfloor N/l \rfloor$、$r = \lfloor N/q \rfloor$ で飛ばし、最後に逆順にする形で、区間 1 つあたり整数の割り算が 2 回でした。CI の同じ CPU モデルで 2 つの版を並べると、x64-gcc (Intel Xeon 6975P-C) の合計が 525 ms に対し前の版が 691 ms、x64-clang が 515 対 681 ms、arm (Neoverse-N2) が 735 対 841 ms (gcc)、735 対 829 ms (clang) です。手元の M2 Max は回ごとのぶれが大きく (合計が 2100 ms から 2700 ms の幅)、CI の値で比べています。前の版は procon-judge の `_shared/nt/quotient_two_div.hpp` と `lib-neo-two-div.cpp` に残しています。
 
 前の版には return のコピーの不具合もありました。`return std::reverse(ret.begin(), ret.end()), ret;` は return の式が id-expression でないので暗黙の move が効かず、$N = 10^{12}$ で 48 MB を余計に確保していました (CI の x64 で 95 MB、今の Library は 52 MB)。今の形は逆順にしないので、この書き方自体がありません。
 
