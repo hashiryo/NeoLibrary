@@ -14,3 +14,5 @@ unsigned permutation_group_order(int n, const std::vector<std::vector<int>>& gen
 incremental Schreier–Sims (Knuth の Algorithm A/B) で、各レベルの軌道の大きさの積を掛けます。割り算をしないので、mod は素数でなくてよいです。最初に、2-サイクルがちょうど 1 つで他のサイクルがすべて奇数長の生成元から転置を作り、その共役でできる辺が全点を連結なら S_n として n! を返す近道を使います (推移的で転置を持っても S_n とは限らないので、辺の連結まで見ます)。
 
 位数は最大で n! 程度になるので、必要なら mod を分けて CRT で戻します。n = 1 のときは 1 を返します。
+
+代表元 T[i][x] とその逆は n × n × n のフラットな配列に置き、処理の途中で置換を確保しません。作業領域は int で 2n^3 個 (n = 50 で 1 MB) です。
