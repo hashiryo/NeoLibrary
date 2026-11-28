@@ -27,7 +27,7 @@ template <class T> struct CumSumQuotient {
 
 $N = 10^{12}$ で 1999999 個の区間が出ます。`add` は $O(\sqrt N)$、$n$ を引くのは $O(1)$、2 つの配列の加減算は $O(\sqrt N)$ です。
 
-`enumerate_quotients` の return は `std::reverse(ret.begin(), ret.end()); return ret;` と書いています。`return std::reverse(...), ret;` と書くと、return の式が id-expression でないので暗黙の move が効かず、ret がコピーされます。$N = 10^{12}$ ではコピーが 48 MB になり、CI の x64 のメモリが 52 MB から 97 MB に増えていました。直した版は手元の Apple M2 Max で 95 MB から 48 MB に減っています。
+`enumerate_quotients` の return は `std::reverse(ret.begin(), ret.end()); return ret;` と書いています。`return std::reverse(...), ret;` と書くと、return の式が id-expression でないので暗黙の move が効かず、ret がコピーされます。$N = 10^{12}$ ではコピーが 48 MB になり、CI の x64 のメモリが 52 MB から 97 MB に増えていました。直した版は手元の Apple M2 Max で 95 MB から 48 MB、CI の x64-gcc (AMD EPYC 9V74) で 95 MB から 49 MB になりました。
 
 procon-judge の `yosupo-enumerate-quotients` ($N = 10^{12}$) の手元の Apple M2 Max で、新しい実装は最大 300 ms、今の Library は 368 ms でした。`CumSumQuotient` は `self-nt-cum-sum-quotient` で、$N \le 200$ の素朴な累積和と、2 つの配列の加減算を突き合わせています。
 
