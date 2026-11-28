@@ -24,4 +24,6 @@ constexpr unsigned long long lambda_like(unsigned long long m);
 
 組は 16 個で、64 bit の数の素因数は 15 個までなので足ります。今の Library の `Factors` と同じ算法で、neo では素数判定と gcd を base のものに替え、Montgomery を 128 bit の積の 1 本にまとめました。実行時に 64 bit の数で大きい素因数が残る場合は、ECM を持つ `algo/compute/nt/factorize.hpp` のほうが速いので、`Factors` は定数評価と小さい数の分解に使います。
 
-procon-judge の `self-constexpr-factors` で、$60$ の分解、rho の道を通る 2 つの素数の積、`totient(100)`、`lambda_like(998244353)` を static_assert で確かめています。乱択 2 万個と 64 bit の難しい数 (最大の 64 bit 素数、2 つの素数の積、$2^{61} - 1$) で `factorize_pairs` と一致することも手元で確かめました。
+定数評価では、2 つの大きい素数の積 (10^9 どうしの積など) は rho の回数が多く、判定サイトの constexpr の上限 (GCC の `-fconstexpr-ops-limit` が 2M、Clang の `-fconstexpr-steps` が 524288) を超えます。定数評価には `p - 1` の分解のような小さい数を使い、大きい数は実行時に分解してください。
+
+procon-judge の `self-constexpr-factors` で、$60$ の分解、並べ替え、`totient(100)`、`lambda_like(998244353)` を static_assert で、rho の道を通る 2 つの素数の積を実行時の assert で確かめています。乱択 2 万個と 64 bit の難しい数 (最大の 64 bit 素数、2 つの素数の積、$2^{61} - 1$) で `factorize_pairs` と一致することも手元で確かめました。
