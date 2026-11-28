@@ -34,4 +34,4 @@ template <unsigned long long M> constexpr ModIntExp<M> tetration_exp(unsigned lo
 
 $b = 2$ の段だけ指数を $a$ そのものにします。$a \bmod \lambda(M)$ に落とすと、$a$ と $M$ が互いに素でないときに値が変わるためです (`mod_tetration` の実行時の版と同じ扱い)。この形で `mod_tetration<M>` が書け、`tetration.hpp` に置いてあります。
 
-`self-nt-tetration-fixed` ($n = 5 \times 10^5$、法 998244353 固定) の手元の Apple M2 Max で、型で固定した版が最大 867 ms、法を実行時に受ける `mod_tetration` が 1468 ms、今の Library が 1540 ms でした。CI では arm (Neoverse-N2) で型で固定する版が速く (arm-clang の合計が 1141 ms 対 1752 ms)、x64 (AMD EPYC 9V74) では 1 割ほど遅くなります (x64-gcc の合計が 1493 ms 対 1310 ms)。型の大きさ (998244353 で 60 byte) が効いていると見ています。`self-constexpr-mod-tetration` の static_assert と、120 個の法について実行時の版・素直な塔との一致も確かめています。
+`self-nt-tetration-fixed` ($n = 5 \times 10^5$、法 998244353 固定) の手元の Apple M2 Max で、型で固定した版が最大 867 ms、法を実行時に受ける `mod_tetration` が 1468 ms、今の Library が 1540 ms でした。CI では arm (Neoverse-N2) で型で固定する版が速く (arm-clang の合計が 1142 ms 対 1751 ms)、x64 は gcc で 1 割 6 分遅く (1670 ms 対 1442 ms)、clang ではほぼ同じ (1489 ms 対 1519 ms) です。型の大きさ (998244353 で 60 byte) が効いていると見ています。`self-constexpr-mod-tetration` の static_assert と、120 個の法について実行時の版・素直な塔との一致も確かめています。
