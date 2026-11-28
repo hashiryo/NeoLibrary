@@ -8,7 +8,9 @@
 // floor(N/i) が同じになる i の区間を列挙する。N = 10 なら、q = 1, 2, 3, 5, 10 の 5 つで、
 //   (1, 5, 10)、(2, 3, 5)、(3, 2, 3)、(5, 1, 2)、(10, 0, 1)
 // を q の昇順で返す。tuple は (q, l, r) で、i in (l, r] のとき floor(N/i) = q。
-// 区間の数は floor(2 sqrt(N)) ほど。l を 1 から進めて r = N / q で飛ばす形で、q は大きい順に出るので最後に逆順にする。
+// 区間の数は floor(2 sqrt(N)) ほど。小さい q の側は q を 1 から上げて N/q で区切り、残りの 1 個ずつの区間は
+// l を sqrt(N) から下げて N/l で区切る。区間 1 つあたりの割り算は 1 回で、割り算は double で取る。
+// N < 2^53 なら、丸めの誤差は 1/(q+1) より小さいので floor は正しく出る (N = 10^12 までで使う)。
 inline std::vector<std::tuple<unsigned long long, unsigned long long, unsigned long long>>
 enumerate_quotients(unsigned long long N) {
  std::vector<std::tuple<unsigned long long, unsigned long long, unsigned long long>> ret;
@@ -17,15 +19,19 @@ enumerate_quotients(unsigned long long N) {
  while(s > 0 && s * s > N) --s;
  while((s + 1) <= N / (s + 1)) ++s;
  ret.reserve(2 * s + 1);
- for(unsigned long long l= 1;;) {
-  const unsigned long long q= N / l, r= N / q;
-  ret.emplace_back(q, l - 1, r);
-  if(r == N) break;
-  l= r + 1;
+ // 小さい q は 1 .. floor(N/(s+1)) で、区間は (floor(N/(q+1)), floor(N/q)]。
+ const unsigned long long n= N / (s + 1);
+ unsigned long long prev= N;
+ for(unsigned long long q= 1; q <= n; ++q) {
+  const unsigned long long x= (unsigned long long)((double)N / (q + 1));
+  ret.emplace_back(q, x, prev);
+  prev= x;
  }
- // return std::reverse(ret.begin(), ret.end()), ret; と書くと、return の式が id-expression でないので
- // 暗黙の move が効かず、ret がコピーされる (N = 10^12 で 48 MB を余分に確保し、CI の x64 でメモリが 52 MB から 97 MB になった)。
- std::reverse(ret.begin(), ret.end());
+ // 残りは i = 1 .. s の 1 個ずつの区間で、q = floor(N/i)、区間は (i-1, i]。
+ for(unsigned long long l= s; l >= 1; --l) {
+  ret.emplace_back((unsigned long long)((double)N / l), l - 1, l);
+  if(l == 1) break;
+ }
  return ret;
 }
 // F(n) = sum_{i=1}^n f(i) を、n in S = {floor(N/x) | 1 <= x <= N} の所だけ持つ配列。
