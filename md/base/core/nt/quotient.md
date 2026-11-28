@@ -31,4 +31,4 @@ $N = 10^{12}$ で 1999999 個の区間が出ます。`add` は $O(\sqrt N)$、$n
 
 procon-judge の `yosupo-enumerate-quotients` ($N = 10^{12}$) の手元の Apple M2 Max で、新しい実装は最大 300 ms、今の Library は 368 ms でした。`CumSumQuotient` は `self-nt-cum-sum-quotient` で、$N \le 200$ の素朴な累積和と、2 つの配列の加減算を突き合わせています。
 
-CI の同じ CPU モデル (Intel Xeon 6975P-C) の x64-gcc では、古い版が 104 ms、95 MB で、今の Library が 88 ms、52 MB でした。区間を 1 つ作るのに `N / l` と `N / q` で整数の割り算を 2 回使うのに対し、今の Library は double の割り算 1 回で区切るためです。区間 1 つあたりの割り算を 1 回にした版も procon-judge の `_shared/nt/quotient_alt.hpp` に置いて書き比べています。
+CI の同じ CPU モデル (Intel Xeon 6975P-C) の x64-gcc では、古い版が 104 ms、95 MB で、今の Library が 88 ms、52 MB でした。区間を 1 つ作るのに `N / l` と `N / q` で整数の割り算を 2 回使うのに対し、今の Library は double の割り算 1 回で区切るためです。区間 1 つあたりの割り算を 1 回にした版も procon-judge の `_shared/nt/quotient_alt.hpp` に置いて書き比べています。別の回に当たった AMD EPYC 9V74 の x64-gcc で、その版の合計が 748 ms、今の版が 866 ms でした (1 割ほど速い)。
