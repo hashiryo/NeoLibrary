@@ -16,8 +16,12 @@ std::vector<K> inv_2d(const std::vector<K>& f, int n, int m);
 
 ## 中身
 
-全次数 $i + j$ について Newton 法 $g \leftarrow 2g - g^2 f$ を回します。$g$ が全次数 $\ell$ まで正しいとき、段の幅を $2\ell$ にすると、$2g - g^2 f$ は $\ell$ 次未満で $g$ に一致します。$g$ の台は $\ell$ 次未満なので、$\ell$ 次以上 $2\ell$ 次未満の帯では $2g = 0$ になり、そこが新しい値になります。段は $\ell$ を倍にしながら $n + m - 1$ まで進めます。
+行優先の平らな添字 $i = j + i \cdot m$ ($y$ が速い) は積で足し算になるので、1 変数の `fps::inv` と同じ Newton がそのまま回ります。$\mathrm{len}$ を倍にしながら、$g \leftarrow g - g(fg - 1)$ の高い側だけを足します。
 
-積は多変数の畳み込み (`multivariate_convolve`) を $(\min(n, 2\ell), \min(m, 2\ell))$ で切り詰めて使います。この畳み込みの添字は最初の次元が速いので、行優先の配列とは `dim` の順を入れ替えます。
+積は巡回畳み込みで、クラス $\chi[i] = (i / m) \bmod 2$ の 2 本に分けて取ります (多変数の畳み込みの rank の変数の 2 次元版)。$y$ の次数が $m$ を超えた項は別のクラスに落ちるので、真の係数だけを読めば $\bmod y^m$ の切り詰めになります。
 
-procon-judge の yosupo-inv-of-formal-power-series-2d ($NM \le 500000$) で測りました。Xeon 6975P-C の x64-gcc (run 46172008852) の合計は 3943.6 ms です。
+変換の長さは $\mathrm{pow2}(\mathrm{nlen})$ で済みます。折り返した項は平らな添字 $\mathrm{len}$ 未満にしか来ないので、2 回目の積の前に $[0, \mathrm{len})$ を 0 に戻せば、読む $[\mathrm{len}, \mathrm{nlen})$ は汚れません。2 回目の積の前には、真の係数 (クラス $\chi[i]$) だけを残してほかのクラスを捨てます。これを忘れると、行の先の係数が合いません。
+
+出典: Library Checker の inv_of_formal_power_series_2d の sansen の提出 (349087) の形 (2026-11-29 に参照)。
+
+procon-judge の yosupo-inv-of-formal-power-series-2d ($NM \le 500000$) で測りました。手元の M2 (SIMDe) で $707 \times 707$ が 86.2 ms、$53336 \times 9$ が 84.8 ms です (全次数の Newton の版は 309.7 ms と 341.7 ms)。
