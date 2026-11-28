@@ -16,6 +16,6 @@ $a \uparrow\uparrow 1 = a$、$a \uparrow\uparrow b = a^{a \uparrow\uparrow (b-1)
 
 実行時の版は、$m < 2^{32}$ の因数分解を 65536 未満の素数の表で確保なしに試し割りします。テトレーションの再帰では法が小さくなるので、この道が大半です。素数は先に `is_prime` で分けます。表は constexpr の段数に収まらないので実行時に作り、定数評価のときは `factorize_pairs` の道を通します。
 
-型で固定する版は、$L$ の計算を `lambda_like` で定数にし、再帰を `ModIntExp<M>` の型で書きます。$a \uparrow\uparrow b$ の値 $\bmod M$ と、その値 $\bmod \lambda(M)$ を 1 つの型に持たせるので、一段上ではそれを指数としてそのまま渡せます。$b = 2$ の段だけ指数を $a$ そのものにします ($a \bmod \lambda(M)$ に落とすと、$a$ と $M$ が互いに素でないときに値が変わるため)。`ZMod<M>` の掛け算は法が定数なので、法を読み直さずに済みます。
+型で固定する版は、$L$ の計算を `lambda_like` で定数にし、再帰を `ModIntExp<M>` の型で書きます。$a \uparrow\uparrow b$ の値 $\bmod M$ と、その値 $\bmod \lambda(M)$ を 1 つの型に持たせるので、一段上ではそれを指数としてそのまま渡せます。$b = 2$ の段だけ指数を $a$ そのものにします ($a \bmod \lambda(M)$ に落とすと、$a$ と $M$ が互いに素でないときに値が変わるため)。`ZMod<M>` の掛け算は法が定数なので、法を読み直さずに済みます。型は λ の列の段の数だけ `ZMod<M>` を持つので、998244353 では 60 byte です。
 
 `self-nt-tetration-fixed` ($n = 5 \times 10^5$、法 998244353 固定) の手元の Apple M2 Max で、型で固定する版が最大 867 ms、実行時の版が 1468 ms、今の Library が 1540 ms でした。`yosupo-tetration-mod` ($T = 10^3$、$m \le 10^9$) の実行時の版は最大ケース 3 ms で、今の Library も 3 ms でした。`self-oeis-mod-tetration` の 3 組の OEIS の値と `self-constexpr-mod-tetration` の static_assert も通しています。
