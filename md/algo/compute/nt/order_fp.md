@@ -17,4 +17,4 @@ $p - 1$ を `Factors` (constexpr の因数分解) で分解し、位数の候補
 
 前計算は $p - 1$ の因数分解で、1 回の問いは素因数の指数の和だけ累乗します ($O(\log^2 p)$ ほど)。$p - 1$ の因数分解が小さい素因数だけで済むなら、定数評価でも使えます。
 
-今の Library の `OrderFp` も constexpr で、位数を素因数の積の二分木でまとめて求めます。neo は素因数を 1 つずつ試す形です。`self-constexpr-orderfp` (998244353 の位数の 4 つと原始根 3 を static_assert で確かめる) の手元の Apple M2 Max は、neo が 4 ms、Library が 21 ms でした。実行時の 64 bit の素数 14 個の位数 (`self-nt-order-fp`) は、neo が 75 ms、Library が 74 ms で同じでした。
+今の Library の `OrderFp` も constexpr で、位数を素因数の積の二分木でまとめて求めます。neo は素因数を 1 つずつ試す形です。`self-constexpr-orderfp` (998244353 の位数の 4 つと原始根 3 を static_assert で確かめる) は、どちらも実行時は 0 ms で、constexpr の評価の費用はコンパイルの時間に出ます。手元の Apple M2 Max のコンパイルは neo が 616 ms、Library が 1767 ms でした。実行時の 64 bit の素数 14 個の位数 (`self-nt-order-fp`) は、neo が 75 ms、Library が 74 ms で同じでした。

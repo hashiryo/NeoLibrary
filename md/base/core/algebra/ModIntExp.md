@@ -34,4 +34,4 @@ template <unsigned long long M> constexpr ModIntExp<M> tetration_exp(unsigned lo
 
 $b = 2$ の段だけ指数を $a$ そのものにします。$a \bmod \lambda(M)$ に落とすと、$a$ と $M$ が互いに素でないときに値が変わるためです (`mod_tetration` の実行時の版と同じ扱い)。この形で `mod_tetration<M>` が書け、`tetration.hpp` に置いてあります。
 
-`self-nt-tetration-fixed` ($n = 5 \times 10^5$、法 998244353 固定) の手元の Apple M2 Max で、型で固定した版が最大 868 ms、法を実行時に受ける `mod_tetration` が 1435 ms、今の Library が 1508 ms でした。`self-constexpr-mod-tetration` の static_assert と、120 個の法について実行時の版・素直な塔との一致も確かめています。
+`self-nt-tetration-fixed` ($n = 5 \times 10^5$、法 998244353 固定) の手元の Apple M2 Max で、型で固定した版が最大 867 ms、法を実行時に受ける `mod_tetration` が 1468 ms、今の Library が 1540 ms でした。`self-constexpr-mod-tetration` の static_assert と、120 個の法について実行時の版・素直な塔との一致も確かめています。
