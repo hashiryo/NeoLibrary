@@ -1,0 +1,159 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <numeric>
+#include <vector>
+// K 次元の KD 木で、点の集合に直方体の作用を積み、点の値を読む (双対の形)。1 点につき 1 ノードを
+// 置く形 (点を節に置き、左右の部分木に残りを分ける)。深さを K で割った余りで軸を選ぶ。
+// 各節は外接直方体 (半開) と作用 (a, b) と自分の点の値を持ち、作用は値に v -> a v + b を当てる。
+//
+// 直方体が節の外接直方体を丸ごと覆えば節に積み (自分の点の値にも当てる)、部分的なら子に配ってから
+// 自分の点を見て降りる。点の値は、根からその節まで作用を配ってから読む。作用は順序を持つので、
+// 配らずに経路を重ねると、先祖に新しい作用が積まれたときに順序が入れ替わる (だから get で配る)。
+//
+// 環は構造体 Ring で渡す。
+//   using W、static W mul(W a, W b)、static W add(W a, W b)、static W one()、static W zero()
+// 加算だけのときは a = 1 を渡す。
+template <class Ring, int K> class KdDual {
+ public:
+  using W = typename Ring::W;
+  using Pos = std::array<int, K>;
+
+  KdDual() {}
+  // pt[i] の初期値を init[i] とする。
+  KdDual(const std::vector<Pos>& pt, const std::vector<W>& init) {
+    n_ = (int)pt.size();
+    pt_ = pt;
+    init_ = init;
+    t_.reserve(n_);
+    pos_.assign(n_, -1);
+    if (n_ == 0) return;
+    std::vector<int> idx(n_);
+    std::iota(idx.begin(), idx.end(), 0);
+    root_ = build(idx, 0, n_, 0, -1);
+  }
+
+  int size() const { return n_; }
+
+  // [lo[0], hi[0]) × … の点に v -> a v + b を当てる。
+  void apply(const Pos& lo, const Pos& hi, W a, W b) {
+    for (int k = 0; k < K; ++k)
+      if (!(lo[k] < hi[k])) return;
+    if (n_ == 0) return;
+    apply_(root_, lo, hi, a, b);
+  }
+
+  // 点 i の値。根からその節まで作用を配ってから読む。
+  W get(int i) {
+    int path[64];
+    int len = 0;
+    for (int v = pos_[i]; v >= 0; v = t_[v].par) path[len++] = v;
+    for (int j = len - 1; j >= 1; --j) push(path[j]);
+    return t_[pos_[i]].own;
+  }
+
+ private:
+  struct Node {
+    Pos lo, hi;    // 外接直方体 (半開)
+    Pos p;         // 自分の点
+    int ch[2];     // 子。無ければ -1
+    int par;       // 親。根は -1
+    W a, b;        // 作用。恒等は (1, 0)
+    W own;         // 自分の点の値
+  };
+
+  int n_ = 0, root_ = -1;
+  std::vector<Node> t_;
+  std::vector<Pos> pt_;
+  std::vector<int> pos_;
+  std::vector<W> init_;
+
+  [[gnu::always_inline]] void apply_node(int v, W a, W b) {
+    Node& p = t_[v];
+    p.own = Ring::add(Ring::mul(a, p.own), b);
+    p.a = Ring::mul(a, p.a);
+    p.b = Ring::add(Ring::mul(a, p.b), b);
+  }
+
+  [[gnu::always_inline]] void push(int v) {
+    Node& p = t_[v];
+    if (p.a == Ring::one() && p.b == Ring::zero()) return;
+    if (p.ch[0] >= 0) apply_node(p.ch[0], p.a, p.b);
+    if (p.ch[1] >= 0) apply_node(p.ch[1], p.a, p.b);
+    p.a = Ring::one();
+    p.b = Ring::zero();
+  }
+
+  void apply_(int v, const Pos& lo, const Pos& hi, W a, W b) {
+    const Node& p = t_[v];
+    bool out = false, all = true;
+    for (int k = 0; k < K; ++k) {
+      if (p.hi[k] <= lo[k] || hi[k] <= p.lo[k]) out = true;
+      if (!(lo[k] <= p.lo[k] && p.hi[k] <= hi[k])) all = false;
+    }
+    if (out) return;
+    if (all) {
+      apply_node(v, a, b);
+      return;
+    }
+    push(v);
+    bool in = true;
+    for (int k = 0; k < K; ++k)
+      if (!(lo[k] <= p.p[k] && p.p[k] < hi[k])) in = false;
+    if (in) t_[v].own = Ring::add(Ring::mul(a, t_[v].own), b);
+    if (p.ch[0] >= 0) apply_(p.ch[0], lo, hi, a, b);
+    if (p.ch[1] >= 0) apply_(p.ch[1], lo, hi, a, b);
+  }
+
+  int build(std::vector<int>& idx, int l, int r, int dep, int par) {
+    if (l >= r) return -1;
+    const int mid = (l + r) >> 1;
+    const int dim = dep % K;
+    const std::vector<Pos>& pt = pt_;
+    std::nth_element(idx.begin() + l, idx.begin() + mid, idx.begin() + r,
+                     [&pt, dim](int a, int b) { return pt[a][dim] < pt[b][dim]; });
+    const int v = (int)t_.size();
+    t_.emplace_back();
+    const int i = idx[mid];
+    const int ia = build(idx, l, mid, dep + 1, v);
+    const int ib = build(idx, mid + 1, r, dep + 1, v);
+    Node& p = t_[v];
+    p.p = pt_[i];
+    p.ch[0] = ia;
+    p.ch[1] = ib;
+    p.par = par;
+    p.a = Ring::one();
+    p.b = Ring::zero();
+    p.own = init_[i];
+    for (int k = 0; k < K; ++k) p.lo[k] = p.p[k], p.hi[k] = p.p[k] + 1;
+    for (int c = 0; c < 2; ++c) {
+      if (p.ch[c] < 0) continue;
+      const Node& q = t_[p.ch[c]];
+      for (int k = 0; k < K; ++k) p.lo[k] = std::min(p.lo[k], q.lo[k]), p.hi[k] = std::max(p.hi[k], q.hi[k]);
+    }
+    pos_[i] = v;
+    return v;
+  }
+};
+
+// 64 bit の整数環。作用は v -> a v + b。
+struct KdRingI64 {
+  using W = long long;
+  static W mul(W a, W b) { return a * b; }
+  static W add(W a, W b) { return a + b; }
+  static W one() { return 1; }
+  static W zero() { return 0; }
+};
+
+// mod 998244353 の環。
+struct KdRingMod998 {
+  using W = unsigned;
+  static constexpr W MOD = 998244353;
+  static W mul(W a, W b) { return (W)((unsigned long long)a * b % MOD); }
+  static W add(W a, W b) {
+    const W s = a + b;
+    return s >= MOD ? s - MOD : s;
+  }
+  static W one() { return 1; }
+  static W zero() { return 0; }
+};
