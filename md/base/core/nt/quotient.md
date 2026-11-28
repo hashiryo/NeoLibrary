@@ -27,4 +27,8 @@ template <class T> struct CumSumQuotient {
 
 $N = 10^{12}$ で 1999999 個の区間が出ます。`add` は $O(\sqrt N)$、$n$ を引くのは $O(1)$、2 つの配列の加減算は $O(\sqrt N)$ です。
 
-procon-judge の `yosupo-enumerate-quotients` ($N = 10^{12}$) の手元の Apple M2 Max で、新しい実装は最大 300 ms、95 MB、今の Library は 368 ms、98 MB でした。新しい実装の `CumSumQuotient` は `self-nt-cum-sum-quotient` で、$N \le 200$ の素朴な累積和と、2 つの配列の加減算を突き合わせています。
+`enumerate_quotients` の return は `std::reverse(ret.begin(), ret.end()); return ret;` と書いています。`return std::reverse(...), ret;` と書くと、return の式が id-expression でないので暗黙の move が効かず、ret がコピーされます。$N = 10^{12}$ ではコピーが 48 MB になり、CI の x64 のメモリが 52 MB から 97 MB に増えていました。直した版は手元の Apple M2 Max で 95 MB から 48 MB に減っています。
+
+procon-judge の `yosupo-enumerate-quotients` ($N = 10^{12}$) の手元の Apple M2 Max で、新しい実装は最大 300 ms、今の Library は 368 ms でした。`CumSumQuotient` は `self-nt-cum-sum-quotient` で、$N \le 200$ の素朴な累積和と、2 つの配列の加減算を突き合わせています。
+
+CI の同じ CPU モデル (Intel Xeon 6975P-C) の x64-gcc では、古い版が 104 ms、95 MB で、今の Library が 88 ms、52 MB でした。区間を 1 つ作るのに `N / l` と `N / q` で整数の割り算を 2 回使うのに対し、今の Library は double の割り算 1 回で区切るためです。区間 1 つあたりの割り算を 1 回にした版も procon-judge の `_shared/nt/quotient_alt.hpp` に置いて書き比べています。

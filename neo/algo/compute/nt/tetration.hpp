@@ -3,6 +3,8 @@
 #include <type_traits>
 #include <utility>
 #include "neo/algo/compute/nt/factorize.hpp"
+#include "neo/base/core/algebra/ModIntExp.hpp"
+#include "neo/base/core/nt/factors.hpp"
 #include "neo/base/core/nt/gcd.hpp"
 #include "neo/base/core/nt/is_prime.hpp"
 // a ↑↑ b (a の b 回のテトレーション) を m で割った余り。0^0 = 1、b = 0 は 1、m = 1 は 0。
@@ -71,11 +73,34 @@ constexpr unsigned long long mod_tetration(unsigned long long a, unsigned long l
  if(a == 0) return (b ^ 1) & 1;
  if(b == 0) return 1;
  if(b == 1) return a % m;
- const u64 l= lambda_like(m);
+ const u64 l= tetration_internal::lambda_like(m);
  u64 e= b == 2 ? a : mod_tetration(a, b - 1, l);
  if(!e) e= l;
  u64 r= 1, x= a % m;
  for(; e; e>>= 1, x= (u64)((u128)x * x % m))
   if(e & 1) r= (u64)((u128)r * x % m);
  return r;
+}
+// 法 M を型で固定したテトレーション。指数の法を lambda_like でたどる再帰を、ModIntExp の型で書く。
+// mod_tetration (法を実行時に受ける) と同じ値を返す。M < 2^30 (ZMod の法の範囲)。
+// 型で固定すると、ZMod<M> の掛け算が法を読み直さずに済む。
+template <unsigned long long M> constexpr ModIntExp<M> tetration_exp(unsigned long long a, unsigned long long b) {
+ using E= ModIntExp<M>;
+ using LExp= ModIntExp<lambda_like(M)>;
+ if constexpr(M == 1) return E();  // 法 1 では何段でも値は 0 (再帰を止める)
+ if(b == 0) return E(1);
+ if(b == 1) return E(a);
+ // a ↑↑ 2 = a^a だけは指数を a そのものにする (mod_tetration と同じ。a mod λ(M) に落とすと、
+ // a と M が互いに素でないときに値が変わる)。
+ if(b == 2) return E(ZMod<M>(a).pow(a), tetration_exp<lambda_like(M)>(a, 2));
+ // 指数 a ↑↑ (b - 1) を、法 λ(M) の ModIntExp<λ(M)> として作る。値と指数を同時に持つので、
+ // 一段上では指数としてそのまま渡せる。
+ return E(ZMod<M>(a), LExp(a)).pow_exp(tetration_exp<lambda_like(M)>(a, b - 1));
+}
+template <unsigned long long M> constexpr unsigned long long mod_tetration(unsigned long long a, unsigned long long b) {
+ if(M == 1) return 0;
+ if(a == 0) return (b ^ 1) & 1;
+ if(b == 0) return 1;
+ if(b == 1) return a % M;
+ return tetration_exp<M>(a, b).val();
 }

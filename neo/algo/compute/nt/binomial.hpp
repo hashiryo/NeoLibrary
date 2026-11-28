@@ -17,6 +17,9 @@
 class BinomialCoefficient {
  struct PrimePower {
   int p, e, pe, pp, q, mask= 0;
+  // p = 2 のとき pp と q は 2 の冪なので、割り算をシフトにする。pps = log2(pp)、qs = log2(q)。
+  bool two= false;
+  int pps= 0, qs= 0;
   std::vector<unsigned> ppows, facts, ds;
   void init(int p_, int e_, std::size_t pre_size) {
    p= p_, e= e_, ppows.assign(e + 1, 1);
@@ -32,22 +35,26 @@ class BinomialCoefficient {
    ds.assign(q, 0);
    for(int i= 0; i < pp / pe; ++i)
     for(int j= 0, s= ds[i]; j < p; ++j) ds[i * p + j]= s + j;
+   two= p == 2, pps= two ? __builtin_ctz(pp) : 0, qs= two ? __builtin_ctz(q) : 0;
   }
+  // TWO はテンプレートの定数なので、使わない側の割り算は消える。
+  template <bool TWO> [[gnu::always_inline]] long long div_pp(long long x) const { return TWO ? x >> pps : x / pp; }
+  template <bool TWO> [[gnu::always_inline]] long long div_q(long long x) const { return TWO ? x >> qs : x / q; }
   // C(n, r) mod p^e。0 <= r <= n。
-  int operator()(long long n, long long r) const {
+  template <bool TWO> int eval(long long n, long long r) const {
    long long s= n - r;
    int num= 1, den= 1, x= 0, sg= 0;
    if(e > 1)
     for(long long n1, r1, s1; n > 0; n= n1, r= r1, s= s1) {
-     n1= n / pp, r1= r / pp, s1= s / pp;
+     n1= div_pp<TWO>(n), r1= div_pp<TWO>(r), s1= div_pp<TWO>(s);
      num= (long long)num * facts[n - n1 * pp] % pp;
      den= (long long)den * facts[r - r1 * pp] % pp * facts[s - s1 * pp] % pp;
-     sg+= n1 - r1 - s1, n1= n / q, r1= r / q, s1= s / q;
+     sg+= n1 - r1 - s1, n1= div_q<TWO>(n), r1= div_q<TWO>(r), s1= div_q<TWO>(s);
      x+= ds[r - r1 * q] + ds[s - s1 * q] - ds[n - n1 * q];
     }
    else
     for(long long n1, r1, s1; n > 0; n= n1, r= r1, s= s1) {
-     n1= n / pp, r1= r / pp, s1= s / pp;
+     n1= div_pp<TWO>(n), r1= div_pp<TWO>(r), s1= div_pp<TWO>(s);
      const int nr= n - n1 * pp, rr= r - r1 * pp, sr= s - s1 * pp;
      num= (long long)num * facts[nr] % pp;
      den= (long long)den * facts[rr] % pp * facts[sr] % pp;
@@ -58,6 +65,7 @@ class BinomialCoefficient {
    int ret= (long long)num * inv_mod(den, pe) % pe * ppows[x] % pe;
    return (sg & mask) && ret > 0 ? pe - ret : ret;
   }
+  int operator()(long long n, long long r) const { return two ? eval<true>(n, r) : eval<false>(n, r); }
  };
  int mod_;
  std::vector<PrimePower> pp_;

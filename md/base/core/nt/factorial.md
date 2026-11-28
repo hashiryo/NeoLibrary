@@ -24,4 +24,6 @@ template <class Z> struct Factorial {
 
 `ensure(n)` は $O(n)$、各問いは $O(1)$ です。
 
-procon-judge の `yosupo-binomial-coefficient-prime-mod` ($T = 10^6$、$n \le 10^7$) の手元の Apple M2 Max の最大ケースで、新しい実装は 3.40 s、87 MB、今の Library は 4.33 s、281 MB でした (raw のプロセス時間とピーク RSS)。CI の値はまだ取っていません。
+procon-judge の `yosupo-binomial-coefficient-prime-mod` ($T = 10^6$、$n \le 10^7$) の手元の Apple M2 Max の最大ケースで、新しい実装は 3.40 s、87 MB、今の Library は 4.33 s、281 MB でした (raw のプロセス時間とピーク RSS)。CI の同じ CPU モデル (Intel Xeon 6975P-C) の x64-gcc では、新しい実装が 252 ms、87 MB、今の Library が 559 ms、150 MB でした。
+
+`self-nt-factorial-fixed` ($N = 10^7$、$Q = 10^6$、法 998244353) で、法を型の定数にした `ZMod<998244353>` と、実行時に `set_mod` で決める `ZMod<0>` を書き比べています。手元の Apple M2 Max は、最大ケースで型の定数が 303 ms、99.6 MB、実行時の法が 328 ms、99.6 MB、今の Library が 544 ms、230 MB でした。法を定数にすると割り算が掛け算とシフトに直るぶん速くなりますが、表の構築では掛け算が大半なので差は 1 割ほどです。

@@ -23,7 +23,10 @@ enumerate_quotients(unsigned long long N) {
   if(r == N) break;
   l= r + 1;
  }
- return std::reverse(ret.begin(), ret.end()), ret;
+ // return std::reverse(ret.begin(), ret.end()), ret; と書くと、return の式が id-expression でないので
+ // 暗黙の move が効かず、ret がコピーされる (N = 10^12 で 48 MB を余分に確保し、CI の x64 でメモリが 52 MB から 97 MB になった)。
+ std::reverse(ret.begin(), ret.end());
+ return ret;
 }
 // F(n) = sum_{i=1}^n f(i) を、n in S = {floor(N/x) | 1 <= x <= N} の所だけ持つ配列。
 // i <= K = floor(sqrt(N)) は X[i]、i > K は X[K + N/i] に置く (S の要素は K 以下と、N/j の形の 2 種類しかない)。
