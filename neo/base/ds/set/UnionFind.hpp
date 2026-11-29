@@ -7,11 +7,13 @@ struct UnionFind {
  explicit UnionFind(int n= 0): p(n, -1) {}
  int find(int x) { return p[x] < 0 ? x : p[x]= find(p[x]); }
  bool same(int a, int b) { return find(a) == find(b); }
- void unite(int a, int b) {
+ // 合併したら true。
+ bool unite(int a, int b) {
   a= find(a), b= find(b);
-  if(a == b) return;
+  if(a == b) return false;
   if(p[a] > p[b]) std::swap(a, b);
   p[a]+= p[b], p[b]= a;
+  return true;
  }
  int size(int x) { return -p[find(x)]; }
 };
