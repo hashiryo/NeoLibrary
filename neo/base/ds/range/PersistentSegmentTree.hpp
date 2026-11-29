@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cassert>
 #include <cstddef>
@@ -85,6 +86,85 @@ template <class M> class PersistentSegmentTree {
   const int m= (nl + nr) >> 1;
   return M::op(prod_diff_rec(pool_[pa].l, pool_[pb].l, nl, m, ql, qr, sub), prod_diff_rec(pool_[pa].r, pool_[pb].r, m, nr, ql, qr, sub));
  }
+ // 節 [nl, nr) のうち l から先で、check(prod(l, r)) が真になる最大の r。s は prod(l, nl) を保つ。
+ // 節がまるごと l より先なら、s に節の値を足したものが check を通るかで決め、通らなければ子へ降りる。
+ template <class C> int max_right_rec(int p, int nl, int nr, int l, T& s, const C& check) const {
+  if(l <= nl) {
+   const T t= M::op(s, pool_[p].v);
+   if(check(t)) {
+    s= t;
+    return nr;
+   }
+   if(nr - nl == 1) return nl;
+  }
+  const int m= (nl + nr) >> 1;
+  if(l < m) {
+   const int r= max_right_rec(pool_[p].l, nl, m, l, s, check);
+   if(r < m) return r;
+  }
+  return max_right_rec(pool_[p].r, m, nr, l, s, check);
+ }
+ // 節 [nl, nr) のうち r までで、check(prod(l, r)) が真になる最小の l。s は prod(nr, r) を保つ。
+ template <class C> int min_left_rec(int p, int nl, int nr, int r, T& s, const C& check) const {
+  if(nr <= r) {
+   const T t= M::op(pool_[p].v, s);
+   if(check(t)) {
+    s= t;
+    return nl;
+   }
+   if(nr - nl == 1) return nr;
+  }
+  const int m= (nl + nr) >> 1;
+  if(m < r) {
+   const int l= min_left_rec(pool_[p].r, m, nr, r, s, check);
+   if(l > m) return l;
+  }
+  return min_left_rec(pool_[p].l, nl, m, r, s, check);
+ }
+ // 版の根の並び p を 1 回で降りる max_right_rec。s は各版の prod(l, nl) の並びを保つ。
+ template <std::size_t N, class C> static int max_right_multi_rec(std::array<int, N> p, int nl, int nr, int l, std::array<T, N>& s, const C& check) {
+  if(l <= nl) {
+   std::array<T, N> t;
+   for(std::size_t i= 0; i < N; ++i) t[i]= M::op(s[i], pool_[p[i]].v);
+   if(check(t)) {
+    s= t;
+    return nr;
+   }
+   if(nr - nl == 1) return nl;
+  }
+  const int m= (nl + nr) >> 1;
+  if(l < m) {
+   std::array<int, N> lc;
+   for(std::size_t i= 0; i < N; ++i) lc[i]= pool_[p[i]].l;
+   const int r= max_right_multi_rec(lc, nl, m, l, s, check);
+   if(r < m) return r;
+  }
+  std::array<int, N> rc;
+  for(std::size_t i= 0; i < N; ++i) rc[i]= pool_[p[i]].r;
+  return max_right_multi_rec(rc, m, nr, l, s, check);
+ }
+ // 版の根の並び p を 1 回で降りる min_left_rec。s は各版の prod(nr, r) の並びを保つ。
+ template <std::size_t N, class C> static int min_left_multi_rec(std::array<int, N> p, int nl, int nr, int r, std::array<T, N>& s, const C& check) {
+  if(nr <= r) {
+   std::array<T, N> t;
+   for(std::size_t i= 0; i < N; ++i) t[i]= M::op(pool_[p[i]].v, s[i]);
+   if(check(t)) {
+    s= t;
+    return nl;
+   }
+   if(nr - nl == 1) return nr;
+  }
+  const int m= (nl + nr) >> 1;
+  if(m < r) {
+   std::array<int, N> rc;
+   for(std::size_t i= 0; i < N; ++i) rc[i]= pool_[p[i]].r;
+   const int l= min_left_multi_rec(rc, m, nr, r, s, check);
+   if(l > m) return l;
+  }
+  std::array<int, N> lc;
+  for(std::size_t i= 0; i < N; ++i) lc[i]= pool_[p[i]].l;
+  return min_left_multi_rec(lc, nl, m, r, s, check);
+ }
  static void gc_roots(const std::vector<int*>& roots) {
   const std::size_t before= pool_.size();
   std::vector<char> alive(before, 0);
@@ -169,6 +249,45 @@ public:
    else k-= cl, pa= pool_[pa].r, pb= pool_[pb].r, l= m;
   }
   return l;
+ }
+ // check(prod(l, r)) が真になる最大の r (SegmentTree の max_right と同じ。check(ti()) は真、r について単調)。
+ template <class C> int max_right(int l, const C& check) const {
+  assert(0 <= l && l <= n_ && check(M::ti()));
+  if(l == n_) return n_;
+  T s= M::ti();
+  return std::min(max_right_rec(root_, 0, sz_, l, s, check), n_);
+ }
+ // check(prod(l, r)) が真になる最小の l (SegmentTree の min_left と同じ。check(ti()) は真、l について単調)。
+ template <class C> int min_left(int r, const C& check) const {
+  assert(0 <= r && r <= n_ && check(M::ti()));
+  if(r == 0) return 0;
+  T s= M::ti();
+  return min_left_rec(root_, 0, sz_, r, s, check);
+ }
+ // N 本の版 (どれも同じ大きさ) を 1 回で降りる max_right。check は各版の prod(l, r) の並び std::array<T, N> を受ける。
+ // check(全部 ti()) は真、並びの各成分が r について単調であること。大きさが違えば assert で止める。
+ template <std::size_t N, class C> static int max_right(const std::array<PersistentSegmentTree, N>& vs, int l, const C& check) {
+  static_assert(N > 0, "版は 1 本以上");
+  for(std::size_t i= 1; i < N; ++i) assert(vs[i].n_ == vs[0].n_ && vs[i].sz_ == vs[0].sz_);
+  std::array<T, N> s;
+  s.fill(M::ti());
+  assert(0 <= l && l <= vs[0].n_ && check(s));
+  if(l == vs[0].n_) return vs[0].n_;
+  std::array<int, N> p;
+  for(std::size_t i= 0; i < N; ++i) p[i]= vs[i].root_;
+  return std::min(max_right_multi_rec(p, 0, vs[0].sz_, l, s, check), vs[0].n_);
+ }
+ // N 本の版 (どれも同じ大きさ) を 1 回で降りる min_left。check の受け取り方は max_right と同じ。
+ template <std::size_t N, class C> static int min_left(const std::array<PersistentSegmentTree, N>& vs, int r, const C& check) {
+  static_assert(N > 0, "版は 1 本以上");
+  for(std::size_t i= 1; i < N; ++i) assert(vs[i].n_ == vs[0].n_ && vs[i].sz_ == vs[0].sz_);
+  std::array<T, N> s;
+  s.fill(M::ti());
+  assert(0 <= r && r <= vs[0].n_ && check(s));
+  if(r == 0) return 0;
+  std::array<int, N> p;
+  for(std::size_t i= 0; i < N; ++i) p[i]= vs[i].root_;
+  return min_left_multi_rec(p, 0, vs[0].sz_, r, s, check);
  }
  PersistentSegmentTree set(int i, T x) const {
   PersistentSegmentTree res= *this;

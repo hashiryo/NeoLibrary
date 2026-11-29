@@ -13,6 +13,10 @@ int size() const;
 T get(int i) const;
 T prod(int l, int r) const;
 T all_prod() const;
+template <class C> int max_right(int l, const C& check) const;
+template <class C> int min_left(int r, const C& check) const;
+template <std::size_t N, class C> static int max_right(const std::array<PersistentSegmentTree, N>& vs, int l, const C& check);
+template <std::size_t N, class C> static int min_left(const std::array<PersistentSegmentTree, N>& vs, int r, const C& check);
 PersistentSegmentTree set(int i, T x) const;  // 新しい版
 PersistentSegmentTree mul(int i, T x) const;  // a[i] = op(a[i], x)
 static void reserve(std::size_t n);
@@ -39,6 +43,27 @@ i64 s = v2.prod(0, n);
 - `max_xor(a, b, x)`: 版 b と版 a の差の値のうち、x との xor が最大になるものの xor。
 
 `prod_diff(a, b, l, r, sub)` は、版 b と版 a の `[l, r)` の差を、覆う節ごとに `sub(版 b の値, 版 a の値)` で求めて `op` でまとめます。`sub` は呼ぶ側が渡します。和なら `[](T b, T a) { return b - a; }`、 (個数, 和) なら両方の引き算です。
+
+## 二分探索
+
+`max_right(l, check)` は `check(prod(l, r))` が真になる最大の r、`min_left(r, check)` は真になる最小の l を返します。前提は [SegmentTree](SegmentTree.md) の 2 つと同じで、`check(ti())` が真で、条件が区間の伸びに対して単調なことです。
+
+```cpp
+using PST = PersistentSegmentTree<monoid::Sum<i64>>;
+PST v(n);
+i64 k = 10;
+int r = v.max_right(0, [k](i64 s) { return s <= k; });  // prod(0, r) <= k を満たす最大の r
+```
+
+複数の版を渡す形は、N 本の版を 1 回の降下で扱います。`check` は各版の `prod(l, r)` の並び `std::array<T, N>` を受けます。版はどれも同じ大きさ (同じ大きさの木から作った版) で、違えば `assert` で止まります。前提は 1 本のときと同じで、`check(全部の ti())` が真で、並びの各成分が区間の伸びに対して単調なことです。
+
+木の道の上の k 番目 (1 始まり) は、根からの値の個数を持つ 4 本の版の差を、この形で 1 回の降下で引けます。差の各成分が非負で単調なときに使えます。
+
+```cpp
+// seg_v は頂点 v までの値の個数の版。道 v-w の上の個数は seg_v + seg_w - seg_lca - seg_parent(lca)。
+std::array<PST, 4> vs{seg_v, seg_w, seg_lca, seg_lcap};
+int pos = PST::max_right(vs, 0, [k](std::array<i64, 4> c) { return c[0] + c[1] - c[2] - c[3] < k; });
+```
 
 ## 置き場
 
