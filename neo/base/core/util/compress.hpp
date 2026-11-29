@@ -81,7 +81,7 @@ template <class T> std::vector<T> alloc_xs(std::size_t n) {
  return xs;
 }
 // u32 の bitonic のソーティングネットワーク。stepD<MASK> は距離 D の lane どうしを比べ、MASK の bit が立つ lane に大きい方を置く。
-namespace net {
+namespace net_internal {
 [[gnu::always_inline]] inline __m256i vmin(__m256i a, __m256i b) { return _mm256_min_epu32(a, b); }
 [[gnu::always_inline]] inline __m256i vmax(__m256i a, __m256i b) { return _mm256_max_epu32(a, b); }
 template <int MASK> [[gnu::always_inline]] inline __m256i step1(__m256i v) {
@@ -133,9 +133,9 @@ template <int MASK> [[gnu::always_inline]] inline __m256i step4(__m256i v) {
  merge32(l0, l1, l2, l3), merge32(h0, h1, h2, h3);
  v[0]= l0, v[1]= l1, v[2]= l2, v[3]= l3, v[4]= h0, v[5]= h1, v[6]= h2, v[7]= h3;
 }
-}  // namespace net
+}  // namespace net_internal
 // 4 byte の値。値の鍵 (符号付きなら最上位 bit を反転したもの) を上位 32 bit、添字を下位 32 bit に詰めた u64 を振り分ける。
-namespace c4 {
+namespace c4_internal {
 template <class T> constexpr u32 F= std::is_signed_v<T> ? 0x80000000u : 0;
 // 塊 s[0, m) の 8t 番目からの 8 個の鍵を作る。詰めた u64 を 4 個ずつ 2 回読み、上位 32 bit を元の順に集めてから、値の鍵の bit
 // [lo, lo + r) を上に、塊の中の位置を下の 6 bit に詰める。m 個より後ろの lane は最大値で埋める (読むのは s[0, 8t + 8) で、塊の後ろの
@@ -155,20 +155,20 @@ template <class T> constexpr u32 F= std::is_signed_v<T> ? 0x80000000u : 0;
 [[gnu::always_inline]] inline void sort_keys(const u64* s, int m, __m128i lo, __m256i rmask, u32* k) {
  const __m256i pad= _mm256_set1_epi32(-1);
  if(m <= 8) {
-  _mm256_store_si256((__m256i*)k, net::sort8(make_keys(s, m, 0, lo, rmask)));
+  _mm256_store_si256((__m256i*)k, net_internal::sort8(make_keys(s, m, 0, lo, rmask)));
  } else if(m <= 16) {
   __m256i x= make_keys(s, m, 0, lo, rmask), y= make_keys(s, m, 1, lo, rmask);
-  net::sort16(x, y);
+  net_internal::sort16(x, y);
   _mm256_store_si256((__m256i*)k, x), _mm256_store_si256((__m256i*)(k + 8), y);
  } else if(m <= 32) {
   __m256i v[4];
   for(int t= 0; t < 4; ++t) v[t]= 8 * t < m ? make_keys(s, m, t, lo, rmask) : pad;
-  net::sort32(v[0], v[1], v[2], v[3]);
+  net_internal::sort32(v[0], v[1], v[2], v[3]);
   for(int t= 0; t < 4; ++t) _mm256_store_si256((__m256i*)(k + 8 * t), v[t]);
  } else {
   __m256i v[8];
   for(int t= 0; t < 8; ++t) v[t]= 8 * t < m ? make_keys(s, m, t, lo, rmask) : pad;
-  net::sort64(v);
+  net_internal::sort64(v);
   for(int t= 0; t < 8; ++t) _mm256_store_si256((__m256i*)(k + 8 * t), v[t]);
  }
 }
@@ -359,9 +359,9 @@ template <class T> inline std::vector<T> compress(T* a, std::size_t n) {
  }
  return xs;
 }
-}  // namespace c4
+}  // namespace c4_internal
 // 8 byte の値。値と添字を別の配列の同じ位置に振り分ける。
-namespace c8 {
+namespace c8_internal {
 template <class T> constexpr u64 F= std::is_signed_v<T> ? u64(1) << 63 : 0;
 // 桁を取り出すときの鍵。鍵の符号なしの順が値の順になるようにする。
 template <class T> [[gnu::always_inline]] inline u64 key(T x) { return u64(x) ^ F<T>; }
@@ -435,18 +435,18 @@ template <class T> [[gnu::always_inline]] inline void rank_bucket(const T* s, co
  const __m256i pad= _mm256_set1_epi32(-1);
  int nv;
  if(m <= 8) {
-  nv= 1, v[0]= net::sort8(make_keys(s, m, 0, kp));
+  nv= 1, v[0]= net_internal::sort8(make_keys(s, m, 0, kp));
  } else if(m <= 16) {
   nv= 2, v[0]= make_keys(s, m, 0, kp), v[1]= make_keys(s, m, 1, kp);
-  net::sort16(v[0], v[1]);
+  net_internal::sort16(v[0], v[1]);
  } else if(m <= 32) {
   nv= 4;
   for(int t= 0; t < 4; ++t) v[t]= 8 * t < m ? make_keys(s, m, t, kp) : pad;
-  net::sort32(v[0], v[1], v[2], v[3]);
+  net_internal::sort32(v[0], v[1], v[2], v[3]);
  } else {
   nv= 8;
   for(int t= 0; t < 8; ++t) v[t]= 8 * t < m ? make_keys(s, m, t, kp) : pad;
-  net::sort64(v);
+  net_internal::sort64(v);
  }
  for(int t= 0; t < nv; ++t) _mm256_store_si256((__m256i*)(k + 8 * t), v[t]);
  T d[64];
@@ -580,15 +580,15 @@ template <class T> inline std::vector<T> compress(T* a, std::size_t n) {
  }
  return xs;
 }
-}  // namespace c8
+}  // namespace c8_internal
 }  // namespace compress_internal
 // a の各要素を順位 (a の中でその要素より小さい値の種類数) に置き換え、重複を除いて昇順に並べた値の列 xs を返す。xs[a[i]] が元の a[i]。
 template <class T> std::vector<T> compress(std::vector<T>& a) {
  static_assert(std::is_integral_v<T>, "compress は整数の列を受ける");
  if constexpr(!std::is_same_v<T, bool> && sizeof(T) == 4) {
-  return compress_internal::c4::compress(a.data(), a.size());
+  return compress_internal::c4_internal::compress(a.data(), a.size());
  } else if constexpr(sizeof(T) == 8) {
-  return compress_internal::c8::compress(a.data(), a.size());
+  return compress_internal::c8_internal::compress(a.data(), a.size());
  } else {
   std::vector<T> xs(a);
   std::sort(xs.begin(), xs.end());

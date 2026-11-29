@@ -9,15 +9,15 @@
 //   どちらも割り算を使わず O(n^2 2^n) (poly_comp は P の長さ M に O(n M) が足される)。
 namespace sps {
 template <class T> std::vector<T> egf_comp(const std::vector<T>& F, const std::vector<T>& f) {
- const int n= sps_xor::log2_size<T>(f.size());
- if constexpr(sps_xor::is_zmod<T>::value) {
-  if(sps_xor::fast<T>(n, 5)) {
+ const int n= sps_xor_internal::log2_size<T>(f.size());
+ if constexpr(sps_xor_internal::is_zmod<T>::value) {
+  if(sps_xor_internal::fast<T>(n, 5)) {
    assert(f[0] == T());
-   std::vector<sps_xor::u32> e(n + 1, 0);
+   std::vector<sps_xor_internal::u32> e(n + 1, 0);
    for(int i= 0; i <= n && i < int(F.size()); ++i) e[i]= F[i].val();
    std::vector<T> h(f.size());
-   const sps_xor::MK k(T::mod());
-   sps_xor::dispatch<5>(n, [&]<int N>() { sps_xor::egf_comp_n<N>(sps_xor::raw(f), e.data(), sps_xor::raw(h), k); });
+   const sps_xor_internal::MK k(T::mod());
+   sps_xor_internal::dispatch<5>(n, [&]<int N>() { sps_xor_internal::egf_comp_n<N>(sps_xor_internal::raw(f), e.data(), sps_xor_internal::raw(h), k); });
    return h;
   }
  }
@@ -26,14 +26,14 @@ template <class T> std::vector<T> egf_comp(const std::vector<T>& F, const std::v
  return sps_generic::egf_comp(G, f);
 }
 template <class T> std::vector<T> poly_comp(const std::vector<T>& P, const std::vector<T>& f) {
- const int n= sps_xor::log2_size<T>(f.size());
- if constexpr(sps_xor::is_zmod<T>::value) {
-  if(sps_xor::fast<T>(n, 5)) {
+ const int n= sps_xor_internal::log2_size<T>(f.size());
+ if constexpr(sps_xor_internal::is_zmod<T>::value) {
+  if(sps_xor_internal::fast<T>(n, 5)) {
    std::vector<T> h(f.size());
    if(P.empty()) return h;
-   const sps_xor::MK k(T::mod());
-   const std::vector<sps_xor::u32> e= sps_xor::taylor(sps_xor::raw(P), int(P.size()), f[0].val(), n, k);
-   sps_xor::dispatch<5>(n, [&]<int N>() { sps_xor::egf_comp_n<N>(sps_xor::raw(f), e.data(), sps_xor::raw(h), k); });  // f[∅] は読まない
+   const sps_xor_internal::MK k(T::mod());
+   const std::vector<sps_xor_internal::u32> e= sps_xor_internal::taylor(sps_xor_internal::raw(P), int(P.size()), f[0].val(), n, k);
+   sps_xor_internal::dispatch<5>(n, [&]<int N>() { sps_xor_internal::egf_comp_n<N>(sps_xor_internal::raw(f), e.data(), sps_xor_internal::raw(h), k); });  // f[∅] は読まない
    return h;
   }
  }
@@ -41,7 +41,7 @@ template <class T> std::vector<T> poly_comp(const std::vector<T>& P, const std::
  return sps_generic::poly_comp(P, f);
 }
 template <class T> std::vector<T> pow(std::vector<T> f, std::uint64_t k) {
- const unsigned N= f.size(), n= sps_xor::log2_size<T>(N);
+ const unsigned N= f.size(), n= sps_xor_internal::log2_size<T>(N);
  std::vector<T> F;
  unsigned i, m;
  if(n < k) {

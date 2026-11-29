@@ -78,7 +78,7 @@ inline bool is_intel() {
 }
 // 4 byte の値の bitonic のソーティングネットワーク。S は符号付きか。stepD<MASK> は距離 D の lane どうしを比べ、MASK の bit が立つ
 // lane に大きい方を置く。
-namespace net4 {
+namespace net4_internal {
 template <bool S> [[gnu::always_inline]] inline __m256i vmin(__m256i a, __m256i b) {
  if constexpr(S) return _mm256_min_epi32(a, b);
  else return _mm256_min_epu32(a, b);
@@ -136,9 +136,9 @@ template <bool S> [[gnu::always_inline]] inline void sort64(__m256i* v) {
  merge32<S>(l0, l1, l2, l3), merge32<S>(h0, h1, h2, h3);
  v[0]= l0, v[1]= l1, v[2]= l2, v[3]= l3, v[4]= h0, v[5]= h1, v[6]= h2, v[7]= h3;
 }
-}  // namespace net4
+}  // namespace net4_internal
 // 4 byte の 64 個以下の列。
-namespace small4 {
+namespace small4_internal {
 template <class T> inline void insertion(T* a, int n) {
  for(int i= 1; i < n; ++i) {
   const T x= a[i];
@@ -164,10 +164,10 @@ template <class T, int NV> [[gnu::always_inline]] inline void sort_ov(T* a, int 
   else if(t == q) v[t]= _mm256_blendv_epi8(pad, _mm256_permutevar8x32_epi32(_mm256_loadu_si256((const __m256i*)(a + n - 8)), in_idx), in_mask);
   else v[t]= pad;
  }
- if constexpr(NV == 1) v[0]= net4::sort8<S>(v[0]);
- else if constexpr(NV == 2) net4::sort16<S>(v[0], v[1]);
- else if constexpr(NV == 4) net4::sort32<S>(v[0], v[1], v[2], v[3]);
- else net4::sort64<S>(v);
+ if constexpr(NV == 1) v[0]= net4_internal::sort8<S>(v[0]);
+ else if constexpr(NV == 2) net4_internal::sort16<S>(v[0], v[1]);
+ else if constexpr(NV == 4) net4_internal::sort32<S>(v[0], v[1], v[2], v[3]);
+ else net4_internal::sort64<S>(v);
 #pragma GCC unroll 8
  for(int t= 0; t < NV; ++t) {
   if(t < q) {
@@ -185,12 +185,12 @@ template <class T> [[gnu::always_inline]] inline void sort(T* a, int n) {
  if(n <= 32) return sort_ov<T, 4>(a, n);
  sort_ov<T, 8>(a, n);
 }
-}  // namespace small4
+}  // namespace small4_internal
 // 4 byte の列の、作業用の配列へ分割するクイックソート。分割のたびに a と作業用の配列の役を入れ替え、並べ終えた塊が作業用の配列の側に
 // あれば a へ写す。読む位置は先頭から順に進むだけなので、その場で分けるときの左右の選び分けも、両端を先に取る手間も要らない。軸は
 // 8192 個以上なら 64 個の標本の中央値、128 個以上なら 9 点、それ未満は 3 点の中央値。全要素が軸以下なら軸は最大値なので、軸と等しい
 // 要素を後ろに分けて前だけを続ける (重複の多い入力で止まらないため)。再帰が深くなりすぎたら std::sort に任せる。
-namespace quick4 {
+namespace quick4_internal {
 // 表の m 番目: bit i が立っている lane (軸より大きい) を後ろに、立っていない lane を前に集める vpermd の添字を 3 bit ずつ詰めたもの。
 struct PermTable {
  u32 t[256];
@@ -248,19 +248,19 @@ template <class T> inline void small_sort(T* a, std::size_t n) {
  if(n <= 1) return;
  const int r= int(n);
  if(n <= 8) {
-  store_part(a, r, net4::sort8<S>(load_pad(a, r)));
+  store_part(a, r, net4_internal::sort8<S>(load_pad(a, r)));
  } else if(n <= 16) {
   __m256i x= load_pad(a, 8), y= load_pad(a + 8, r - 8);
-  net4::sort16<S>(x, y);
+  net4_internal::sort16<S>(x, y);
   store_part(a, 8, x), store_part(a + 8, r - 8, y);
  } else if(n <= 32) {
   __m256i x= load_pad(a, 8), y= load_pad(a + 8, 8), z= load_pad(a + 16, r - 16), w= load_pad(a + 24, r - 24);
-  net4::sort32<S>(x, y, z, w);
+  net4_internal::sort32<S>(x, y, z, w);
   store_part(a, 8, x), store_part(a + 8, 8, y), store_part(a + 16, r - 16, z), store_part(a + 24, r - 24, w);
  } else {
   __m256i v[8];
   for(int j= 0; j < 8; ++j) v[j]= load_pad(a + 8 * j, r - 8 * j);
-  net4::sort64<S>(v);
+  net4_internal::sort64<S>(v);
   for(int j= 0; j < 8; ++j) store_part(a + 8 * j, r - 8 * j, v[j]);
  }
 }
@@ -272,7 +272,7 @@ template <class T> inline T choose_pivot(const T* a, std::size_t n) {
   for(int i= 0; i < 64; ++i) s[i]= a[i * step + step / 2];
   __m256i v[8];
   for(int j= 0; j < 8; ++j) v[j]= _mm256_load_si256((const __m256i*)(s + 8 * j));
-  net4::sort64<std::is_signed_v<T>>(v);
+  net4_internal::sort64<std::is_signed_v<T>>(v);
   return T(_mm256_extract_epi32(v[4], 0));
  }
  if(n < 128) return median3(a[0], a[n / 2], a[n - 1]);
@@ -316,14 +316,14 @@ template <class T> inline void sort(T* a, std::size_t n) {
  for(std::size_t t= n; t>>= 1;) ++log;
  rec(a, buf.p, n, 2 * log, true);
 }
-}  // namespace quick4
+}  // namespace quick4_internal
 // 4 byte の列の LSD の基数ソート。最初の走査で全要素の bit or と bit and を取り、要素によって違う bit (or ^ and) の最下位から最上位まで
 // だけを 11 bit 以下の桁に等分する。値が 30 bit に収まる入力なら 10 bit × 3 回、下位 16 bit がすべて 0 なら 8 bit × 2 回になる。さらに
 // ヒストグラムを見て、全要素が同じ値になる桁は飛ばす。振り分けの回数が奇数なら最初に作業用の配列へ写し、最後が元の配列で終わるように
 // する。写しはヒストグラムを作る走査でまとめて行う。符号付きの値は最上位 bit を反転した鍵で桁を取る。振り分けでは、数え上げの表の
 // ポインタを空の asm に通し、表への書き込みを書き先への書き込みより先に置かせる (GCC は表が書き先と重ならないと分かると順を入れ替え、
 // EPYC 7763 では 1 割 5 分ほど遅かった)。振り分けとヒストグラムのループは GCC にも 4 回ずつ展開させる。
-namespace radix4 {
+namespace radix4_internal {
 template <class T> inline void sort(T* a, std::size_t n) {
  constexpr u32 F= std::is_signed_v<T> ? 0x80000000u : 0;
  u32 o= 0, e= ~0u;
@@ -409,14 +409,14 @@ template <class T> inline void sort(T* a, std::size_t n) {
   std::swap(src, dst);
  }
 }
-}  // namespace radix4
+}  // namespace radix4_internal
 // 65 個以上の 4 byte の列。
 template <class T> inline void long4(T* a, std::size_t n) {
- if(n <= (std::size_t(1) << 15) || is_intel()) quick4::sort(a, n);
- else radix4::sort(a, n);
+ if(n <= (std::size_t(1) << 15) || is_intel()) quick4_internal::sort(a, n);
+ else radix4_internal::sort(a, n);
 }
 // 8 byte の列。
-namespace msd8 {
+namespace msd8_internal {
 template <class T> [[gnu::always_inline]] inline u64 key(T x) { return std::is_signed_v<T> ? u64(x) ^ (u64(1) << 63) : u64(x); }
 // 表の m 番目: bit j が立っている lane (軸より大きい) を後ろに、立っていない lane を前に集める vpermd の添字 (64 bit の lane j は
 // 32 bit の lane 2j と 2j + 1)。
@@ -560,7 +560,7 @@ template <class T> inline T choose_pivot(const T* a, std::size_t n) {
  const std::size_t s= n / 8;
  return median3(median3(a[0], a[s], a[2 * s]), median3(a[3 * s], a[4 * s], a[5 * s]), median3(a[6 * s], a[7 * s], a[n - 1]));
 }
-// x[0, n) を並べる。y は同じ長さの作業用の領域で、分割のたびに x と y を入れ替える (quick4::rec と同じ形)。
+// x[0, n) を並べる。y は同じ長さの作業用の領域で、分割のたびに x と y を入れ替える (quick4_internal::rec と同じ形)。
 template <class T> inline void rec(T* x, T* y, std::size_t n, int depth, bool x_is_a) {
  while(n > 32) {
   if(depth-- == 0) {
@@ -645,18 +645,18 @@ template <class T> [[gnu::always_inline]] inline void sort_bucket(const T* s, in
  const __m256i pad= _mm256_set1_epi32(-1);
  int nv;
  if(m <= 8) {
-  nv= 1, v[0]= net4::sort8<false>(make_keys(s, m, 0, kp));
+  nv= 1, v[0]= net4_internal::sort8<false>(make_keys(s, m, 0, kp));
  } else if(m <= 16) {
   nv= 2, v[0]= make_keys(s, m, 0, kp), v[1]= make_keys(s, m, 1, kp);
-  net4::sort16<false>(v[0], v[1]);
+  net4_internal::sort16<false>(v[0], v[1]);
  } else if(m <= 32) {
   nv= 4;
   for(int t= 0; t < 4; ++t) v[t]= 8 * t < m ? make_keys(s, m, t, kp) : pad;
-  net4::sort32<false>(v[0], v[1], v[2], v[3]);
+  net4_internal::sort32<false>(v[0], v[1], v[2], v[3]);
  } else {
   nv= 8;
   for(int t= 0; t < 8; ++t) v[t]= 8 * t < m ? make_keys(s, m, t, kp) : pad;
-  net4::sort64<false>(v);
+  net4_internal::sort64<false>(v);
  }
  for(int t= 0; t < nv; ++t) _mm256_store_si256((__m256i*)(k + 8 * t), v[t]);
  for(int i= 0; i < m; ++i) d[i]= s[k[i] & 63];
@@ -714,16 +714,16 @@ template <class T> inline void sort(T* a, std::size_t n) {
   off= end;
  }
 }
-}  // namespace msd8
+}  // namespace msd8_internal
 }  // namespace sort_internal
 // a を昇順に並べ替える。4 byte と 8 byte の整数の列は上の道で並べ、ほかの型は std::sort に任せる。
 template <class T> [[gnu::always_inline]] inline void sort(std::vector<T>& a) {
  if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool> && sizeof(T) == 4) {
   const std::size_t n= a.size();
-  if(n <= 64) sort_internal::small4::sort(a.data(), int(n));
+  if(n <= 64) sort_internal::small4_internal::sort(a.data(), int(n));
   else sort_internal::long4(a.data(), n);
  } else if constexpr(std::is_integral_v<T> && sizeof(T) == 8) {
-  sort_internal::msd8::sort(a.data(), a.size());
+  sort_internal::msd8_internal::sort(a.data(), a.size());
  } else {
   std::sort(a.begin(), a.end());
  }

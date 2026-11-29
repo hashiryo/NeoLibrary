@@ -8,23 +8,23 @@
 //   ゼータ変換。どちらも割り算を使わず O(n^2 2^n)。
 namespace sps {
 template <class T> std::vector<T> div(const std::vector<T>& f, const std::vector<T>& g) {
- const int n= sps_xor::log2_size<T>(f.size());
+ const int n= sps_xor_internal::log2_size<T>(f.size());
  assert(f.size() == g.size());
- if constexpr(sps_xor::is_zmod<T>::value) {
-  if(sps_xor::fast<T>(n, 4)) {
+ if constexpr(sps_xor_internal::is_zmod<T>::value) {
+  if(sps_xor_internal::fast<T>(n, 4)) {
    assert(g[0] == T(1));
    std::vector<T> h(f.size());
-   const sps_xor::MK k(T::mod());
-   sps_xor::dispatch<4>(n, [&]<int N>() { sps_xor::div_n<N>(sps_xor::raw(f), sps_xor::raw(g), sps_xor::raw(h), k); });
+   const sps_xor_internal::MK k(T::mod());
+   sps_xor_internal::dispatch<4>(n, [&]<int N>() { sps_xor_internal::div_n<N>(sps_xor_internal::raw(f), sps_xor_internal::raw(g), sps_xor_internal::raw(h), k); });
    return h;
   }
  }
  return sps_generic::div(f, g);
 }
 template <class T> std::vector<T> inv(const std::vector<T>& f) {
- const int n= sps_xor::log2_size<T>(f.size());
- if constexpr(sps_xor::is_zmod<T>::value) {
-  if(sps_xor::fast<T>(n, 4)) {
+ const int n= sps_xor_internal::log2_size<T>(f.size());
+ if constexpr(sps_xor_internal::is_zmod<T>::value) {
+  if(sps_xor_internal::fast<T>(n, 4)) {
    std::vector<T> e(f.size());
    e[0]= T(1);
    return div(e, f);

@@ -12,18 +12,18 @@
 namespace sps {
 template <class M> std::vector<typename M::T> convolve(const std::vector<typename M::T>& f, const std::vector<typename M::T>& g) {
  using T= typename M::T;
- const int n= sps_xor::log2_size<T>(f.size());
+ const int n= sps_xor_internal::log2_size<T>(f.size());
  assert(f.size() == g.size());
- if constexpr(sps_xor::is_zmod<T>::value) {
-  if(sps_xor::fast<T>(n, 4)) {
+ if constexpr(sps_xor_internal::is_zmod<T>::value) {
+  if(sps_xor_internal::fast<T>(n, 4)) {
    std::vector<T> h(f.size());
-   const sps_xor::MK k(T::mod());
-   sps_xor::dispatch<4>(n, [&]<int N>() { sps_xor::convolve_n<N>(sps_xor::raw(f), sps_xor::raw(g), sps_xor::raw(h), k); });
+   const sps_xor_internal::MK k(T::mod());
+   sps_xor_internal::dispatch<4>(n, [&]<int N>() { sps_xor_internal::convolve_n<N>(sps_xor_internal::raw(f), sps_xor_internal::raw(g), sps_xor_internal::raw(h), k); });
    return h;
   }
  }
  if constexpr(requires { M::sub(M::zero(), M::zero()); }) return sps_generic::convolve(f, g);
- else return sps_semi::convolve<M>(f, g);
+ else return sps_semi_internal::convolve<M>(f, g);
 }
 // 値の型から構造を決める口。
 template <class T> std::vector<T> convolve(const std::vector<T>& f, const std::vector<T>& g) { return convolve<PlusTimes<T>>(f, g); }

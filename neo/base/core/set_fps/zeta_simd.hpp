@@ -9,7 +9,7 @@
 //   向きのある変換 (ゼータとメビウス): f(受け手, 渡し手) を受け手に書く。UP なら bit が 1 の添字が受け手 (部分集合の向き)、
 //   そうでなければ bit が 0 の添字が受け手 (上位集合の向き)。
 //   蝶 (アダマール): bit が 0 と 1 の組 (x, y) を (add(x, y), sub(x, y)) にする。
-namespace sps_zeta {
+namespace sps_zeta_internal {
 using V= __m256i;
 #define SZ_AI [[gnu::always_inline]] inline
 constexpr std::size_t BASE= 64;  // 再帰をやめる塊の数 (2 KB)
@@ -192,4 +192,4 @@ template <int E, class B> inline bool butterfly(void* p, std::size_t n, B b) {
  return true;
 }
 #undef SZ_AI
-}  // namespace sps_zeta
+}  // namespace sps_zeta_internal

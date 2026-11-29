@@ -15,24 +15,24 @@
 namespace sps {
 template <class M> std::vector<typename M::T> exp(const std::vector<typename M::T>& f) {
  using T= typename M::T;
- const int n= sps_xor::log2_size<T>(f.size());
+ const int n= sps_xor_internal::log2_size<T>(f.size());
  if constexpr(requires { M::sub(M::zero(), M::zero()); }) {
   const T zero= M::zero();
-  if constexpr(sps_xor::is_zmod<T>::value) {
-   if(sps_xor::fast<T>(n, 5)) {
+  if constexpr(sps_xor_internal::is_zmod<T>::value) {
+   if(sps_xor_internal::fast<T>(n, 5)) {
     assert(f[0] == zero);
     std::vector<T> h(f.size());
-    const sps_xor::MK k(T::mod());
-    sps_xor::dispatch<5>(n, [&]<int N>() { sps_xor::exp_n<N>(sps_xor::raw(f), sps_xor::raw(h), k); });
+    const sps_xor_internal::MK k(T::mod());
+    sps_xor_internal::dispatch<5>(n, [&]<int N>() { sps_xor_internal::exp_n<N>(sps_xor_internal::raw(f), sps_xor_internal::raw(h), k); });
     return h;
    }
   }
-  if constexpr(sps_or64::fits<T>) {
+  if constexpr(sps_or64_internal::fits<T>) {
    assert(f[0] == zero);
-   return sps_or64::run<false>(f, n);
+   return sps_or64_internal::run<false>(f, n);
   }
   return sps_generic::exp(f);
- } else return sps_semi::exp<M>(f);
+ } else return sps_semi_internal::exp<M>(f);
 }
 // 値の型から構造を決める口。
 template <class T> std::vector<T> exp(const std::vector<T>& f) { return exp<PlusTimes<T>>(f); }

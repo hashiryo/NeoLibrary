@@ -8,19 +8,19 @@
 //   ほかの環: ランク付きのゼータ変換。どれも割り算を使わず O(n^2 2^n)。
 namespace sps {
 template <class T> std::vector<T> log(const std::vector<T>& f) {
- const int n= sps_xor::log2_size<T>(f.size());
- if constexpr(sps_xor::is_zmod<T>::value) {
-  if(sps_xor::fast<T>(n, 5)) {
+ const int n= sps_xor_internal::log2_size<T>(f.size());
+ if constexpr(sps_xor_internal::is_zmod<T>::value) {
+  if(sps_xor_internal::fast<T>(n, 5)) {
    assert(f[0] == T(1));
    std::vector<T> h(f.size());
-   const sps_xor::MK k(T::mod());
-   sps_xor::dispatch<5>(n, [&]<int N>() { sps_xor::log_n<N>(sps_xor::raw(f), sps_xor::raw(h), k); });
+   const sps_xor_internal::MK k(T::mod());
+   sps_xor_internal::dispatch<5>(n, [&]<int N>() { sps_xor_internal::log_n<N>(sps_xor_internal::raw(f), sps_xor_internal::raw(h), k); });
    return h;
   }
  }
- if constexpr(sps_or64::fits<T>) {
+ if constexpr(sps_or64_internal::fits<T>) {
   assert(f[0] == T(1));
-  return sps_or64::run<true>(f, n);
+  return sps_or64_internal::run<true>(f, n);
  }
  return sps_generic::log(f);
 }

@@ -30,7 +30,7 @@
 #define NEO_NTT_AVX2_PUSHED 1
 #endif
 
-namespace neo_ntt_avx2 {
+namespace neo_ntt_avx2_internal {
 using u32= unsigned;
 using u64= unsigned long long;
 using V= __m256i;
@@ -1027,7 +1027,7 @@ template <unsigned P> void convolve_entry(const ZMod<P>* a, int n, const ZMod<P>
  }
  Naive::convolve_range(a, n, b, m_, lo, hi, out);
 }
-}  // namespace neo_ntt_avx2
+}  // namespace neo_ntt_avx2_internal
 
 // ntt.hpp が使う口。
 namespace ntt_internal {
@@ -1037,9 +1037,9 @@ template <unsigned P> void dft_impl(ZMod<P>* a, int n) {
  if (n <= 1) return;
  assert((n & (n - 1)) == 0 && (P - 1) % unsigned(n) == 0);
  u32* d= reinterpret_cast<u32*>(a);
- neo_ntt_avx2::to_mont<P>(d, n);
- neo_ntt_avx2::dft_stages<P>(d, n);
- neo_ntt_avx2::from_mont<P>(d, n);
+ neo_ntt_avx2_internal::to_mont<P>(d, n);
+ neo_ntt_avx2_internal::dft_stages<P>(d, n);
+ neo_ntt_avx2_internal::from_mont<P>(d, n);
 }
 
 // DIT。dft の逆。段ごとの 1/4 は掛けず、最後に 1/n を掛けながらふつうの値に戻す。
@@ -1047,9 +1047,9 @@ template <unsigned P> void idft_impl(ZMod<P>* a, int n) {
  if (n <= 1) return;
  assert((n & (n - 1)) == 0 && (P - 1) % unsigned(n) == 0);
  u32* d= reinterpret_cast<u32*>(a);
- neo_ntt_avx2::to_mont<P>(d, n);
- neo_ntt_avx2::idft_stages<P>(d, n);
- neo_ntt_avx2::scale_by<P>(d, n, neo_ntt_avx2::inv_n_scalar<P>(n));
+ neo_ntt_avx2_internal::to_mont<P>(d, n);
+ neo_ntt_avx2_internal::idft_stages<P>(d, n);
+ neo_ntt_avx2_internal::scale_by<P>(d, n, neo_ntt_avx2_internal::inv_n_scalar<P>(n));
 }
 
 // a[0..n) は長さ n の変換。係数に戻して 0 を詰め、長さ 2n の変換を a[0..2n) に作る (素直な形。変換の使い回しは、4 進の並びでは散らす手間が勝つので作っていない)。
@@ -1057,19 +1057,19 @@ template <unsigned P> void idft_impl(ZMod<P>* a, int n) {
 template <unsigned P> void dft_doubling_impl(ZMod<P>* a, int n) {
  std::vector<ZMod<P>> c(a, a + n);
  u32* cd= reinterpret_cast<u32*>(c.data());
- neo_ntt_avx2::to_mont<P>(cd, n);
- neo_ntt_avx2::idft_stages<P>(cd, n);
- neo_ntt_avx2::scale_by<P>(cd, n, neo_ntt_avx2::smont<P>(neo_ntt_avx2::inv_n_scalar<P>(n)));
+ neo_ntt_avx2_internal::to_mont<P>(cd, n);
+ neo_ntt_avx2_internal::idft_stages<P>(cd, n);
+ neo_ntt_avx2_internal::scale_by<P>(cd, n, neo_ntt_avx2_internal::smont<P>(neo_ntt_avx2_internal::inv_n_scalar<P>(n)));
  std::fill(a, a + 2 * n, ZMod<P>());
  std::copy(c.begin(), c.end(), a);
  u32* d= reinterpret_cast<u32*>(a);
- neo_ntt_avx2::dft_stages<P>(d, 2 * n);
- neo_ntt_avx2::from_mont<P>(d, 2 * n);
+ neo_ntt_avx2_internal::dft_stages<P>(d, 2 * n);
+ neo_ntt_avx2_internal::from_mont<P>(d, 2 * n);
 }
 
 // 畳み込み。Ntt::convolve_range が、最小の長さと法の条件を確かめてから呼ぶ。
 template <unsigned P> void conv_kernel(const ZMod<P>* a, int n, const ZMod<P>* b, int m, int lo, int hi, ZMod<P>* out) {
- neo_ntt_avx2::convolve_entry<P>(a, n, b, m, lo, hi, out);
+ neo_ntt_avx2_internal::convolve_entry<P>(a, n, b, m, lo, hi, out);
 }
 }  // namespace ntt_internal
 

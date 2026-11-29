@@ -20,7 +20,7 @@
 template <class T> struct MinPlus;
 template <class T> struct MaxPlus;
 template <class T> struct MaxMin;
-namespace sps_semi {
+namespace sps_semi_internal {
 using V= __m256i;
 #define SS_AI [[gnu::always_inline]] inline
 template <class X> constexpr bool word= std::is_integral_v<X> && std::is_signed_v<X> && (sizeof(X) == 4 || sizeof(X) == 8);
@@ -194,4 +194,4 @@ template <class M> std::vector<typename M::T> exp(const std::vector<typename M::
  return sps_generic::semiring_exp<M>(f);
 }
 #undef SS_AI
-}  // namespace sps_semi
+}  // namespace sps_semi_internal

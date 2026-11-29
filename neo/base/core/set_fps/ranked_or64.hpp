@@ -23,7 +23,7 @@
 // (相対の rank popcount(c) から 11) の多い方の幅だけを持つ。今の列を計算している間に、次の列の塊を L2 へ先に読む。
 // u64 の積の和は、a_lo b_lo (vpmuludq) と (a_lo b_hi, a_hi b_lo) の下位 32 bit (vpmulld) を足して求める。
 // n が 13 未満のときと区画 0 (下の 11 bit の部分) は、段ごとに i bit の変換をする形で求める。
-namespace sps_or64 {
+namespace sps_or64_internal {
 using V= __m256i;
 #define SPS_OR64_AI [[gnu::always_inline]] inline
 template <class T> constexpr bool fits= std::is_integral_v<T> && !std::is_same_v<T, bool> && (sizeof(T) == 4 || sizeof(T) == 8);
@@ -461,4 +461,4 @@ template <bool LOG, class T> std::vector<T> run(const std::vector<T>& f, int n) 
  return h;
 }
 #undef SPS_OR64_AI
-}  // namespace sps_or64
+}  // namespace sps_or64_internal

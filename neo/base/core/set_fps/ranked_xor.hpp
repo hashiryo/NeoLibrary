@@ -29,7 +29,7 @@
 // 読み書きしない)。区画をまたぐ段がある大きさでは、区画の段を済ませた大きい配列の塊を、持っている rank (KC + 5 = 14 個) だけに
 // 詰めて持ち (合成を除く)、列ごとの段では今の列を計算している間に次の列で読む塊を L2 へ先に読む。procon-judge の Library Checker の 5 問で書き比べた xw1、xe1、xl1、xc1、xp1 の法を実行時の奇数に広げ、そこから
 // 2 段ずつの変換、2 つずつの積和、列ごとの上の段を書き比べて入れたもの。
-namespace sps_xor {
+namespace sps_xor_internal {
 using u32= std::uint32_t;
 using u64= std::uint64_t;
 using V= __m256i;
@@ -1121,4 +1121,4 @@ template <class T> inline int log2_size(std::size_t N) {
  return __builtin_ctzll(N);
 }
 #undef SPS_AI
-}  // namespace sps_xor
+}  // namespace sps_xor_internal

@@ -90,7 +90,7 @@ template <class I> std::vector<I> make_result(std::size_t n) {
  return p;
 }
 // u32 の bitonic のソーティングネットワーク。stepD<MASK> は距離 D の lane どうしを比べ、MASK の bit が立つ lane に大きい方を置く。
-namespace net {
+namespace net_internal {
 [[gnu::always_inline]] inline __m256i vmin(__m256i a, __m256i b) { return _mm256_min_epu32(a, b); }
 [[gnu::always_inline]] inline __m256i vmax(__m256i a, __m256i b) { return _mm256_max_epu32(a, b); }
 template <int MASK> [[gnu::always_inline]] inline __m256i step1(__m256i v) {
@@ -142,7 +142,7 @@ template <int MASK> [[gnu::always_inline]] inline __m256i step4(__m256i v) {
  merge32(l0, l1, l2, l3), merge32(h0, h1, h2, h3);
  v[0]= l0, v[1]= l1, v[2]= l2, v[3]= l3, v[4]= h0, v[5]= h1, v[6]= h2, v[7]= h3;
 }
-}  // namespace net
+}  // namespace net_internal
 // 塊 s[0, m) の 8t 番目からの 8 個の鍵を作る。詰めた u64 を 4 個ずつ 2 回読み、上位 32 bit (値の鍵) を元の順に集めてから、鍵の bit
 // [lo, lo + r) を上に、塊の中の位置を下の 6 bit に詰める。m 個より後ろの lane は最大値で埋める (読むのは s[0, 8t + 8) で、塊の後ろの
 // 要素を読んでも鍵には使わない)。
@@ -162,20 +162,20 @@ template <class I> [[gnu::always_inline]] inline void sort_bucket(const u64* s, 
  alignas(32) u32 k[64];
  const __m256i pad= _mm256_set1_epi32(-1);
  if(m <= 8) {
-  _mm256_store_si256((__m256i*)k, net::sort8(make_keys(s, m, 0, lo, rmask)));
+  _mm256_store_si256((__m256i*)k, net_internal::sort8(make_keys(s, m, 0, lo, rmask)));
  } else if(m <= 16) {
   __m256i x= make_keys(s, m, 0, lo, rmask), y= make_keys(s, m, 1, lo, rmask);
-  net::sort16(x, y);
+  net_internal::sort16(x, y);
   _mm256_store_si256((__m256i*)k, x), _mm256_store_si256((__m256i*)(k + 8), y);
  } else if(m <= 32) {
   __m256i v[4];
   for(int t= 0; t < 4; ++t) v[t]= 8 * t < m ? make_keys(s, m, t, lo, rmask) : pad;
-  net::sort32(v[0], v[1], v[2], v[3]);
+  net_internal::sort32(v[0], v[1], v[2], v[3]);
   for(int t= 0; t < 4; ++t) _mm256_store_si256((__m256i*)(k + 8 * t), v[t]);
  } else {
   __m256i v[8];
   for(int t= 0; t < 8; ++t) v[t]= 8 * t < m ? make_keys(s, m, t, lo, rmask) : pad;
-  net::sort64(v);
+  net_internal::sort64(v);
   for(int t= 0; t < 8; ++t) _mm256_store_si256((__m256i*)(k + 8 * t), v[t]);
  }
  for(int t= 0; t < m; ++t) d[t]= I(u32(s[k[t] & 63]));

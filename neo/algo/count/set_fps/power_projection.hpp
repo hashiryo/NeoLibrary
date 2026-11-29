@@ -12,12 +12,12 @@ namespace sps {
 namespace sps_pp_internal {
 // V_k = sum_S w[S] (g^k / k!)[S]。g[∅] は読まない。
 template <class T> std::vector<T> egf_proj(const std::vector<T>& g, const std::vector<T>& w) {
- const int n= sps_xor::log2_size<T>(g.size());
- if constexpr(sps_xor::is_zmod<T>::value) {
-  if(sps_xor::fast<T>(n, 5)) {
-   const sps_xor::MK k(T::mod());
-   std::vector<sps_xor::u32> v;
-   sps_xor::dispatch<5>(n, [&]<int N>() { v= sps_xor::egf_proj_n<N>(sps_xor::raw(g), sps_xor::raw(w), k); });
+ const int n= sps_xor_internal::log2_size<T>(g.size());
+ if constexpr(sps_xor_internal::is_zmod<T>::value) {
+  if(sps_xor_internal::fast<T>(n, 5)) {
+   const sps_xor_internal::MK k(T::mod());
+   std::vector<sps_xor_internal::u32> v;
+   sps_xor_internal::dispatch<5>(n, [&]<int N>() { v= sps_xor_internal::egf_proj_n<N>(sps_xor_internal::raw(g), sps_xor_internal::raw(w), k); });
    std::vector<T> V(n + 1);
    for(int i= 0; i <= n; ++i) V[i]= T::raw(v[i]);
    return V;
@@ -49,11 +49,11 @@ template <class T> std::vector<T> power_projection(const std::vector<T>& f, cons
  const int n= int(V.size()) - 1;
  const T c0= f[0];
  std::vector<T> ans(M);
- if constexpr(sps_xor::is_zmod<T>::value) {
+ if constexpr(sps_xor_internal::is_zmod<T>::value) {
   if((T::mod() & 1) && T::mod() >= 3 && n < 24) {
-   std::vector<sps_xor::u32> v(n + 1);
+   std::vector<sps_xor_internal::u32> v(n + 1);
    for(int i= 0; i <= n; ++i) v[i]= V[i].val();
-   sps_xor::proj_post(v, c0.val(), M, sps_xor::raw(ans), sps_xor::MK(T::mod()));
+   sps_xor_internal::proj_post(v, c0.val(), M, sps_xor_internal::raw(ans), sps_xor_internal::MK(T::mod()));
    return ans;
   }
  }

@@ -90,7 +90,7 @@ template <class T> std::vector<T> twisted_generic(int n, const std::vector<T>& Q
 using V= __m256i;
 struct MM {
  u32 P, NP, R1, R2;
- explicit MM(u32 p): P(p), NP(0u - sps_xor::inv32(p)), R1(u32((u64(1) << 32) % p)), R2(u32(u64(R1) * R1 % p)) {}
+ explicit MM(u32 p): P(p), NP(0u - sps_xor_internal::inv32(p)), R1(u32((u64(1) << 32) % p)), R2(u32(u64(R1) * R1 % p)) {}
  u32 mul(u32 a, u32 b) const {  // a b R^{-1} を [0, p) に
   const u64 t= u64(a) * b;
   const u64 r= (t + u64(u32(t) * NP) * P) >> 32;
@@ -102,9 +102,9 @@ struct MM {
 // Q は Montgomery の表現 (p 未満)。返す h も Montgomery の表現。P2 は、辺の因子がどれも 2 の冪 (重みが無い) のときで、cnt は頂点の組ごとの
 // 辺の数 (Q[a * n + b] = 2^{cnt[a * n + b]})。P2 では表の値を Montgomery の表現でなく 2 の冪の肩 (整数) で持ち、掛け算を肩の足し算にして、
 // 使うところで 2 の冪の表から引く。
-template <bool P2> std::vector<u32> twisted_simd_t(int n, const std::vector<u32>& Q, const std::vector<int>& cnt, bool WX, u32 h0, const sps_xor::MK& k0) {
+template <bool P2> std::vector<u32> twisted_simd_t(int n, const std::vector<u32>& Q, const std::vector<int>& cnt, bool WX, u32 h0, const sps_xor_internal::MK& k0) {
  using W= std::conditional_t<P2, int, u32>;
- const sps_xor::MK k= k0;
+ const sps_xor_internal::MK k= k0;
  const MM mm(k.P);
  const int H= n - 3;
  const std::size_t N= std::size_t(1) << n, NH= std::size_t(1) << H;
@@ -237,9 +237,9 @@ template <bool P2> std::vector<u32> twisted_simd_t(int n, const std::vector<u32>
      const V x= gp[d], y= cp[d];
      se= _mm256_add_epi64(se, _mm256_mul_epu32(x, y)), so= _mm256_add_epi64(so, _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(y, 32)));
     }
-    V r= sps_xor::norm1(sps_xor::redc2(se, so, k), k);  // 8 項の和は 2^63 未満なので、還元は 3p 未満で、norm1 のあとは 2p 未満
+    V r= sps_xor_internal::norm1(sps_xor_internal::redc2(se, so, k), k);  // 8 項の和は 2^63 未満なので、還元は 3p 未満で、norm1 のあとは 2p 未満
     const V wv= _mm256_set1_epi32(int(A));
-    r= sps_xor::redc2(_mm256_mul_epu32(r, wv), _mm256_mul_epu32(_mm256_srli_epi64(r, 32), wv), k);  // 2p 未満
+    r= sps_xor_internal::redc2(_mm256_mul_epu32(r, wv), _mm256_mul_epu32(_mm256_srli_epi64(r, 32), wv), k);  // 2p 未満
     a= _mm256_sub_epi32(_mm256_add_epi32(a, P2v), r);
     a= _mm256_min_epu32(a, _mm256_sub_epi32(a, P2v));
     a= _mm256_min_epu32(a, _mm256_sub_epi32(a, P1v));
@@ -273,9 +273,9 @@ template <bool P2> std::vector<u32> twisted_simd_t(int n, const std::vector<u32>
 template <class T> std::vector<T> twisted(int n, const std::vector<std::pair<int, int>>& es, const std::vector<T>& w, bool rev, bool WX, T h0) {
  assert(w.empty() || w.size() == es.size());
  const std::vector<T> Q= edge_factors(n, es, w, rev);
- if constexpr(sps_xor::is_zmod<T>::value) {
+ if constexpr(sps_xor_internal::is_zmod<T>::value) {
   if((T::mod() & 1) && T::mod() >= 3 && n >= 4) {
-   const sps_xor::MK k(T::mod());
+   const sps_xor_internal::MK k(T::mod());
    const MM mm(T::mod());
    std::vector<u32> Qm(Q.size());
    for(std::size_t i= 0; i < Q.size(); ++i) Qm[i]= mm.to(Q[i].val());

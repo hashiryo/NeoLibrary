@@ -55,15 +55,15 @@ template <class T> inline __m256i zmod_m2() { return _mm256_set1_epi32(int(T::mo
 template <bool UP, bool INV, class T> inline bool ring_fast(std::vector<T>& f) {
  if constexpr(is_zmod<T>::value) {
   static_assert(sizeof(T) == 4);
-  if constexpr(INV) return sps_zeta::directed<4, UP>(f.data(), f.size(), sps_zeta::ZSub{zmod_m2<T>()});
-  else return sps_zeta::directed<4, UP>(f.data(), f.size(), sps_zeta::ZAdd{zmod_m2<T>()});
+  if constexpr(INV) return sps_zeta_internal::directed<4, UP>(f.data(), f.size(), sps_zeta_internal::ZSub{zmod_m2<T>()});
+  else return sps_zeta_internal::directed<4, UP>(f.data(), f.size(), sps_zeta_internal::ZAdd{zmod_m2<T>()});
  } else if constexpr(is_word<T>) {
   if constexpr(sizeof(T) == 4) {
-   if constexpr(INV) return sps_zeta::directed<4, UP>(f.data(), f.size(), sps_zeta::Sub32{});
-   else return sps_zeta::directed<4, UP>(f.data(), f.size(), sps_zeta::Add32{});
+   if constexpr(INV) return sps_zeta_internal::directed<4, UP>(f.data(), f.size(), sps_zeta_internal::Sub32{});
+   else return sps_zeta_internal::directed<4, UP>(f.data(), f.size(), sps_zeta_internal::Add32{});
   } else {
-   if constexpr(INV) return sps_zeta::directed<8, UP>(f.data(), f.size(), sps_zeta::Sub64{});
-   else return sps_zeta::directed<8, UP>(f.data(), f.size(), sps_zeta::Add64{});
+   if constexpr(INV) return sps_zeta_internal::directed<8, UP>(f.data(), f.size(), sps_zeta_internal::Sub64{});
+   else return sps_zeta_internal::directed<8, UP>(f.data(), f.size(), sps_zeta_internal::Add64{});
   }
  } else return false;
 }
@@ -84,16 +84,16 @@ template <class M, bool UP> void monoid_rec(typename M::T* A, std::size_t l) {
 template <class M, bool UP> inline bool monoid_fast(std::vector<typename M::T>& f) {
  using S= std_monoid<M>;
  using V= typename S::V;
- if constexpr(S::kind == 1 && is_zmod<V>::value) return sps_zeta::directed<4, UP>(f.data(), f.size(), sps_zeta::ZAdd{zmod_m2<V>()});
+ if constexpr(S::kind == 1 && is_zmod<V>::value) return sps_zeta_internal::directed<4, UP>(f.data(), f.size(), sps_zeta_internal::ZAdd{zmod_m2<V>()});
  else if constexpr(S::kind != 0 && is_word<V>) {
   static_assert(std::is_same_v<typename M::T, V>);
   constexpr bool SG= std::is_signed_v<V>, MX= S::kind == 3;
   if constexpr(S::kind == 1) {
-   if constexpr(sizeof(V) == 4) return sps_zeta::directed<4, UP>(f.data(), f.size(), sps_zeta::Add32{});
-   else return sps_zeta::directed<8, UP>(f.data(), f.size(), sps_zeta::Add64{});
+   if constexpr(sizeof(V) == 4) return sps_zeta_internal::directed<4, UP>(f.data(), f.size(), sps_zeta_internal::Add32{});
+   else return sps_zeta_internal::directed<8, UP>(f.data(), f.size(), sps_zeta_internal::Add64{});
   } else {
-   if constexpr(sizeof(V) == 4) return sps_zeta::directed<4, UP>(f.data(), f.size(), sps_zeta::MinMax32<MX, SG>{});
-   else return sps_zeta::directed<8, UP>(f.data(), f.size(), sps_zeta::MinMax64<MX, SG>{});
+   if constexpr(sizeof(V) == 4) return sps_zeta_internal::directed<4, UP>(f.data(), f.size(), sps_zeta_internal::MinMax32<MX, SG>{});
+   else return sps_zeta_internal::directed<8, UP>(f.data(), f.size(), sps_zeta_internal::MinMax64<MX, SG>{});
   }
  } else return false;
 }
@@ -116,7 +116,7 @@ template <bool UP, bool INV, int E, class T, class VF, class SF> [[gnu::always_i
    const T* s= A + base + js * P;
    std::size_t r= 0;
    if constexpr(E != 0) {
-    if(vec) r= sps_zeta::run_vec<E>(reinterpret_cast<char*>(d), reinterpret_cast<const char*>(s), P, vf);
+    if(vec) r= sps_zeta_internal::run_vec<E>(reinterpret_cast<char*>(d), reinterpret_cast<const char*>(s), P, vf);
     // 残りは 32 byte に満たない (P < 32 / E の段と、P を 32 byte で割った余り)。clang はここも重なりを調べる検査付きでベクトル化
     // し、1 個か 3 個を合わせるたびに検査と前後の分岐を通るので止める (gcc は 1 個ずつの素直なループにする)。procon-judge の
     // self-sps-kary-zeta の x64-clang で、3 進の max (int、3^13) が 4.42 ms から 2.14 ms になった (EPYC 9V45、run 44283421160)。
@@ -163,15 +163,15 @@ template <bool UP, bool INV, class T> inline void ring_kary(std::vector<T>& f, s
   return a;
  };
  if constexpr(is_zmod<T>::value) {
-  if constexpr(INV) kary<UP, INV, 4>(f.data(), f.size(), k, sps_zeta::ZSub{zmod_m2<T>()}, sf);
-  else kary<UP, INV, 4>(f.data(), f.size(), k, sps_zeta::ZAdd{zmod_m2<T>()}, sf);
+  if constexpr(INV) kary<UP, INV, 4>(f.data(), f.size(), k, sps_zeta_internal::ZSub{zmod_m2<T>()}, sf);
+  else kary<UP, INV, 4>(f.data(), f.size(), k, sps_zeta_internal::ZAdd{zmod_m2<T>()}, sf);
  } else if constexpr(is_word<T>) {
   if constexpr(sizeof(T) == 4) {
-   if constexpr(INV) kary<UP, INV, 4>(f.data(), f.size(), k, sps_zeta::Sub32{}, sf);
-   else kary<UP, INV, 4>(f.data(), f.size(), k, sps_zeta::Add32{}, sf);
+   if constexpr(INV) kary<UP, INV, 4>(f.data(), f.size(), k, sps_zeta_internal::Sub32{}, sf);
+   else kary<UP, INV, 4>(f.data(), f.size(), k, sps_zeta_internal::Add32{}, sf);
   } else {
-   if constexpr(INV) kary<UP, INV, 8>(f.data(), f.size(), k, sps_zeta::Sub64{}, sf);
-   else kary<UP, INV, 8>(f.data(), f.size(), k, sps_zeta::Add64{}, sf);
+   if constexpr(INV) kary<UP, INV, 8>(f.data(), f.size(), k, sps_zeta_internal::Sub64{}, sf);
+   else kary<UP, INV, 8>(f.data(), f.size(), k, sps_zeta_internal::Add64{}, sf);
   }
  } else kary<UP, INV, 0>(f.data(), f.size(), k, 0, sf);
 }
@@ -179,15 +179,15 @@ template <class M, bool UP> inline void monoid_kary(std::vector<typename M::T>& 
  using S= std_monoid<M>;
  using V= typename S::V;
  auto sf= [](typename M::T a, const typename M::T& b) { return M::op(a, b); };
- if constexpr(S::kind == 1 && is_zmod<V>::value) kary<UP, false, 4>(f.data(), f.size(), k, sps_zeta::ZAdd{zmod_m2<V>()}, sf);
+ if constexpr(S::kind == 1 && is_zmod<V>::value) kary<UP, false, 4>(f.data(), f.size(), k, sps_zeta_internal::ZAdd{zmod_m2<V>()}, sf);
  else if constexpr(S::kind != 0 && is_word<V>) {
   constexpr bool SG= std::is_signed_v<V>, MX= S::kind == 3;
   if constexpr(S::kind == 1) {
-   if constexpr(sizeof(V) == 4) kary<UP, false, 4>(f.data(), f.size(), k, sps_zeta::Add32{}, sf);
-   else kary<UP, false, 8>(f.data(), f.size(), k, sps_zeta::Add64{}, sf);
+   if constexpr(sizeof(V) == 4) kary<UP, false, 4>(f.data(), f.size(), k, sps_zeta_internal::Add32{}, sf);
+   else kary<UP, false, 8>(f.data(), f.size(), k, sps_zeta_internal::Add64{}, sf);
   } else {
-   if constexpr(sizeof(V) == 4) kary<UP, false, 4>(f.data(), f.size(), k, sps_zeta::MinMax32<MX, SG>{}, sf);
-   else kary<UP, false, 8>(f.data(), f.size(), k, sps_zeta::MinMax64<MX, SG>{}, sf);
+   if constexpr(sizeof(V) == 4) kary<UP, false, 4>(f.data(), f.size(), k, sps_zeta_internal::MinMax32<MX, SG>{}, sf);
+   else kary<UP, false, 8>(f.data(), f.size(), k, sps_zeta_internal::MinMax64<MX, SG>{}, sf);
   }
  } else kary<UP, false, 0>(f.data(), f.size(), k, 0, sf);
 }
@@ -208,10 +208,10 @@ template <class T> void hadamard(std::vector<T>& f) {
  bool done= false;
  if constexpr(zeta_internal::is_zmod<T>::value) {
   const __m256i m2= zeta_internal::zmod_m2<T>();
-  done= sps_zeta::butterfly<4>(f.data(), f.size(), sps_zeta::Bfly<sps_zeta::ZAdd, sps_zeta::ZSub>{{m2}, {m2}});
+  done= sps_zeta_internal::butterfly<4>(f.data(), f.size(), sps_zeta_internal::Bfly<sps_zeta_internal::ZAdd, sps_zeta_internal::ZSub>{{m2}, {m2}});
  } else if constexpr(zeta_internal::is_word<T>) {
-  if constexpr(sizeof(T) == 4) done= sps_zeta::butterfly<4>(f.data(), f.size(), sps_zeta::Bfly<sps_zeta::Add32, sps_zeta::Sub32>{});
-  else done= sps_zeta::butterfly<8>(f.data(), f.size(), sps_zeta::Bfly<sps_zeta::Add64, sps_zeta::Sub64>{});
+  if constexpr(sizeof(T) == 4) done= sps_zeta_internal::butterfly<4>(f.data(), f.size(), sps_zeta_internal::Bfly<sps_zeta_internal::Add32, sps_zeta_internal::Sub32>{});
+  else done= sps_zeta_internal::butterfly<8>(f.data(), f.size(), sps_zeta_internal::Bfly<sps_zeta_internal::Add64, sps_zeta_internal::Sub64>{});
  }
  if(!done) sps_generic::hadamard(f);
 }
