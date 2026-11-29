@@ -20,7 +20,7 @@ int time() const;                         // 積んだ履歴の数
 void rollback(int t);                     // time() が t だったときの状態に戻す
 ```
 
-群 `G` の受け方は [ポテンシャル付き union-find](PotentializedUnionFind.md) と同じです。`using T` を持つ struct を渡すと群そのもの、`T` という名前の型を持たない型 (`long long`、`ZMod` など) を渡すと加法の群として読みます。`unite(u, v, w)` は $g(u) = g(v) \cdot w$ を課し、戻り値は成分が違えば `0`、同じ成分で成り立っていれば `1`、矛盾すれば `2` です。
+群 `G` の受け方は [ポテンシャル付き union-find](PotentializedUnionFind.md) と同じです。`using T` を持つ struct を渡すと群そのもの、`T` という名前の型を持たない型 (`long long`、`ZMod` など) を渡すと加法の群として読みます (読み替えは [structure](../core/algebra/structure.md) の `GroupOf`)。`unite(u, v, w)` は $g(u) = g(v) \cdot w$ を課し、戻り値は成分が違えば `0`、同じ成分で成り立っていれば `1`、矛盾すれば `2` です。
 
 ```cpp
 struct XorGroup {

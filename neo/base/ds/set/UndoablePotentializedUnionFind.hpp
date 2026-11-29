@@ -4,14 +4,14 @@
 #include <optional>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/set/PotentializedUnionFind.hpp"
+#include "neo/base/core/algebra/structure.hpp"
 // 巻き戻せるポテンシャル付き union-find。unite の意味と群 G の受け方は PotentializedUnionFind と同じで、
 // 経路圧縮をせず、合併を大きさの大きいほうに寄せるので find は O(log n)。
 // 履歴に積むのは {子, 合併前の p[子]} の 2 語だけ。合併前の重みは積まない。戻したあと根に戻った頂点の重みは
 // 合併したときの値のまま残るが、根の重みを読む所が無い (根までの相対は p[x] >= 0 の頂点の重みだけを読む) ので、
 // 戻さなくてよい。戻す先は time() が返す積んだ数で指し、rollback(t) は time() が t だったときの状態に戻す。
 template <class G> class UndoablePotentializedUnionFind {
-  using group= typename potentialized_union_find_internal::GroupOf<G>::type;
+  using group= typename GroupOf<G>::type;
  public:
   using T= typename group::T;
  private:

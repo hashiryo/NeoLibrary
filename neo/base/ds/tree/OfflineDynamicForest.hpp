@@ -14,9 +14,6 @@
 #include "neo/base/core/algebra/concepts.hpp"
 
 namespace offline_dynamic_forest_internal {
-template <class G>
-concept CommutativeGroup = Commutative<G> && requires(typename G::T a) { G::inv(a); };
-
 // 辺の寿命の表。2 の冪の大きさの開番地法で引く (std::unordered_map より軽い)。
 class DeathTable {
  std::size_t mask = 3, shift = 62;
@@ -164,7 +161,7 @@ class ExpiryForest {
 
 template <class G>
 class OfflineDynamicForest {
- static_assert(offline_dynamic_forest_internal::CommutativeGroup<G>, "OfflineDynamicForest requires a commutative group");
+ static_assert(Commutative<G> && Group<G>, "OfflineDynamicForest requires a commutative group");
  using T = typename G::T;
  struct Event {
   int kind, u, v;

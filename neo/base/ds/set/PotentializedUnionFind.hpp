@@ -1,26 +1,16 @@
 #pragma once
 #include <optional>
-#include <type_traits>
 #include <utility>
 #include <vector>
-#include "neo/base/core/algebra/PlusTimes.hpp"
-#include "neo/base/core/algebra/monoid.hpp"
+#include "neo/base/core/algebra/structure.hpp"
 // ポテンシャル付き union-find。各頂点 x に群 G の値 g(x) を対応させ、unite(u, v, w) で g(u) = g(v) * w を課す。
 // 値は根からの相対 (g(根)^-1 * g(x)) だけを持つ。親とその相対を 1 つの配列の要素にまとめ、find は再帰で経路を縮める。
 // 群 G は using T、static T ti()、static T op(const T&, const T&)、static T inv(const T&) を持つ struct で受ける。
-// T という名前の型を持たない型 (long long、ZMod など) を渡すと、加法の群として読む。可換でない群も受ける。
+// T という名前の型を持たない型 (long long、ZMod など) を渡すと、加法の群として読む (読み替えは structure.hpp の GroupOf)。
+// 可換でない群も受ける。
 // 合併は大きさの大きいほうに寄せるので、find は経路圧縮と合わせて償却 O(α(n))。経路の縮約で群の演算を 1 段ごとに 1 回行う。
-namespace potentialized_union_find_internal {
-// G が値の型 T を持てば群そのもの、持たなければ数の型で、加法の群として読む。
-template <class G, class= void> struct GroupOf {
- using type= monoid::Additive<PlusTimes<G>>;
-};
-template <class G> struct GroupOf<G, std::void_t<typename G::T>> {
- using type= G;
-};
-}  // namespace potentialized_union_find_internal
 template <class G> class PotentializedUnionFind {
-  using group= typename potentialized_union_find_internal::GroupOf<G>::type;
+  using group= typename GroupOf<G>::type;
  public:
   using T= typename group::T;
  private:

@@ -18,7 +18,7 @@ int unite(int u, int v, const T &w);  // 0: 合併した、1: 同じ成分で成
 std::optional<T> diff(int u, int v);  // 同じ成分なら g(v)^-1 g(u)、違えば std::nullopt
 ```
 
-群 `G` は `using T`、`static T ti()`、`static T op(const T &, const T &)`、`static T inv(const T &)` を持つ struct で渡します。`T` という名前の型を持たない型 (`long long`、`ZMod` など) を渡すと、加法の群として読みます。可換でない群も渡せます。`bool` をそのまま渡すと C++ の `+` で足す群になるので、xor は `XorGroup` のような struct を渡します。
+群 `G` は `using T`、`static T ti()`、`static T op(const T &, const T &)`、`static T inv(const T &)` を持つ struct で渡します。`T` という名前の型を持たない型 (`long long`、`ZMod` など) を渡すと、加法の群として読みます。読み替えは [structure](../core/algebra/structure.md) の `GroupOf` にあります。可換でない群も渡せます。`bool` をそのまま渡すと C++ の `+` で足す群になるので、xor は `XorGroup` のような struct を渡します。
 
 ```cpp
 struct XorGroup {
