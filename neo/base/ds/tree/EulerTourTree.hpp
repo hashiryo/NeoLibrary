@@ -78,13 +78,6 @@ template <class M>
 struct ActionOf<M, true> {
  using type = typename M::E;
 };
-// 作用の mp が区間の長さを受ける形。
-template <class M, bool = Action<M>>
-struct ActionLenV: std::false_type {};
-template <class M>
-struct ActionLenV<M, true>: std::integral_constant<bool, requires(typename M::T& v, const typename M::E& e, int len) { M::mp(v, e, len); }> {};
-template <class M>
-concept ActionLen = ActionLenV<M>::value;
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T>
 struct Alloc {
@@ -155,7 +148,7 @@ class EulerTourTree {
   using T = typename M::T;
   using E = typename euler_tour_tree_internal::ActionOf<M>::type;
   using Node = euler_tour_tree_internal::Node<M>;
-  static constexpr bool AC = euler_tour_tree_internal::ActionLen<M>;
+  static constexpr bool AC = ActionLen<M>;
   euler_tour_tree_internal::Vec<Node> t;
   std::vector<int> free_nodes;
   euler_tour_tree_internal::OpenTable<Edge> es;
