@@ -1,4 +1,6 @@
 #pragma once
+#include <bit>
+#include <cassert>
 #include <vector>
 // 1 点の更新と接頭辞の積を O(log n) で行う。M はセグメント木と同じモノイド
 // (using T、static T ti()、static T op(T a, T b))。和にも最大にも使える。
@@ -17,5 +19,18 @@ template <class M> struct Fenwick {
   T s= M::ti();
   for(; r > 0; r-= r & -r) s= M::op(s, dat[r - 1]);
   return s;
+ }
+ // check(prod(r)) が真になる最大の r (0 ≤ r ≤ n)。前提は SegmentTree の max_right と同じで、
+ // check(M::ti()) が真、check(prod(r)) が r について単調なこと。木を上の bit から降りて O(log n)。
+ template <class C> int max_right(const C& check) const {
+  assert(check(M::ti()));
+  T s= M::ti();
+  int r= 0;
+  for (int p= std::bit_floor(unsigned(n)); p; p>>= 1)
+   if (r + p <= n) {
+    T t= M::op(s, dat[r + p - 1]);
+    if (check(t)) s= t, r+= p;
+   }
+  return r;
  }
 };
