@@ -1,0 +1,105 @@
+#pragma once
+#include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <vector>
+#include "neo/base/core/nt/enumerate_primes.hpp"
+#include "neo/base/core/nt/quotient.hpp"
+// Lucy_Hedgehog の DP で、n 以下の素数の k 乗和 Σ_{p ≤ n} p^k (k = 0, 1, ..., D) を、n ∈ S = {⌊N/i⌋ | 1 ≤ i ≤ N} の
+// 所だけに持つ表を D + 1 本作る。Θ(N^{3/4} / log N) 時間、Θ((D + 1) √N) の場所。表は CumSumQuotient<T> で、S のどの値を
+// 引いても Σ_{p ≤ v} p^k が出る。
+//
+// 初期値は「2 以上 n 以下の整数の k 乗和」とする。i(i+1)...(i+j-1) の n までの和は n(n+1)...(n+j)/(j+1) になり、
+// i(i+1)...(i+d-1) = Σ_{j≤d} c_{d,j} i^j (c は第 1 種 Stirling 数) なので、B_d(n) = Σ_{i≤n} i(i+1)...(i+d-1) から
+// 小さい d の順に Σ_{j<d} c_{d,j} (Σ_{i≤n} i^j) を引くと Σ_{i≤n} i^d になる。c は stir の漸化式
+// c_{d,j} = c_{d-1,j-1} + (d - 1) c_{d-1,j} で作る。
+//
+// 次に小さい素数 p から順に、v ≥ p^2 の v で X[v] -= p^d (X[⌊v/p⌋] - X[p-1]) と引く。p を処理する前の X[p-1] は
+// p より小さい素数の k 乗和になっているので、⌊v/p⌋ 以下で p より小さい素数の分を打ち消し、最小の素因数が p の数の
+// 寄与だけを消す。v は ⌊N/i⌋ の形の値しか現れないので、商の配列の上で i を動かす。⌊v/p⌋ は v = ⌊N/i⌋ なら ⌊⌊N/i⌋/p⌋ =
+// ⌊N/(ip)⌋ で、これも S の要素になる。
+//
+// ⌊⌊N/i⌋/p⌋ と ⌊n/p⌋ の割り算は double で行う。正しく丸めた商は真の値と (v/p) 2^-53 しか違わず、端数は 1/p 以上なので、
+// v < 2^52 なら切り捨てが 1 つずれることはない。N < 2^50 を受け、範囲の外は assert で止める。
+//
+// 表 P が Σ_{p ≤ v} g(p) のとき、g が加法的なら additive_sum(P, f) で Σ_{n≤N} f(n) が、乗法的なら
+// multiplicative_sum(P, f) で Σ_{n≤N} f(n) が出る。f は f(p, e) = f(p^e) を返す呼び出し可能なもの。
+// どちらも min_25 篩の形で、素数の上で g に一致する完全乗法的な延長を使い、素因数の最小の素数の順に再帰する。
+template <class T> std::vector<CumSumQuotient<T>> sums_of_powers_on_primes(unsigned long long N, std::size_t D) {
+ assert(N >= 1 && N < (1ull << 50));
+ std::vector<CumSumQuotient<T>> ret(D + 1, CumSumQuotient<T>(N));
+ const std::size_t K= ret[0].K;
+ for(std::size_t n= 1, d= 0; n <= K; ++n, d= 0)
+  for(T prd= n; d <= D; prd*= (n + ++d)) ret[d].X[n]= prd / (d + 1);
+ for(std::size_t n= 1, d= 0; n <= K; ++n, d= 0)
+  for(T prd= N / n; d <= D; prd*= ((N / n) + ++d)) ret[d].X[n + K]= prd / (d + 1);
+ if(D >= 2) {
+  std::vector<T> stir(D + 1, 0);
+  stir[1]= 1;
+  for(std::size_t d= 2; d <= D; stir[d++]= 1) {
+   for(std::size_t j= d; --j;) stir[j]= stir[j - 1] + stir[j] * (d - 1);
+   for(std::size_t j= 1; j < d; ++j) ret[d]-= stir[j] * ret[j];
+  }
+ }
+ for(std::size_t d= 0; d <= D; ++d)
+  for(T& x: ret[d].X) x-= T(1);
+ for(unsigned p: enumerate_primes((unsigned)K)) {
+  const unsigned long long q= (unsigned long long)p * p, M= N / p;
+  const std::size_t t= K / p, u= std::min<unsigned long long>(K, N / q);
+  T pw= 1;
+  for(std::size_t d= 0; d <= D; ++d, pw*= p) {
+   auto& X= ret[d].X;
+   const T tk= X[p - 1];
+   for(std::size_t n= 1; n <= t; ++n) X[n + K]-= (X[n * p + K] - tk) * pw;
+   for(std::size_t n= t + 1; n <= u; ++n) X[n + K]-= (X[(std::size_t)((double)M / n)] - tk) * pw;
+   for(unsigned long long n= K; n >= q; --n) X[(std::size_t)n]-= (X[(std::size_t)((double)n / p)] - tk) * pw;
+  }
+ }
+ return ret;
+}
+// P が Σ_{p ≤ v} f(p, 1) のとき、加法的な f について Σ_{n≤N} f(n) を返す。f(n) = Σ_{p^e || n} f(p, e) なので、
+// Σ_{n≤N} f(n) = Σ_{p^e ≤ N} (f(p, e) - f(p, e - 1)) ⌊N/p^e⌋ を、⌊N/p⌋ の側は P(⌊N/d⌋) を ⌊N/d⌋ の同じ所でまとめて足す。
+template <class T, class F> T additive_sum(const CumSumQuotient<T>& P, const F& f) {
+ assert(P.N >= 1 && P.N < (1ull << 50));
+ T ret= P.sum();
+ for(unsigned long long d= 2, nN, nd; (nN= (unsigned long long)((double)P.N / d)); d= nd)
+  ret+= P(nN) * ((nd= (unsigned long long)((double)P.N / nN + 1)) - d);
+ for(unsigned long long p: enumerate_primes((unsigned)P.K))
+  for(unsigned long long pw= (unsigned long long)p * p, e= 2; pw <= P.N; ++e) {
+   ret+= (f(p, e) - f(p, e - 1)) * (P.N / pw);
+   if(pw > P.N / p) break;  // pw を p 倍するとあふれる所で止める (次の pw は N を超える)
+   pw*= p;
+  }
+ return ret;
+}
+// P が Σ_{p ≤ v} f(p, 1) のとき、乗法的な f について Σ_{n≤N} f(n) を返す。素数の上で f(p, 1) に一致する完全乗法的な
+// g の和 G(v) = Σ_{n≤v} g(n) を、P をその場で書き換えて作る (min_25 篩)。G は、最小の素因数が p の数を p の大きい順に
+// 足し上げる形で、G(v) += f(p, 1) (G(⌊v/p⌋) - G(p - 1)) を v ≥ p^2 で行うと、素数の上の値が残って G になる。
+// その後、n のうち素数の部分を g で、p^e の部分を f(p, e) で数える再帰 (最小の素因数が p で、p より大きい素因数だけを
+// 持つ数に分ける) を回すと、Σ_{n≤N} f(n) = G(N) + Σ ... になる。
+template <class T, class F> T multiplicative_sum(CumSumQuotient<T> P, const F& f) {
+ assert(P.N >= 1 && P.N < (1ull << 50));
+ const auto ps= enumerate_primes((unsigned)P.K);
+ const std::size_t psz= ps.size();
+ for(std::size_t j= psz; j--;) {
+  const unsigned long long p= ps[j], M= P.N / p, q= p * p;
+  const std::size_t t= P.K / p, u= std::min<unsigned long long>(P.K, P.N / q);
+  const T tk= P.X[p - 1];
+  for(unsigned long long i= q; i <= P.K; ++i) P.X[(std::size_t)i]+= (P.X[(std::size_t)((double)i / p)] - tk) * f(p, 1);
+  for(std::size_t i= u; i > t; --i) P.X[i + P.K]+= (P.X[(std::size_t)((double)M / i)] - tk) * f(p, 1);
+  for(std::size_t i= t; i; --i) P.X[i + P.K]+= (P.X[i * p + P.K] - tk) * f(p, 1);
+ }
+ for(T& x: P.X) x+= T(1);
+ auto dfs= [&](auto& rc, unsigned long long n, std::size_t bg, T cf) -> T {
+  if(cf == T(0)) return T(0);
+  T ret= cf * P(n);
+  for(std::size_t i= bg; i < psz; ++i) {
+   const unsigned long long p= ps[i], q= p * p;
+   unsigned long long nn= n / q;
+   if(!nn) break;
+   for(int e= 2; nn; nn/= p, ++e) ret+= rc(rc, nn, i + 1, cf * (f(p, e) - f(p, 1) * f(p, e - 1)));
+  }
+  return ret;
+ };
+ return dfs(dfs, P.N, 0, T(1));
+}
