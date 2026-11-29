@@ -4,9 +4,7 @@
 #include <cstddef>
 #include <new>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 両端に足し、両端から消し、列の全体の積を返す両端キュー (両端のスライド窓の集約)。構造体 M は SegmentTree と同じモノイド
 // (using T、static T ti()、static T op(T a, T b)) で、可換でなくてよい。
 // 1 本の配列の [hd, tl) に列を持ち、境 md の前の [hd, md) には各位置から md までの積を、後ろの [md, tl) には md から各位置
@@ -14,34 +12,13 @@
 // 移して両方の積をその場で数え直す (2 本のスタックで半分を移す形と同じで、ならして O(1)。値を別の配列へ写さない)。
 namespace foldable_deque_internal {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
-template <class T> struct Alloc {
- using value_type= T;
- Alloc()= default;
- template <class U> Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  T* p= static_cast<T*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return p;
- }
- void deallocate(T* p, std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U>&) const { return true; }
-};
 }  // namespace foldable_deque_internal
 template <class M> class FoldableDeque {
  using T= typename M::T;
  struct Node {
   T x, s;
  };
- std::vector<Node, foldable_deque_internal::Alloc<Node>> a;
+ std::vector<Node, alloc_internal::Alloc<Node>> a;
  int hd= 0, md= 0, tl= 0;
  // 境を m に移し、前と後ろの積を数え直す。
  void rebuild(int m) {
@@ -62,7 +39,7 @@ template <class M> class FoldableDeque {
    if(nh < hd) std::move(a.begin() + hd, a.begin() + tl, a.begin() + nh);
    else std::move_backward(a.begin() + hd, a.begin() + tl, a.begin() + nh + k);
   } else {
-   std::vector<Node, foldable_deque_internal::Alloc<Node>> b(nc);
+   std::vector<Node, alloc_internal::Alloc<Node>> b(nc);
    std::move(a.begin() + hd, a.begin() + tl, b.begin() + nh);
    a.swap(b);
   }
@@ -75,7 +52,7 @@ public:
  void reserve(int n) {
   const int k= tl - hd, c= 2 * std::max(n, k) + 16;
   if(int(a.size()) >= c) return;
-  std::vector<Node, foldable_deque_internal::Alloc<Node>> b(c);
+  std::vector<Node, alloc_internal::Alloc<Node>> b(c);
   const int nh= (c - k) / 2;
   std::move(a.begin() + hd, a.begin() + tl, b.begin() + nh);
   a.swap(b);

@@ -7,9 +7,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/ds/graph/EdgeRange.hpp"
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 根付き木 (森でもよい) の HL 分解。頂点を、重い子を先にした行きがけ順の位置に並べ、道を O(log N) 個の位置の区間に、部分木を
 // 1 つの区間に分ける。lca、k 個上の祖先、道の上の k 番目の頂点、深さ、距離も引ける。関数の名前は今の Library と同じ。
 //   HeavyLightDecomposition(n, edges, root = 0): 無向の辺の列から。root を含む木は root を根にし、ほかの木の根は決めない。
@@ -22,30 +20,7 @@
 namespace hld_internal {
 using u64= unsigned long long;
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
-template <class T> struct Alloc {
- using value_type= T;
- Alloc()= default;
- template <class U> Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  T* p= static_cast<T*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return p;
- }
- void deallocate(T* p, std::size_t n) {
-  if(n * sizeof(T) < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U>&) const { return true; }
- // resize で値を埋めない (すぐ上書きするので、0 で埋める分と初めて触る分を省く)。
- template <class U> void construct(U* p) noexcept { ::new(static_cast<void*>(p)) U; }
- template <class U, class... A> void construct(U* p, A&&... a) { ::new(static_cast<void*>(p)) U(std::forward<A>(a)...); }
-};
-template <class T> using Vec= std::vector<T, Alloc<T>>;
+template <class T> using Vec= std::vector<T, alloc_internal::AllocNoInit<T>>;
 inline u64 chain(int head, int up) { return u64(unsigned(head)) | u64(unsigned(up)) << 32; }
 inline int head_of(u64 c) { return int(unsigned(c)); }
 inline int up_of(u64 c) { return int(c >> 32); }

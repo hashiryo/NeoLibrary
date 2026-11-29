@@ -1,5 +1,6 @@
 #pragma once
 #include "neo/base/ds/range/SegmentTree.hpp"
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/simd.hpp"
 // 和のモノイド monoid::Sum<T>。SegmentTree<monoid::Sum<T>> は、T が 64 bit 以下の整数なら、節を 8 個に広げた
 // 接頭辞和の木になる (procon-judge の yosupo-point-add-range-sum の wide8)。段 h の表の f 番目には、f と同じ塊
@@ -31,7 +32,7 @@ struct Mask {
 };
 inline constexpr Mask mask{};
 // resize で値を埋めない確保 (表は作る段でどの項目も書く)。
-template <class T> struct AllocNoInit: segment_tree_internal::Alloc<T> {
+template <class T> struct AllocNoInit: alloc_internal::Alloc<T> {
  template <class U> struct rebind {
   using other= AllocNoInit<U>;
  };

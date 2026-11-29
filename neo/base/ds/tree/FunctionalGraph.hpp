@@ -4,9 +4,7 @@
 #include <cstddef>
 #include <new>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 関数グラフ (頂点 x から to[x] へ辺が 1 本ずつ出る有向グラフ)。x, f(x), f(f(x)), ... は尾をたどってから閉路を回る。
 //   FunctionalGraph(to): to[x] = f(x) (0 <= to[x] < n)。
 //   jump(x, k): f^k(x)。
@@ -20,29 +18,7 @@
 // 重い子を決め、逆順で位置を配る。今の Library の Period の、関数を int の配列で渡す場合を写したもの。
 namespace functional_graph_internal {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。resize で値を埋めない。
-template <class T> struct Alloc {
- using value_type= T;
- Alloc()= default;
- template <class U> Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  T* p= static_cast<T*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return p;
- }
- void deallocate(T* p, std::size_t n) {
-  if(n * sizeof(T) < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U>&) const { return true; }
- template <class U> void construct(U* p) noexcept { ::new(static_cast<void*>(p)) U; }
- template <class U, class... A> void construct(U* p, A&&... a) { ::new(static_cast<void*>(p)) U(std::forward<A>(a)...); }
-};
-template <class T> using Vec= std::vector<T, Alloc<T>>;
+template <class T> using Vec= std::vector<T, alloc_internal::AllocNoInit<T>>;
 }  // namespace functional_graph_internal
 class FunctionalGraph {
  int n= 0;

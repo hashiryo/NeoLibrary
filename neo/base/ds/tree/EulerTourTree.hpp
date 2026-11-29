@@ -14,9 +14,7 @@
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/ds/graph/EdgeRange.hpp"
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 
 namespace euler_tour_tree_internal {
 // 2 の冪の大きさの開番地法の表。V は trivially copyable で、値 0 が空の印になること。
@@ -73,40 +71,7 @@ class OpenTable {
 };
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T>
-struct Alloc {
- using value_type = T;
- Alloc() = default;
- template <class U>
- Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want = n * sizeof(T);
-  if (want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H = std::size_t(1) << 21, bytes = (want + H - 1) & ~(H - 1);
-  T* p = static_cast<T*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return p;
- }
- void deallocate(T* p, std::size_t n) {
-  if (n * sizeof(T) < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U>
- bool operator==(const Alloc<U>&) const {
-  return true;
- }
- template <class U>
- void construct(U* p) noexcept {
-  ::new (static_cast<void*>(p)) U;
- }
- template <class U, class... A>
- void construct(U* p, A&&... a) {
-  ::new (static_cast<void*>(p)) U(std::forward<A>(a)...);
- }
-};
-template <class T>
-using Vec = std::vector<T, Alloc<T>>;
+using Vec = std::vector<T, alloc_internal::AllocNoInit<T>>;
 struct Empty {};
 // 作用があるときだけ遅延の作用素を持つ。旗は節に直接置く (同じ型の空の節を 2 つ並べられるように分けてある)。
 template <class M, bool AC>

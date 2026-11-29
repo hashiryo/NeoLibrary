@@ -5,9 +5,7 @@
 #include <memory>
 #include <new>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 静的な列の区間の積。演算が冪等 (op(a, a) = a) のときだけ使える。最大、gcd、and、or、最小がこれに当たる。
 // 段 k は幅 2^k の区間の積を並べる。区間 [l, r) は k = floor(log2(r - l - 1)) の段の [l, l + 2^k) と [r - 2^k, r) を
 // 重ねて引く。冪等なので、重なった 2 区間の積がそのまま [l, r) の積になる。構築は O(n log n)、1 回の prod は O(1)。
@@ -18,36 +16,12 @@
 // 単位元は要らない (空の区間は問わない)。M は using T と static T op(T, T) を持つ struct で渡す。
 namespace sparse_table_internal {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む (SegmentTree と同じ決まり)。
-template <class T> struct Alloc {
- using value_type= T;
- template <class U> struct rebind {
-  using other= Alloc<U>;
- };
- Alloc()= default;
- template <class U> Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  char* p= static_cast<char*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return reinterpret_cast<T*>(p);
- }
- void deallocate(T* p, std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U>&) const { return true; }
-};
 }  // namespace sparse_table_internal
 template <class M> class SparseTable {
  using T= typename M::T;
  static_assert(requires { typename M::T; &M::op; }, "SparseTable の M には using T と static T op(T, T) が要る");
  int n= 0, lg= 0;
- std::vector<T, sparse_table_internal::Alloc<T>> tab;
+ std::vector<T, alloc_internal::Alloc<T>> tab;
  // 段 k (幅 2^k) の先頭。段 k の長さは n - 2^k + 1。
  [[gnu::always_inline]] const T* row(int k) const { return tab.data() + std::size_t(k) * (n + 1) - ((std::size_t(1) << k) - 1); }
  [[gnu::always_inline]] T* row(int k) { return tab.data() + std::size_t(k) * (n + 1) - ((std::size_t(1) << k) - 1); }

@@ -7,10 +7,8 @@
 #include <memory>
 #include <type_traits>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 #include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/core/util/alloc.hpp"
 // セグメント木。構造体 M でモノイドと作用を渡す (今の Library の SegmentTree と同じ決まり)。
 //   モノイド: using T、static T ti() (単位元)、static T op(T a, T b)
 //   作用:     using E、static void mp(T& v, E x) か mp(T& v, E x, int len) (len は区間の長さ)、
@@ -23,38 +21,14 @@
 // 鎖で畳む。作用が残っているかは別の配列の印で持つので、作用の型に恒等元は要らない。
 namespace segment_tree_internal {
 // モノイドと作用の判定は neo/base/core/algebra/concepts.hpp (Monoid、Action)。作用の型は ActionOf から取る。
-// 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。先頭を OFF byte だけずらして返す。
-template <class T, std::size_t OFF= 0> struct Alloc {
- using value_type= T;
- template <class U> struct rebind {
-  using other= Alloc<U, OFF>;
- };
- Alloc()= default;
- template <class U> Alloc(const Alloc<U, OFF>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T) + OFF;
-  if(want < (std::size_t(1) << 20)) return reinterpret_cast<T*>(static_cast<char*>(::operator new(want, std::align_val_t(64))) + OFF);
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  char* p= static_cast<char*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return reinterpret_cast<T*>(p + OFF);
- }
- void deallocate(T* p, std::size_t n) {
-  const std::size_t want= n * sizeof(T) + OFF;
-  char* q= reinterpret_cast<char*>(p) - OFF;
-  if(want < (std::size_t(1) << 20)) ::operator delete(q, std::align_val_t(64));
-  else ::operator delete(q, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U, OFF>&) const { return true; }
-};
+// 確保は neo/base/core/util/alloc.hpp の Alloc を使う。永続のセグメント木などが古い名前で書いているので、別名を残す。
+template <class T, std::size_t OFF= 0> using Alloc= alloc_internal::Alloc<T, OFF>;
 template <class T> using Vec= std::vector<T, Alloc<T>>;
 // 同じ添字で引く 2 本目の配列 (遅延の lz と印) は、先頭を 2 KB と 64 byte ずらす。どちらも 2 MB 境界から始めると、要素が
 // 同じ大きさなら d[k] と lz[k] の番地の下位 21 bit がいつもそろい、Xeon 6975P-C で 2 割遅かった
 // (procon-judge の self-segtree-range-assign-range-sum、ずらすと 132 ms が 108 ms)。
 inline constexpr std::size_t STAGGER= 2048 + 64;
-template <class T> using VecS= std::vector<T, Alloc<T, STAGGER>>;
+template <class T> using VecS= std::vector<T, alloc_internal::Alloc<T, STAGGER>>;
 // 作用が残っているかの印。unsigned char の配列だと、印を書くたびに gcc がほかのメンバと重なりうるとみなして、配列の
 // 先頭や大きさを読み直す (char の型はどの型とも重なりうる決まり)。bool を下に持つ enum なら重ならない。
 enum class Flag: bool { off, on };

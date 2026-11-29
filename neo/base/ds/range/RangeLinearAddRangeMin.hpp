@@ -4,9 +4,7 @@
 #include <cstddef>
 #include <limits>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 整数の列 a に、区間 [l, r) の各 i へ b i + c を足すことと、区間の最小を引くことを交互にできる。点 (i, a_i) の下側の凸包を、
 // 節ごとに左右の子の凸包を結ぶ橋 (共通の接線の 2 点) で持つ二分木 (Overmars と van Leeuwen の形) に、kinetic segment tree の
 // 「最小を取る葉と、それが最小のままでいる幅 (melt)」を重ねる。区間に足すのは、要素 i を傾き i の直線と見て時刻を b 進める
@@ -18,27 +16,7 @@
 // 1 回の操作は償却で O(log^2 N)。procon-judge の yosupo-range-linear-add-range-min で書き比べた kinetic_bridge を写したもの。
 namespace range_linear_add_range_min_internal {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
-template <class T> struct Alloc {
- using value_type= T;
- Alloc()= default;
- template <class U> Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  T* p= static_cast<T*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return p;
- }
- void deallocate(T* p, std::size_t n) {
-  if(n * sizeof(T) < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U>&) const { return true; }
-};
-template <class T> using Vec= std::vector<T, Alloc<T>>;
+template <class T> using Vec= std::vector<T, alloc_internal::Alloc<T>>;
 // 印。unsigned char の配列だと、書くたびに gcc がほかのメンバと重なりうるとみなして読み直す。
 enum class Flag: bool { off, on };
 }  // namespace range_linear_add_range_min_internal

@@ -4,9 +4,7 @@
 #include <cassert>
 #include <cstddef>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 各要素が直線 (x_i, y_i) で、区間 [l, r) の各 i へ a x_i + b を足すことと、区間の最大 (MAX = true) か最小を引くことを
 // 交互にできる kinetic segment tree。節は部分木で勝っている直線とその値、値が変わりうるまでに足せる a の幅 (nxt) を持つ。
 // 作用が幅に収まる間は節の値をずらすだけで済ませ、収まらない作用は子へ配って降り、2 つの子から取り直す (Segment Tree
@@ -17,35 +15,10 @@
 namespace kinetic_segment_tree_internal {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。同じ大きさの配列を 2 本とも 2 MB 境界に置くと、
 // Xeon 6975P-C で番地の下位 21 bit がそろって遅い (SegmentTree の lz と同じ)。OFF だけずらした別の配列にする。
-template <class T, std::size_t OFF= 0> struct Alloc {
- using value_type= T;
- template <class U> struct rebind {
-  using other= Alloc<U, OFF>;
- };
- Alloc()= default;
- template <class U> Alloc(const Alloc<U, OFF>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T) + OFF;
-  if(want < (std::size_t(1) << 20)) return reinterpret_cast<T*>(static_cast<char*>(::operator new(want, std::align_val_t(64))) + OFF);
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  char* p= static_cast<char*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return reinterpret_cast<T*>(p + OFF);
- }
- void deallocate(T* p, std::size_t n) {
-  const std::size_t want= n * sizeof(T) + OFF;
-  char* q= reinterpret_cast<char*>(p) - OFF;
-  if(want < (std::size_t(1) << 20)) ::operator delete(q, std::align_val_t(64));
-  else ::operator delete(q, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U, OFF>&) const { return true; }
-};
 inline constexpr std::size_t STAGGER= 2048 + 64;
-template <class T> using Vec= std::vector<T, Alloc<T, 0>>;
-template <class T> using VecS= std::vector<T, Alloc<T, STAGGER>>;
-template <class T> using VecT= std::vector<T, Alloc<T, 2 * STAGGER>>;
+template <class T> using Vec= std::vector<T, alloc_internal::Alloc<T, 0>>;
+template <class T> using VecS= std::vector<T, alloc_internal::Alloc<T, STAGGER>>;
+template <class T> using VecT= std::vector<T, alloc_internal::Alloc<T, 2 * STAGGER>>;
 // 印。unsigned char の配列だと、書くたびに gcc がほかのメンバと重なりうるとみなして読み直す。
 enum class Flag: bool { off, on };
 }  // namespace kinetic_segment_tree_internal

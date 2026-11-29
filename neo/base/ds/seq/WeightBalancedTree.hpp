@@ -6,10 +6,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 #include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/core/util/alloc.hpp"
 // 列の重み平衡木 (今の Library の WeightBalancedTree の中身を写したもの)。値は葉にだけ持ち、左右の葉の数の比を 4 以下に保つ。
 // split と併合は、重い方の背を下りて回転 1 回で直す join で書く。構造体 M の決まりは SegmentTree と同じで、モノイドは T、ti、op、
 // 作用は E、mp、cp (mp は区間の長さを受けてもよい)。M の代わりに int などの型を渡すと値を並べるだけの列になる。REV で反転を
@@ -29,27 +27,6 @@ namespace weight_balanced_tree_internal {
 // モノイド、作用、可換の判定は neo/base/core/algebra/concepts.hpp (Monoid、Action、Commutative)。
 // 値の型と作用の型は ValueOf と ActionOf から取る。
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
-template <class T> struct Alloc {
- using value_type= T;
- Alloc()= default;
- template <class U> Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  T* p= static_cast<T*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return p;
- }
- void deallocate(T* p, std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U>&) const { return true; }
-};
 }  // namespace weight_balanced_tree_internal
 template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTree {
  using T= typename ValueOf<M>::type;
@@ -68,7 +45,7 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
   SR rsum;
   EA laz;
  };
- template <class U> using Vec= std::vector<U, weight_balanced_tree_internal::Alloc<U>>;
+ template <class U> using Vec= std::vector<U, alloc_internal::Alloc<U>>;
  static inline Vec<Node> nm= Vec<Node>(1);  // 0 は空の木
  static inline Vec<T> nl= Vec<T>(1);
  static inline std::vector<int> free_nm, free_nl;

@@ -12,9 +12,7 @@
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/ds/range/segtree/Affine.hpp"
 #include "neo/base/core/util/simd.hpp"
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 列の木 (塊の形)。節が連続する値の配列 (塊、最大 CAP 個) を持つ treap で、木が扱う節の数を値の数の CAP 分の 1 ほどにして、木を
 // 下りる段数を減らす。構造体 M の決まりは SegmentTree と同じで、モノイドは T、ti、op、作用は E、mp、cp (mp は区間の長さを受けて
 // もよい)。M の代わりに int などの型を渡すと値を並べるだけの列になる。REV で反転を選び、可換でないモノイドを反転するときは逆順の
@@ -42,27 +40,6 @@ namespace sequence_internal {
 // 節の使わない欄の型 ([[no_unique_address]] で場所を取らない)。欄ごとに別の型にする (同じ型の空の欄は同じ番地に置けない)。
 template <int> struct Nil {};
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。小さい確保も 64 byte 境界にする (塊を AVX2 で読むため)。
-template <class T> struct Alloc {
- using value_type= T;
- Alloc()= default;
- template <class U> Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  T* p= static_cast<T*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return p;
- }
- void deallocate(T* p, std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U>&) const { return true; }
-};
 // ::monoid::AffineSum<ZMod<P>> (P は定数) かどうか。
 template <class M> struct fast_affine: std::false_type {};
 template <unsigned P> struct fast_affine<::monoid::AffineSum<ZMod<P>>>: std::bool_constant<P != 0> {};
@@ -208,7 +185,7 @@ template <class M, bool REV= false, int B= 0> class Sequence {
   if constexpr(FA) n.e= n.ce= E{T(1), T(0)};  // FA の道は作用を恒等写像で初めて、印で分けずに合成する
   return n;
  }
- template <class U> using Vec= std::vector<U, sequence_internal::Alloc<U>>;
+ template <class U> using Vec= std::vector<U, alloc_internal::Alloc<U>>;
  static inline Vec<Node> nd= Vec<Node>(1, blank(0));  // 0 は空の木
  // 塊の配列の間隔は、CAP より 1 キャッシュ行 (64 byte) 長くする。CAP のままだと (FA の道は 2 KB)、どの塊の先頭も番地の下位の bit
  // がそろい、短い塊はキャッシュの一部の組にしか入らない (procon-judge の dynamic-sequence の和だけのケースで 5% 遅かった)。

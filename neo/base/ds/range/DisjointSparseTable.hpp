@@ -5,9 +5,7 @@
 #include <memory>
 #include <new>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 静的な列の区間の積。演算が結合的 (op(op(a, b), c) = op(a, op(b, c))) なら何でも使える。最大、gcd、and、
 // 2 x 2 行列の積、文字列の連結がこれに当たる。最小なら SparseTable か RangeMin のほうが軽い。
 // 列を 2 の冪に切り上げ、段 h (h >= 0) では幅 2^(h + 1) の塊ごとに、真ん中から左へ畳んだ積と右へ畳んだ積を持つ
@@ -19,30 +17,6 @@
 // M は using T と static T op(T, T) を持つ struct で渡す。
 namespace disjoint_sparse_table_internal {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む (SegmentTree と同じ決まり)。
-template <class T> struct Alloc {
- using value_type= T;
- template <class U> struct rebind {
-  using other= Alloc<U>;
- };
- Alloc()= default;
- template <class U> Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  char* p= static_cast<char*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return reinterpret_cast<T*>(p);
- }
- void deallocate(T* p, std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U>&) const { return true; }
-};
 }  // namespace disjoint_sparse_table_internal
 template <class M> class DisjointSparseTable {
  using T= typename M::T;
@@ -52,7 +26,7 @@ template <class M> class DisjointSparseTable {
  int n= 0;                // 2 の冪に切り上げた長さ
  int lg= 0;               // 段の本数 = log2(n) (段 0 を入れて)
  std::size_t stride= 0;   // 段の長さ (n + ずらし)
- std::vector<T, disjoint_sparse_table_internal::Alloc<T>> tab;
+ std::vector<T, alloc_internal::Alloc<T>> tab;
 public:
  DisjointSparseTable()= default;
  explicit DisjointSparseTable(const std::vector<T>& a): sz(a.size()) {
