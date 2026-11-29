@@ -9,13 +9,16 @@
 #include <ostream>
 #include <vector>
 // 2 進有理数 (分母が 2 の冪の有理数) の型。整数部 integ_ と、2^-63 単位の小数部 frac_ (0 <= frac_ < 2^63) で持つので、
-// 表し方は 1 つに決まる。値は integ_ + frac_ / 2^63 で、四則 (+、-、単項 -) と比較 (==、!=、<、>、<=、>=) ができる。
-// double から作ると、その double の値にいちばん近い 2 進有理数を、2^-63 単位で切って作る。
+// 表し方は 1 つに決まる。値は integ_ + frac_ / 2^63 で、足し算と引き算 (と符号の反転) と、比較 (==、!=、<、>、<=、>=) ができる。
+// double から作ると、その double の値を 2^-63 単位で下に丸めた値になる。
 // (左の手の値の並び, 右の手の値の並び) から作ると、Conway の simplicity rule で、その間にあるいちばん簡単な
 // 2 進有理数 (分母がいちばん小さいもの。整数、半整数、… の順に試す) を作る。これは非不偏ゲームの値を求める
 // ときに使う (neo/algo/compute/game/PartisanGame.hpp)。
 // 今の Library の game/PartisanGame.hpp の DyadicRational と同じ口。今の Library の版は x += x のように
 // 両側が同じ値を指すと、片方を読んだあとでもう片方を書き換えてしまうので、違う値になる。こちらは先に読む。
+// ほかに 2 か所直している。1 つは、左右の手の値の間が 2^-63 より狭くてその間に入る表せる値が無いときに、
+// __builtin_clzll(0) を呼んでしまう所 (今の Library では未定義の動作)。こちらはそのとき左の手の値を返す。
+// もう 1 つは、operator>> が数を読めなかったときに初期化していない double を使う所。こちらは 0 で初期化する。
 class DyadicRational {
  using u64= std::uint64_t;
  static constexpr int frac_bits= std::numeric_limits<u64>::digits - 1;
@@ -36,7 +39,13 @@ class DyadicRational {
    ret.frac_= f;
    return ret;
   }
-  d= u64(1) << (frac_bits - __builtin_clzll((low.frac_ & (d - 1)) ^ (d - 1)));
+  const u64 below= (low.frac_ & (d - 1)) ^ (d - 1);
+  if(below == 0) {
+   // 間が 2^-63 より狭く、2 つの間に入る表せる値が無い。左の手の値を返す。
+   ret.frac_= low.frac_;
+   return ret;
+  }
+  d= u64(1) << (frac_bits - __builtin_clzll(below));
   ret.frac_= (low.frac_ & (denom - d)) | d;
   return ret;
  }
@@ -111,7 +120,7 @@ public:
   return ret;
  }
  friend std::istream& operator>>(std::istream& is, DyadicRational& r) {
-  double x;
+  double x= 0;  // 読めなかったときに初期化されていない値を読まないよう 0 にしておく
   is >> x;
   r= DyadicRational(x);
   return is;
