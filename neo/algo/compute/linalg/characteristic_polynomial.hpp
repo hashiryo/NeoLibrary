@@ -15,14 +15,47 @@
 // 正方行列の特性多項式 det(xI - A) の係数 p_0, p_1, ..., p_n (p_n = 1)。T は体で、ZMod なら法は素数。
 // 相似変換で上 Hessenberg の形 H に直してから、左上 k × k の特性多項式 p_k を
 // p_{k+1} = (x - H[k][k]) p_k - sum_{i<k} H[i][k] (prod_{j=i+1}^{k} H[j][j-1]) p_i で順に求める。
-// 列 k の手順では、行 k + 1 以降から列 k の値が 0 でない行を選んで行 k + 1 に置き (行と列を同時に入れ替える)、
-// f_i = H[i][k] / H[k + 1][k] (i >= k + 2) として、行 i から行 k + 1 の f_i 倍を引き (左から L^{-1})、列 k + 1 に列 i の f_i 倍を
-// 足す (右から L)。
 // ZMod は行列を 2M 未満の u32 で持つ。列の操作は、全部の行で「行の列 k + 2 以降と f の内積」を列 k + 1 に足すことになるので、
 // 行 k + 2 以降は、行の更新と内積を 1 回の読み書きで済ませる (内積は更新したあとの値で取る)。行の更新は、掛ける数を行ごとに決まった
 // 値として Shoup の方法で 2M 未満に直し、内積は u64 にためて 4 回ごとに 2^32 の位を 2^32 mod M に掛けて畳む。漸化式の和は、
-// 多項式を u64 で持って 8 本ずつまとめて足す。ほかの体は素朴な形 (浮動小数点数は絶対値が最大の要を選ぶ) にする。
+// 多項式を u64 で持って 8 本ずつまとめて足す。ほかの体は素朴な形にする。
 // procon-judge の yosupo-characteristic-polynomial で書き比べた zmod_hess32 を写したもの。
+// 相似変換で上 Hessenberg 形に直す手順は、外から呼べる hessenberg に切り出してある。ZMod の道は、その手順を核に
+// 埋め込んだ速い形で、hessenberg は呼ばない。ほかの型の道は hessenberg を呼ぶ。
+// 列 k の手順では、行 k + 1 以降から列 k の値が 0 でない行を選んで行 k + 1 に置き (行と列を同時に入れ替える)、
+// f_i = H[i][k] / H[k + 1][k] (i >= k + 2) として、行 i から行 k + 1 の f_i 倍を引き (左から L^{-1})、列 k + 1 に列 i の f_i 倍を
+// 足す (右から L)。
+// 相似変換で A を上 Hessenberg 形 (i >= j + 2 の A[i][j] が 0) に直して返す。T は体で、ZMod なら法は素数。
+// 列 k では、行 k + 1 以降から列 k の値が 0 でない行を選んで行 k + 1 に置き、行と列を同時に入れ替える。
+// 浮動小数点数は、列 k の絶対値が最大の行を選ぶ。
+template <class T> Matrix<T> hessenberg(Matrix<T> A) {
+ assert(A.h == A.w);
+ const int n= A.h;
+ const T zero= linalg_internal::zero<T>(), one= linalg_internal::one<T>();
+ for(int k= 0; k + 2 < n; ++k) {
+  int p= k + 1;
+  if constexpr(std::is_floating_point_v<T>) {
+   for(int i= k + 2; i < n; ++i)
+    if(std::abs(A[i][k]) > std::abs(A[p][k])) p= i;
+  } else
+   while(p < n - 1 && A[p][k] == zero) ++p;
+  if(A[p][k] == zero) continue;
+  if(p != k + 1) {
+   std::swap_ranges(A[p], A[p] + n, A[k + 1]);
+   for(int i= 0; i < n; ++i) std::swap(A[i][p], A[i][k + 1]);
+  }
+  const T* P= A[k + 1];
+  const T iv= one / P[k];
+  for(int i= k + 2; i < n; ++i) {
+   T* ai= A[i];
+   const T fi= ai[k] * iv;
+   if(fi == zero) continue;
+   for(int j= k; j < n; ++j) ai[j]-= fi * P[j];
+   for(int r= 0; r < n; ++r) A[r][k + 1]+= fi * A[r][i];
+  }
+ }
+ return A;
+}
 namespace charpoly_internal {
 using u32= unsigned;
 using u64= unsigned long long;
@@ -175,28 +208,7 @@ template <class Z> std::vector<Z> zmod(const Matrix<Z>& A) {
 template <class T> std::vector<T> field(Matrix<T> A) {
  const int n= A.h;
  const T zero= linalg_internal::zero<T>(), one= linalg_internal::one<T>();
- for(int k= 0; k + 2 < n; ++k) {
-  int p= k + 1;
-  if constexpr(std::is_floating_point_v<T>) {
-   for(int i= k + 2; i < n; ++i)
-    if(std::abs(A[i][k]) > std::abs(A[p][k])) p= i;
-  } else
-   while(p < n - 1 && A[p][k] == zero) ++p;
-  if(A[p][k] == zero) continue;
-  if(p != k + 1) {
-   std::swap_ranges(A[p], A[p] + n, A[k + 1]);
-   for(int i= 0; i < n; ++i) std::swap(A[i][p], A[i][k + 1]);
-  }
-  const T* P= A[k + 1];
-  const T iv= one / P[k];
-  for(int i= k + 2; i < n; ++i) {
-   T* ai= A[i];
-   const T fi= ai[k] * iv;
-   if(fi == zero) continue;
-   for(int j= k; j < n; ++j) ai[j]-= fi * P[j];
-   for(int r= 0; r < n; ++r) A[r][k + 1]+= fi * A[r][i];
-  }
- }
+ A= hessenberg(std::move(A));
  std::vector<std::vector<T>> P(n + 1);
  P[0]= {one};
  for(int k= 0; k < n; ++k) {
