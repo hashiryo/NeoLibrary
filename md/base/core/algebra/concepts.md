@@ -12,11 +12,14 @@ template <class M> concept Commutative;  // using commute
 template <class M> concept Group;        // Monoid と static T inv(T)
 template <class M> struct ValueOf;       // using type= M の T (無ければ M 自身)
 template <class M> struct ActionOf;      // using type= M の E (無ければ char)
+template <class M, class Len = int> bool apply_action(T &v, const E &x, Len len);  // mp の 4 つの形
 ```
 
 `Monoid` はモノイド (`T`、`op`、`ti`)、`Action` は作用 (`T`、`E`、`mp`、`cp`) の決まりを満たすかを見ます。決まりの中身は `neo/base/ds/range/SegmentTree.hpp` と同じです。`Commutative` は `using commute= void` があるかだけを見ます。`Group` はモノイドに `inv` を加えた群で、可換群は `Commutative` と組み合わせて見ます。
 
 `ValueOf<M>::type` は値の型で、`M` が `using T` を持てばその `T`、持たなければ `M` 自身です。`M` の代わりに `int` などの型を値として並べる口 (列の木、重み平衡木) のためにあります。`ActionOf<M>::type` は作用の型で、`M` が `using E` を持てばその `E`、持たなければ `char` (作用なしの印) です。セグメント木、列の木、重み平衡木、Euler Tour Tree、Link-Cut Tree が、この 2 つで値の型と作用の型を決めます。
+
+`apply_action<M>(v, x, len)` は、作用 `mp` の 4 つの形 (戻り値が `bool` の Beats の 2 つと `void` の 2 つ、長さつきと長さなし) を 1 つにそろえて呼びます。偽を返したら作用が節に収まらなかったので、呼ぶ側は子へ下りて作り直します (葉では必ず真を返します)。`len` の型は呼ぶ側が決めます。セグメント木、列の木、重み平衡木、動的セグメント木、永続遅延セグメント木、オンライン動的連結性が使います。
 
 判定は `&M::op` のような関数のアドレスで行い、`M::op(a, a)` を呼ぶ式では書きません。名前が 1 つの関数に決まることまで見るためです。関数を呼ぶ式にすると、引数の型が変換で合う型まで受けるようになり、受ける範囲が変わります。
 

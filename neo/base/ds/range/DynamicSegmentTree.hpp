@@ -188,8 +188,7 @@ template <class M> class Lazy {
  }
  static void map(T& v, const E& x, u64 len) {
   static_assert(!std::is_invocable_r_v<bool, decltype(M::mp), T&, const E&, int> && !std::is_invocable_r_v<bool, decltype(M::mp), T&, const E&>, "Beats は受けない");
-  if constexpr(std::is_invocable_v<decltype(M::mp), T&, const E&, long long>) M::mp(v, x, (long long)len);
-  else M::mp(v, x);
+  apply_action<M>(v, x, (long long)len);
  }
  void reserve(std::size_t k) {
   if(t.capacity() < t.size() + k) t.reserve(2 * t.capacity() + k);

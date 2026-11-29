@@ -73,10 +73,6 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
  static inline Vec<T> nl= Vec<T>(1);
  static inline std::vector<int> free_nm, free_nl;
  static inline std::size_t gc_at= std::size_t(1) << 22;
- static void map1(T& v, const E& e, int len) {
-  if constexpr(std::is_invocable_v<decltype(M::mp), T&, const E&, int>) M::mp(v, e, len);
-  else M::mp(v, e);
- }
  static unsigned msize(int i) {
   if constexpr(FL) return nm[i].sz & SZ;
   else return nm[i].sz;
@@ -135,8 +131,8 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
   else t.laz= x;
   t.sz|= LZ;
   if constexpr(MO) {
-   map1(t.sum, x, t.sz & SZ);
-   if constexpr(RS) map1(t.rsum, x, t.sz & SZ);
+   apply_action<M>(t.sum, x, int(t.sz & SZ));
+   if constexpr(RS) apply_action<M>(t.rsum, x, int(t.sz & SZ));
   }
  }
  static void toggle(int i) {
@@ -155,7 +151,7 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
   } else if constexpr(AC) {
    if(c < 0 && (f & LZ)) {
     if constexpr(PERSIST) c= new_leaf(nl[-c]);
-    map1(nl[-c], lz, 1);
+    apply_action<M>(nl[-c], lz, 1);
    }
   }
  }
@@ -223,7 +219,7 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
   else if(asz <= l) res= prod_(b, l - asz, r - asz, cf);
   else res= M::op(prod_(a, l, asz, cf), prod_(b, 0, r - asz, cf));
   if constexpr(AC)
-   if(f & LZ) map1(res, nm[i].laz, r - l);
+   if(f & LZ) apply_action<M>(res, nm[i].laz, int(r - l));
   return res;
  }
  // 根から葉まで下り、葉の値に下の節の作用から順に当てる (下の節の作用ほど古い)。
@@ -243,13 +239,13 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
   T v= nl[-i];
   if constexpr(AC)
    for(int j= (int)ps.size(); j--;)
-    if(nm[ps[j]].sz & LZ) map1(v, nm[ps[j]].laz, 1);
+    if(nm[ps[j]].sz & LZ) apply_action<M>(v, nm[ps[j]].laz, 1);
   return v;
  }
  static int apply_(int i, unsigned l, unsigned r, const E& x) {
   if(i < 0) {
    if constexpr(PERSIST) i= new_leaf(nl[-i]);
-   map1(nl[-i], x, 1);
+   apply_action<M>(nl[-i], x, 1);
    return i;
   }
   if constexpr(PERSIST) i= copy_node(i);
@@ -304,7 +300,7 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
   if(i < 0) {
    T v= nl[-i];
    if constexpr(AC)
-    for(int j= (int)acts.size(); j--;) map1(v, acts[j], 1);
+    for(int j= (int)acts.size(); j--;) apply_action<M>(v, acts[j], 1);
    out.push_back(v);
    return;
   }

@@ -246,10 +246,6 @@ template <class M, bool REV= false, int B= 0> class Sequence {
   return (int)nd.size() - 1;
  }
  static void release(int x) { freed.push_back(x); }
- static void map1(T& v, const E& e, int len) {
-  if constexpr(std::is_invocable_v<decltype(M::mp), T&, const E&, int>) M::mp(v, e, len);
-  else M::mp(v, e);
- }
  // 配列の [lo, hi) を順に (rv なら逆順に) 畳む。
  static T fold(const T* a, int lo, int hi, bool rv) {
   if constexpr(FA) return T::raw(K::sum_range(raw(a), lo, hi));
@@ -297,8 +293,8 @@ template <class M, bool REV= false, int B= 0> class Sequence {
    if constexpr(RS) n.cb= fold(a, 0, n.len, true);
    if constexpr(AC)
     if(n.fl & CLZ) {
-     map1(n.cf, n.ce, n.len);
-     if constexpr(RS) map1(n.cb, n.ce, n.len);
+     apply_action<M>(n.cf, n.ce, n.len);
+     if constexpr(RS) apply_action<M>(n.cb, n.ce, n.len);
     }
   }
  }
@@ -313,8 +309,8 @@ template <class M, bool REV= false, int B= 0> class Sequence {
  static void aff(int x, const E& e) {
   Node& n= nd[x];
   if constexpr(MO) {
-   map1(n.sum, e, n.cnt), map1(n.cf, e, n.len);
-   if constexpr(RS) map1(n.rsum, e, n.cnt), map1(n.cb, e, n.len);
+   apply_action<M>(n.sum, e, n.cnt), apply_action<M>(n.cf, e, n.len);
+   if constexpr(RS) apply_action<M>(n.rsum, e, n.cnt), apply_action<M>(n.cb, e, n.len);
   }
   if constexpr(FA) M::cp(n.e, e), M::cp(n.ce, e);
   else {
@@ -356,7 +352,7 @@ template <class M, bool REV= false, int B= 0> class Sequence {
    T* a= arr(x);
    if constexpr(FA) K::transform_all(raw(a), n.len, K::act(n.ce)), n.ce= E{T(1), T(0)};
    else
-    for(int i= 0; i < n.len; ++i) map1(a[i], n.ce, 1);
+    for(int i= 0; i < n.len; ++i) apply_action<M>(a[i], n.ce, 1);
    n.fl&= ~CLZ;
   }
  }
@@ -391,7 +387,7 @@ template <class M, bool REV= false, int B= 0> class Sequence {
   }
   T s= fold(arr(x), pl, pr, rv);
   if constexpr(AC)
-   if(n.fl & CLZ) map1(s, n.ce, cr - cl);
+   if(n.fl & CLZ) apply_action<M>(s, n.ce, cr - cl);
   return s;
  }
  // 塊の中の列の順の [cl, cr) (塊の全体ではない) に e を当てる。
@@ -416,7 +412,7 @@ template <class M, bool REV= false, int B= 0> class Sequence {
   const bool rv= REV && (n.fl & CRV);
   const int pl= rv ? n.len - cr : cl, pr= rv ? n.len - cl : cr;
   T* a= arr(x);
-  for(int i= pl; i < pr; ++i) map1(a[i], e, 1);
+  for(int i= pl; i < pr; ++i) apply_action<M>(a[i], e, 1);
   recalc(x);
  }
  // 先頭の k 個を a に、残りを b に分ける。k が塊の中に落ちたら、塊を 2 つの節に割る。
@@ -567,8 +563,8 @@ template <class M, bool REV= false, int B= 0> class Sequence {
    if(cl == 0 && cr == len) {
     Node& n= nd[x];
     if constexpr(MO) {
-     map1(n.cf, e, len);
-     if constexpr(RS) map1(n.cb, e, len);
+     apply_action<M>(n.cf, e, len);
+     if constexpr(RS) apply_action<M>(n.cb, e, len);
     }
     if constexpr(FA) M::cp(n.ce, e);
     else if(n.fl & CLZ) M::cp(n.ce, e);
@@ -718,7 +714,7 @@ public:
   const int p= phys(n, o);
   T v= a[p];
   if constexpr(AC)
-   if(n.fl & CLZ) map1(v, n.ce, 1);
+   if(n.fl & CLZ) apply_action<M>(v, n.ce, 1);
   std::move(a + p + 1, a + n.len, a + p);
   --n.len;
   if(!n.len) {  // 空になった節を外す (x の遅延は descend で配ってある)
@@ -742,7 +738,7 @@ public:
   const int x= descend(root, k, false, path2, o);
   T v= arr(x)[phys(nd[x], o)];
   if constexpr(AC)
-   if(nd[x].fl & CLZ) map1(v, nd[x].ce, 1);
+   if(nd[x].fl & CLZ) apply_action<M>(v, nd[x].ce, 1);
   return v;
  }
  T operator[](int k) { return get(k); }

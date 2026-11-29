@@ -10,6 +10,7 @@
 // (requires(typename M::T a) { M::op(a, a); }) では書かない。&M::op で、名前が 1 つの関数に決まることまで見る。
 // 構造 M から値の型 T と作用の型 E を取り出す ValueOf と ActionOf もここに置く。M が T (E) を持たなければ、
 // 値の型は M 自身 (int などの型を値として渡す口)、作用の型は char (作用なしの印) になる。
+// 作用を当てる呼び方 (mp の 4 つの形) は apply_action にそろえる。偽を返したら節に収まらなかった (Beats)。
 template <class M>
 concept Monoid= requires {
  typename M::T;
@@ -29,6 +30,15 @@ template <class M>
 struct ActionLenV<M, true>: std::integral_constant<bool, requires(typename M::T& v, const typename M::E& e, int len) { M::mp(v, e, len); }> {};
 template <class M>
 concept ActionLen= ActionLenV<M>::value;
+// 作用 mp の 4 つの形 (bool を返す Beats の 2 つと void の 2 つ、長さつきと長さなし) をそろえて呼ぶ。偽を返したら
+// 作用が節に収まらなかったので、呼ぶ側は子へ下りて作り直す (葉では必ず真を返すこと)。Len は区間の長さの型。
+template <class M, class Len= int>
+bool apply_action(typename M::T& v, const typename M::E& x, Len len) {
+ if constexpr(std::is_invocable_r_v<bool, decltype(M::mp), typename M::T&, const typename M::E&, Len>) return M::mp(v, x, len);
+ else if constexpr(std::is_invocable_r_v<bool, decltype(M::mp), typename M::T&, const typename M::E&>) return M::mp(v, x);
+ else if constexpr(std::is_invocable_v<decltype(M::mp), typename M::T&, const typename M::E&, Len>) return M::mp(v, x, len), true;
+ else return M::mp(v, x), true;
+}
 template <class M>
 concept Commutative= requires { typename M::commute; };
 template <class M>

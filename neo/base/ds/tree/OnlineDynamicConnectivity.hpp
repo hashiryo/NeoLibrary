@@ -198,8 +198,7 @@ class EulerTourTree {
  }
  template <class T, class E>
  static void map(T& v, E x, int sz) {
-  if constexpr (std::is_invocable_r_v<void, decltype(M::mp), T&, E, int>) M::mp(v, x, sz);
-  else M::mp(v, x);
+  apply_action<M>(v, x, sz);
  }
  static void propagate(node_id i, const typename EOf<M>::type& x) {
   if constexpr (dual) {

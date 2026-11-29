@@ -69,13 +69,7 @@ template <class M> class Generic {
  Vec<T> d;  // モノイドがあれば節 1..2sz-1 の値、作用だけなら葉の値 (sz 個)
  VecS<E> lz;
  VecS<Flag> fl;
- // mp の 4 つの形をそろえる。偽を返したら作用が節に収まらなかった (Beats)。
- static bool map(T& v, const E& x, int len) {
-  if constexpr(std::is_invocable_r_v<bool, decltype(M::mp), T&, const E&, int>) return M::mp(v, x, len);
-  else if constexpr(std::is_invocable_r_v<bool, decltype(M::mp), T&, const E&>) return M::mp(v, x);
-  else if constexpr(std::is_invocable_v<decltype(M::mp), T&, const E&, int>) return M::mp(v, x, len), true;
-  else return M::mp(v, x), true;
- }
+ // 作用の当て方は neo/base/core/algebra/concepts.hpp の apply_action (mp の 4 つの形) にそろえる。
  // 子の添字は 2k と 2k | 1 と書く。2k + 1 と書くと gcc が 2 つの子を 16 byte の 1 回の読み込みにまとめ、直前の段で
  // 8 byte で書いた子から値を受け取れずに、書き込みが終わるまで段ごとに待つ (procon-judge の self-segtree-point-set-range-min)。
  void update(int k) { d[k]= M::op(d[k << 1], d[k << 1 | 1]); }
@@ -88,8 +82,8 @@ template <class M> class Generic {
    fl[k]= Flag::on;
   }
   if constexpr(MO) {
-   if(!map(d[k], x, len)) push(k, len), update(k);
-  } else if(k >= sz) map(d[k - sz], x, 1);
+   if(!apply_action<M>(d[k], x, len)) push(k, len), update(k);
+  } else if(k >= sz) apply_action<M>(d[k - sz], x, 1);
  }
  void push(int k, int len) {
   if(fl[k] == Flag::on) {
@@ -138,7 +132,7 @@ public:
    // 根から葉への道では上の節ほど新しい作用なので、葉の値に下の節から順に当てる (書き込みなし)。
    T v= MO ? d[sz + i] : d[i];
    for(int k= (sz + i) >> 1; k >= 1; k>>= 1)
-    if(fl[k] == Flag::on) map(v, lz[k], 1);
+    if(fl[k] == Flag::on) apply_action<M>(v, lz[k], 1);
    return v;
   } else return d[sz + i];
  }

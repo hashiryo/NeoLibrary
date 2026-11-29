@@ -45,8 +45,7 @@ template <class M> class PersistentLazySegmentTree {
  }
  // mp の 2 つの形をそろえる。Beats の bool を返す形は受けない (static_assert)。
  static void map(T& v, const E& x, int len) {
-  if constexpr(std::is_invocable_v<decltype(M::mp), T&, const E&, int>) M::mp(v, x, len);
-  else M::mp(v, x);
+  apply_action<M>(v, x, len);
  }
  static void all_apply(int q, const E& x, int len) {
   if(pool_[q].flag) M::cp(pool_[q].lz, x);
