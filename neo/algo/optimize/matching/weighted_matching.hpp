@@ -9,15 +9,18 @@
 #include <cassert>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
-// 一般グラフの重み付きマッチング。辺は {u, v, w} の列で渡し、W は整数の型。多重辺と自己ループも受ける (自己ループは
-// 使わない)。返すのは重みの和と、頂点ごとの相手 (いなければ -1)。重みの和が W に収まること。
-// - max_weight_matching(n, edges): 重みの和が最大のマッチング (完全でなくてよい)。重みが 0 以下の辺は使わない。重みの最大を
+#include "neo/base/ds/graph/EdgeRange.hpp"
+// 一般グラフの重み付きマッチング。辺は端点の並び es と、辺の番号で引く重みの並び w で受ける (w[i] が辺 i の重み)。es は
+// 要素を構造化束縛で 2 つの端点に分けられる並びなら何でもよく (EdgeRange)、重み W は整数の型。多重辺と自己ループも受ける
+// (自己ループは使わない)。返すのは重みの和と、頂点ごとの相手 (いなければ -1)。重みの和が W に収まること。
+// - max_weight_matching(n, es, w): 重みの和が最大のマッチング (完全でなくてよい)。重みが 0 以下の辺は使わない。重みの最大を
 //   W として 8W < 2^62 であること。
-// - min_weight_perfect_matching(n, edges): 重みの和が最小の完全マッチング。無ければ nullopt。重みは負でもよい。重みの最大と
+// - min_weight_perfect_matching(n, es, w): 重みの和が最小の完全マッチング。無ければ nullopt。重みは負でもよい。重みの最大と
 //   最小の差を D として 8 ((n / 2) D + 1) < 2^62 であること。
 // 重み最大の完全マッチングと重み最小のマッチングは、重みの符号を反転して渡す。
 // 頂点の数の 2 乗の行列を持つので、頂点は数千までにする。
@@ -846,47 +849,59 @@ inline std::vector<int> solve(int n, const std::vector<std::tuple<int, int, i64>
  return s.solve();
 }
 }  // namespace weighted_matching_internal
-template <class W> WeightedMatching<W> max_weight_matching(int n, const std::vector<std::tuple<int, int, W>>& edges) {
+template <EdgeRange Es, class Ws> WeightedMatching<std::ranges::range_value_t<Ws>> max_weight_matching(int n, const Es& es, const Ws& w) {
+ using W= std::ranges::range_value_t<Ws>;
  static_assert(std::is_integral_v<W>, "重みは整数の型");
  using i64= long long;
+ assert(es.size() == w.size());
  std::vector<std::tuple<int, int, i64>> e;
- e.reserve(edges.size());
- for(auto& [u, v, w]: edges) {
+ e.reserve(es.size());
+ for(std::size_t i= 0; i < es.size(); ++i) {
+  const auto& [u, v]= es[i];
+  const W wi= w[i];
   assert(0 <= u && u < n && 0 <= v && v < n);
-  if(u != v && w > 0) e.emplace_back(u, v, (i64)w);
+  if(u != v && wi > 0) e.emplace_back(u, v, (i64)wi);
  }
  WeightedMatching<W> ret{W(0), weighted_matching_internal::solve(n, e)};
  // 組ませた 2 頂点の間の辺のうち、いちばん重いもの (核は多重辺の重い方を使う)。
  std::vector<i64> best(n, 0);
- for(auto& [u, v, w]: e)
-  if(ret.mate[u] == v) best[u]= best[v]= std::max(best[u], w);
+ for(auto& [u, v, wt]: e)
+  if(ret.mate[u] == v) best[u]= best[v]= std::max(best[u], wt);
  for(int u= 0; u < n; ++u)
   if(ret.mate[u] > u) ret.weight+= (W)best[u];
  return ret;
 }
-template <class W> std::optional<WeightedMatching<W>> min_weight_perfect_matching(int n, const std::vector<std::tuple<int, int, W>>& edges) {
+template <EdgeRange Es, class Ws> std::optional<WeightedMatching<std::ranges::range_value_t<Ws>>> min_weight_perfect_matching(int n, const Es& es, const Ws& w) {
+ using W= std::ranges::range_value_t<Ws>;
  static_assert(std::is_integral_v<W>, "重みは整数の型");
  using i64= long long;
+ assert(es.size() == w.size());
  if(n & 1) return std::nullopt;
  if(n == 0) return WeightedMatching<W>{W(0), {}};
  i64 lo= std::numeric_limits<i64>::max(), hi= std::numeric_limits<i64>::min();
- for(auto& [u, v, w]: edges) {
+ for(std::size_t i= 0; i < es.size(); ++i) {
+  const auto& [u, v]= es[i];
   assert(0 <= u && u < n && 0 <= v && v < n);
-  if(u != v) lo= std::min(lo, (i64)w), hi= std::max(hi, (i64)w);
+  const i64 wi= (i64)w[i];
+  if(u != v) lo= std::min(lo, wi), hi= std::max(hi, wi);
  }
  if(lo > hi) return std::nullopt;  // 自己ループのほかに辺が無い
  const i64 C= (i64)(n / 2) * (hi - lo) + lo + 1;
  std::vector<std::tuple<int, int, i64>> e;
- e.reserve(edges.size());
- for(auto& [u, v, w]: edges)
-  if(u != v) e.emplace_back(u, v, C - (i64)w);
+ e.reserve(es.size());
+ for(std::size_t i= 0; i < es.size(); ++i) {
+  const auto& [u, v]= es[i];
+  if(u != v) e.emplace_back(u, v, C - (i64)w[i]);
+ }
  std::vector<int> mate= weighted_matching_internal::solve(n, e);
  for(int v= 0; v < n; ++v)
   if(mate[v] < 0) return std::nullopt;
  // 組ませた 2 頂点の間の辺のうち、いちばん軽いもの。
  std::vector<i64> best(n, std::numeric_limits<i64>::max());
- for(auto& [u, v, w]: edges)
-  if(u != v && mate[u] == v) best[u]= best[v]= std::min(best[u], (i64)w);
+ for(std::size_t i= 0; i < es.size(); ++i) {
+  const auto& [u, v]= es[i];
+  if(u != v && mate[u] == v) best[u]= best[v]= std::min(best[u], (i64)w[i]);
+ }
  W sum= 0;
  for(int u= 0; u < n; ++u)
   if(mate[u] > u) sum+= (W)best[u];

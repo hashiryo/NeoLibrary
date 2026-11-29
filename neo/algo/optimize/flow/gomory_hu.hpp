@@ -2,15 +2,17 @@
 #include <algorithm>
 #include <cassert>
 #include <limits>
-#include <tuple>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 #include <vector>
-// 無向グラフの Gomory-Hu 木 (全点対の最小カットを表す木)。gomory_hu(n, edges) は、頂点 0 を根とする木を、各頂点の親
+#include "neo/base/ds/graph/EdgeRange.hpp"
+// 無向グラフの Gomory-Hu 木 (全点対の最小カットを表す木)。gomory_hu(n, es, w) は、頂点 0 を根とする木を、各頂点の親
 // parent と、辺 (v, parent[v]) の重み weight で返す。どの 2 頂点 u, v についても、u-v の最小カットの値は木の u-v の道の
 // 上の重みの最小に等しく (min_cut(u, v))、木の辺 (v, parent[v]) を切って分かれる v の側の頂点集合のカットの容量は
-// weight[v] に等しい。辺は {u, v, 容量} の列で、多重辺、自己ループ (使わない)、容量 0 の辺を受け、連結でなくてもよい
-// (つながっていない組の最小カットは 0)。
+// weight[v] に等しい。辺は端点の並び es と、辺の番号で引く容量の並び w で受ける (w[i] が辺 i の容量)。es は要素を
+// 構造化束縛で 2 つの端点に分けられる並びなら何でもよく (EdgeRange)、多重辺、自己ループ (使わない)、容量 0 の辺を受け、
+// 連結でなくてもよい (つながっていない組の最小カットは 0)。
 //
 // 作り方は Gusfield の方法 (グラフを縮めずに最大流を n - 1 回流す)。処理済みの頂点も付け替え、t の親が s の側なら s を
 // 間に入れる形 (後ろの頂点だけを付け替える簡単な形は、全組の値は合うが、木の辺で切った集合が最小カットにならないことが
@@ -127,8 +129,12 @@ class Flow {
   }
  }
 public:
- template <class Cap> Flow(int n_, const std::vector<std::tuple<int, int, Cap>>& edges): n(n_), st(n_ + 1, 0), h(n_), cur(n_), anext(n_), bnext(n_), bprev(n_), ahead(n_ + 2), bhead(n_ + 2), q(n_), dist(n_, -1), dq(n_), ex(n_, 0), deg(n_, 0), in_s(n_, 0) {
-  for(const auto& [u, v, c]: edges) {
+ template <EdgeRange Es, class Ws> Flow(int n_, const Es& es, const Ws& w): n(n_), st(n_ + 1, 0), h(n_), cur(n_), anext(n_), bnext(n_), bprev(n_), ahead(n_ + 2), bhead(n_ + 2), q(n_), dist(n_, -1), dq(n_), ex(n_, 0), deg(n_, 0), in_s(n_, 0) {
+  using Cap= std::ranges::range_value_t<Ws>;
+  assert(es.size() == w.size());
+  for(std::size_t i= 0; i < es.size(); ++i) {
+   const auto& [u, v]= es[i];
+   const Cap c= w[i];
    assert(0 <= u && u < n && 0 <= v && v < n);
    if constexpr(std::is_signed_v<Cap>) assert(c >= 0);
    if(u != v && c > 0) ++st[u + 1], ++st[v + 1];
@@ -137,12 +143,15 @@ public:
   m2= st[n];
   to.resize(m2), rv.resize(m2), cap0.resize(m2), mark.assign(m2, 0);
   std::vector<int> pos(st.begin(), st.end() - 1);
-  for(const auto& [u, v, c]: edges)
+  for(std::size_t i= 0; i < es.size(); ++i) {
+   const auto& [u, v]= es[i];
+   const Cap c= w[i];
    if(u != v && c > 0) {
     const int a= pos[u]++, b= pos[v]++;
     to[a]= v, to[b]= u, rv[a]= b, rv[b]= a, cap0[a]= cap0[b]= (i64)c;
     deg[u]+= (i64)c, deg[v]+= (i64)c;
    }
+  }
   cap= cap0;
  }
  // s から t への最大流の値を返し、side(v) が使う最小カットを決める。
@@ -212,15 +221,17 @@ template <class Cap> struct GomoryHuTree {
   return r;
  }
 };
-template <class Cap> GomoryHuTree<Cap> gomory_hu(int n, const std::vector<std::tuple<int, int, Cap>>& edges) {
+template <EdgeRange Es, class Ws> GomoryHuTree<std::ranges::range_value_t<Ws>> gomory_hu(int n, const Es& es, const Ws& w) {
+ using Cap= std::ranges::range_value_t<Ws>;
  static_assert(std::is_integral_v<Cap> && sizeof(Cap) <= 8, "容量は 64 bit までの整数の型");
+ assert(es.size() == w.size());
  GomoryHuTree<Cap> g;
  std::vector<int>& p= g.parent;
  p.assign(n, 0), g.weight.assign(n, 0), g.depth.assign(n, 0);
  if(n == 0) return g;
  p[0]= -1;
  if(n > 1) {
-  gomory_hu_internal::Flow e(n, edges);
+  gomory_hu_internal::Flow e(n, es, w);
   std::vector<long long> w(n, 0);
   // 未処理の頂点を、親ごとの双方向リストに持つ。今の親 t の未処理の子を先に処理し尽くし、途中で子を持った頂点は後に回す。
   std::vector<int> head(n, -1), nxt(n, -1), prv(n, -1), pend{0};

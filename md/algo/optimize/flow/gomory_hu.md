@@ -12,16 +12,27 @@ template <class Cap> struct GomoryHuTree {
   std::vector<int> depth;   // 根からの辺の数
   Cap min_cut(int u, int v) const;
 };
-template <class Cap> GomoryHuTree<Cap> gomory_hu(int n, const std::vector<std::tuple<int, int, Cap>>& edges);
+template <EdgeRange Es, class Ws> GomoryHuTree<Cap> gomory_hu(int n, const Es& es, const Ws& w);  // Cap は w の要素の型
 ```
 
-頂点 n 個と、容量付きの無向辺 {u, v, c} の列を受けます。`Cap` は 64 bit までの整数の型で、容量は 0 以上です。多重辺、自己ループ (使いません)、容量 0 の辺があってもかまいません。連結でなくてもよく、つながっていない 2 頂点の最小カットは 0 です。各頂点に接する辺の容量の和が `Cap` と `long long` に収まる必要があります (最小カットの値はこれを超えません)。
+頂点 n 個と、無向辺の並び `es`、辺の番号で引く容量の並び `w` を受けます (`w[i]` が辺 i の容量)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、中の計算のために `Flow` が端点と容量を写します。`Cap` は `w` の要素の型で、64 bit までの整数の型です。容量は 0 以上です。多重辺、自己ループ (使いません)、容量 0 の辺があってもかまいません。`w` の長さが辺の数と違えば assert で止まります。連結でなくてもよく、つながっていない 2 頂点の最小カットは 0 です。各頂点に接する辺の容量の和が `Cap` と `long long` に収まる必要があります (最小カットの値はこれを超えません)。
 
 返す木は、頂点 0 を根とし、各頂点の親を `parent` に、辺 (v, parent[v]) の重みを `weight[v]` に持ちます。
 
 - どの 2 頂点 u, v についても、u-v の最小カットの値は、木の u-v の道の上の重みの最小に等しくなります。`min_cut(u, v)` はこの最小を返します。手間は木の高さに比例します。u と v が同じなら `Cap` の最大値を返します。
 - 木の辺 (v, parent[v]) を切ったときの v の側の頂点集合 (v の部分木) について、元のグラフで端が両側に分かれる辺の容量の和は `weight[v]` に等しくなります。つまり、道の上の最小の辺で切った集合が、そのまま u-v の最小カットになります。
 - `parent` は `HeavyLightDecomposition(par)` にそのまま渡せます。
+
+呼び出しの例です。辺は [辺の列](../../../base/ds/graph/EdgeList.md) の `EdgeList` に読み、容量は別の列に積みます。
+
+```cpp
+EdgeList g(n);
+std::vector<long long> w;
+// 辺 (u, v) の容量が c のとき
+g.add_edge(u, v), w.push_back(c);
+auto t = gomory_hu(n, g.es, w);
+long long cut = t.min_cut(u, v);
+```
 
 使い方の例です。
 

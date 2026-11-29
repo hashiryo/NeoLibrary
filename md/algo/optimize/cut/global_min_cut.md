@@ -6,12 +6,22 @@ documentation_of: ../../neo/algo/optimize/cut/global_min_cut.hpp
 無向グラフの頂点を 2 つの空でない集合に分けたとき、間を渡る辺の重みの和の最小 (全域最小カット) を求めます。
 
 ```cpp
-template <class Cap> Cap global_min_cut(int n, const std::vector<std::tuple<int, int, Cap>>& edges);
+template <EdgeRange Es, class Ws> Cap global_min_cut(int n, const Es& es, const Ws& w);  // Cap は w の要素の型
 ```
 
-頂点 n 個と、無向辺 {u, v, 重み} の列を受けます。辺の受け方は gomory_hu と同じです。`Cap` は整数の型で、重みは 0 以上、各頂点の重み付きの次数が `Cap` に収まる必要があります。多重辺、自己ループ (使いません)、重み 0 の辺があってもかまいません。つながっていなければ 0 を返し、n が 1 以下でも 0 を返します。
+頂点 n 個と、無向辺の並び `es`、辺の番号で引く重みの並び `w` を受けます (`w[i]` が辺 i の重み)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、辺の受け方は gomory_hu と同じです。`Cap` は `w` の要素の型で、整数の型です。重みは 0 以上で、各頂点の重み付きの次数が `Cap` に収まる必要があります。多重辺、自己ループ (使いません)、重み 0 の辺があってもかまいません。`w` の長さが辺の数と違えば assert で止まります。つながっていなければ 0 を返し、n が 1 以下でも 0 を返します。
 
 返すのは値だけです。カットの片側の頂点集合は返しません。
+
+使い方の例です。辺は [辺の列](../../../base/ds/graph/EdgeList.md) の `EdgeList` に読み、重みは別の列に積みます。
+
+```cpp
+EdgeList g(n);
+std::vector<long long> w;
+// 辺 (u, v) の重みが c のとき
+g.add_edge(u, v), w.push_back(c);
+long long cut = global_min_cut(n, g.es, w);
+```
 
 ## 中身
 

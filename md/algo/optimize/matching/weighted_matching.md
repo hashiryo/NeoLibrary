@@ -7,17 +7,28 @@ documentation_of: ../../neo/algo/optimize/matching/weighted_matching.hpp
 
 ```cpp
 template <class W> struct WeightedMatching { W weight; std::vector<int> mate; };
-template <class W> WeightedMatching<W> max_weight_matching(int n, const std::vector<std::tuple<int, int, W>>& edges);
-template <class W> std::optional<WeightedMatching<W>> min_weight_perfect_matching(int n, const std::vector<std::tuple<int, int, W>>& edges);
+template <EdgeRange Es, class Ws> WeightedMatching<W> max_weight_matching(int n, const Es& es, const Ws& w);  // W は w の要素の型
+template <EdgeRange Es, class Ws> std::optional<WeightedMatching<W>> min_weight_perfect_matching(int n, const Es& es, const Ws& w);
 ```
 
-頂点 n 個と、重み付きの無向辺 {u, v, w} の列を受けます。`W` は整数の型です。多重辺と自己ループがあってもかまいません (自己ループは使いません)。返す `weight` は重みの和、`mate[v]` は頂点 v の相手 (いなければ -1) です。重みの和が `W` に収まる必要があります。
+頂点 n 個と、無向辺の並び `es`、辺の番号で引く重みの並び `w` を受けます (`w[i]` が辺 i の重み)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、中の計算のために `long long` の辺に写します。`W` は `w` の要素の型で、整数の型です。多重辺と自己ループがあってもかまいません (自己ループは使いません)。`w` の長さが辺の数と違えば assert で止まります。返す `weight` は重みの和、`mate[v]` は頂点 v の相手 (いなければ -1) です。重みの和が `W` に収まる必要があります。
 
 `max_weight_matching` は、重みの和が最大のマッチングを求めます。完全でなくてかまいません。重みが 0 以下の辺は使いません。重みの最大を W として、$8W < 2^{62}$ である必要があります。
 
 `min_weight_perfect_matching` は、重みの和が最小の完全マッチングを求めます。完全マッチングが無ければ `nullopt` を返します。重みは負でもかまいません。重みの最大と最小の差を D として、$8 ((n / 2) D + 1) < 2^{62}$ である必要があります。
 
 重み最大の完全マッチングと重み最小のマッチングは、重みの符号を反転して渡してください。頂点の数の 2 乗の大きさの行列を持つので、頂点は数千までが目安です。計算量は $O(n^3)$ です。
+
+呼び出しの例です。辺は [辺の列](../../../base/ds/graph/EdgeList.md) の `EdgeList` に読み、重みは別の列に積みます。
+
+```cpp
+EdgeList g(n);
+std::vector<long long> w;
+// 辺 (u, v) の重みが c のとき
+g.add_edge(u, v), w.push_back(c);
+auto m = max_weight_matching(n, g.es, w);
+long long best = m.weight;
+```
 
 ## 中身
 

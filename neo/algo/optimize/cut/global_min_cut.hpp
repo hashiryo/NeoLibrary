@@ -1,13 +1,16 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <limits>
-#include <tuple>
+#include <ranges>
 #include <utility>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 // 無向グラフの全域最小カット (頂点を 2 つの空でない集合に分けたとき、間を渡る辺の重みの和の最小) の値。頂点 n 個と、無向辺
-// {u, v, 重み} の列を受ける。多重辺、自己ループ (使わない)、重み 0 の辺があってもよく、つながっていなければ 0、n が 1 以下
-// なら 0 を返す。Cap は整数の型で、各頂点の重み付きの次数が Cap に収まること。
+// の並び es と、辺の番号で引く重みの並び w を受ける (w[i] が辺 i の重み)。es は要素を構造化束縛で 2 つの端点に分けられる
+// 並びなら何でもよい (EdgeRange)。多重辺、自己ループ (使わない)、重み 0 の辺があってもよく、つながっていなければ 0、n が
+// 1 以下なら 0 を返す。重みの型 (w の要素の型) は整数の型で、各頂点の重み付きの次数がその型に収まること。
 // Nagamochi-Ono-Ibaraki の方法。上界 λ (はじめは重み付きの次数の最小) を持ち、maximum adjacency の順に頂点をなめる。頂点 v を
 // なめたとき、隣の未訪問の w への重みの和 r(w) (なめた頂点から w へ) が λ を越えたら、v と w をまとめる (r(w) は v と w の
 // 局所連結度の下界で、λ 以上なら、λ より小さいカットは v と w を分けない)。なめた頂点の集合のカットの値でも λ を下げる。1 回
@@ -100,14 +103,18 @@ template <class Cap> Cap dense(int n, const std::vector<Edge<Cap>>& edges, Cap l
  return lam;
 }
 }  // namespace global_min_cut_internal
-template <class Cap> Cap global_min_cut(int n, const std::vector<std::tuple<int, int, Cap>>& edges) {
+template <EdgeRange Es, class Ws> std::ranges::range_value_t<Ws> global_min_cut(int n, const Es& es, const Ws& w) {
+ using Cap= std::ranges::range_value_t<Ws>;
+ assert(es.size() == w.size());
  if(n <= 1) return 0;
  int k= n;
  using E= global_min_cut_internal::Edge<Cap>;
- std::vector<E> es, ne, srt;  // 今のグラフの辺。u < v で、同じ組はまとめてある
- es.reserve(edges.size());
- for(auto& [u, v, c]: edges)
-  if(u != v && c > 0) es.push_back({std::min(u, v), std::max(u, v), c});
+ std::vector<E> edges, ne, srt;  // 今のグラフの辺。u < v で、同じ組はまとめてある
+ edges.reserve(es.size());
+ for(std::size_t i= 0; i < es.size(); ++i) {
+  const auto& [u, v]= es[i];
+  if(const Cap c= w[i]; u != v && c > 0) edges.push_back({(int)std::min(u, v), (int)std::max(u, v), c});
+ }
  std::vector<int> par(n), id(n), cnt, seen, st, to, pos;
  std::vector<Cap> deg, r, wt;
  std::vector<char> vis;
@@ -121,15 +128,15 @@ template <class Cap> Cap global_min_cut(int n, const std::vector<std::tuple<int,
   par[a]= b;
   return true;
  };
- // es の頂点を par でまとめた番号に付け替え、同じ組を足して es を作り直す。左の頂点ごとに並べてから、右の頂点の印でまとめる。
+ // edges の頂点を par でまとめた番号に付け替え、同じ組を足して edges を作り直す。左の頂点ごとに並べてから、右の頂点の印でまとめる。
  auto rebuild= [&]() {
   int c= 0;
   for(int v= 0; v < k; ++v)
    if(find(v) == v) id[v]= c++;
   ne.clear();
-  for(auto& [u, v, w]: es) {
+  for(auto& [u, v, cap]: edges) {
    const int a= id[find(u)], b= id[find(v)];
-   if(a != b) ne.push_back({std::min(a, b), std::max(a, b), w});
+   if(a != b) ne.push_back({std::min(a, b), std::max(a, b), cap});
   }
   k= c;
   cnt.assign(k + 1, 0);
@@ -137,39 +144,39 @@ template <class Cap> Cap global_min_cut(int n, const std::vector<std::tuple<int,
   for(int i= 0; i < k; ++i) cnt[i + 1]+= cnt[i];
   srt.resize(ne.size());
   for(auto& e: ne) srt[cnt[e.u]++]= e;
-  es.clear(), seen.assign(k, -1);
+  edges.clear(), seen.assign(k, -1);
   for(std::size_t i= 0; i < srt.size();) {
-   const int a= srt[i].u, base= es.size();
+   const int a= srt[i].u, base= edges.size();
    for(; i < srt.size() && srt[i].u == a; ++i) {
     const int b= srt[i].v;
-    if(seen[b] >= base) es[seen[b]].c+= srt[i].c;
-    else seen[b]= es.size(), es.push_back(srt[i]);
+    if(seen[b] >= base) edges[seen[b]].c+= srt[i].c;
+    else seen[b]= edges.size(), edges.push_back(srt[i]);
    }
   }
   for(int v= 0; v < k; ++v) par[v]= v;
  };
  auto build_adj= [&]() {
   deg.assign(k, 0), st.assign(k + 1, 0);
-  for(auto& [u, v, c]: es) deg[u]+= c, deg[v]+= c, ++st[u + 1], ++st[v + 1];
+  for(auto& [u, v, c]: edges) deg[u]+= c, deg[v]+= c, ++st[u + 1], ++st[v + 1];
   for(int i= 0; i < k; ++i) st[i + 1]+= st[i];
-  to.resize(2 * es.size()), wt.resize(2 * es.size()), pos.assign(st.begin(), st.end() - 1);
-  for(auto& [u, v, c]: es) to[pos[u]]= v, wt[pos[u]++]= c, to[pos[v]]= u, wt[pos[v]++]= c;
+  to.resize(2 * edges.size()), wt.resize(2 * edges.size()), pos.assign(st.begin(), st.end() - 1);
+  for(auto& [u, v, c]: edges) to[pos[u]]= v, wt[pos[u]++]= c, to[pos[v]]= u, wt[pos[v]++]= c;
  };
  for(int v= 0; v < n; ++v) par[v]= v;
  // 密かどうかは、隣接の列を組む前に見る。始めから密なら、多重辺もまとめずに行列で解く。
- auto is_dense= [&](int k) { return k <= 4096 && (long long)es.size() * 20 >= (long long)k * k; };
- if(is_dense(n)) return global_min_cut_internal::dense<Cap>(n, es, std::numeric_limits<Cap>::max());
+ auto is_dense= [&](int k) { return k <= 4096 && (long long)edges.size() * 20 >= (long long)k * k; };
+ if(is_dense(n)) return global_min_cut_internal::dense<Cap>(n, edges, std::numeric_limits<Cap>::max());
  rebuild();
  Cap lam= std::numeric_limits<Cap>::max();
  std::vector<std::pair<Cap, int>> heap;
  for(;;) {
   if(k <= 1) return lam;
-  if(is_dense(k)) return global_min_cut_internal::dense<Cap>(k, es, lam);
+  if(is_dense(k)) return global_min_cut_internal::dense<Cap>(k, edges, lam);
   build_adj();
   lam= std::min(lam, *std::min_element(deg.begin(), deg.end()));
   if(lam == 0) return 0;
   bool any= false;
-  for(auto& [u, v, c]: es)
+  for(auto& [u, v, c]: edges)
    if(c >= lam || 2 * c > std::min(deg[u], deg[v])) any|= unite(u, v);
   if(any) {
    rebuild();
