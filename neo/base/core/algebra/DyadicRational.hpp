@@ -1,0 +1,120 @@
+#pragma once
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <istream>
+#include <limits>
+#include <ostream>
+#include <vector>
+// 2 進有理数 (分母が 2 の冪の有理数) の型。整数部 integ_ と、2^-63 単位の小数部 frac_ (0 <= frac_ < 2^63) で持つので、
+// 表し方は 1 つに決まる。値は integ_ + frac_ / 2^63 で、四則 (+、-、単項 -) と比較 (==、!=、<、>、<=、>=) ができる。
+// double から作ると、その double の値にいちばん近い 2 進有理数を、2^-63 単位で切って作る。
+// (左の手の値の並び, 右の手の値の並び) から作ると、Conway の simplicity rule で、その間にあるいちばん簡単な
+// 2 進有理数 (分母がいちばん小さいもの。整数、半整数、… の順に試す) を作る。これは非不偏ゲームの値を求める
+// ときに使う (neo/algo/compute/game/PartisanGame.hpp)。
+// 今の Library の game/PartisanGame.hpp の DyadicRational と同じ口。今の Library の版は x += x のように
+// 両側が同じ値を指すと、片方を読んだあとでもう片方を書き換えてしまうので、違う値になる。こちらは先に読む。
+class DyadicRational {
+ using u64= std::uint64_t;
+ static constexpr int frac_bits= std::numeric_limits<u64>::digits - 1;
+ static constexpr u64 denom= u64(1) << frac_bits;
+ int integ_;
+ u64 frac_;
+ // 左の手の値 low と右の手の値 high の間にある、いちばん簡単な 2 進有理数。
+ static DyadicRational realize(const DyadicRational& low, const DyadicRational& high) {
+  assert(low < high);
+  if(high <= 0) return -realize(-high, -low);
+  if(low.integ_ < 0) return DyadicRational();
+  if(DyadicRational(low.integ_ + 1) < high) return DyadicRational(low.integ_ + 1);
+  DyadicRational ret;
+  const u64 high_frac= high.frac_ == 0 ? denom : high.frac_;
+  u64 d= u64(1) << (frac_bits - __builtin_clzll(low.frac_ ^ high_frac));
+  ret.integ_= low.integ_;
+  if(const u64 f= (low.frac_ & (denom - d)) | d; f < high_frac) {
+   ret.frac_= f;
+   return ret;
+  }
+  d= u64(1) << (frac_bits - __builtin_clzll((low.frac_ & (d - 1)) ^ (d - 1)));
+  ret.frac_= (low.frac_ & (denom - d)) | d;
+  return ret;
+ }
+ // 手の値の並びから作る。どちらも空なら 0、左だけなら左の最大の整数部 + 1、右だけなら右の最小の整数部 - (小数部があるか)。
+ template <class LValue, class RValue> static DyadicRational realize(const std::vector<LValue>& left, const std::vector<RValue>& right) {
+  if(left.empty() && right.empty()) return DyadicRational();
+  DyadicRational low, high;
+  if(!left.empty()) low= *std::max_element(left.begin(), left.end());
+  if(!right.empty()) high= *std::min_element(right.begin(), right.end());
+  if(left.empty()) return DyadicRational(high.integ_ - !high.frac_);
+  if(right.empty()) return DyadicRational(low.integ_ + 1);
+  return realize(low, high);
+ }
+public:
+ [[gnu::always_inline]] DyadicRational(): integ_(0), frac_(0) {}
+ [[gnu::always_inline]] DyadicRational(double x) {
+  double i;
+  double f= std::modf(x, &i);
+  if(f < 0) {
+   f+= 1;
+   i-= 1;
+  }
+  integ_= i;
+  frac_= f * denom;
+ }
+ template <class LValue= double, class RValue= double> DyadicRational(const std::vector<LValue>& left, const std::vector<RValue>& right): DyadicRational(realize<LValue, RValue>(left, right)) {}
+ template <class LValue= double, class RValue= double> DyadicRational(const std::initializer_list<LValue>& left, const std::initializer_list<RValue>& right): DyadicRational(realize<LValue, RValue>(left, right)) {}
+ template <class LValue= double, class RValue= double> DyadicRational(const std::vector<LValue>& left, const std::initializer_list<RValue>& right): DyadicRational(realize<LValue, RValue>(left, right)) {}
+ template <class LValue= double, class RValue= double> DyadicRational(const std::initializer_list<LValue>& left, const std::vector<RValue>& right): DyadicRational(realize<LValue, RValue>(left, right)) {}
+ [[gnu::always_inline]] double to_double() const { return integ_ + double(frac_) / denom; }
+ [[gnu::always_inline]] bool operator==(const DyadicRational& r) const { return integ_ == r.integ_ && frac_ == r.frac_; }
+ [[gnu::always_inline]] bool operator!=(const DyadicRational& r) const { return !(*this == r); }
+ [[gnu::always_inline]] bool operator<(const DyadicRational& r) const { return integ_ == r.integ_ ? frac_ < r.frac_ : integ_ < r.integ_; }
+ [[gnu::always_inline]] bool operator>(const DyadicRational& r) const { return r < *this; }
+ [[gnu::always_inline]] bool operator<=(const DyadicRational& r) const { return !(r < *this); }
+ [[gnu::always_inline]] bool operator>=(const DyadicRational& r) const { return !(*this < r); }
+ [[gnu::always_inline]] DyadicRational& operator+=(const DyadicRational& r) {
+  const u64 rfrac= r.frac_;  // r が *this でも正しく動くよう、先に読む
+  const int rinteg= r.integ_;
+  frac_+= rfrac;
+  if(frac_ >= denom) {
+   ++integ_;
+   frac_-= denom;
+  }
+  integ_+= rinteg;
+  return *this;
+ }
+ [[gnu::always_inline]] DyadicRational& operator-=(const DyadicRational& r) {
+  const u64 rfrac= r.frac_;  // r が *this でも正しく動くよう、先に読む
+  const int rinteg= r.integ_;
+  if(frac_ >= rfrac) frac_-= rfrac;
+  else {
+   --integ_;
+   frac_+= denom - rfrac;
+  }
+  integ_-= rinteg;
+  return *this;
+ }
+ [[gnu::always_inline]] DyadicRational operator-() const {
+  DyadicRational ret;
+  ret-= *this;
+  return ret;
+ }
+ [[gnu::always_inline]] DyadicRational operator+(const DyadicRational& r) const {
+  DyadicRational ret(*this);
+  ret+= r;
+  return ret;
+ }
+ [[gnu::always_inline]] DyadicRational operator-(const DyadicRational& r) const {
+  DyadicRational ret(*this);
+  ret-= r;
+  return ret;
+ }
+ friend std::istream& operator>>(std::istream& is, DyadicRational& r) {
+  double x;
+  is >> x;
+  r= DyadicRational(x);
+  return is;
+ }
+ friend std::ostream& operator<<(std::ostream& os, const DyadicRational& r) { return os << r.to_double(); }
+};

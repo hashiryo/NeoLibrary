@@ -1,0 +1,37 @@
+---
+title: 2 進有理数 (DyadicRational)
+documentation_of: ../../../neo/base/core/algebra/DyadicRational.hpp
+---
+
+分母が 2 の冪の有理数の型です。整数部と、$2^{-63}$ 単位の小数部で持つので、表し方が 1 つに決まります。四則のうち足し算と引き算 (と符号の反転) と、大小の比較ができます。
+
+```cpp
+class DyadicRational {
+ DyadicRational();          // 0
+ DyadicRational(double x);  // x にいちばん近い 2^-63 単位の値 (下に丸める)
+ template <class LValue = double, class RValue = double>
+ DyadicRational(const std::vector<LValue>& left, const std::vector<RValue>& right);  // 手の値から
+ // initializer_list との組み合わせも 3 通りある
+ double to_double() const;
+ bool operator==(const DyadicRational& r) const;  // !=、<、>、<=、>= も
+ DyadicRational& operator+=(const DyadicRational& r);  // -= も
+ DyadicRational operator-() const;                     // +、- も
+ friend std::istream& operator>>(std::istream& is, DyadicRational& r);  // double として読む
+ friend std::ostream& operator<<(std::ostream& os, const DyadicRational& r);  // to_double を出す
+};
+```
+
+値は `integ_ + frac_ / 2^63` で、`frac_` は $0 \le \text{frac\_} < 2^{63}$ に取るので、同じ値の表し方は 1 つだけです。`double` から作ると、その値を $2^{-63}$ 単位で下に丸めた値になります。2 進有理数である `double` は、そのままの値になります。整数部は `int` に持つので、`double` から作るときは $|x| < 2^{31}$ を前提にします。
+
+手の値の並びから作る形は、Conway の simplicity rule で、左の手の値の最大と右の手の値の最小の間にある、いちばん簡単な 2 進有理数 (分母がいちばん小さいもの) を作ります。左の並びが空なら「右の最小より小さい、いちばん簡単な値」、右が空なら「左の最大より大きい、いちばん簡単な値」、どちらも空なら 0 です。右の最小が左の最大以下だと、数にならないので `assert` で止まります。
+
+```cpp
+DyadicRational half(std::vector<double>{0}, std::vector<double>{1});   // {0 | 1} = 1/2
+DyadicRational three_quarter(std::vector<double>{0.5}, std::vector<double>{1});  // {1/2 | 1} = 3/4
+DyadicRational two(std::vector<double>{}, std::vector<double>{2.5});   // {| 2.5} = 2
+DyadicRational three(std::vector<double>{2.0}, std::vector<double>{}); // {2 |} = 3
+```
+
+掛け算と割り算はありません。倍にするときは `x + x` と書きます。`x += x` のように両側が同じ値を指しても正しく動きます (今の Library の版は、ここで違う値になります)。
+
+1 つの演算は $O(1)$ です。手の値の並びから作るのは、並びの長さの和に比例する時間です。`operator<<` と `operator>>` は `double` を経由するので、$2^{-53}$ より細かい位は落ちます。
