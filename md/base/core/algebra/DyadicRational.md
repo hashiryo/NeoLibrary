@@ -3,12 +3,12 @@ title: 2 進有理数 (DyadicRational)
 documentation_of: ../../../neo/base/core/algebra/DyadicRational.hpp
 ---
 
-分母が 2 の冪の有理数の型です。整数部と、$2^{-63}$ 単位の小数部で持つので、表し方が 1 つに決まります。四則のうち足し算と引き算 (と符号の反転) と、大小の比較ができます。
+分母が 2 の冪の有理数の型です。整数部と、$2^{-63}$ 単位の小数部で持つので、表し方が 1 つに決まります。足し算と引き算 (と符号の反転) と、大小の比較ができます。
 
 ```cpp
 class DyadicRational {
  DyadicRational();          // 0
- DyadicRational(double x);  // x にいちばん近い 2^-63 単位の値 (下に丸める)
+ DyadicRational(double x);  // x を 2^-63 単位で下に丸めた値
  template <class LValue = double, class RValue = double>
  DyadicRational(const std::vector<LValue>& left, const std::vector<RValue>& right);  // 手の値から
  // initializer_list との組み合わせも 3 通りある
@@ -40,6 +40,6 @@ DyadicRational three(std::vector<double>{2.0}, std::vector<double>{}); // {2 |} 
 
 今の Library の版から移したときに直した所が 3 つあります。
 
-- `x += x` と `x -= x` が違う値になる (0.5 で 2.0、正しくは 1.0)。
+- `x += x` が違う値になる (0.5 で 2.0、正しくは 1.0)。`x -= x` は正しく動く。
 - 左右の手の値の間が $2^{-63}$ より狭いときに `__builtin_clzll(0)` を呼び、未定義の動作になる。
 - `operator>>` で数を読めなかったときに、初期化していない `double` を使う。
