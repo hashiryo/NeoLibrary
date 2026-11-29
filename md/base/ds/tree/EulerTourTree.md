@@ -9,7 +9,8 @@ documentation_of: ../../neo/base/ds/tree/EulerTourTree.hpp
 template <class M> class EulerTourTree {
 public:
  explicit EulerTourTree(int n);
- EulerTourTree(int n, const std::vector<std::array<int, 2>>& edges, const std::vector<T>& a);  // 辺の列から O(N)
+template <EdgeRange Es>
+ EulerTourTree(int n, const Es& edges, const std::vector<T>& a);  // 辺の列から O(N)
  int size() const;                          // 頂点の数
  bool edge_exists(int u, int v) const;
  T get(int v); void set(int v, T x);
@@ -27,7 +28,7 @@ public:
 
 `prod_subtree(v, p)` と `apply_subtree(v, p, e)` は、v と p が辺で結ばれていることを前提にします。p を親とした v の部分木は、p から v へ向かう節の直後から、v から p へ向かう節の直前までの区間です。
 
-辺の列が先に分かっているときは、`EulerTourTree(n, edges, a)` で O(N) に組めます。各成分の根から反復 DFS で巡回列を作り、区間の中央を根にした釣り合った木を組みます。
+辺の列が先に分かっているときは、`EulerTourTree(n, edges, a)` で O(N) に組めます。辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。各成分の根から反復 DFS で巡回列を作り、区間の中央を根にした釣り合った木を組みます。
 
 ## 使い方
 

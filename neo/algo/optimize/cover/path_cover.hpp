@@ -5,6 +5,7 @@
 #include <vector>
 #include "neo/algo/optimize/matching/BipartiteMatching.hpp"
 #include "neo/algo/optimize/flow/MaxFlow.hpp"
+#include "neo/base/ds/graph/EdgeRange.hpp"
 // DAG の最小パス被覆と、到達可能性の順序の鎖と反鎖 (Dilworth の定理)。頂点は 0 から n - 1 の番号で、edges は有向辺
 // {u, v} (u から v) の列。閉路と自己ループが無いこと。多重辺はあってもよい。
 // - min_path_cover(n, edges): 頂点を共有しない道で全部の頂点を覆う、本数が最小の道の列。道は頂点の列で、隣り合う頂点は
@@ -39,7 +40,8 @@ inline std::vector<std::vector<int>> paths(int n, int k, const std::vector<int>&
  return ret;
 }
 }  // namespace path_cover_internal
-inline std::vector<std::vector<int>> min_path_cover(int n, const std::vector<std::array<int, 2>>& edges) {
+template <EdgeRange Es>
+inline std::vector<std::vector<int>> min_path_cover(int n, const Es& edges) {
  for([[maybe_unused]] auto [u, v]: edges) assert(0 <= u && u < n && 0 <= v && v < n && u != v);
  const BipartiteMatching bm(n, n, edges);
  std::vector<int> nx(n, -1);
@@ -51,7 +53,8 @@ inline std::vector<std::vector<int>> min_path_cover(int n, const std::vector<std
 namespace path_cover_internal {
 // 頂点 v を出る側を v、入る側を n + v、s を 2n、t を 2n + 1 とする網に流す。辺の番号は、s から u が u、v'' から t が n + v、
 // v'' から v' が 2n + v、辺 i が 3n + i。
-inline MaxFlow<int> chain_flow(int n, const std::vector<std::array<int, 2>>& edges) {
+template <EdgeRange Es>
+inline MaxFlow<int> chain_flow(int n, const Es& edges) {
  for([[maybe_unused]] auto [u, v]: edges) assert(0 <= u && u < n && 0 <= v && v < n && u != v);
  MaxFlow<int> mf(2 * n + 2);
  const int s= 2 * n, t= 2 * n + 1;
@@ -63,7 +66,8 @@ inline MaxFlow<int> chain_flow(int n, const std::vector<std::array<int, 2>>& edg
  return mf;
 }
 }  // namespace path_cover_internal
-inline std::vector<std::vector<int>> min_chain_cover(int n, const std::vector<std::array<int, 2>>& edges) {
+template <EdgeRange Es>
+inline std::vector<std::vector<int>> min_chain_cover(int n, const Es& edges) {
  if(n == 0) return {};
  MaxFlow<int> mf= path_cover_internal::chain_flow(n, edges);
  const int m= edges.size();
@@ -73,13 +77,19 @@ inline std::vector<std::vector<int>> min_chain_cover(int n, const std::vector<st
  for(int v= 0; v < n; ++v) pass[v]= mf.get_edge(2 * n + v).flow, sink[v]= mf.get_edge(n + v).flow;
  std::vector<int> f(m);
  for(int i= 0; i < m; ++i)
-  if((f[i]= mf.get_edge(3 * n + i).flow) > 0) ++st[edges[i][0] + 1];
+  if((f[i]= mf.get_edge(3 * n + i).flow) > 0) {
+   const auto& [u, v]= edges[i];
+   ++st[u + 1];
+  }
  for(int v= 0; v < n; ++v) st[v + 1]+= st[v];
  to.resize(st[n]), rem.resize(st[n]);
  {
   std::vector<int> p(st.begin(), st.end() - 1);
   for(int i= 0; i < m; ++i)
-   if(f[i] > 0) to[p[edges[i][0]]]= edges[i][1], rem[p[edges[i][0]]++]= f[i];
+   if(f[i] > 0) {
+    const auto& [u, v]= edges[i];
+    to[p[u]]= v, rem[p[u]++]= f[i];
+   }
  }
  std::vector<int> nx(n, -1), it(st.begin(), st.end() - 1);
  std::vector<char> head(n, 1);
@@ -98,7 +108,8 @@ inline std::vector<std::vector<int>> min_chain_cover(int n, const std::vector<st
  }
  return path_cover_internal::paths(n, std::count(head.begin(), head.end(), 1), nx, head);
 }
-inline std::vector<int> max_antichain(int n, const std::vector<std::array<int, 2>>& edges) {
+template <EdgeRange Es>
+inline std::vector<int> max_antichain(int n, const Es& edges) {
  if(n == 0) return {};
  MaxFlow<int> mf= path_cover_internal::chain_flow(n, edges);
  const std::vector<bool> vis= mf.min_cut(2 * n);

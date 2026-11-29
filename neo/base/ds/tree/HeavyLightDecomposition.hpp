@@ -6,6 +6,7 @@
 #include <new>
 #include <utility>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -121,15 +122,15 @@ public:
   return *this;
  }
  // 無向の辺の列から。森でもよい (辺の数は n - 木の数)。root を含む木は root を根にして位置 0 から置く。
- HeavyLightDecomposition(int n_, const std::vector<std::array<int, 2>>& edges, int root= 0) {
+ template <EdgeRange Es> HeavyLightDecomposition(int n_, const Es& edges, int root= 0) {
   alloc(n_);
   if(n <= 0) return;
   assert(0 <= root && root < n);
   hld_internal::Vec<int> tmp(4 * std::size_t(n) + 1);
   int *ord= tmp.data(), *work= ord + n, *dx= work + n;  // dx[2v] = 次数、dx[2v + 1] = 隣の番号の xor (work の後ろ 2n を使う)
   std::fill(dx, dx + 2 * std::size_t(n), 0);
-  for(const auto& e: edges) {
-   const int a= e[0], b= e[1];
+  for(const auto& [a0, b0]: edges) {
+   const int a= a0, b= b0;
    ++dx[2 * a], dx[2 * a + 1]^= b, ++dx[2 * b], dx[2 * b + 1]^= a;
   }
   dx[2 * root]+= 2;  // root は剥がさない

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 // マトロイドの交差 (matroid_intersection.hpp) に渡すマトロイドの型。どれも次を持つ。
 //   int size() const                       台集合の大きさ
 //   void build(const std::vector<int>& I)  独立集合 I に合わせて中の構造を作り直す
@@ -27,12 +28,20 @@ class GraphicMatroid {
  // add のあとの連結。comp_ の値 (成分の根) の上の Union-Find で、added_ のときだけ使う。
  std::vector<int> cu_;
  bool added_= false;
+ // 受け取った辺の並びを、要素が int 2 つの array の列に写す。同じ型なら写しだけ。
+ static std::vector<std::array<int, 2>> copied(const std::vector<std::array<int, 2>>& edges) { return edges; }
+ template <EdgeRange Es> static std::vector<std::array<int, 2>> copied(const Es& edges) {
+  std::vector<std::array<int, 2>> r;
+  r.reserve(edges.size());
+  for(const auto& [a, b]: edges) r.push_back({a, b});
+  return r;
+ }
  int cfind(int v) {
   while(cu_[v] != v) v= cu_[v]= cu_[cu_[v]];
   return v;
  }
 public:
- GraphicMatroid(int n, const std::vector<std::array<int, 2>>& edges): n_(n), e_(edges), start_(n + 1), comp_(n), dep_(n), pe_(n), pv_(n), tin_(n), tout_(n), it_(n), cu_(n) {}
+ template <EdgeRange Es> GraphicMatroid(int n, const Es& edges): n_(n), e_(copied(edges)), start_(n + 1), comp_(n), dep_(n), pe_(n), pv_(n), tin_(n), tout_(n), it_(n), cu_(n) {}
  int size() const { return e_.size(); }
  void build(const std::vector<int>& I) {
   added_= false;
@@ -199,7 +208,7 @@ class TransversalMatroid {
   return false;
  }
 public:
- TransversalMatroid(int l, int r, const std::vector<std::array<int, 2>>& edges): l_(l), r_(r), ls_(l + 1), rs_(r + 1), ml_(l, -1), mr_(r, -1), par_(r), in_(l), good_(r), vis_(r, 0) {
+ template <EdgeRange Es> TransversalMatroid(int l, int r, const Es& edges): l_(l), r_(r), ls_(l + 1), rs_(r + 1), ml_(l, -1), mr_(r, -1), par_(r), in_(l), good_(r), vis_(r, 0) {
   for(auto& [a, b]: edges) ++ls_[a + 1], ++rs_[b + 1];
   for(int i= 0; i < l; ++i) ls_[i + 1]+= ls_[i];
   for(int i= 0; i < r; ++i) rs_[i + 1]+= rs_[i];
@@ -244,8 +253,16 @@ class CographicMatroid {
  std::vector<std::array<int, 2>> e_;
  std::vector<int> start_, adj_, tin_, tout_, low_, pe_, it_, stk_, child_;
  std::vector<char> in_, bridge_;
+ // 受け取った辺の並びを、要素が int 2 つの array の列に写す。同じ型なら写しだけ。
+ static std::vector<std::array<int, 2>> copied(const std::vector<std::array<int, 2>>& edges) { return edges; }
+ template <EdgeRange Es> static std::vector<std::array<int, 2>> copied(const Es& edges) {
+  std::vector<std::array<int, 2>> r;
+  r.reserve(edges.size());
+  for(const auto& [a, b]: edges) r.push_back({a, b});
+  return r;
+ }
 public:
- CographicMatroid(int n, const std::vector<std::array<int, 2>>& edges): n_(n), e_(edges), start_(n + 1), tin_(n), tout_(n), low_(n), pe_(n), it_(n), child_(edges.size()), in_(edges.size()), bridge_(edges.size()) {}
+ template <EdgeRange Es> CographicMatroid(int n, const Es& edges): n_(n), e_(copied(edges)), start_(n + 1), tin_(n), tout_(n), low_(n), pe_(n), it_(n), child_(edges.size()), in_(edges.size()), bridge_(edges.size()) {}
  int size() const { return e_.size(); }
  void build(const std::vector<int>& I) {
   std::fill(in_.begin(), in_.end(), 0);

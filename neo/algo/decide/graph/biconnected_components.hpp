@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -64,7 +65,8 @@ public:
  u32* get() const { return p; }
 };
 }
-inline BiconnectedComponents biconnected_components(int n, const std::vector<std::array<int, 2>>& edges) {
+template <EdgeRange Es>
+inline BiconnectedComponents biconnected_components(int n, const Es& edges) {
  using namespace biconnected_components_internal;
  struct R {
   u32 s, e, n0, n1;
@@ -94,9 +96,10 @@ inline BiconnectedComponents biconnected_components(int n, const std::vector<std
  std::memset(dg, 0, 2 * std::size_t(N) * sizeof(u32));
  // 次数と XOR。16 本先の辺の端を先読みする。
  for(std::size_t i= 0; i < m; ++i) {
-  const auto& f= edges[std::min(i + 16, m - 1)];
-  __builtin_prefetch(&D(f[0])), __builtin_prefetch(&D(f[1]));
-  const u32 a= edges[i][0], b= edges[i][1];
+  const auto& [f0, f1]= edges[std::min(i + 16, m - 1)];
+  __builtin_prefetch(&D(f0)), __builtin_prefetch(&D(f1));
+  const auto& [a0, b0]= edges[i];
+  const u32 a= a0, b= b0;
   ++D(a), ++D(b), X(a)^= b, X(b)^= a;
  }
  // 辺を持たない頂点は 1 頂点の成分。成分を置くかどうかも分岐にせず、毎回書いて、置くときだけ末尾を進める。
@@ -131,11 +134,12 @@ inline BiconnectedComponents biconnected_components(int n, const std::vector<std
  }
  for(u32 j= 0; j <= 8; ++j) off[n2 + j]= s;
  for(std::size_t i= 0; i < m; ++i) {
-  const auto& f= edges[std::min(i + 16, m - 1)];
-  __builtin_prefetch(id + f[0]), __builtin_prefetch(id + f[1]);
-  const auto& g= edges[std::min(i + 8, m - 1)];
-  __builtin_prefetch(off + std::min(id[g[0]], n2)), __builtin_prefetch(off + std::min(id[g[1]], n2));
-  const u32 ia= id[edges[i][0]], ib= id[edges[i][1]], sk= -u32((ia == NIL) | (ib == NIL)), dm= n2 + 1 + (u32(i) & 7);
+  const auto& [f0, f1]= edges[std::min(i + 16, m - 1)];
+  __builtin_prefetch(id + f0), __builtin_prefetch(id + f1);
+  const auto& [g0, g1]= edges[std::min(i + 8, m - 1)];
+  __builtin_prefetch(off + std::min(id[g0], n2)), __builtin_prefetch(off + std::min(id[g1], n2));
+  const auto& [a0, b0]= edges[i];
+  const u32 ia= id[a0], ib= id[b0], sk= -u32((ia == NIL) | (ib == NIL)), dm= n2 + 1 + (u32(i) & 7);
   const u32 a= (ia & ~sk) | (dm & sk), b= (ib & ~sk) | (dm & sk), l= 1 + sk;
   const u32 pa= off[a] - l;
   adj[pa]= b, off[a]= pa;

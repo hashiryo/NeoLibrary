@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
-// 2-SAT。n 個の変数と節 a ∨ b の列を受け、すべての節を満たす値を求める。リテラルは、変数 i (0 から n - 1) の肯定が i、否定が
+// 2-SAT。n 個の変数と節 a ∨ b の列を受け、すべての節を満たす値を求める。節の列は、辺の列と同じく、要素を構造化束縛で 2 つの
+// リテラルに分けられる並び (EdgeRange) で受ける (節に to(v) の意味は無いので、辺ではなく節として読む)。リテラルは、変数 i (0 から n - 1) の肯定が i、否定が
 // ~i (= -1 - i)。満たせるなら各変数の値 (0 か 1) の列を、満たせなければ空の列を返す。
 // 含意グラフ (節 a ∨ b から辺 ¬a → b と ¬b → a) の強連結成分で解く。辺の列は作らず、リテラル x の出現の並び occ[x] (x を含む
 // 節のもう一方のリテラル) の CSR を 1 つだけ組む。含意グラフでは、x から出る辺の行き先が occ[¬x]、x の入次数が |occ[x]| なので、
@@ -60,7 +62,8 @@ public:
 // リテラルを頂点にする。肯定の i は 2 i、否定の ~i は 2 i + 1。
 inline u32 vertex(int l) { return l >= 0 ? 2 * u32(l) : 2 * u32(~l) + 1; }
 }
-inline std::vector<int> two_sat(int n, const std::vector<std::array<int, 2>>& clauses) {
+template <EdgeRange Es>
+inline std::vector<int> two_sat(int n, const Es& clauses) {
  using namespace two_sat_internal;
  struct F {
   u32 v, i, e;
@@ -79,7 +82,7 @@ inline std::vector<int> two_sat(int n, const std::vector<std::array<int, 2>>& cl
  u32 *deg= take(N + 1), *off= take(N + 1), *adj= take(2 * m + 1), *key= take(N), *q= take(N + 33), *st= take(N + 1), *bs= take(N + 1);
  F* fs= reinterpret_cast<F*>(take(3 * std::size_t(N)));
  std::memset(deg, 0, (N + 1) * sizeof(u32));
- for(auto& c: clauses) ++deg[vertex(c[0])], ++deg[vertex(c[1])];
+ for(const auto& [a, b]: clauses) ++deg[vertex(a)], ++deg[vertex(b)];
  // off[x] は x までの出現の数の累積。出現を後ろから置いて、off[x] を x の始まりにする。
  if(N) {
   off[0]= deg[0];
@@ -87,7 +90,8 @@ inline std::vector<int> two_sat(int n, const std::vector<std::array<int, 2>>& cl
  }
  off[N]= 2 * m;
  for(std::size_t j= m; j--;) {
-  const u32 a= vertex(clauses[j][0]), b= vertex(clauses[j][1]);
+  const auto& [a0, b0]= clauses[j];
+  const u32 a= vertex(a0), b= vertex(b0);
   adj[--off[a]]= b, adj[--off[b]]= a;
  }
  std::memset(key, 0, N * sizeof(u32));

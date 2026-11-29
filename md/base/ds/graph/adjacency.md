@@ -25,7 +25,7 @@ template <EdgeRange Es> CSR<Arc> adjacency_arc(int n, const Es& es, Dir d);     
 template <class T> std::vector<T> csr_gather(const CSR<int>& ids, const std::vector<T>& values);
 ```
 
-`es` は [EdgeList](EdgeList.md) の `EdgeRange` (`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など) です。自己ループと多重辺があってもかまいません。組むのは $O(n + m)$ で、メモリは `both` なら $2m + n + 1$ 語、ほかは $m + n + 1$ 語です。
+`es` は [EdgeRange](EdgeRange.md) (`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など) です。自己ループと多重辺があってもかまいません。組むのは $O(n + m)$ で、メモリは `both` なら $2m + n + 1$ 語、ほかは $m + n + 1$ 語です。
 
 どの向きでも、辺を後ろから置くので、頂点の隣接は辺の番号の昇順に並びます。`adjacency_edge` の並びも `csr_gather` で写す並びも同じ順です。
 

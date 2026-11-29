@@ -7,10 +7,11 @@ documentation_of: ../../neo/algo/decide/graph/three_edge_connected_components.hp
 
 ```cpp
 struct ThreeEdgeConnectedComponents { int count; std::vector<int> comp; };
-ThreeEdgeConnectedComponents three_edge_connected_components(int n, const std::vector<std::array<int, 2>>& edges);
+template <EdgeRange Es>
+ThreeEdgeConnectedComponents three_edge_connected_components(int n, const Es& edges);
 ```
 
-頂点は 0 から n - 1 の番号で、`edges` は無向辺 {a, b} の列です。自己ループや多重辺があってもかまいません。返す `count` は成分の数、`comp[v]` は頂点 v の成分の番号 (0 以上 `count` 未満) です。成分にどの番号を振るかは決めていません。頂点と辺の数の和に比例する時間で求めます。
+頂点は 0 から n - 1 の番号で、`edges` は無向辺 {a, b} の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。自己ループや多重辺があってもかまいません。返す `count` は成分の数、`comp[v]` は頂点 v の成分の番号 (0 以上 `count` 未満) です。成分にどの番号を振るかは決めていません。頂点と辺の数の和に比例する時間で求めます。
 
 ## 中身
 

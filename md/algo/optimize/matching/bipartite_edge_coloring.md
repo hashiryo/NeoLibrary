@@ -6,10 +6,11 @@ documentation_of: ../../neo/algo/optimize/matching/bipartite_edge_coloring.hpp
 二部グラフの辺を、最大次数と同じ数の色で、同じ頂点に接する辺の色が違うように塗ります。
 
 ```cpp
-std::vector<int> bipartite_edge_coloring(int l, int r, const std::vector<std::array<int, 2>>& edges);
+template <EdgeRange Es>
+std::vector<int> bipartite_edge_coloring(int l, int r, const Es& edges);
 ```
 
-左の頂点 l 個、右の頂点 r 個と、辺 {左 a, 右 b} の列を受けます。多重辺があってもかまいません。最大次数を D として、辺ごとの色 (0 から D - 1) を返します。正則二部グラフなら、色ごとの辺の集まりがそれぞれ完全マッチングになります。
+左の頂点 l 個、右の頂点 r 個と、辺 {左 a, 右 b} の列を受けます。列の要素は構造化束縛で 2 つの端点に分けられる型なら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。多重辺があってもかまいません。最大次数を D として、辺ごとの色 (0 から D - 1) を返します。正則二部グラフなら、色ごとの辺の集まりがそれぞれ完全マッチングになります。
 
 ## 中身
 

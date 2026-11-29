@@ -3,8 +3,8 @@
 #include <cstring>
 #include <span>
 #include <vector>
-#include "neo/base/ds/graph/EdgeList.hpp"
-// グラフの隣接 (CSR)。辺の並び (EdgeList の es、vector<array<int, 2>>、vector<pair<int, int>> など) から、頂点ごとの
+#include "neo/base/ds/graph/EdgeRange.hpp"
+// グラフの隣接 (CSR)。辺の並び (vector<Edge>、vector<array<int, 2>>、vector<pair<int, int>> など) から、頂点ごとの
 // 隣接を数え上げのソートで組む。向きは組むときに選ぶ。どの向きでも、辺を後ろから置くので、頂点の隣接は辺の番号の
 // 昇順になる。重みはここに持たせず、辺の番号で引く別の配列にする (csr_gather で CSR の並びに写せる)。
 //   Dir:      both (無向。両端から)、forward (u から v へ)、backward (v から u へ)。

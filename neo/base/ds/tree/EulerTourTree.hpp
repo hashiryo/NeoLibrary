@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/ds/graph/EdgeRange.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -332,7 +333,7 @@ class EulerTourTree {
    for (int v = 1; v <= n; ++v) reset(v);
   }
   // 辺の列 (森でもよい) と頂点の値から O(N) で組む。頂点の節は 1..N、辺の節は N+1 から。
-  EulerTourTree(int n_, const std::vector<std::array<int, 2>>& edges, const std::vector<T>& a) {
+  template <EdgeRange Es> EulerTourTree(int n_, const Es& edges, const std::vector<T>& a) {
    n = n_;
    const int E = int(edges.size()), base = n + 1;
    t.resize(std::size_t(n + 2 * E + 2));
@@ -341,7 +342,8 @@ class EulerTourTree {
    int ec = 0;
    auto add_arc = [&](int u, int v, int e, int d) { to[ec] = v, nxt[ec] = head[u], eid[ec] = e, dir[ec] = d, head[u] = ec++; };
    for (int e = 0; e < E; ++e) {
-    const int u = edges[e][0], v = edges[e][1];
+    const auto& [u0, v0] = edges[e];
+    const int u = u0, v = v0;
     add_arc(u, v, e, 0), add_arc(v, u, e, 1);
     es.insert(key(u, v), Edge{u, v, base + 2 * e, base + 2 * e + 1});
    }

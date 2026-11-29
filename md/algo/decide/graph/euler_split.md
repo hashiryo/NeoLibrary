@@ -6,10 +6,11 @@ documentation_of: ../../neo/algo/decide/graph/euler_split.hpp
 無向グラフの辺を 2 色に塗り、どの頂点でも 2 色の辺の本数をできるだけ揃えます。
 
 ```cpp
-std::vector<int> euler_split(int n, const std::vector<std::array<int, 2>>& edges);
+template <EdgeRange Es>
+std::vector<int> euler_split(int n, const Es& edges);
 ```
 
-頂点は 0 から n - 1 の番号で、`edges` は無向辺の列です。多重辺と自己ループがあってもかまいません。返す列の i 番目は辺 i の色 (0 か 1) です。どの頂点でも、接する辺 (自己ループは 2 本と数える) のうち、色 0 の本数と色 1 の本数の差は、次数が奇数なら 1、偶数なら 0 になります。
+頂点は 0 から n - 1 の番号で、`edges` は無向辺の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。多重辺と自己ループがあってもかまいません。返す列の i 番目は辺 i の色 (0 か 1) です。どの頂点でも、接する辺 (自己ループは 2 本と数える) のうち、色 0 の本数と色 1 の本数の差は、次数が奇数なら 1、偶数なら 0 になります。
 
 ただし、次数が全部偶数で辺の数が奇数の連結成分では、その成分で番号のいちばん小さい頂点だけ、差が 2 になります。三角形のように、どう塗っても避けられない場合です。二部グラフにはそういう成分が無いので、どの頂点でも差は 1 以下になります。頂点と辺の数の和に比例する時間で求めます。
 

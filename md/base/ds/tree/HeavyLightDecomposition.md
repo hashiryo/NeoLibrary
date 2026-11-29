@@ -6,7 +6,8 @@ documentation_of: ../../neo/base/ds/tree/HeavyLightDecomposition.hpp
 根付き木 (森でもよい) を HL 分解します。頂点を、重い子を先にした行きがけ順の位置に並べます。道は O(log N) 個の位置の区間に、部分木は 1 つの区間になります。関数の名前は今の Library の HeavyLightDecomposition と同じです。
 
 ```cpp
-HeavyLightDecomposition(int n, const std::vector<std::array<int, 2>>& edges, int root = 0);  // 無向の辺の列から
+template <EdgeRange Es>
+HeavyLightDecomposition(int n, const Es& edges, int root = 0);  // 無向の辺の列から
 explicit HeavyLightDecomposition(const std::vector<int>& par);  // 親の列から (根は par[v] < 0)
 int to_seq(int v) const;     // 頂点 v の位置
 int to_vertex(int i) const;  // 位置 i の頂点
@@ -26,7 +27,7 @@ int dist(int u, int v) const;
 template <class F> void path(int u, int v, const F& f, bool edge = false) const;
 ```
 
-辺の列から作るときは、root を含む木を root を根にして位置 0 から置きます。ほかの木の根は決めません。親の列から作るときは、番号の小さい根の木から順に位置を配ります。`lca`、`dist`、`jump`、`path` は同じ木の 2 頂点で使います。作るのは $O(N)$、`lca` と `path` は $O(\log N)$ です。
+辺の列から作るときは、root を含む木を root を根にして位置 0 から置きます。ほかの木の根は決めません。辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。親の列は `int` の列なので、辺の列の口とは取り違えません。親の列から作るときは、番号の小さい根の木から順に位置を配ります。`lca`、`dist`、`jump`、`path` は同じ木の 2 頂点で使います。作るのは $O(N)$、`lca` と `path` は $O(\log N)$ です。
 
 `path(u, v, f, edge)` は、u から v への道を位置の閉区間に分け、道の順に `f(l, r)` を呼びます。u から lca へ上る区間は `l > r` で、位置 l から r へ向かいます。lca から v へ下りる区間は `l <= r` です。`edge` が真なら lca を除きます (辺の値を子の頂点に置く使い方)。今の Library の `path` は区間の vector を返していましたが、呼ぶたびの確保をなくすため、区間ごとに関数を呼ぶ形にしました。
 

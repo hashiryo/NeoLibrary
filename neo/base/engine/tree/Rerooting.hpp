@@ -7,6 +7,7 @@
 #include <new>
 #include <utility>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -87,7 +88,7 @@ template <class T> class Rerooting {
  }
 public:
  Rerooting()= default;
- template <class U, class PE, class OP, class PV> Rerooting(int n_, const std::vector<std::array<int, 2>>& edges, const PE& put_edge, const OP& op, const U& ui, const PV& put_vertex): n(n_) {
+ template <EdgeRange Es, class U, class PE, class OP, class PV> Rerooting(int n_, const Es& edges, const PE& put_edge, const OP& op, const U& ui, const PV& put_vertex): n(n_) {
   const int N= n_;  // メンバの n は確保のあとで書き換わりうると gcc が見て、負の長さの fill を警告するので、引数の写しを使う
   if(N <= 0) return;
   const int m= int(edges.size());
@@ -98,10 +99,11 @@ public:
   int *vert= tmp.data(), *pe= vert + N, *st= pe + N, *adj= st + N + 1;  // adj[2j] = 隣、adj[2j + 1] = 辺
   int *cst= cst_.data(), *ppos= ppos_.data();
   std::fill(st, st + N + 1, 0);
-  for(const auto& e: edges) ++st[e[0] + 1], ++st[e[1] + 1];
+  for(const auto& [a, b]: edges) ++st[a + 1], ++st[b + 1];
   for(int v= 0; v < N; ++v) st[v + 1]+= st[v];
   for(int i= 0; i < m; ++i) {
-   const int a= edges[i][0], b= edges[i][1];
+   const auto& [a0, b0]= edges[i];
+   const int a= a0, b= b0;
    adj[2 * st[a]]= b, adj[2 * st[a] + 1]= i, ++st[a];
    adj[2 * st[b]]= a, adj[2 * st[b] + 1]= i, ++st[b];
   }

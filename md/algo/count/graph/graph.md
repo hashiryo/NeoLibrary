@@ -3,7 +3,7 @@ title: グラフの頂点の部分集合ごとの数え上げ
 documentation_of: ../../neo/algo/count/graph/graph.hpp
 ---
 
-頂点 $n$ 個の無向グラフ (多重辺と自己ループも可) について、頂点の部分集合 $S$ ごとに、$S$ が誘導する部分グラフの辺の部分集合などを数えます。辺は `sps::Edges` (`std::vector<std::pair<int, int>>`) で渡します。今の Library の UndirectedGraphSetPowerSeries のメンバ関数を、グラフを受ける関数に分けたものです。
+頂点 $n$ 個の無向グラフ (多重辺と自己ループも可) について、頂点の部分集合 $S$ ごとに、$S$ が誘導する部分グラフの辺の部分集合などを数えます。辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。呼ぶ側が使っている名前 `sps::Edges` (`std::vector<std::pair<int, int>>`) も残しています。今の Library の UndirectedGraphSetPowerSeries のメンバ関数を、グラフを受ける関数に分けたものです。
 
 ```cpp
 sps::Edges es = {{0, 1}, {1, 2}};

@@ -6,12 +6,17 @@ documentation_of: ../../neo/algo/optimize/matroid/matroids.hpp
 [マトロイドの交差](./matroid_intersection.md) に渡すマトロイドの型です。どの型も、要素を $0, 1, \dots$ の番号で表します。
 
 ```cpp
-GraphicMatroid(int n, const std::vector<std::array<int, 2>>& edges);
+template <EdgeRange Es>
+GraphicMatroid(int n, const Es& edges);
 PartitionMatroid(const std::vector<int>& part, const std::vector<int>& cap);
 XorMatroid(const std::vector<unsigned long long>& v);
-TransversalMatroid(int l, int r, const std::vector<std::array<int, 2>>& edges);
-CographicMatroid(int n, const std::vector<std::array<int, 2>>& edges);
+template <EdgeRange Es>
+TransversalMatroid(int l, int r, const Es& edges);
+template <EdgeRange Es>
+CographicMatroid(int n, const Es& edges);
 ```
+
+グラフを受ける 3 つの型 (`GraphicMatroid`、`TransversalMatroid`、`CographicMatroid`) の辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。
 
 | 型 | 要素 | 独立な集合 | 持つ操作 |
 | --- | --- | --- | --- |

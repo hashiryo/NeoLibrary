@@ -3,6 +3,7 @@
 #include <array>
 #include <utility>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 // 一般グラフの最大マッチング。GeneralMatching(n, edges) は、頂点 n 個と無向辺 {u, v} の列を受けて、構築の中で解く。
 // 多重辺と自己ループも受ける (自己ループは使わない)。辺は渡した列の添字で扱う。size() は最大マッチングの辺の数、
 // mate(v) は頂点 v の相手 (いなければ -1)、matching() は使った辺の番号を昇順に返す。
@@ -209,8 +210,16 @@ inline std::vector<int> round_dcover(int n, const std::vector<int>& out) {
 }
 }  // namespace general_matching_internal
 class GeneralMatching {
+ // 受け取った辺の並びを、要素が int 2 つの array の列に写す。同じ型なら写しだけ。
+ static std::vector<std::array<int, 2>> copied(const std::vector<std::array<int, 2>>& edges) { return edges; }
+ template <EdgeRange Es> static std::vector<std::array<int, 2>> copied(const Es& edges) {
+  std::vector<std::array<int, 2>> r;
+  r.reserve(edges.size());
+  for(const auto& [u, v]: edges) r.push_back({u, v});
+  return r;
+ }
 public:
- GeneralMatching(int n, const std::vector<std::array<int, 2>>& edges): n(n), es(edges) { solve(); }
+ template <EdgeRange Es> GeneralMatching(int n, const Es& edges): n(n), es(copied(edges)) { solve(); }
  // 最大マッチングの辺の数。
  int size() const { return sz; }
  // 頂点 v の相手。いなければ -1。

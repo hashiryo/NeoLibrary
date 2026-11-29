@@ -6,12 +6,15 @@ documentation_of: ../../neo/algo/optimize/cover/path_cover.hpp
 DAG の頂点を道で覆う問題を 2 つの意味で解きます。頂点を共有しない道で覆う最小パス被覆と、到達可能性の順序 (u から v へ道があれば u は v より前) を鎖に分ける最小の鎖の被覆です。後者の最小の本数は、最大反鎖の大きさと等しくなります (Dilworth の定理)。
 
 ```cpp
-std::vector<std::vector<int>> min_path_cover(int n, const std::vector<std::array<int, 2>>& edges);
-std::vector<std::vector<int>> min_chain_cover(int n, const std::vector<std::array<int, 2>>& edges);
-std::vector<int> max_antichain(int n, const std::vector<std::array<int, 2>>& edges);
+template <EdgeRange Es>
+std::vector<std::vector<int>> min_path_cover(int n, const Es& edges);
+template <EdgeRange Es>
+std::vector<std::vector<int>> min_chain_cover(int n, const Es& edges);
+template <EdgeRange Es>
+std::vector<int> max_antichain(int n, const Es& edges);
 ```
 
-頂点は 0 から n - 1 の番号で、`edges` は有向辺 {u, v} (u から v) の列です。閉路と自己ループが無いことを前提にします。多重辺はあってもかまいません。
+頂点は 0 から n - 1 の番号で、`edges` は有向辺 {u, v} (u から v) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。閉路と自己ループが無いことを前提にします。多重辺はあってもかまいません。
 
 - `min_path_cover` は、頂点を共有しない道で全部の頂点を覆い、本数が最小の道の列を返します。道は頂点の列で、隣り合う頂点は辺で結ばれています。長さ 0 の道 (頂点 1 つ) も入ります。
 - `min_chain_cover` は、到達可能性の順序で全部の頂点を鎖に分け、本数が最小の鎖の列を返します。鎖は頂点の列で、前の頂点から後の頂点へ道があります (辺で結ばれているとは限りません)。どの頂点もちょうど 1 つの鎖に入ります。

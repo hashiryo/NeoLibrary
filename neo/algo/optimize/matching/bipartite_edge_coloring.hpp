@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include "neo/algo/optimize/matching/BipartiteMatching.hpp"
+#include "neo/base/ds/graph/EdgeRange.hpp"
 // 二部グラフの辺彩色。bipartite_edge_coloring(l, r, edges) は、左の頂点 l 個、右の頂点 r 個と、辺 {左 a, 右 b} の列を受け、
 // 最大次数 D 色 (0 から D - 1) で、同じ頂点に接する辺の色が違うように塗った、辺ごとの色を返す。多重辺も受ける。
 //
@@ -24,11 +25,12 @@ struct CE {
  int l, r, k, id;  // 左の組、右の組 (K + 番号)、重複度、まとめた辺の番号
 };
 }  // namespace bipartite_edge_coloring_internal
-inline std::vector<int> bipartite_edge_coloring(int l, int r, const std::vector<std::array<int, 2>>& edges) {
+template <EdgeRange Es>
+inline std::vector<int> bipartite_edge_coloring(int l, int r, const Es& edges) {
  using CE= bipartite_edge_coloring_internal::CE;
  constexpr int SMALL= 64;
  const int L= l, R= r, m= edges.size();
- const std::vector<std::array<int, 2>>& e= edges;
+ const Es& e= edges;
  std::vector<int> col(m, 0);
  if(m == 0) return col;
  std::vector<int> dl(L), dr(R);
@@ -52,18 +54,29 @@ inline std::vector<int> bipartite_edge_coloring(int l, int r, const std::vector<
  std::vector<int> ord(m), tmp(m), cnt(K + 1);
  for(auto [a, b]: e) ++cnt[gr[b] + 1];
  for(int g= 0; g < K; ++g) cnt[g + 1]+= cnt[g];
- for(int i= 0; i < m; ++i) tmp[cnt[gr[e[i][1]]]++]= i;
+ for(int i= 0; i < m; ++i) {
+  const auto& [a, b]= e[i];
+  tmp[cnt[gr[b]]++]= i;
+ }
  std::fill(cnt.begin(), cnt.end(), 0);
- for(auto [a, b]: e) ++cnt[gl[a] + 1];
+ for(const auto& [a, b]: e) ++cnt[gl[a] + 1];
  for(int g= 0; g < K; ++g) cnt[g + 1]+= cnt[g];
- for(int i: tmp) ord[cnt[gl[e[i][0]]]++]= i;
+ for(int i: tmp) {
+  const auto& [a, b]= e[i];
+  ord[cnt[gl[a]]++]= i;
+ }
  std::vector<CE> ces;
  std::vector<int> head;  // まとめた辺 id の元の辺の ord の中の始まり (足した辺は -1)
  std::vector<int> degl(K), degr(K);
  for(int i= 0; i < m;) {
   int j= i;
-  const int a= gl[e[ord[i]][0]], b= gr[e[ord[i]][1]];
-  while(j < m && gl[e[ord[j]][0]] == a && gr[e[ord[j]][1]] == b) ++j;
+  const auto& [a0, b0]= e[ord[i]];
+  const int a= gl[a0], b= gr[b0];
+  while(j < m) {
+   const auto& [c0, d0]= e[ord[j]];
+   if(gl[c0] != a || gr[d0] != b) break;
+   ++j;
+  }
   ces.push_back({a, K + b, j - i, (int)head.size()}), head.push_back(i);
   degl[a]+= j - i, degr[b]+= j - i;
   i= j;

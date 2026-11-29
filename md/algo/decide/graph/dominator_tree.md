@@ -6,10 +6,11 @@ documentation_of: ../../neo/algo/decide/graph/dominator_tree.hpp
 有向グラフで、頂点 s を根とする支配木を求めます。頂点 d が頂点 v を支配するとは、s から v へのどの道も d を通ることです。
 
 ```cpp
-std::vector<int> dominator_tree(int n, int s, const std::vector<std::array<int, 2>>& edges);
+template <EdgeRange Es>
+std::vector<int> dominator_tree(int n, int s, const Es& edges);
 ```
 
-頂点は 0 から n - 1 の番号で、`edges` は有向辺 (a, b) の列です。自己ループや多重辺があってもかまいません。返す列の v 番目は頂点 v の直接支配点 (v を支配する頂点のうち v に最も近いもの) で、v が s なら s、s から届かなければ -1 です。頂点と辺の数の和を m として、ほぼ $O(m \log n)$ の時間で求めます。
+頂点は 0 から n - 1 の番号で、`edges` は有向辺 (a, b) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。自己ループや多重辺があってもかまいません。返す列の v 番目は頂点 v の直接支配点 (v を支配する頂点のうち v に最も近いもの) で、v が s なら s、s から届かなければ -1 です。頂点と辺の数の和を m として、ほぼ $O(m \log n)$ の時間で求めます。
 
 ## 中身
 

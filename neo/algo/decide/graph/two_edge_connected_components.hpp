@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -62,7 +63,8 @@ public:
  u32* get() const { return p; }
 };
 }
-inline TwoEdgeConnectedComponents two_edge_connected_components(int n, const std::vector<std::array<int, 2>>& edges) {
+template <EdgeRange Es>
+inline TwoEdgeConnectedComponents two_edge_connected_components(int n, const Es& edges) {
  using namespace two_edge_connected_components_internal;
  struct R {
   u32 s, e, n0, n1;
@@ -92,9 +94,10 @@ inline TwoEdgeConnectedComponents two_edge_connected_components(int n, const std
  std::memset(dg, 0, 2 * std::size_t(N) * sizeof(u32));
  // 次数と XOR。自己ループは足す値を 0 にして分岐なしで捨てる。16 本先の辺の端を先読みする。
  for(std::size_t i= 0; i < m; ++i) {
-  const auto& f= edges[std::min(i + 16, m - 1)];
-  __builtin_prefetch(&D(f[0])), __builtin_prefetch(&D(f[1]));
-  const u32 a= edges[i][0], b= edges[i][1], d= a != b;
+  const auto& [f0, f1]= edges[std::min(i + 16, m - 1)];
+  __builtin_prefetch(&D(f0)), __builtin_prefetch(&D(f1));
+  const auto& [a0, b0]= edges[i];
+  const u32 a= a0, b= b0, d= a != b;
   D(a)+= d, D(b)+= d, X(a)^= b & -d, X(b)^= a & -d;
  }
  // 次数 1 の頂点を剥がす。積むかどうかは分岐にせず、毎回 q の末尾に書いて、次数がちょうど 1 になったときだけ末尾を進める。
@@ -123,11 +126,12 @@ inline TwoEdgeConnectedComponents two_edge_connected_components(int n, const std
  }
  for(u32 j= 0; j <= 8; ++j) off[n2 + j]= s;
  for(std::size_t i= 0; i < m; ++i) {
-  const auto& f= edges[std::min(i + 16, m - 1)];
-  __builtin_prefetch(id + f[0]), __builtin_prefetch(id + f[1]);
-  const auto& g= edges[std::min(i + 8, m - 1)];
-  __builtin_prefetch(off + std::min(id[g[0]], n2)), __builtin_prefetch(off + std::min(id[g[1]], n2));
-  const u32 ia= id[edges[i][0]], ib= id[edges[i][1]], sk= -u32((ia == NIL) | (ib == NIL) | (ia == ib)), dm= n2 + 1 + (u32(i) & 7);
+  const auto& [f0, f1]= edges[std::min(i + 16, m - 1)];
+  __builtin_prefetch(id + f0), __builtin_prefetch(id + f1);
+  const auto& [g0, g1]= edges[std::min(i + 8, m - 1)];
+  __builtin_prefetch(off + std::min(id[g0], n2)), __builtin_prefetch(off + std::min(id[g1], n2));
+  const auto& [a0, b0]= edges[i];
+  const u32 ia= id[a0], ib= id[b0], sk= -u32((ia == NIL) | (ib == NIL) | (ia == ib)), dm= n2 + 1 + (u32(i) & 7);
   const u32 a= (ia & ~sk) | (dm & sk), b= (ib & ~sk) | (dm & sk), l= 1 + sk;
   const u32 pa= off[a] - l;
   adj[pa]= b, off[a]= pa;

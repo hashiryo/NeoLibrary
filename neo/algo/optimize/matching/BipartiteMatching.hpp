@@ -12,6 +12,7 @@
 #include <sys/mman.h>
 #endif
 #include "neo/algo/decide/graph/bipartite_coloring.hpp"
+#include "neo/base/ds/graph/EdgeRange.hpp"
 // 二部グラフの最大マッチング。中の表し方は「左の頂点 [0, L)、右の頂点 [0, R)、その間の辺」の 1 つで、入口が 2 つある。
 // - BipartiteMatching(l, r, edges): 左右の大きさと、辺 (左 a、右 b) の列を渡す。頂点は左 a を a、右 b を l + b の番号で扱う。
 // - BipartiteMatching(color, edges): 一般のグラフの辺の列と 2 色の塗り分け (bipartite_coloring で求める) を渡す。頂点は
@@ -61,17 +62,18 @@ template <class T> struct BigAlloc {
 }  // namespace bipartite_matching_internal
 class BipartiteMatching {
 public:
- BipartiteMatching(int l, int r, const std::vector<std::array<int, 2>>& edges): L(l), R(r), M(edges.size()) {
+ template <EdgeRange Es> BipartiteMatching(int l, int r, const Es& edges): L(l), R(r), M(edges.size()) {
   build([&](int i) { return edges[i]; });
   solve();
  }
- BipartiteMatching(const std::vector<int>& color, const std::vector<std::array<int, 2>>& edges): L(0), R(0), M(edges.size()) {
+ template <EdgeRange Es> BipartiteMatching(const std::vector<int>& color, const Es& edges): L(0), R(0), M(edges.size()) {
   const int n= color.size();
   vid.resize(n), org.resize(n);
   for(int v= 0; v < n; ++v) vid[v]= color[v] ? R++ : L++;
   for(int v= 0; v < n; ++v) org[vid[v]+= color[v] ? L : 0]= v;
   build([&](int i) {
-   auto [u, v]= edges[i];
+   const auto& [u0, v0]= edges[i];
+   int u= u0, v= v0;
    assert(color[u] != color[v]);
    if(color[u]) std::swap(u, v);
    return std::array<int, 2>{vid[u], vid[v] - L};

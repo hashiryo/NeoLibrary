@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -80,7 +81,8 @@ struct AL {
  }
 }
 }
-inline std::vector<int> dominator_tree(int n, int s, const std::vector<std::array<int, 2>>& edges) {
+template <EdgeRange Es>
+inline std::vector<int> dominator_tree(int n, int s, const Es& edges) {
  using namespace dominator_tree_internal;
  const u32 N= n;
  const std::size_t m= edges.size();
@@ -98,7 +100,8 @@ inline std::vector<int> dominator_tree(int n, int s, const std::vector<std::arra
  // 最初の行き先 fst と、残りの出辺の連結リストの先頭 hd。その頂点の最初の辺かどうかはマスクで選ぶ。
  std::memset(fst, 0xff, N * sizeof(u32)), std::memset(hd, 0xff, N * sizeof(u32)), std::memset(num, 0xff, N * sizeof(u32));
  for(std::size_t j= 0; j < m; ++j) {
-  const u32 a= edges[j][0], b= edges[j][1], f= fst[a], h= hd[a], k= -u32(f == NIL);
+  const auto& [a0, b0]= edges[j];
+  const u32 a= a0, b= b0, f= fst[a], h= hd[a], k= -u32(f == NIL);
   nx[2 * j]= b, nx[2 * j + 1]= h;
   fst[a]= (b & k) | (f & ~k), hd[a]= (h & k) | (u32(j) & ~k);
  }
@@ -128,7 +131,8 @@ inline std::vector<int> dominator_tree(int n, int s, const std::vector<std::arra
  std::memset(ro, 0, (R + 1) * sizeof(u32));
  u32* tp= nx;  // 隣接の連結リストは使い終わった
  for(std::size_t j= 0; j < m; ++j) {
-  const u32 a= num[edges[j][0]], b= num[edges[j][1]], ok= (a != NIL) & (b != NIL);
+  const auto& [a0, b0]= edges[j];
+  const u32 a= num[a0], b= num[b0], ok= (a != NIL) & (b != NIL);
   tp[2 * j]= a, tp[2 * j + 1]= ok ? b : R;
   ++ro[ok ? b : R];
  }

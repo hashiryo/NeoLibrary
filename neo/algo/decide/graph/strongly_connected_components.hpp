@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include "neo/base/ds/graph/EdgeRange.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -60,7 +61,8 @@ public:
  u32* get() const { return p; }
 };
 }
-inline StronglyConnectedComponents strongly_connected_components(int n, const std::vector<std::array<int, 2>>& edges) {
+template <EdgeRange Es>
+inline StronglyConnectedComponents strongly_connected_components(int n, const Es& edges) {
  using namespace scc_internal;
  struct F {
   u32 v, e;  // 頂点と、残りの隣接の連結リストのうちまだ見ていない先頭
@@ -85,7 +87,8 @@ inline StronglyConnectedComponents strongly_connected_components(int n, const st
  nx[2 * m]= N, nx[2 * m + 1]= NIL;
  // その頂点の最初の辺かどうかは、分岐にせずマスクで選ぶ。最初の辺でも nx の辺の場所には書く (使われない)。
  for(std::size_t i= 0; i < m; ++i) {
-  const u32 a= edges[i][0], b= edges[i][1], f= fst[a], h= hd[a], k= -u32(f == NIL);
+  const auto& [a0, b0]= edges[i];
+  const u32 a= a0, b= b0, f= fst[a], h= hd[a], k= -u32(f == NIL);
   nx[2 * i]= b, nx[2 * i + 1]= h;
   fst[a]= (b & k) | (f & ~k), hd[a]= (h & k) | (u32(i) & ~k);
   ++deg[b];
