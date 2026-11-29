@@ -22,13 +22,7 @@
 // 区間の積は、値が算術型なら節が決まった段ですぐ畳み、それ以外は覆う節の番号を分岐なしで集めてから左と右の 2 本の
 // 鎖で畳む。作用が残っているかは別の配列の印で持つので、作用の型に恒等元は要らない。
 namespace segment_tree_internal {
-// モノイドと作用の判定は neo/base/core/algebra/concepts.hpp (Monoid、Action)。
-template <class M, class= void> struct action_type {
- using type= char;
-};
-template <class M> struct action_type<M, std::void_t<typename M::E>> {
- using type= typename M::E;
-};
+// モノイドと作用の判定は neo/base/core/algebra/concepts.hpp (Monoid、Action)。作用の型は ActionOf から取る。
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。先頭を OFF byte だけずらして返す。
 template <class T, std::size_t OFF= 0> struct Alloc {
  using value_type= T;
@@ -66,7 +60,7 @@ template <class T> using VecS= std::vector<T, Alloc<T, STAGGER>>;
 enum class Flag: bool { off, on };
 template <class M> class Generic {
  using T= typename M::T;
- using E= typename action_type<M>::type;
+ using E= typename ActionOf<M>::type;
  // 小さい作用は値で渡す。参照で渡すと、子の lz への書き込みと重なりうるとみなされて、書くたびに読み直しが入る。
  using Ea= std::conditional_t<std::is_trivially_copyable_v<E> && sizeof(E) <= 32, E, const E&>;
  static constexpr bool MO= Monoid<M>, AC= Action<M>;

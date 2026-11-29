@@ -27,18 +27,7 @@
 //   ときにも節を写さない。
 namespace weight_balanced_tree_internal {
 // モノイド、作用、可換の判定は neo/base/core/algebra/concepts.hpp (Monoid、Action、Commutative)。
-template <class M, class= void> struct value_of {
- using type= M;
-};
-template <class M> struct value_of<M, std::void_t<typename M::T>> {
- using type= typename M::T;
-};
-template <class M, class= void> struct action_of {
- using type= char;
-};
-template <class M> struct action_of<M, std::void_t<typename M::E>> {
- using type= typename M::E;
-};
+// 値の型と作用の型は ValueOf と ActionOf から取る。
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T> struct Alloc {
  using value_type= T;
@@ -63,8 +52,8 @@ template <class T> struct Alloc {
 };
 }  // namespace weight_balanced_tree_internal
 template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTree {
- using T= typename weight_balanced_tree_internal::value_of<M>::type;
- using E= typename weight_balanced_tree_internal::action_of<M>::type;
+ using T= typename ValueOf<M>::type;
+ using E= typename ActionOf<M>::type;
  static constexpr bool MO= Monoid<M>, AC= Action<M>;
  static constexpr bool RS= MO && REV && !Commutative<M>;  // 逆順の積も持つ
  static constexpr bool FL= AC || REV;  // 葉の数の上位 bit に遅延の印を置く

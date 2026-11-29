@@ -42,18 +42,7 @@
 // procon-judge の dynamic-sequence-range-affine-range-sum などで書き比べた (記録は algo-notes の notes/sequence-tree.md)。
 namespace sequence_internal {
 // モノイド、作用、可換の判定は neo/base/core/algebra/concepts.hpp (Monoid、Action、Commutative)。
-template <class M, class= void> struct value_of {
- using type= M;
-};
-template <class M> struct value_of<M, std::void_t<typename M::T>> {
- using type= typename M::T;
-};
-template <class M, class= void> struct action_of {
- using type= char;
-};
-template <class M> struct action_of<M, std::void_t<typename M::E>> {
- using type= typename M::E;
-};
+// 値の型と作用の型は ValueOf と ActionOf から取る。
 // 節の使わない欄の型 ([[no_unique_address]] で場所を取らない)。欄ごとに別の型にする (同じ型の空の欄は同じ番地に置けない)。
 template <int> struct Nil {};
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。小さい確保も 64 byte 境界にする (塊を AVX2 で読むため)。
@@ -183,8 +172,8 @@ template <class M> struct kern_of<M, true> {
 };
 }  // namespace sequence_internal
 template <class M, bool REV= false, int B= 0> class Sequence {
- using T= typename sequence_internal::value_of<M>::type;
- using E= typename sequence_internal::action_of<M>::type;
+ using T= typename ValueOf<M>::type;
+ using E= typename ActionOf<M>::type;
  static constexpr bool MO= Monoid<M>, AC= Action<M>;
  static constexpr bool FA= sequence_internal::fast_affine<M>::value;  // 塊の中を AVX2 の核で回す
  using K= typename sequence_internal::kern_of<M>::type;

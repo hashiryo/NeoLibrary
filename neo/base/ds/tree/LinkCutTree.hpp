@@ -23,14 +23,6 @@
 
 namespace link_cut_tree_internal {
 struct Empty {};
-template <class M, bool = Action<M>>
-struct ActionOf {
- struct type {};
-};
-template <class M>
-struct ActionOf<M, true> {
- using type = typename M::E;
-};
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T>
 struct Alloc {
@@ -104,7 +96,7 @@ struct Node {
 template <class M = void>
 class LinkCutTree {
  using T = typename M::T;
- using E = typename link_cut_tree_internal::ActionOf<M>::type;
+ using E = typename ActionOf<M>::type;
  using Node = link_cut_tree_internal::Node<M>;
  static constexpr bool NC = !Commutative<M>;
  static constexpr bool AC = Action<M>;

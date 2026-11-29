@@ -9,9 +9,13 @@ documentation_of: ../../neo/base/core/algebra/concepts.hpp
 template <class M> concept Monoid;       // using T、static T op(T, T)、static T ti()
 template <class M> concept Action;       // using T、using E、static void mp(...)、static void cp(E&, E)
 template <class M> concept Commutative;  // using commute
+template <class M> struct ValueOf;       // using type= M の T (無ければ M 自身)
+template <class M> struct ActionOf;      // using type= M の E (無ければ char)
 ```
 
 `Monoid` はモノイド (`T`、`op`、`ti`)、`Action` は作用 (`T`、`E`、`mp`、`cp`) の決まりを満たすかを見ます。決まりの中身は `neo/base/ds/range/SegmentTree.hpp` と同じです。`Commutative` は `using commute= void` があるかだけを見ます。
+
+`ValueOf<M>::type` は値の型で、`M` が `using T` を持てばその `T`、持たなければ `M` 自身です。`M` の代わりに `int` などの型を値として並べる口 (列の木、重み平衡木) のためにあります。`ActionOf<M>::type` は作用の型で、`M` が `using E` を持てばその `E`、持たなければ `char` (作用なしの印) です。セグメント木、列の木、重み平衡木、Euler Tour Tree、Link-Cut Tree が、この 2 つで値の型と作用の型を決めます。
 
 判定は `&M::op` のような関数のアドレスで行い、`M::op(a, a)` を呼ぶ式では書きません。名前が 1 つの関数に決まることまで見るためです。関数を呼ぶ式にすると、引数の型が変換で合う型まで受けるようになり、受ける範囲が変わります。
 

@@ -71,14 +71,6 @@ class OpenTable {
   t[h].k = TOMB, --live;
  }
 };
-template <class M, bool = Action<M>>
-struct ActionOf {
- struct type {};
-};
-template <class M>
-struct ActionOf<M, true> {
- using type = typename M::E;
-};
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T>
 struct Alloc {
@@ -147,7 +139,7 @@ class EulerTourTree {
 
  private:
   using T = typename M::T;
-  using E = typename euler_tour_tree_internal::ActionOf<M>::type;
+  using E = typename ActionOf<M>::type;
   using Node = euler_tour_tree_internal::Node<M>;
   static constexpr bool AC = ActionLen<M>;
   euler_tour_tree_internal::Vec<Node> t;
