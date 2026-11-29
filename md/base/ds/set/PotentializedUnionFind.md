@@ -18,7 +18,7 @@ int unite(int u, int v, const T &w);  // 0: 合併した、1: 同じ成分で成
 std::optional<T> diff(int u, int v);  // 同じ成分なら g(v)^-1 g(u)、違えば std::nullopt
 ```
 
-群 `G` は `using T`、`static T ti()`、`static T op(const T &, const T &)`、`static T inv(const T &)` を持つ struct で渡します。`T` という名前の型を持たない型 (`long long`、`ZMod` など) を渡すと、加法の群として読みます。読み替えは [structure](../core/algebra/structure.md) の `GroupOf` にあります。可換でない群も渡せます。`bool` をそのまま渡すと C++ の `+` で足す群になるので、xor は `XorGroup` のような struct を渡します。
+群 `G` は `using T`、`static T ti()`、`static T op(const T &, const T &)`、`static T inv(const T &)` を持つ struct で渡します。`T` という名前の型を持たない型 (`long long`、`ZMod` など) を渡すと、加法の群として読みます。`bool` は xor の群として読みます。読み替えは [structure](../core/algebra/structure.md) の `GroupOf` にあります。可換でない群も渡せます。`unsigned char` などの型で xor を使うときは、`XorGroup` のような struct を渡します。
 
 ```cpp
 struct XorGroup {
@@ -33,6 +33,9 @@ auto d = uf.diff(0, 1);  // optional<unsigned char>。g(1)^-1 g(0)
 
 PotentializedUnionFind<long long> add(n);  // 数の型なので加法の群
 add.unite(0, 1, 5);                        // g(0) = g(1) + 5
+
+PotentializedUnionFind<bool> parity(n);     // bool は xor の群
+parity.unite(0, 1, true);                   // g(0) = g(1) xor 1
 ```
 
 `unite` は、成分が違えば合併して `0`、同じ成分で既に成り立っていれば `1`、矛盾すれば `2` を返します。`1` と `2` のときは何も変えません。`potential(u)` は根を基準にした値 $g(\text{根})^{-1} g(u)$ で、成分の中で根に選ばれた要素が変わると値も変わります。根の値は単位元として扱うので、絶対値は決まりません。

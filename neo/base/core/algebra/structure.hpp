@@ -12,3 +12,15 @@ template <class X> using structure_of= typename StructureOf<X>::type;
 // 加法の群 monoid::Additive<PlusTimes<G>> として扱う。ポテンシャル付き union-find が使う。
 template <class G, class = void> struct GroupOf { using type= monoid::Additive<PlusTimes<G>>; };
 template <class G> struct GroupOf<G, std::void_t<typename G::T>> { using type= G; };
+namespace structure_internal {
+// bool は演算子つきの型だが、+ が論理和で群にならないので、xor の群として読む (今の Library の
+// UnionFind_Potentialized<bool> と同じ)。
+struct XorBool {
+ using T= bool;
+ using commute= void;
+ static T ti() { return false; }
+ static T op(T a, T b) { return a != b; }
+ static T inv(T a) { return a; }
+};
+}  // namespace structure_internal
+template <> struct GroupOf<bool> { using type= structure_internal::XorBool; };
