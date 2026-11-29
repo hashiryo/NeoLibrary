@@ -1,0 +1,134 @@
+#pragma once
+#include <limits>
+#include <sstream>
+#include <string>
+#include <type_traits>
+#include "neo/base/core/nt/gcd.hpp"
+// 分数 num / den の型。Int は整数型で、作るときに den > 0 へそろえる。den = 0 は ±∞ として扱う。
+// reduction = true なら、作るときと + - * / のたびに約分し、比較は約分済みの num と den で行う。
+// reduction = false なら約分しないので、式の途中の値の大きさを自分で見積もって使う (128 bit の Int で、途中の積が 128 bit に収まる形など)。
+// 今の Library の Rational と同じ口。約分の gcd は neo/base/core/nt/gcd.hpp のものを使う。
+namespace rational_internal {
+// 64 bit より広い Int (__int128 など) の gcd (Euclid)。gcd.hpp の gcd は 64 bit までの型しか受けない。
+template <class Int> constexpr Int gcd_wide(Int a, Int b) {
+ using U= std::make_unsigned_t<Int>;
+ U x= a < 0 ? U(0) - U(a) : U(a), y= b < 0 ? U(0) - U(b) : U(b);
+ while(y) {
+  const U t= x % y;
+  x= y, y= t;
+ }
+ return Int(x);
+}
+template <class Int> constexpr Int gcd_any(Int a, Int b) {
+ if constexpr(sizeof(Int) <= 8) return gcd(a, b);
+ else return gcd_wide(a, b);
+}
+}
+template <class Int, bool reduction= true> struct Rational {
+ Int num, den;
+ [[gnu::always_inline]] constexpr Rational(): num(0), den(1) {}
+ [[gnu::always_inline]] constexpr Rational(Int n, Int d= 1): num(n), den(d) {
+  if(den < 0) {
+   num= -num;
+   den= -den;
+  }
+  if constexpr(reduction) reduce(num, den);
+ }
+ constexpr Rational(const std::string& str) {
+  const auto it= str.find("/");
+  if(it == std::string::npos) {
+   num= std::stoi(str);
+   den= 1;
+  } else {
+   num= std::stoi(str.substr(0, it));
+   den= std::stoi(str.substr(it + 1));
+  }
+  if constexpr(reduction) reduce(num, den);
+ }
+ [[gnu::always_inline]] static constexpr void reduce(Int& a, Int& b) {
+  const Int g= rational_internal::gcd_any(a, b);
+  a/= g;
+  b/= g;
+ }
+ // 約分も符号のそろえもしないで作る。式の途中で約分を後回しにするときに使う。
+ [[gnu::always_inline]] static constexpr Rational raw(Int n, Int d) {
+  Rational ret;
+  ret.num= n;
+  ret.den= d;
+  return ret;
+ }
+ [[gnu::always_inline]] constexpr Rational operator-() const { return raw(-num, den); }
+ [[gnu::always_inline]] constexpr Rational operator+(const Rational& r) const { return Rational(num * r.den + den * r.num, den * r.den); }
+ [[gnu::always_inline]] constexpr Rational operator-(const Rational& r) const { return Rational(num * r.den - den * r.num, den * r.den); }
+ // 積と商は、割る前に斜めに約分してから掛ける (途中の値が小さく収まる)。
+ [[gnu::always_inline]] constexpr Rational operator*(const Rational& r) const {
+  if constexpr(reduction) {
+   Int ln= num, ld= den, rn= r.num, rd= r.den;
+   reduce(ln, rd);
+   reduce(rn, ld);
+   return raw(ln * rn, ld * rd);
+  } else return Rational(num * r.num, den * r.den);
+ }
+ [[gnu::always_inline]] constexpr Rational operator/(const Rational& r) const {
+  if constexpr(reduction) {
+   Int ln= num, ld= den, rn= r.num, rd= r.den;
+   if(rn < 0) {
+    rd= -rd;
+    rn= -rn;
+   }
+   reduce(ln, rn);
+   reduce(rd, ld);
+   return raw(ln * rd, ld * rn);
+  } else return Rational(num * r.den, den * r.num);
+ }
+ [[gnu::always_inline]] Rational& operator+=(const Rational& r) { return *this= *this + r; }
+ [[gnu::always_inline]] Rational& operator-=(const Rational& r) { return *this= *this - r; }
+ [[gnu::always_inline]] Rational& operator*=(const Rational& r) { return *this= *this * r; }
+ [[gnu::always_inline]] Rational& operator/=(const Rational& r) { return *this= *this / r; }
+ [[gnu::always_inline]] constexpr bool operator==(const Rational& r) const {
+  if constexpr(reduction) return num == r.num && den == r.den;
+  else return den == 0 && r.den == 0 ? num * r.num > 0 : num * r.den == den * r.num;
+ }
+ [[gnu::always_inline]] constexpr bool operator!=(const Rational& r) const { return !(*this == r); }
+ // den = 0 の ±∞ も含めて大小を比べる。∞ どうしは num の符号で比べる。
+ [[gnu::always_inline]] constexpr bool operator<(const Rational& r) const {
+  if(den == 0 && r.den == 0) return num < r.num;
+  else if(den == 0) return num < 0;
+  else if(r.den == 0) return r.num > 0;
+  else return num * r.den < den * r.num;
+ }
+ [[gnu::always_inline]] constexpr bool operator>(const Rational& r) const { return r < *this; }
+ [[gnu::always_inline]] constexpr bool operator<=(const Rational& r) const { return !(r < *this); }
+ [[gnu::always_inline]] constexpr bool operator>=(const Rational& r) const { return !(*this < r); }
+ [[gnu::always_inline]] constexpr explicit operator bool() const { return num != 0; }
+ [[gnu::always_inline]] constexpr long double to_fp() const { return (long double)num / den; }
+ constexpr explicit operator long double() const { return to_fp(); }
+ constexpr explicit operator double() const { return to_fp(); }
+ constexpr explicit operator float() const { return to_fp(); }
+ [[gnu::always_inline]] constexpr Int floor() const { return num < 0 ? -((-num + den - 1) / den) : num / den; }
+ [[gnu::always_inline]] constexpr Int ceil() const { return num < 0 ? -(-num / den) : (num + den - 1) / den; }
+ [[gnu::always_inline]] constexpr Rational abs() const { return raw(num < 0 ? -num : num, den); }
+ constexpr friend Int floor(const Rational& r) { return r.floor(); }
+ constexpr friend Int ceil(const Rational& r) { return r.ceil(); }
+ constexpr friend Rational abs(const Rational& r) { return r.abs(); }
+ std::string to_string() const {
+  if(!num) return "0";
+  std::stringstream ss;
+  ss << num;
+  if(den != 1) ss << "/" << den;
+  return ss.str();
+ }
+ friend std::istream& operator>>(std::istream& is, Rational& r) {
+  std::string s;
+  if(is >> s; s != "") r= Rational(s);
+  return is;
+ }
+ friend std::ostream& operator<<(std::ostream& os, const Rational& r) { return os << r.to_string(); }
+};
+// 1/0 を最大、1/INT_MAX を最小 (0 のすぐ上)、-1/0 を最小の下として持つ。有理数には最大も最小も無いので、
+// 番兵としての値だけを置く。
+template <class Int, bool reduction> struct std::numeric_limits<Rational<Int, reduction>> {
+ static constexpr Rational<Int, reduction> max() noexcept { return Rational<Int, reduction>(1, 0); }
+ static constexpr Rational<Int, reduction> min() noexcept { return Rational<Int, reduction>(1, std::numeric_limits<Int>::max()); }
+ static constexpr Rational<Int, reduction> lowest() noexcept { return Rational<Int, reduction>(-1, 0); }
+};
