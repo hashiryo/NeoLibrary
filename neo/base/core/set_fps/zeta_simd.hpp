@@ -1,9 +1,5 @@
 #pragma once
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 #include <cstddef>
 // 集合冪級数のゼータ変換・メビウス変換・アダマール変換の AVX2 の核。sps の zeta.hpp から呼ぶ内部の道具で、直接は使わない。
 // 値は 4 byte か 8 byte で、32 byte の塊 (4 byte なら 8 個、8 byte なら 4 個) を 1 本の __m256i に読む。塊の中の bit

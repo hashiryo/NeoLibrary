@@ -3,11 +3,7 @@
 #include <bit>
 #include <cstdint>
 #include <vector>
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 // GF(2) 上の線形空間の基底 (xor 基底)。U は 128 bit までの符号なし整数で、U の値を W bit (W は U の bit 数) のベクトルとみる。
 // 基底の元は入れた順に持ち、あとから入った元は前の元の最上位の bit (要) をどれも持たない (入れるときに消してある)。z を基底で
 // 消すときは、入れた順に z = min(z, z ^ b) を当てる。b の要が z に立っているときだけ z ^ b < z なのでその bit が消え、あとの元は

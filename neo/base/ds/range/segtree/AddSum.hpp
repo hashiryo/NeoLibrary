@@ -1,10 +1,6 @@
 #pragma once
 #include "neo/base/ds/range/SegmentTree.hpp"
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 // 区間加算と区間和 monoid::AddSum<T>。SegmentTree<monoid::AddSum<T>> は、T が 64 bit 以下の整数なら、区間加算を差分の
 // 配列 d (d[l] += x、d[r] -= x) に読み替えて、節を 8 個に広げた接頭辞和の木 (monoid::Sum の木の写し) を 2 本持つ形に
 // なる。a[0..p) の和は、初めの値の接頭辞和 S0[p] と、b1 = Σ_{j<p} d[j] と b2 = Σ_{j<p} d[j] j を使って

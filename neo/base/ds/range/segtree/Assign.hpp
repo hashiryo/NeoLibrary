@@ -1,11 +1,7 @@
 #pragma once
 #include <limits>
 #include "neo/base/ds/range/SegmentTree.hpp"
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 // 区間代入と区間和 monoid::AssignSum<T>、区間代入と区間最小 monoid::AssignMin<T>、区間代入と区間最大 monoid::AssignMax<T>。
 // SegmentTree に渡すと、T が 64 bit 以下の符号付き整数なら、子を 16 個持つ遅延セグ木になる。段 0 は要素を 16 個ずつの
 // 塊に並べ、段 h >= 1 の塊は子 16 個ぶんの値 s (和か最小か最大) と、まだ配っていない代入 t を並べて持つ (t が持つ型の

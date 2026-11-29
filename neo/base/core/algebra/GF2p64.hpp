@@ -1,8 +1,6 @@
 #pragma once
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
+#include "neo/base/core/util/simd.hpp"
+#ifndef __x86_64__
 #include <simde/x86/clmul.h>
 #endif
 #include <tuple>

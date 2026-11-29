@@ -1,10 +1,6 @@
 #pragma once
 #include "neo/base/ds/range/SegmentTree.hpp"
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 // 和のモノイド monoid::Sum<T>。SegmentTree<monoid::Sum<T>> は、T が 64 bit 以下の整数なら、節を 8 個に広げた
 // 接頭辞和の木になる (procon-judge の yosupo-point-add-range-sum の wide8)。段 h の表の f 番目には、f と同じ塊
 // (8 個ずつ) の中で f より前にある子の和を持ち、[0, r) の和は段ごとに表の (r >> 3h) 番目を 1 つずつ読んで足す。

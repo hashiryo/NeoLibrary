@@ -1,11 +1,7 @@
 #pragma once
 #include <limits>
 #include "neo/base/ds/range/SegmentTree.hpp"
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 // 区間加算と区間最小 monoid::AddMin<T>、区間加算と区間最大 monoid::AddMax<T>。SegmentTree<monoid::AddMin<T>> は、
 // T が 64 bit 以下の符号付き整数なら、子を 16 個持つ作用を配らない木になる (procon-judge の
 // yosupo-range-add-range-min の wide3)。段 0 は要素を 16 個ずつの塊に並べ、段 h >= 1 の塊は、子の部分木全体に

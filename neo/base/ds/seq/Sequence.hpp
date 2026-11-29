@@ -11,11 +11,7 @@
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/ds/range/segtree/Affine.hpp"
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif

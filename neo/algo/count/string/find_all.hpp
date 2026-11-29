@@ -2,11 +2,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 // テキストの中のパターンの出現位置をすべて、昇順に返す。パターンが 8 文字以下なら、テキストの 32 か所の位置について、パターンの全部の
 // 文字を AVX2 で比べて and を取り、そのまま答えにする。9 文字以上なら、先頭の 4 文字と末尾の 1 文字で候補を絞り (W. Muła の
 // SIMD-friendly algorithms for substring searching の generic な形を広げたもの)、候補の位置で残りを 32 byte ずつ比べる。候補が密な

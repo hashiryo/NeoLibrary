@@ -1,9 +1,5 @@
 #pragma once
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cmath>

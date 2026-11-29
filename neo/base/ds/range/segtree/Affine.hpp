@@ -3,11 +3,7 @@
 #include <algorithm>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
-#ifdef __x86_64__
-#include <immintrin.h>
-#else
-#include <simde/x86/avx2.h>
-#endif
+#include "neo/base/core/util/simd.hpp"
 // 区間の 1 次関数と区間和 monoid::AffineSum<Z> (遅延)、区間の 1 次関数と 1 点取得 monoid::Affine<Z> (双対)。作用 {b, c} は
 // x -> b x + c。Z が法を定数にした ZMod<MOD> なら、SegmentTree はどちらも子を 16 個持つ木になる (procon-judge の
 // yosupo-range-affine-range-sum の wide_lazy3、yosupo-range-affine-point-get の wide_dual2_pf)。段 0 は要素を 16 個ずつ
