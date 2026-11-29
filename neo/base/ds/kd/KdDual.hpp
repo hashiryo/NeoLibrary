@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <numeric>
 #include <vector>
 // K 次元の KD 木で、点の集合に直方体の作用を積み、点の値を読む (双対の形)。1 点につき 1 ノードを
@@ -10,6 +11,9 @@
 // 直方体が節の外接直方体を丸ごと覆えば節に積み (自分の点の値にも当てる)、部分的なら子に配ってから
 // 自分の点を見て降りる。点の値は、根からその節まで作用を配ってから読む。作用は順序を持つので、
 // 配らずに経路を重ねると、先祖に新しい作用が積まれたときに順序が入れ替わる (だから get で配る)。
+// 範囲は球 (中心 c と半径の 2 乗 r2、距離は各軸の差の 2 乗の和) でも受ける。球の枝刈りは
+// KdBall の数え上げと同じで、外接直方体との距離の下限が r2 を超える節を打ち切り、
+// 上限が r2 以下なら節にまとめて積む。
 //
 // 環は構造体 Ring で渡す。
 //   using W、static W mul(W a, W b)、static W add(W a, W b)、static W one()、static W zero()
@@ -41,6 +45,12 @@ template <class Ring, int K> class KdDual {
       if (!(lo[k] < hi[k])) return;
     if (n_ == 0) return;
     apply_(root_, lo, hi, a, b);
+  }
+
+  // 中心 c、半径の 2 乗 r2 の球に入る点に v -> a v + b を当てる。
+  void apply_ball(const Pos& c, long long r2, W a, W b) {
+    if (n_ == 0) return;
+    apply_ball_(root_, c, r2, a, b);
   }
 
   // 点 i の値。根からその節まで作用を配ってから読む。
@@ -103,6 +113,51 @@ template <class Ring, int K> class KdDual {
     if (in) t_[v].own = Ring::add(Ring::mul(a, t_[v].own), b);
     if (p.ch[0] >= 0) apply_(p.ch[0], lo, hi, a, b);
     if (p.ch[1] >= 0) apply_(p.ch[1], lo, hi, a, b);
+  }
+
+  // 球との距離の下限と上限 (KdBall と同じ)。外接直方体は半開 [lo, hi)。
+  [[gnu::always_inline]] static long long axis_dist(int a, int lo, int hi) {
+    const long long d = std::max((long long)lo - a, (long long)a - (long long)(hi - 1));
+    return d > 0 ? d : 0;
+  }
+  [[gnu::always_inline]] static long long min_dist2(const Node& p, const Pos& c) {
+    long long s = 0;
+    for (int k = 0; k < K; ++k) {
+      const long long d = axis_dist(c[k], p.lo[k], p.hi[k]);
+      s += d * d;
+    }
+    return s;
+  }
+  [[gnu::always_inline]] static long long max_dist2(const Node& p, const Pos& c) {
+    long long s = 0;
+    for (int k = 0; k < K; ++k) {
+      const long long a = std::abs((long long)p.lo[k] - c[k]), b = std::abs((long long)p.hi[k] - 1 - c[k]);
+      const long long d = std::max(a, b);
+      s += d * d;
+    }
+    return s;
+  }
+  [[gnu::always_inline]] static long long dist2(const Pos& a, const Pos& b) {
+    long long s = 0;
+    for (int k = 0; k < K; ++k) {
+      const long long d = (long long)a[k] - b[k];
+      s += d * d;
+    }
+    return s;
+  }
+
+  // 外接直方体との距離の下限が r2 を超える節を打ち切り、上限が r2 以下なら節にまとめて積む。
+  void apply_ball_(int v, const Pos& c, long long r2, W a, W b) {
+    const Node& p = t_[v];
+    if (min_dist2(p, c) > r2) return;
+    if (max_dist2(p, c) <= r2) {
+      apply_node(v, a, b);
+      return;
+    }
+    push(v);
+    if (dist2(p.p, c) <= r2) t_[v].own = Ring::add(Ring::mul(a, t_[v].own), b);
+    if (p.ch[0] >= 0) apply_ball_(p.ch[0], c, r2, a, b);
+    if (p.ch[1] >= 0) apply_ball_(p.ch[1], c, r2, a, b);
   }
 
   int build(std::vector<int>& idx, int l, int r, int dep, int par) {
