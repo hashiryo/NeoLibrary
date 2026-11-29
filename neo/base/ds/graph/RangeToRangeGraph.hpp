@@ -2,7 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <vector>
-// 区間から区間へ辺を張るグラフ。元の頂点を [0, n) に置き、区間を表す頂点をそのあとに 2 組 (上る木と下りる木) 置いて、
+// 区間から区間へ辺を張るグラフ。元の頂点を [0, n) に置き、そのあとに区間を表す頂点を 2 組 (区間へ配る木と、区間から集める木) 置いて、
 // 区間への辺と区間からの辺を O(log n) 本の辺で表す。辺を張ったあとのグラフは、頂点の数 n、辺の並び es (EdgeRange)、
 // 辺の番号で引く重み weight で持つ (weight[i] が es[i] の重み)。es はそのまま adjacency_vertex などに渡せる。
 //   add(s, t, c):                                   s → t
@@ -13,16 +13,16 @@
 // 構築は O(n) で、辺は 4n - 4 本。add_from_range と add_to_range は 1 回 O(log n) 本、add_from_range_to_range は O(log n) 本。
 template <class Cost= int> class RangeToRangeGraph {
  int base;
- // 区間の木の頂点 (1 以上 2n 未満の番号) を、上る木と下りる木の頂点の番号に直す。葉 (n 以上 2n 未満) は元の頂点そのもの。
+ // 区間の木の頂点 (1 以上 2n 未満の番号) を、配る木と集める木の頂点の番号に直す。葉 (n 以上 2n 未満) は元の頂点そのもの。
  [[gnu::always_inline]] inline int to_upper_idx(int i) const { return i >= base ? i - base : base + i; }
  [[gnu::always_inline]] inline int to_lower_idx(int i) const { return i >= base ? i - base : base + base + i; }
 public:
- int n;                               // 作ったグラフの頂点の数 (3 * 元の n から、add_from_range_to_range のたびに増える)
+ int n;                               // 作ったグラフの頂点の数 (元の頂点の数の 3 倍から、add_from_range_to_range のたびに増える)
  std::vector<std::array<int, 2>> es;  // 辺の並び (EdgeRange)
  std::vector<Cost> weight;            // 辺の番号で引く重み
  explicit RangeToRangeGraph(int vertex_count): base(vertex_count), n(3 * vertex_count) {
   es.reserve(4 * std::size_t(vertex_count)), weight.reserve(4 * std::size_t(vertex_count));
-  // 上る木は親から子へ (区間の頂点から、その中の頂点へ)、下りる木は子から親へ (頂点から、それを含む区間の頂点へ)。
+  // 配る木は親から子へ (区間の頂点から、その中の頂点へ)。集める木は子から親へ (頂点から、それを含む区間の頂点へ)。
   for(int i= 2; i < vertex_count + vertex_count; ++i) add(to_upper_idx(i / 2), to_upper_idx(i));
   for(int i= 2; i < vertex_count + vertex_count; ++i) add(to_lower_idx(i), to_lower_idx(i / 2));
  }
