@@ -8,7 +8,8 @@ documentation_of: ../../neo/base/ds/range/Fenwick.hpp
 ```cpp
 template <class M> struct Fenwick {
   using T = typename M::T;
-  explicit Fenwick(int n = 0);
+  explicit Fenwick(int n = 0);              // ti() で埋める
+  explicit Fenwick(const std::vector<T>& a);  // 各 i に a[i] を置いた状態を O(n) で作る
   void add(int i, const T& x);  // i 番目 (0 始まり) の値を M::op で x と合わせる
   T prod(int r) const;          // [0, r) の積
   template <class C> int max_right(const C& check) const;  // check(prod(r)) が真になる最大の r
@@ -16,6 +17,13 @@ template <class M> struct Fenwick {
 ```
 
 `M` はセグメント木と同じモノイド (`using T`、`static T ti()`、`static T op(T a, T b)`) です。和にも最大にも使えます。逆元の要らないモノイド (最大、最小、gcd など) をそのまま渡せます。
+
+列から作る口は、列を写してから子の積を親へ足し上げるので $O(n)$ です。0 で埋めてから 1 つずつ `add` すると $O(n \log n)$ かかります。
+
+```cpp
+std::vector<i64> a = {3, 1, 4, 1, 5};
+Fenwick<monoid::Sum<i64>> fw(a);  // a[i] を i 番目に置いた状態
+```
 
 `add` は、和のモノイドなら値を足し、最大のモノイドなら値を大きくします。`prod(r)` は接頭辞 `[0, r)` の積です。区間 `[l, r)` の積は、逆元のあるモノイドなら `prod(r)` と `prod(l)` から作れますが、この木はそこまでを持ちません。
 

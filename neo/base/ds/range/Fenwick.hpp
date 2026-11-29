@@ -10,6 +10,11 @@ template <class M> struct Fenwick {
  int n;
  std::vector<T> dat;
  explicit Fenwick(int n= 0): n(n), dat(n, M::ti()) {}
+ // 列 a から、各 i に a[i] を置いた状態を O(n) で作る。1 つずつ add すると O(n log n)。
+ explicit Fenwick(const std::vector<T>& a): n(a.size()), dat(a) {
+  for(int i= 1, e= n + 1, j; i < e; ++i)
+   if((j= i + (i & -i)) < e) dat[j - 1]= M::op(dat[j - 1], dat[i - 1]);
+ }
  // i 番目 (0 始まり) の値を、M::op で x と合わせる。
  void add(int i, const T& x) {
   for(++i; i <= n; i+= i & -i) dat[i - 1]= M::op(dat[i - 1], x);
