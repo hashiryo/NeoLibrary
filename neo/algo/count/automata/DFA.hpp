@@ -759,7 +759,7 @@ template <class symbol_t> class DFA {
   return tabc;
  }
  DFA()= default;
- static std::vector<symbol_t> sorted(std::vector<symbol_t> a) { return std::sort(a.begin(), a.end()), a; }
+ static std::vector<symbol_t> sorted(std::vector<symbol_t> a) { std::sort(a.begin(), a.end()); return a; }
  // 成分が 1 つのとき。状態の番号をそのまま来た組の置き場所を引く添字にする。
  // gcc は run1 を run に展開すると、積を表にした道 (aoj-0570) の DP が 2 割ほど遅くなるので、展開させない。
  // 数え上げで記号が多いときは、同じ先へ移る記号をまとめて、移る先と本数の組で進める (run1g)。始めに全部の状態をまとめてみて、

@@ -52,7 +52,8 @@ template <class K> struct Convex: Polygon<K> {
    if(s && sgn(a))
     if(b/= a; 0 < sgn(b) && sgn(b - 1) < 0) ret.dat.emplace_back(e.p + b * d);
   }
-  return ret.build(), ret;
+  ret.build();
+  return ret;
  }
  // { (x, y): 多角形の内で (ax + by + c) * side >= 0 }
  Convex cut(K a, K b, K c, int side= 1) const {
@@ -66,5 +67,6 @@ template <class K> std::pair<Point<K>, Point<K>> farthest_pair(const std::vector
 template <class K> Convex<K> Affine<K>::operator()(const Convex<K>& c) const {
  Convex<K> d;
  for(const auto& p: c) d.dat.emplace_back((*this)(p));
- return d.build(), d;
+ d.build();
+ return d;
 }

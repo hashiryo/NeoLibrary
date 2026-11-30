@@ -39,13 +39,15 @@ template <class T> void supset_mobius(std::vector<T>& f) { rec<3>(f.data(), f.si
 template <class T> std::vector<T> or_convolve(std::vector<T> f, std::vector<T> g) {
  subset_zeta(f), subset_zeta(g);
  for (int s= f.size(); s--;) f[s]*= g[s];
- return subset_mobius(f), f;
+ subset_mobius(f);
+ return f;
 }
 /* h[S] = sum_{U & T == S} f[U]g[T]  O(n 2^n) */
 template <class T> std::vector<T> and_convolve(std::vector<T> f, std::vector<T> g) {
  supset_zeta(f), supset_zeta(g);
  for (int s= f.size(); s--;) f[s]*= g[s];
- return supset_mobius(f), f;
+ supset_mobius(f);
+ return f;
 }
 /* f -> g s.t. g[S] = sum_{T} (-1)^{|S & T|} f[T] */
 template <class T> void hadamard(std::vector<T>& f) { rec<4>(f.data(), f.size()); }
@@ -101,11 +103,14 @@ template <class T> std::vector<T> convolve(const std::vector<T>& f, const std::v
  const int N= f.size(), n= __builtin_ctz(N);
  assert(!(N & (N - 1))), assert(N == (int)g.size());
  std::vector<T> h(N);
- if (n < 11) return cnv_na(f.data(), g.data(), h.data(), N), h;
+ if (n < 11) { cnv_na(f.data(), g.data(), h.data(), N); return h; }
  std::vector<T> F((n + 1) << n);
- if (rnk_zeta(f.data(), F.data(), n); f.data() == g.data()) return cnv_(F.data(), F.data(), n + 1), rnk_mobius(F.data(), h.data(), n), h;
+ if (rnk_zeta(f.data(), F.data(), n); f.data() == g.data()) { cnv_(F.data(), F.data(), n + 1); rnk_mobius(F.data(), h.data(), n); return h; }
  std::vector<T> G((n + 1) << n);
- return rnk_zeta(g.data(), G.data(), n), cnv_(F.data(), G.data(), n + 1), rnk_mobius(F.data(), h.data(), n), h;
+ rnk_zeta(g.data(), G.data(), n);
+ cnv_(F.data(), G.data(), n + 1);
+ rnk_mobius(F.data(), h.data(), n);
+ return h;
 }
 template <class T> void div_na(T f[], const T g[], int N) {
  for (int s= 1; s < N; ++s)
@@ -116,7 +121,7 @@ template <class T> std::vector<T> inv(const std::vector<T>& f) {
  const int N= f.size(), n= __builtin_ctz(N);
  assert(!(N & (N - 1))), assert(f[0] == 1);
  std::vector<T> h(N);
- if (n < 11) return h[0]= 1, div_na(h.data(), f.data(), N), h;
+ if (n < 11) { h[0]= 1; div_na(h.data(), f.data(), N); return h; }
  std::vector<T> F((n + 1) << n), G((n + 1) << n);
  rnk_zeta(f.data(), G.data(), n);
  for (int s= N; s--;) {
@@ -125,13 +130,14 @@ template <class T> std::vector<T> inv(const std::vector<T>& f) {
   for (int d= 0, c= __builtin_popcount(s); d++ < n;)
    for (int e= std::max(0, d - c); e < d; ++e) a[d]-= a[e] * b[d - e];
  }
- return rnk_mobius(F.data(), h.data(), n), h;
+ rnk_mobius(F.data(), h.data(), n);
+ return h;
 }
 // f/g, "f[empty] = 1" is required, O(n^2 2^n)
 template <class T> std::vector<T> div(std::vector<T> f, const std::vector<T>& g) {
  const int N= f.size(), n= __builtin_ctz(N);
  assert(!(N & (N - 1))), assert(N == (int)g.size()), assert(g[0] == 1);
- if (n < 12) return div_na(f.data(), g.data(), N), f;
+ if (n < 12) { div_na(f.data(), g.data(), N); return f; }
  std::vector<T> F((n + 1) << n), G((n + 1) << n);
  rnk_zeta(f.data(), F.data(), n), rnk_zeta(g.data(), G.data(), n);
  for (int s= N; s--;) {
@@ -139,7 +145,8 @@ template <class T> std::vector<T> div(std::vector<T> f, const std::vector<T>& g)
   for (int d= 0, c= __builtin_popcount(s); d++ < n;)
    for (int e= std::max(0, d - c); e < d; ++e) a[d]-= a[e] * b[d - e];
  }
- return rnk_mobius(F.data(), f.data(), n), f;
+ rnk_mobius(F.data(), f.data(), n);
+ return f;
 }
 template <class T, class P> void oncnv_(const T f[], T h[], const P& phi, int n) {
  std::vector<T> F((n + 1) << n), G((n + 1) << n);

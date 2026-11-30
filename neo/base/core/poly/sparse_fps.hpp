@@ -332,7 +332,7 @@ template <class K> std::vector<K> pow(const std::vector<K>& f, long long k, int 
  using namespace sparse_fps_internal;
  std::vector<K> F(std::max(n, 0), K());
  if(n <= 0) return F;
- if(k == 0) return F[0]= K(1), F;
+ if(k == 0) { F[0]= K(1); return F; }
  const int e0= min_deg(f);
  assert(!(e0 < 0 && k < 0));
  if(e0 < 0) return F;

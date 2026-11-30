@@ -227,12 +227,14 @@ template <class M> void supset_zeta(std::vector<typename M::T>& f, int k) { zeta
 template <class T> std::vector<T> or_convolve(std::vector<T> f, std::vector<T> g) {
  subset_zeta(f), subset_zeta(g);
  for(std::size_t s= 0; s < f.size(); ++s) f[s]*= g[s];
- return subset_mobius(f), f;
+ subset_mobius(f);
+ return f;
 }
 template <class T> std::vector<T> and_convolve(std::vector<T> f, std::vector<T> g) {
  supset_zeta(f), supset_zeta(g);
  for(std::size_t s= 0; s < f.size(); ++s) f[s]*= g[s];
- return supset_mobius(f), f;
+ supset_mobius(f);
+ return f;
 }
 template <class T> std::vector<T> xor_convolve(std::vector<T> f, std::vector<T> g) {
  hadamard(f), hadamard(g);

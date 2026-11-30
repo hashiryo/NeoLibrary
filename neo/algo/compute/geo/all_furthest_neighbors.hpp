@@ -17,7 +17,8 @@ template <class F> std::vector<int> monotone_maxima(int h, int w, const F& value
   self(self, row_l, row, col_l, best + 1);
   self(self, row + 1, row_r, best, col_r);
  };
- return dfs(dfs, 0, h, 0, w), max_col;
+ dfs(dfs, 0, h, 0, w);
+ return max_col;
 }
 }
 // ps は狭義凸多角形の頂点を反時計回りに並べたもの。n >= 3 を前提にする。

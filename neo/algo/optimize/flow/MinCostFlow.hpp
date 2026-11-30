@@ -69,7 +69,7 @@ inline Result<i64> cost_scaling(int n, const std::vector<i64>& b, const std::vec
   i64 mx= 0;
   for(const Arc<i64>& e: es)
    if(e.s != e.t) mx= std::max(mx, std::abs(e.c));
-  if(mx > LIM / S) return res.fallback= true, res;
+  if(mx > LIM / S) { res.fallback= true; return res; }
  }
  // 弧 k の容量と、逆向きの弧 rev[k] の容量を cp[k] に並べて持つ。逆向きの弧の費用は -cost[k]。
  BigVec<int> st(n + 1), pos(m, -1);
@@ -189,7 +189,7 @@ inline Result<i64> cost_scaling(int n, const std::vector<i64>& b, const std::vec
      push_arc(k, d), ex[v]-= d, ex[to[k]]+= d;
     }
   price_update();
-  if(over) return res.fallback= true, res;
+  if(over) { res.fallback= true; return res; }
   int qh= 0, qn= 0;
   for(int v= 0; v < n; ++v) {
    inq[v]= ex[v] > 0;
@@ -214,7 +214,7 @@ inline Result<i64> cost_scaling(int n, const std::vector<i64>& b, const std::vec
       continue;
      }
      relabel(tip, tip != v ? rev[path.back()] : -1);
-     if(over) return res.fallback= true, res;
+     if(over) { res.fallback= true; return res; }
      if(tip != v) {
       const int a= path.back();
       path.pop_back(), onpath[a]= 0, tip= from[a];
@@ -229,7 +229,7 @@ inline Result<i64> cost_scaling(int n, const std::vector<i64>& b, const std::vec
     }
     if(relabels >= pu_every) {
      price_update();
-     if(over) return res.fallback= true, res;
+     if(over) { res.fallback= true; return res; }
     }
     if(path.empty()) break;  // 起きない (余りのある頂点には残余の辺がある)
    }

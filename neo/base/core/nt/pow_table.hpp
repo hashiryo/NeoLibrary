@@ -48,7 +48,7 @@ template <class T> std::vector<T> generic(int n, unsigned long long d) {
    if(e & 1) r*= b;
   return r;
  };
- if(d == 0) return std::fill(t.begin(), t.end(), T(1)), t;
+ if(d == 0) { std::fill(t.begin(), t.end(), T(1)); return t; }
  t[0]= T(0);
  if(n >= 1) t[1]= T(1);
  int sq= int(std::sqrt(double(n)));
@@ -91,7 +91,7 @@ template <class Z> std::vector<Z> zmod(int n, u64 d) {
  for(int i= 0; i < 5; ++i) minv*= 2 - M * minv;
  const __m256i mv= _mm256_set1_epi32(M), mi= _mm256_set1_epi32(-minv);
  const u32 R1= Z(u64(1) << 32).val(), R2= (Z::raw(R1) * Z::raw(R1)).val();
- if(d == 0) return std::fill(res.begin(), res.end(), Z(1)), res;
+ if(d == 0) { std::fill(res.begin(), res.end(), Z(1)); return res; }
  t[0]= 0;
  if(n >= 1) t[1]= Z(1).val();
  int sq= int(std::sqrt(double(n)));

@@ -245,10 +245,10 @@ template <class T, EdgeRange Es> std::vector<T> cycle_graph(int n, const Es& es)
  for(int s= N; --s;) r[s]/= T(2);
  return r;
 }
-template <class T> std::vector<T> only_biconnected(std::vector<T> f) { return sps_graph_internal::transform_articulation(f, [](const std::vector<T>& x) { return sps::log(x); }), f; }
-template <class T> std::vector<T> articulation_union(std::vector<T> f) { return sps_graph_internal::transform_articulation(f, [](const std::vector<T>& x) { return sps::exp(x); }), f; }
-template <class T, EdgeRange Es> std::vector<T> only_2edge_connected(std::vector<T> f, int n, const Es& es) { return sps_graph_internal::transform_bridge<T, false>(f, sps_graph_internal::G(n, es)), f; }
-template <class T, EdgeRange Es> std::vector<T> bridge_union(std::vector<T> f, int n, const Es& es) { return sps_graph_internal::transform_bridge<T, true>(f, sps_graph_internal::G(n, es)), f; }
+template <class T> std::vector<T> only_biconnected(std::vector<T> f) { sps_graph_internal::transform_articulation(f, [](const std::vector<T>& x) { return sps::log(x); }); return f; }
+template <class T> std::vector<T> articulation_union(std::vector<T> f) { sps_graph_internal::transform_articulation(f, [](const std::vector<T>& x) { return sps::exp(x); }); return f; }
+template <class T, EdgeRange Es> std::vector<T> only_2edge_connected(std::vector<T> f, int n, const Es& es) { sps_graph_internal::transform_bridge<T, false>(f, sps_graph_internal::G(n, es)); return f; }
+template <class T, EdgeRange Es> std::vector<T> bridge_union(std::vector<T> f, int n, const Es& es) { sps_graph_internal::transform_bridge<T, true>(f, sps_graph_internal::G(n, es)); return f; }
 template <class T, EdgeRange Es> std::vector<T> biconnected_graph(int n, const Es& es) { return only_biconnected(connected_graph<T>(n, es)); }
 template <class T, EdgeRange Es> std::vector<T> two_edge_connected_graph(int n, const Es& es) { return only_2edge_connected(connected_graph<T>(n, es), n, es); }
 template <class T, EdgeRange Es> std::vector<T> cactus_graph(int n, const Es& es) {
