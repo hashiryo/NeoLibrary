@@ -17,10 +17,11 @@
 // すべて 0 以上なら反転 (行 i に列 N-1-i) の割り当てが最適なので、O(N^2) の走査だけで返す (双対も返す)。
 // 両方の符号が出たらその場でやめて、Hungarian 法に進む。
 // 中身は Hungarian 法で、行を 1 つずつ足して最短の増加路を Dijkstra で探す。列の側の走査は 1 回で、整数の費用は AVX2 で
-// 4 列ずつ回す。浮動小数点数の費用は同じ形をスカラーで回す。正方行列のときだけ、列のポテンシャルを列ごとの最小で始める
-// (n < m で使うと、割り当てない列のポテンシャルがそろわず正しくない)。縮約費用が同じ列のうちでは、空いている列を選ぶ。
-// 行が列より多ければ転置して解く。整数の費用は、絶対値の最大を A として (n + m) A < 2^56 であること (走査の鍵に、
-// 2 倍した縮約費用とポテンシャルの和を i64 で持つため)。
+// 回す。鍵 (2 倍した縮約費用とポテンシャルの和) は、解く向きの行列の幅 A (絶対値の最大) が (n + m) A < 2^26 なら i32 で
+// 持って 8 列ずつ、そうでなければ i64 で持って 4 列ずつ回す。浮動小数点数の費用は同じ形をスカラーで回す。正方行列のとき
+// だけ、列のポテンシャルを列ごとの最小で始める (n < m で使うと、割り当てない列のポテンシャルがそろわず正しくない)。
+// 縮約費用が同じ列のうちでは、空いている列を選ぶ。行が列より多ければ転置して解く。整数の費用は、(n + m) A < 2^56 で
+// あること (i64 の鍵に、2 倍した縮約費用とポテンシャルの和を持つため)。
 // 方式は procon-judge の yosupo-assignment で比べて選んだ (hungarian_avx2_cr)。記録は algo-notes の notes/network-flow.md。
 template <class Cost> struct Assignment {
  Cost cost;
@@ -29,6 +30,13 @@ template <class Cost> struct Assignment {
 };
 namespace assignment_internal {
 using i64= long long;
+using i32= int;
+// 解く向きの行列の幅 A が、i32 の鍵に収まるか。鍵は高々 2 A + 6 P で、ポテンシャルと距離 P は (n + m) A を超えないから、
+// 8 (n + m) A < INF = 2^29 を見る (i64 の道の (n + m) A < 2^59 / 8 と同じ形)。
+inline bool fits_i32_key(int n, int m, i64 width) {
+ if(n + m == 0) return false;
+ return width <= ((i64(1) << 26) - 1) / (n + m);
+}
 // n ≤ m。a は n 行 m 列 (行優先)。p[j] は列 j (1 から m) の行 (1 から n、空なら 0)。u は 1 から n、v は 1 から m。
 inline void solve_i64(int n, int m, const i64* a, std::vector<int>& p, std::vector<i64>& u, std::vector<i64>& v) {
  constexpr i64 OFF= i64(1) << 60, USED= OFF / 2, INF= OFF / 2;
@@ -80,6 +88,109 @@ inline void solve_i64(int n, int m, const i64* a, std::vector<int>& p, std::vect
     if(bb[k] < best) best= bb[k], j1= (int)bi[k];
    for(; j <= m; ++j) {
     const i64 cur= 2 * row[j] - veff[j] + c;
+    if(cur < minv[j]) minv[j]= cur, way[j]= j0;
+    if(minv[j] < best) best= minv[j], j1= j;
+   }
+   T= best >> 1;
+   j0= j1;
+  } while(p[j0] != 0);
+  for(int jj: usedcols) {
+   const i64 d= T - tj[jj];
+   u[p[jj]]+= d, v[jj]-= d;
+  }
+  do {
+   const int j1= (int)way[j0];
+   p[j0]= p[j1], j0= j1;
+  } while(j0);
+ }
+}
+// solve_i64 と同じ手順を、i32 の鍵で回す。列の走査は AVX2 で 8 列ずつ。呼ぶ前に (n + m) A < 2^26 を確かめておく (fits_i32_key)。
+// 鍵は高々 8 (n + m) A < 2^29 = INF で、双対 u, v は (n + m) A に収まるので、途中の値はどれも i32 に入る。
+// 同じ行列なら、i32 と i64 の道は同じ鍵の列になるので、割り当ても双対も一致する。
+inline void solve_i32(int n, int m, const i32* a, std::vector<int>& p, std::vector<i64>& u, std::vector<i64>& v) {
+ constexpr i32 OFF= i32(1) << 30, USED= OFF / 2, INF= OFF / 2;
+ std::vector<i32> veff(m + 1), minv(m + 1), tj(m + 1);
+ std::vector<int> way(m + 1), usedcols;
+ usedcols.reserve(m + 1);
+ p.assign(m + 1, 0), u.assign(n + 1, 0), v.assign(m + 1, 0);
+ if(n == m) {
+  for(int j= 1; j <= m; ++j) v[j]= a[j - 1];
+  for(int r= 1; r < n; ++r)
+   for(int j= 1; j <= m; ++j) v[j]= std::min<i64>(v[j], a[(size_t)r * m + j - 1]);
+ }
+ for(int i= 1; i <= n; ++i) {
+  p[0]= i;
+  int j0= 0;
+  i32 T= 0;
+  // 鍵は「縮約費用 × 2 + 割り当て済みなら 1」。割り当て済みかどうかは 1 行を足す間は変わらないので veff に入れておく。
+  for(int j= 0; j <= m; ++j) veff[j]= 2 * (i32)v[j] - (p[j] != 0), minv[j]= INF;
+  usedcols.clear();
+  do {
+   usedcols.push_back(j0);
+   tj[j0]= T, veff[j0]= -OFF, minv[j0]= USED;
+   const int i0= p[j0];
+   const i32* row= a + (size_t)(i0 - 1) * m - 1;
+   const i32 c= 2 * (T - (i32)u[i0]);
+   const __m256i vc= _mm256_set1_epi32(c), vj0= _mm256_set1_epi32(j0), eight= _mm256_set1_epi32(8);
+   __m256i vbest= _mm256_set1_epi32(INF), vbidx= _mm256_setzero_si256(), vidx= _mm256_setr_epi32(1, 2, 3, 4, 5, 6, 7, 8);
+   int j= 1;
+   for(; j + 7 <= m; j+= 8) {
+    const __m256i r= _mm256_loadu_si256((const __m256i*)(row + j));
+    const __m256i ve= _mm256_loadu_si256((const __m256i*)(veff.data() + j));
+    __m256i mv= _mm256_loadu_si256((const __m256i*)(minv.data() + j));
+    const __m256i cur= _mm256_add_epi32(_mm256_sub_epi32(_mm256_add_epi32(r, r), ve), vc);
+    const __m256i lt= _mm256_cmpgt_epi32(mv, cur);
+    mv= _mm256_blendv_epi8(mv, cur, lt);
+    _mm256_storeu_si256((__m256i*)(minv.data() + j), mv);
+    const __m256i w= _mm256_loadu_si256((const __m256i*)(way.data() + j));
+    _mm256_storeu_si256((__m256i*)(way.data() + j), _mm256_blendv_epi8(w, vj0, lt));
+    const __m256i lb= _mm256_cmpgt_epi32(vbest, mv);
+    vbest= _mm256_blendv_epi8(vbest, mv, lb);
+    vbidx= _mm256_blendv_epi8(vbidx, vidx, lb);
+    vidx= _mm256_add_epi32(vidx, eight);
+   }
+   alignas(32) i32 bb[8], bi[8];
+   _mm256_store_si256((__m256i*)bb, vbest), _mm256_store_si256((__m256i*)bi, vbidx);
+   // 端数の 4 列は 4 列ずつで回す。solve_i64 が見る列と lane をそろえるため (i64 は 4 列ずつの block で m を 4 で
+   // 割った所まで見て、残りをスカラーで回す)。
+   alignas(16) i32 bb4[4], bi4[4];
+   if(j + 3 <= m) {
+    const __m128i vc4= _mm_set1_epi32(c), vj04= _mm_set1_epi32(j0);
+    __m128i vbest4= _mm_set1_epi32(INF), vbidx4= _mm_setzero_si128(), vidx4= _mm_setr_epi32(j, j + 1, j + 2, j + 3);
+    const __m128i r= _mm_loadu_si128((const __m128i*)(row + j));
+    const __m128i ve= _mm_loadu_si128((const __m128i*)(veff.data() + j));
+    __m128i mv= _mm_loadu_si128((const __m128i*)(minv.data() + j));
+    const __m128i cur= _mm_add_epi32(_mm_sub_epi32(_mm_add_epi32(r, r), ve), vc4);
+    const __m128i lt= _mm_cmpgt_epi32(mv, cur);
+    mv= _mm_blendv_epi8(mv, cur, lt);
+    _mm_storeu_si128((__m128i*)(minv.data() + j), mv);
+    const __m128i w= _mm_loadu_si128((const __m128i*)(way.data() + j));
+    _mm_storeu_si128((__m128i*)(way.data() + j), _mm_blendv_epi8(w, vj04, lt));
+    const __m128i lb= _mm_cmpgt_epi32(vbest4, mv);
+    vbest4= _mm_blendv_epi8(vbest4, mv, lb);
+    vbidx4= _mm_blendv_epi8(vbidx4, vidx4, lb);
+    _mm_store_si128((__m128i*)bb4, vbest4), _mm_store_si128((__m128i*)bi4, vbidx4);
+    j+= 4;
+   } else
+    bb4[0]= bb4[1]= bb4[2]= bb4[3]= INF, bi4[0]= bi4[1]= bi4[2]= bi4[3]= 0;
+   // 最小の列の選び方を solve_i64 にそろえる。i64 は 4 本の lane ごとに最小 (同じなら番号の小さい列) を持ち、
+   // 同じ鍵なら lane の番号が小さい方が勝つ。8 列ずつの本体は lane k と lane k + 4 が、4 列ずつの端数は lane k が
+   // i64 の lane k にあたるので、3 つを同じ鍵なら列の番号の小さい方でまとめてから、lane の順に見る。
+   i32 lv[4];
+   int li[4];
+   for(int k= 0; k < 4; ++k) {
+    i32 v= bb[k];
+    int idx= (int)bi[k];
+    if(bb[k + 4] < v || (bb[k + 4] == v && (int)bi[k + 4] < idx)) v= bb[k + 4], idx= (int)bi[k + 4];
+    if(bb4[k] < v || (bb4[k] == v && (int)bi4[k] < idx)) v= bb4[k], idx= (int)bi4[k];
+    lv[k]= v, li[k]= idx;
+   }
+   i32 best= lv[0];
+   int j1= li[0];
+   for(int k= 1; k < 4; ++k)
+    if(lv[k] < best) best= lv[k], j1= li[k];
+   for(; j <= m; ++j) {
+    const i32 cur= 2 * row[j] - veff[j] + c;
     if(cur < minv[j]) minv[j]= cur, way[j]= j0;
     if(minv[j] < best) best= minv[j], j1= j;
    }
@@ -230,15 +341,35 @@ template <class Cost> Assignment<Cost> assignment(int n, int m, const std::vecto
     return ret;
    }
   }
+  auto solve= [&](const i64* data, i64 width) {
+   // 解く向きの行列の幅 (絶対値の最大) が i32 の鍵に収まるなら、i32 に直して 8 列ずつ回す。
+   if(N + M > 0 && fits_i32_key(N, M, width)) {
+    std::vector<i32> b32((size_t)N * M);
+    for(std::size_t t= 0, te= b32.size(); t < te; ++t) b32[t]= (i32)data[t];
+    solve_i32(N, M, b32.data(), p, u, v);
+   } else solve_i64(N, M, data, p, u, v);
+  };
   auto copy= [&] {
    b.resize((size_t)N * M);
+   i64 width= 0;
    for(int i= 0; i < N; ++i)
-    for(int j= 0; j < M; ++j) b[(size_t)i * M + j]= maximize ? -i64(at(i, j)) : i64(at(i, j));
-   solve_i64(N, M, b.data(), p, u, v);
+    for(int j= 0; j < M; ++j) {
+     const i64 x= maximize ? -i64(at(i, j)) : i64(at(i, j));
+     b[(size_t)i * M + j]= x, width= std::max(width, x < 0 ? -x : x);
+    }
+   solve(b.data(), width);
   };
   if constexpr(std::is_same_v<Cost, i64>) {
-   if(!tr && !maximize && perfect) solve_i64(N, M, a.data(), p, u, v);
-   else copy();
+   if(!tr && !maximize && perfect) {
+    // a をそのまま解く道では、幅を取るために 1 回走査する (i32 の道に入るときは、i32 への直しでもう 1 回読む)。
+    // 走査の途中で打ち切ると 2 つの分岐が入ってベクトル化が外れ、i32 の道に入る行列が遅くなるので、最後まで読む。
+    i64 width= 0;
+    for(std::size_t t= 0, te= (std::size_t)N * M; t < te; ++t) {
+     const i64 x= a[t];
+     width= std::max(width, x < 0 ? -x : x);
+    }
+    solve(a.data(), width);
+   } else copy();
   } else copy();
   finish(u, v);
  } else {
