@@ -304,8 +304,12 @@ template <class T> std::vector<T> min_plus_convolution_concave(const std::vector
    for(int i= 0; i < n; ++i) ap[i]= std::uint32_t((__int128)a[i] - amin);
    for(int j= 0; j < m; ++j) bbuf[j]= std::uint32_t((__int128)b[j] - bmin);
    const std::vector<std::uint32_t> cv= sweeper<std::uint32_t, std::int32_t>(ap, bbuf.data(), n, m);
+   // 答えは amin + bmin に cv[i] を足したもの。amin + bmin は a[imin] + b[jmin] なので T に収まり、
+   // 足した値も T に収まる (a[i] + b[j] が T に収まるという前提)。ここを 128 bit にすると写す値が
+   // ベクトル化されないので、T で足す。
+   const T base= amin + bmin;
    c.resize((size_t)n + m - 1);
-   for(int i= 0; i < n + m - 1; ++i) c[i]= T((__int128)cv[i] + amin + bmin);
+   for(int i= 0; i < n + m - 1; ++i) c[i]= T(cv[i]) + base;
    return c;
   }
   // 32 bit に収まらない: T のまま、傾きと閾値を 128 bit で持って走査する (比較はスカラー)。
