@@ -26,4 +26,4 @@ Hungarian 法で、行を 1 つずつ足し、最短の増加路を Dijkstra で
 
 近道でも双対を返します。反転は列を逆順にすると Monge になるので恒等の場合に帰着し、恒等の割り当てでは $v_j = b_{jj} - u_j$ とおくと双対の条件が $u_i \le u_j + (b_{ij} - b_{jj})$ になります。Monge なら $j$ から $i$ への辺は隣り合う番号の辺だけを使う道より短くならないので、$u$ は隣り合う辺だけの最短距離 (どの頂点から始めても 0) でよく、前向きと後ろ向きの 2 回の走査で $O(N)$ に求まります。
 
-procon-judge の yosupo-assignment ($N \le 500$) で書き比べました。EPYC 7763 の x64-gcc で、最も遅いケースが 28.8 ms でした。同じ回に、今の Library の NetworkSimplex で解くと 225 ms でした。実数の費用は、ABC 373 G (ユークリッド距離の和が最小の完全マッチング) で確かめています。記録は algo-notes の notes/network-flow.md にあります。
+procon-judge の yosupo-assignment ($N \le 500$) で書き比べました。近道を入れたあと (2026-11-30、run 46434286328 の EPYC 7763 の束) は、最も遅いケースが 2.0 ms で 1 位です。同じ束の Library Checker の写し (yosupo_410724) が 2.6 ms、AVX2 のハングリアン法が 27.5 ms、今の Library の NetworkSimplex が 230.4 ms でした。近道を入れる前の同じ関数は 28.8 ms です。実数の費用は、ABC 373 G (ユークリッド距離の和が最小の完全マッチング) で確かめています。記録は algo-notes の notes/network-flow.md にあります。
