@@ -18,4 +18,4 @@ W get(T x, T y) const;              // 点 (x, y) の値
 
 長方形の加算を、差分の四隅 `(l, d) += w`、`(r, d) -= w`、`(l, u) -= w`、`(r, u) += w` の点加算に直します。点の値は x 以下 y 以下の四隅の和になるので、x を座標圧縮した 2 次元 BIT で引きます。x の各節が持つ y は 1 本の配列に、節ごとの BIT も 1 本の配列に詰め、x の添字は値の範囲を 65536 個に分けた表で引きます。
 
-procon-judge の yosupo-rectangle-add-point-get で、手書きの参照 (四隅と 2 次元 BIT) の 1.4 倍速かったです (x64-gcc で 1298 ms 対 1788 ms)。同じ問題では、取得の座標に絞った KD 木 (`KdDual`) の方が 2 倍速いので、問いの形に合わせて選びます。
+procon-judge の yosupo-rectangle-add-point-get で、手書きの参照 (四隅と 2 次元 BIT) の 1.4 倍速かったです (x64-gcc で 1298 ms 対 1788 ms)。同じ問題では、取得の座標に絞った KD 木 (`KdDual`) の方が 2 倍速いので、問いの形に合わせて選びます。全部の操作を先に渡せるなら、オフラインの [OfflineRectangleAddPointGet](OfflineRectangleAddPointGet.md) の方が速いです。
