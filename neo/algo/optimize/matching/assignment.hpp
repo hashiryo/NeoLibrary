@@ -12,6 +12,10 @@
 // perfect が false なら、全部の行 (n > m なら列) を割り当てなくてよく、割り当てた成分の和を最小 (最大) にする。行列を 0 で
 // 切り詰めて (最小化なら min(a, 0)、最大化なら max(a, 0)) 解き、切り詰めた行列で 0 になる組を外す (割り当てない行は、
 // 0 の列に当てれば同じ和の完全な割り当てになる)。双対は切り詰めた行列のもの。
+// 整数の費用で正方行列のときは、先に Monge の近道を試す。解く向きの行列 b の隣り合う 2x2 の差
+// d = b[i][j] + b[i+1][j+1] - b[i][j+1] - b[i+1][j] の符号を全部見て、すべて 0 以下なら恒等の割り当てが、
+// すべて 0 以上なら反転 (行 i に列 N-1-i) の割り当てが最適なので、O(N^2) の走査だけで返す (双対も返す)。
+// 両方の符号が出たらその場でやめて、Hungarian 法に進む。
 // 中身は Hungarian 法で、行を 1 つずつ足して最短の増加路を Dijkstra で探す。列の側の走査は 1 回で、整数の費用は AVX2 で
 // 4 列ずつ回す。浮動小数点数の費用は同じ形をスカラーで回す。正方行列のときだけ、列のポテンシャルを列ごとの最小で始める
 // (n < m で使うと、割り当てない列のポテンシャルがそろわず正しくない)。縮約費用が同じ列のうちでは、空いている列を選ぶ。
@@ -176,6 +180,56 @@ template <class Cost> Assignment<Cost> assignment(int n, int m, const std::vecto
  };
  if constexpr(std::is_integral_v<Cost>) {
   std::vector<i64> u, v, b;
+  if(N == M && N > 0) {
+   // Monge の近道。b は解く向きの行列 (最大化なら符号を反転し、perfect でなければ 0 で切り詰めたもの) で、
+   // 隣り合う 2x2 の差 d を __int128 で取る。差は行 i と行 i+1 の「b[i][j] - b[i][j+1]」の差なので、
+   // 行ごとの差を持ち回って 1 セル 1 回の読み込みで見る。
+   int dir= 0;  // bit 0: d < 0 があった (Monge)、bit 1: d > 0 があった (反 Monge)
+   auto bval= [&](int i, int j) -> __int128 {
+    const __int128 x= at(i, j);
+    return maximize ? -x : x;
+   };
+   std::vector<__int128> hp(N);  // 前の行の b[i][j] - b[i][j+1]
+   {
+    __int128 prev= bval(0, 0);
+    for(int j= 0; j + 1 < N; ++j) {
+     const __int128 cur= bval(0, j + 1);
+     hp[j]= prev - cur, prev= cur;
+    }
+   }
+   for(int i= 0; i + 1 < N && dir != 3; ++i) {
+    __int128 prev= bval(i + 1, 0);
+    for(int j= 0; j + 1 < N; ++j) {
+     const __int128 cur= bval(i + 1, j + 1);
+     const __int128 d= hp[j] - (prev - cur);
+     hp[j]= prev - cur, prev= cur;
+     if(d < 0) dir|= 1;
+     else if(d > 0) dir|= 2;
+     if(dir == 3) break;
+    }
+   }
+   if(dir != 3) {
+    // 全部 0 以下なら恒等、全部 0 以上なら反転の割り当てが最適。反転は、列を cm(j) = N-1-j で並べ替えた
+    // 行列 M(i, j) = b(i, cm(j)) が Monge になるので、恒等の場合に帰着する。
+    // 双対は、v_j = M(j, j) - u_j とおくと、条件 u_i + v_j <= M(i, j) が u_i <= u_j + (M(i, j) - M(j, j)) に
+    // なる。Monge なら、j から i への辺 (重み M(i, j) - M(j, j)) は、隣り合う番号の辺だけを使う道より
+    // 短くならない (連続する 2 列について Monge の不等式を足していくと出る) ので、u は隣り合う辺だけの
+    // 最短距離でよい。始点はどこでもよい (すべて 0) ので、前向きと後ろ向きの 2 回の走査で O(N) に求まる。
+    const bool rev= dir == 2;
+    auto cm= [&](int j) { return rev ? N - 1 - j : j; };
+    auto mat= [&](int i, int j) -> i64 { return (i64)bval(i, cm(j)); };
+    std::vector<i64> fw(N), bw(N);
+    p.assign(M + 1, 0), u.assign(N + 1, 0), v.assign(M + 1, 0);
+    fw[0]= 0;
+    for(int i= 1; i < N; ++i) fw[i]= std::min<i64>(0, fw[i - 1] + (mat(i, i - 1) - mat(i - 1, i - 1)));
+    bw[N - 1]= 0;
+    for(int i= N - 2; i >= 0; --i) bw[i]= std::min<i64>(0, bw[i + 1] + (mat(i, i + 1) - mat(i + 1, i + 1)));
+    for(int i= 0; i < N; ++i) u[i + 1]= std::min(fw[i], bw[i]);
+    for(int j= 0; j < N; ++j) v[cm(j) + 1]= mat(j, j) - u[j + 1], p[cm(j) + 1]= j + 1;
+    finish(u, v);
+    return ret;
+   }
+  }
   auto copy= [&] {
    b.resize((size_t)N * M);
    for(int i= 0; i < N; ++i)
