@@ -42,6 +42,6 @@ Hungarian 法で、行を 1 つずつ足し、最短の増加路を Dijkstra で
 幅 A は、次の 2 つの走査のどちらかで取ります。
 
 - `perfect` が false、`maximize`、転置のどれかで解く向きの行列 b を作るときは、b に書きながら同時に取ります (走査を増やしません)。
-- `Cost` が `long long` で、転置なし・最小化・`perfect` のときは a をそのまま解くので、幅を取るために a をもう 1 回走査します。500 × 500 の `long long` の行列で 0.06 ms ほどで、64 bit の鍵で解く時間 (2.6 ms) の 2 % です。
+- `Cost` が `long long` で、転置なし・最小化・`perfect` のときは a をそのまま解くので、幅を取るために a をもう 1 回走査します。先頭の 64 個で上限を超えたら残りは読まないので、32 bit の道に入らない広い行列ではほぼ素通りです。最後まで読む側の走査は、500 × 500 の `long long` の行列で 0.06 ms ほどです。
 
 procon-judge の yosupo-assignment ($N \le 500$) で書き比べました。近道を入れたあと (2026-11-30、run 46434286328 の EPYC 7763 の束) は、最も遅いケースが 2.0 ms で 1 位です。同じ束の Library Checker の写し (yosupo_410724) が 2.6 ms、AVX2 のハングリアン法が 27.5 ms、今の Library の NetworkSimplex が 230.4 ms でした。近道を入れる前の同じ関数は 28.8 ms です。実数の費用は、ABC 373 G (ユークリッド距離の和が最小の完全マッチング) で確かめています。記録は algo-notes の notes/network-flow.md にあります。

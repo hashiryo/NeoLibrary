@@ -362,12 +362,20 @@ template <class Cost> Assignment<Cost> assignment(int n, int m, const std::vecto
   if constexpr(std::is_same_v<Cost, i64>) {
    if(!tr && !maximize && perfect) {
     // a をそのまま解く道では、幅を取るために 1 回走査する (i32 の道に入るときは、i32 への直しでもう 1 回読む)。
-    // 走査の途中で打ち切ると 2 つの分岐が入ってベクトル化が外れ、i32 の道に入る行列が遅くなるので、最後まで読む。
+    // 先頭の 64 個で上限を超えたら、残りは読まない (広い行列ではほぼ素通り、狭い行列では最後まで読む)。
+    const i64 lim= N + M > 0 ? ((i64(1) << 26) - 1) / (N + M) : 0;
+    std::size_t t= 0;
+    const std::size_t te= (std::size_t)N * M, head= std::min<std::size_t>(te, 64);
     i64 width= 0;
-    for(std::size_t t= 0, te= (std::size_t)N * M; t < te; ++t) {
+    for(; t < head; ++t) {
      const i64 x= a[t];
      width= std::max(width, x < 0 ? -x : x);
     }
+    if(width <= lim)
+     for(; t < te; ++t) {
+      const i64 x= a[t];
+      width= std::max(width, x < 0 ? -x : x);
+     }
     solve(a.data(), width);
    } else copy();
   } else copy();
