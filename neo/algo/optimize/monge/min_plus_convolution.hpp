@@ -321,3 +321,13 @@ template <class T> std::vector<T> min_plus_convolution_concave(const std::vector
   return staircase(a, b);
  }
 }
+// 呼ぶ側が、a と b をそれぞれの最小値で 0 に寄せた u32 に直してあるときの口。a は n 個の値の前後 8 個ずつを
+// 余白に取った先頭を渡す (sweeper が a の前後 8 個先まで読む)。b は m 個 (余白は要らない)。返すのは 0 に寄せた
+// 答えで、c[k] = min_{i+j=k} a[i] + b[j]。呼ぶ側が amin + bmin を足すと元の値の和になる。
+// fits_32bit と同じ条件 (a の幅 < 2^30、a の幅 + b の幅 + n + m < 2^31) を満たすことは呼ぶ側の責任で、
+// ここでは確かめない。中では sweeper を直に呼ぶので、最小と最大の走査と u32 への直しはしない。
+inline std::vector<std::uint32_t> min_plus_convolution_concave_shifted(const std::uint32_t* a, const std::uint32_t* b, int n, int m) {
+ std::vector<std::uint32_t> c;
+ if(n == 0 || m == 0) return c;
+ return min_plus_convolution_internal::sweeper<std::uint32_t, std::int32_t>(a, b, n, m);
+}

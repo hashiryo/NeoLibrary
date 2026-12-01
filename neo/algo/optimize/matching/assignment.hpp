@@ -17,7 +17,7 @@
 // すべて 0 以上なら反転 (行 i に列 N-1-i) の割り当てが最適なので、O(N^2) の走査だけで返す (双対も返す)。
 // 両方の符号が出たらその場でやめて、Hungarian 法に進む。
 // 中身は Hungarian 法で、行を 1 つずつ足して最短の増加路を Dijkstra で探す。列の側の走査は 1 回で、整数の費用は AVX2 で
-// 回す。鍵 (2 倍した縮約費用とポテンシャルの和) は、解く向きの行列の幅 A (絶対値の最大) が (n + m) A < 2^26 なら i32 で
+// 回す。鍵 (2 倍した縮約費用とポテンシャルの和) は、解く向きの行列の幅 A (絶対値の最大) が 44739242 以下なら i32 で
 // 持って 8 列ずつ、そうでなければ i64 で持って 4 列ずつ回す。浮動小数点数の費用は同じ形をスカラーで回す。正方行列のとき
 // だけ、列のポテンシャルを列ごとの最小で始める (n < m で使うと、割り当てない列のポテンシャルがそろわず正しくない)。
 // 縮約費用が同じ列のうちでは、空いている列を選ぶ。行が列より多ければ転置して解く。整数の費用は、(n + m) A < 2^56 で
@@ -31,12 +31,10 @@ template <class Cost> struct Assignment {
 namespace assignment_internal {
 using i64= long long;
 using i32= int;
-// 解く向きの行列の幅 A が、i32 の鍵に収まるか。鍵は高々 2 A + 6 P で、ポテンシャルと距離 P は (n + m) A を超えないから、
-// 8 (n + m) A < INF = 2^29 を見る (i64 の道の (n + m) A < 2^59 / 8 と同じ形)。
-inline bool fits_i32_key(int n, int m, i64 width) {
- if(n + m == 0) return false;
- return width <= ((i64(1) << 26) - 1) / (n + m);
-}
+// 解く向きの行列の幅 A が、i32 の鍵に収まるか。鍵 = 2 a - 2 v + 1 + 2 (T - u) で、u >= 0、v >= -3 A、T <= 2 A
+// なので 12 A + 1 未満。i32 の番兵 INF = 2^29 より小さいことを見る。u <= 2 A の根拠は md に書いた。
+constexpr i64 kMaxWidth32= ((i64(1) << 29) - 2) / 12;  // 12 A + 1 <= 2^29 - 1。44739242
+inline bool fits_i32_key(i64 width) { return width <= kMaxWidth32; }
 // n ≤ m。a は n 行 m 列 (行優先)。p[j] は列 j (1 から m) の行 (1 から n、空なら 0)。u は 1 から n、v は 1 から m。
 inline void solve_i64(int n, int m, const i64* a, std::vector<int>& p, std::vector<i64>& u, std::vector<i64>& v) {
  constexpr i64 OFF= i64(1) << 60, USED= OFF / 2, INF= OFF / 2;
@@ -104,8 +102,9 @@ inline void solve_i64(int n, int m, const i64* a, std::vector<int>& p, std::vect
   } while(j0);
  }
 }
-// solve_i64 と同じ手順を、i32 の鍵で回す。列の走査は AVX2 で 8 列ずつ。呼ぶ前に (n + m) A < 2^26 を確かめておく (fits_i32_key)。
-// 鍵は高々 8 (n + m) A < 2^29 = INF で、双対 u, v は (n + m) A に収まるので、途中の値はどれも i32 に入る。
+// solve_i64 と同じ手順を、i32 の鍵で回す。列の走査は AVX2 で 8 列ずつ。呼ぶ前に 12 A + 1 < 2^29 を確かめておく (fits_i32_key)。
+// 鍵は 12 A + 1 未満で INF = 2^29 より小さい。使った列の鍵 (veff を -2^30 にする) は 2^30 + 2 A + 2 (T - u) で、
+// 2^29 より大きく 2^31 より小さい。c = 2 (T - u) は ±8 A、veff = 2 v - 1 は -6 A から 2 A に収まる。
 // 同じ行列なら、i32 と i64 の道は同じ鍵の列になるので、割り当ても双対も一致する。
 inline void solve_i32(int n, int m, const i32* a, std::vector<int>& p, std::vector<i64>& u, std::vector<i64>& v) {
  constexpr i32 OFF= i32(1) << 30, USED= OFF / 2, INF= OFF / 2;
@@ -343,27 +342,39 @@ template <class Cost> Assignment<Cost> assignment(int n, int m, const std::vecto
   }
   auto solve= [&](const i64* data, i64 width) {
    // 解く向きの行列の幅 (絶対値の最大) が i32 の鍵に収まるなら、i32 に直して 8 列ずつ回す。
-   if(N + M > 0 && fits_i32_key(N, M, width)) {
+   if(N + M > 0 && fits_i32_key(width)) {
     std::vector<i32> b32((size_t)N * M);
     for(std::size_t t= 0, te= b32.size(); t < te; ++t) b32[t]= (i32)data[t];
     solve_i32(N, M, b32.data(), p, u, v);
    } else solve_i64(N, M, data, p, u, v);
   };
   auto copy= [&] {
+   // 解く向きの行列 b を書く。幅 (絶対値の最大) は先頭の 64 個で見て、上限を超えていれば残りは取らずに書く
+   // (32 bit の道に入らないと分かっているので、要素ごとの max を払わない)。
    b.resize((size_t)N * M);
    i64 width= 0;
-   for(int i= 0; i < N; ++i)
-    for(int j= 0; j < M; ++j) {
-     const i64 x= maximize ? -i64(at(i, j)) : i64(at(i, j));
-     b[(size_t)i * M + j]= x, width= std::max(width, x < 0 ? -x : x);
-    }
+   int i= 0, j= 0;
+   for(int t= 0; t < 64 && i < N; ++t) {
+    const i64 x= maximize ? -i64(at(i, j)) : i64(at(i, j));
+    b[(size_t)i * M + j]= x, width= std::max(width, x < 0 ? -x : x);
+    if(++j == M) j= 0, ++i;
+   }
+   if(width > kMaxWidth32) {
+    for(; i < N; ++i, j= 0)
+     for(; j < M; ++j) b[(size_t)i * M + j]= maximize ? -i64(at(i, j)) : i64(at(i, j));
+   } else
+    for(; i < N; ++i, j= 0)
+     for(; j < M; ++j) {
+      const i64 x= maximize ? -i64(at(i, j)) : i64(at(i, j));
+      b[(size_t)i * M + j]= x, width= std::max(width, x < 0 ? -x : x);
+     }
    solve(b.data(), width);
   };
   if constexpr(std::is_same_v<Cost, i64>) {
    if(!tr && !maximize && perfect) {
     // a をそのまま解く道では、幅を取るために 1 回走査する (i32 の道に入るときは、i32 への直しでもう 1 回読む)。
     // 先頭の 64 個で上限を超えたら、残りは読まない (広い行列ではほぼ素通り、狭い行列では最後まで読む)。
-    const i64 lim= N + M > 0 ? ((i64(1) << 26) - 1) / (N + M) : 0;
+    const i64 lim= kMaxWidth32;
     std::size_t t= 0;
     const std::size_t te= (std::size_t)N * M, head= std::min<std::size_t>(te, 64);
     i64 width= 0;

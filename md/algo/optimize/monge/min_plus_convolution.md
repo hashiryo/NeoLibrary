@@ -9,6 +9,7 @@ documentation_of: ../../neo/algo/optimize/monge/min_plus_convolution.hpp
 template <class T> std::vector<T> min_plus_convolution_convex_convex(const std::vector<T>& a, const std::vector<T>& b);
 template <class T> std::vector<T> min_plus_convolution_convex(const std::vector<T>& a, const std::vector<T>& b);
 template <class T> std::vector<T> min_plus_convolution_concave(const std::vector<T>& a, const std::vector<T>& b);
+std::vector<std::uint32_t> min_plus_convolution_concave_shifted(const std::uint32_t* a, const std::uint32_t* b, int n, int m);
 ```
 
 `min_plus_convolution_convex_convex` は、a と b の両方が凸 (差分が広義単調増加) のときに使えます。差分の列を併合するので O(n + m) です。
@@ -23,12 +24,16 @@ template <class T> std::vector<T> min_plus_convolution_concave(const std::vector
 
 整数で値の幅が 32 bit に収まるときは、a と b をそれぞれの最小値で 0 に寄せた値を u32 に入れ、8 行ずつの比較を AVX2 で回します。32 bit に収まらないときは、値をそのままの型で、傾きと閾値を 128 bit で持って比較をスカラーで回します。浮動小数点数の費用は、前の形 (階段を長いほうの辺で半分に切る分割統治と [monotone_minima](monotone_minima.md)) のままです。
 
+`min_plus_convolution_concave_shifted` は、呼ぶ側が型の直しを計測区間の外で済ませてあるときの口です。a と b はそれぞれの最小値 (amin, bmin) で 0 に寄せた u32 の列で、a は n 個の値の前後 8 個ずつを余白に取った先頭を渡します。返すのは 0 に寄せた答えで、呼ぶ側が amin + bmin を足すと元の値の和になります。中では `min_plus_convolution_concave` と同じ核を直に呼ぶので、最小と最大の走査と u32 への直しをしません。32 bit の道に入る条件 (a の幅 < 2^30、a の幅 + b の幅 + n + m < 2^31) を満たすことは呼ぶ側の責任で、この口では確かめません。
+
 ## 使い方
 
 ```cpp
 std::vector<long long> c = min_plus_convolution_convex(a, b);            // a が凸、b は任意
 std::vector<long long> d = min_plus_convolution_convex_convex(a2, b2);  // a2 も b2 も凸
 std::vector<long long> e = min_plus_convolution_concave(a3, b3);        // a3 が凹、b3 は任意
+// 最小値で 0 に寄せた u32 の列を持っているとき (a4 は両側 8 個の余白つき)
+std::vector<std::uint32_t> f = min_plus_convolution_concave_shifted(a4, b4, n, m);
 ```
 
 procon-judge の min_plus_convolution_convex_convex で、併合は今の Library の monotone_minima より 7.4 倍速かったです。記録は algo-notes の notes/dp-optimization.md にあります。
