@@ -119,7 +119,7 @@ template <class T, class D, int Step> class Sweep {
    c[first_]= std::min(c[first_], joining + top.bias);
    int t= 1;
    for(; t < enter_count; ++t) {
-    while(top.end < t) top= stack_[--below_];
+    while(top.end < t && below_ > 0) top= stack_[--below_];
     T at_t= value(top, t);
     const int k= enter_first + Step * t;
     if(const T v= joining + b_[k]; v <= at_t) {
@@ -131,7 +131,7 @@ template <class T, class D, int Step> class Sweep {
    }
    // もう列は加わらない: 各 entry は自分の end までを持つ。
    stack_[below_++]= top;
-   for(; t < len_; --below_) {
+   for(; t < len_ && below_ > 0; --below_) {
     const Entry<T>& e= stack_[below_ - 1];
     if(e.end < t) continue;
     const int x0= first_ + Step * t, x1= first_ + Step * e.end;
@@ -177,6 +177,9 @@ template <class T, class D, int Step> class Sweep {
     const int loses= Step == 1 ? r.high - offset : offset - r.low;
     lo= std::max(lo, wins);
     hi= std::min(hi, loses);
+    // 挟みが [lo, hi] の外を指しても、読む行を走査の内側に保つ (a の余白の外を読まない)。
+    lo= std::min(lo, len_ - 1);
+    hi= std::max(hi, lo);
    }
    int m= window(k, q, lo);
    if(m == 8 && hi - lo > 8) {
@@ -194,7 +197,8 @@ template <class T, class D, int Step> class Sweep {
    int lo= t;  // k が q に勝つ行
    for(;;) {
     if(!beats(k, q, q.end)) {
-     k.end= crossing(k, q, lo, q.end);
+     // 前提 (a が凹) が破れた入力でも、行を走査の内側に保つ (a の余白の外を読まない)。
+     k.end= std::min(crossing(k, q, lo, q.end), len_ - 1);
      stack_[below_++]= q;
      return k;
     }
@@ -219,12 +223,29 @@ template <class T> bool fits_32bit(T amin, T amax, T bmin, T bmax, int n, int m)
  const __int128 ar= (__int128)amax - amin, br= (__int128)bmax - bmin;
  return ar < ((__int128)1 << 30) && ar + br + n + m < ((__int128)1 << 31);
 }
+// 傾き a[y+1] - a[y] が広義単調減少 (a が凹) か。sweeper の走査は、これが成り立つときだけ答えを保証する。
+template <class T, class D> bool is_concave(const T* a, int n) {
+ for(int y= 1; y + 1 < n; ++y)
+  if(D(a[y + 1]) - D(a[y]) > D(a[y]) - D(a[y - 1])) return false;
+ return true;
+}
 // ap は値の列 (両側 8 個の余白つき)、bp は b の列。塊ごとに前向きと後ろ向きの走査で c を作る。
 template <class T, class D> std::vector<T> sweeper(const T* ap, const T* bp, int n, int m) {
  const int count= n + m - 1;
  std::vector<T> c(count, std::numeric_limits<T>::max());
  std::vector<typename SlopeRank<T, D>::Bounds> table(SlopeRank<T, D>::kBuckets);
  std::vector<Entry<T>> stack(std::min(n, m));
+ // a が凹でないと、塊ごとの走査 (1 回しか交わらない包絡) の答えは保証されない。全域を見れば答えは正確だが
+ // O(n m) なので、n m が小さいときだけ確かめて、そうなら全域で答える。大きいときは走査の答えを返す
+ // (読む範囲は走査の内側に保つので、範囲外の読み込みはしない)。
+ if((long long)n * m <= (1LL << 20) && !is_concave<T, D>(ap, n)) {
+  for(int i= 0; i < n; ++i)
+   for(int j= 0; j < m; ++j) {
+    const T v= ap[i] + bp[j];
+    if(v < c[i + j]) c[i + j]= v;
+   }
+  return c;
+ }
  const SlopeRank<T, D> rank(ap, n, table.data());
  for(int j0= 0; j0 < m; j0+= n) {
   const int j1= std::min(m, j0 + n);
@@ -288,6 +309,8 @@ template <class T> std::vector<T> staircase(const std::vector<T>& a, const std::
 // 交差は a の傾きの順位の表で挟んでから、8 行ずつの比較の二分法で詰める。O((n + m) log) だが、表の挟みが
 // 強いほど詰める回数が減る。整数で値の幅が 32 bit に収まるときは、最小値で 0 に寄せた値を u32 に入れて、
 // 8 行ずつの比較を AVX2 で回す。浮動小数点数の費用は前の形 (階段を長い辺で半分に切る分割統治) のまま。
+// a の傾きが広義単調減少でないときは、この覆いの前提が成り立たない。n m が 2^20 以下なら全域の走査で
+// 正確な答えを返し、それより大きいときは走査の答えを返す (範囲外の読み込みはしない)。
 // a[i] + b[j] が T に収まること。
 template <class T> std::vector<T> min_plus_convolution_concave(const std::vector<T>& a, const std::vector<T>& b) {
  const int n= (int)a.size(), m= (int)b.size();
