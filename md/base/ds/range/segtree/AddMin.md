@@ -18,3 +18,7 @@ int r2= seg.max_right(l, Ge<long long>{k});  // 同じ答えを、塊ごとに�
 `max_right` と `min_left` には、形の決まった述語 [Ge](../../../core/util/predicate) も渡せます。`AddMin` は `Ge` (値が x 以上)、`AddMax` は `Le` (値が x 以下) を受けて、道の上で足した量を引いた境目で、段ごとに 16 個の子を AVX2 の 1 回の比較と movemask で見ます。境目が i64 に収まらないほど極端な x でも、すべての値が外れるか 1 つも外れないかで決めるので、あふれて違う答えにはなりません。述語の値の型は、木の値の型に収まる符号付き整数 (木が `long long` なら `Ge<long long>` か `Ge<int>`) にしてください。
 
 procon-judge の yosupo-range-add-range-min ($N = Q = 5 \times 10^5$) で測ると、同じ中身の wide3 は最大 21.97 ms でした。今の Library の SegmentTree の 10.4 分の 1 です (EPYC 9V45 の x64-gcc)。
+
+## 実装の名前
+
+`SegmentTree<monoid::AddMin<V>>` と `SegmentTree<monoid::AddMax<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら最小が `WideAddMinTree<V>`、最大が `WideAddMaxTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。

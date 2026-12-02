@@ -642,20 +642,20 @@ public:
  }
  // 形の決まった述語 Ge (値が x 以上) を受ける max_right と min_left。最小の木だけ。
  template <class U> int max_right(int l, Ge<U> g) const requires(K == MIN) {
-  static_assert(predicate_fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
+  static_assert(predicate_internal::fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
   return max_right_typed(l, W(g.x));
  }
  template <class U> int min_left(int r, Ge<U> g) const requires(K == MIN) {
-  static_assert(predicate_fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
+  static_assert(predicate_internal::fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
   return min_left_typed(r, W(g.x));
  }
  // 形の決まった述語 Le (値が x 以下) を受ける max_right と min_left。最大の木だけ。
  template <class U> int max_right(int l, Le<U> g) const requires(K == MAX) {
-  static_assert(predicate_fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
+  static_assert(predicate_internal::fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
   return max_right_typed(l, W(g.x));
  }
  template <class U> int min_left(int r, Le<U> g) const requires(K == MAX) {
-  static_assert(predicate_fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
+  static_assert(predicate_internal::fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
   return min_left_typed(r, W(g.x));
  }
 };
@@ -677,3 +677,7 @@ template <class V> class SegmentTree<monoid::AssignMax<V>>: public segtree_assig
 public:
  using Base::Base;
 };
+// 実装の名前。SegmentTree<monoid::AssignSum<V>> などが V を 64 bit 以下の符号付き整数で受けたときの中身。
+template <class V> using WideAssignSumTree= segtree_assign_internal::Wide<V, segtree_assign_internal::SUM>;
+template <class V> using WideAssignMinTree= segtree_assign_internal::Wide<V, segtree_assign_internal::MIN>;
+template <class V> using WideAssignMaxTree= segtree_assign_internal::Wide<V, segtree_assign_internal::MAX>;

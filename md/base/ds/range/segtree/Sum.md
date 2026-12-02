@@ -24,3 +24,7 @@ SegmentTree<monoid::Sum<long long>> seg(n, [&](int i) { return a[hld.to_vertex(i
 procon-judge の yosupo-vertex-add-subtree-sum は、HL 分解と区間和の木を作るところも測ります。値の列を写してから段を作っていた形と比べると、Xeon 6975P-C の x64-gcc の最大が 38.17 ms から 31.72 ms になりました。
 
 procon-judge の yosupo-point-add-range-sum ($N = Q = 5 \times 10^5$) で、同じ中身の wide8 は EPYC 9V74 の x64-gcc で最大 7.05 ms でした。今の Library の BinaryIndexedTree の 2.5 分の 1、SegmentTree の 5.3 分の 1 です。
+
+## 実装の名前
+
+`SegmentTree<monoid::Sum<V>>` の中身です。`V` が 64 bit 以下の整数 (bool を除く) なら `WideSumTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。

@@ -198,3 +198,5 @@ template <class V> class SegmentTree<monoid::AddSum<V>>: public segtree_add_sum_
 public:
  using Base::Base;
 };
+// 実装の名前。SegmentTree<monoid::AddSum<V>> が V を 64 bit 以下の整数で受けたときの中身。
+template <class V> using WideAddSumTree= segtree_add_sum_internal::Wide<V>;

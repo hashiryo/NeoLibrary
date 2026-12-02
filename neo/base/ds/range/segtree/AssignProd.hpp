@@ -215,3 +215,5 @@ template <class M> class SegmentTree<monoid::AssignProd<M>>: public segtree_assi
 public:
  using segtree_assign_prod_internal::Pow<M>::Pow;
 };
+// 実装の名前。SegmentTree<monoid::AssignProd<M>> の中身。
+template <class M> using AssignProdTree= segtree_assign_prod_internal::Pow<M>;

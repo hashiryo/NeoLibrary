@@ -17,3 +17,7 @@ int r= seg.max_right(l, Ge<long long>{x});  // 最小の i >= l で a[i] < x
 `max_right` と `min_left` には、形の決まった述語 [Ge](../../../core/util/predicate) も渡せます。`AssignMin` は `Ge` (値が x 以上)、`AssignMax` は `Le` (値が x 以下) を受けて、根から $l$ ($r - 1$) を含む節を下りる道の途中で、段ごとに 16 個の子を AVX2 の 1 回の比較と movemask で見ます。代入の残った節は部分木が一定なので、その節に当たったら先頭か末尾で答えが決まります。述語の値の型は、木の値の型に収まる符号付き整数 (木が `long long` なら `Ge<long long>` か `Ge<int>`) にしてください。和 (`AssignSum`) の「和が k 以下」を受ける形は、まだありません。
 
 procon-judge に自作の 2 問を置いて測りました。self-segtree-range-assign-range-min と self-segtree-range-assign-range-sum で、どちらも $N = Q = 5 \times 10^5$ です。手元の M2 では、どちらも今の Library の SegmentTree の 2.3 倍の速さでした。
+
+## 実装の名前
+
+`SegmentTree<monoid::AssignSum<V>>`、`SegmentTree<monoid::AssignMin<V>>`、`SegmentTree<monoid::AssignMax<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら、順に `WideAssignSumTree<V>`、`WideAssignMinTree<V>`、`WideAssignMaxTree<V>` が中身になります。それ以外は [BinarySegmentTree](../SegmentTree) です。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。

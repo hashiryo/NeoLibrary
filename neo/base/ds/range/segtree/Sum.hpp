@@ -176,3 +176,5 @@ template <class V> class SegmentTree<monoid::Sum<V>>: public std::conditional_t<
 public:
  using Base::Base;
 };
+// 実装の名前。SegmentTree<monoid::Sum<V>> が V を 64 bit 以下の整数で受けたときの中身。
+template <class V> using WideSumTree= segtree_sum_internal::Wide<V>;

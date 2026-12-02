@@ -15,7 +15,9 @@ template <class V> struct Le {
  V x;
  constexpr bool operator()(const V& m) const { return m <= x; }
 };
+namespace predicate_internal {
 // 述語の値の型 U が木の値の型 V にそのまま収まるか。符号付き整数で V と同じ幅か狭ければ、木の中の値も x も
-// 木の型でそのまま比べられる。
-template <class U, class V> constexpr bool predicate_fits= std::is_integral_v<U> && std::is_signed_v<U> && sizeof(U) <= sizeof(V);
+// 木の型でそのまま比べられる。16 個の子を持つ木の max_right と min_left が、比べる型を切り詰めないための判定に使う。
+template <class U, class V> constexpr bool fits= std::is_integral_v<U> && std::is_signed_v<U> && sizeof(U) <= sizeof(V);
+}
 

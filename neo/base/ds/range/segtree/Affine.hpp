@@ -458,3 +458,6 @@ template <class Z> class SegmentTree<monoid::Affine<Z>>: public segtree_affine_i
 public:
  using Base::Base;
 };
+// 実装の名前。SegmentTree<monoid::AffineSum<Z>> と monoid::Affine<Z> の中身 (法が定数の ZMod なら 16 分木、ほかの Z は二分木)。
+template <class Z> using AffineSumTree= typename segtree_affine_internal::Pick<Z>::lazy;
+template <class Z> using AffineDualTree= typename segtree_affine_internal::Pick<Z>::dual;

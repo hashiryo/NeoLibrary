@@ -223,3 +223,5 @@ template <class M> class SegmentTree: public segment_tree_internal::Generic<M> {
 public:
  using segment_tree_internal::Generic<M>::Generic;
 };
+// 実装の名前。SegmentTree<M> を通さずに二分木を直接使いたいときの名前。
+template <class M> using BinarySegmentTree= segment_tree_internal::Generic<M>;

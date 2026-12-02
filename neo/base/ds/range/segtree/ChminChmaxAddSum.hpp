@@ -221,3 +221,5 @@ template <class V> class SegmentTree<monoid::ChminChmaxAddSum<V>>: public segtre
 public:
  using segtree_beats_internal::Beats<V>::Beats;
 };
+// 実装の名前。SegmentTree<monoid::ChminChmaxAddSum<V>> の中身。
+template <class V> using ChminChmaxAddSumTree= segtree_beats_internal::Beats<V>;

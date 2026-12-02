@@ -431,20 +431,20 @@ public:
  // 形の決まった述語 Ge (値が x 以上) を受ける max_right と min_left。最小の木だけ。塊ごとに足した量を
  // 戻してから同じ比べ方をする。
  template <class U> int max_right(int l, Ge<U> g) const requires(!MAX) {
-  static_assert(predicate_fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
+  static_assert(predicate_internal::fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
   return max_right_typed(l, i64(g.x));
  }
  template <class U> int min_left(int r, Ge<U> g) const requires(!MAX) {
-  static_assert(predicate_fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
+  static_assert(predicate_internal::fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
   return min_left_typed(r, i64(g.x));
  }
  // 形の決まった述語 Le (値が x 以下) を受ける max_right と min_left。最大の木だけ。
  template <class U> int max_right(int l, Le<U> g) const requires(MAX) {
-  static_assert(predicate_fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
+  static_assert(predicate_internal::fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
   return max_right_typed(l, i64(g.x));
  }
  template <class U> int min_left(int r, Le<U> g) const requires(MAX) {
-  static_assert(predicate_fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
+  static_assert(predicate_internal::fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
   return min_left_typed(r, i64(g.x));
  }
 };
@@ -461,3 +461,6 @@ template <class V> class SegmentTree<monoid::AddMax<V>>: public segtree_add_min_
 public:
  using Base::Base;
 };
+// 実装の名前。SegmentTree<monoid::AddMin<V>> と monoid::AddMax<V> が V を 64 bit 以下の符号付き整数で受けたときの中身。
+template <class V> using WideAddMinTree= segtree_add_min_internal::Wide<V, false>;
+template <class V> using WideAddMaxTree= segtree_add_min_internal::Wide<V, true>;
