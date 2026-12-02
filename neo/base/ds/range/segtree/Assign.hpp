@@ -11,7 +11,9 @@
 // 値にするので、区間の取得と 1 点の取得は、道の途中で代入の残った子に当たればその値 (和なら値と個数の積) を返して
 // 下りずに済む。区間の取得は書き込みをせず、根から l と r - 1 が同じ子にある間は下り、分かれたら左右の道を下りる。
 // 最後の塊だけはレーンごとの長さを使い、要素の無いレーンには代入しない。1 レーンの書き込みも 32 byte をベクトルで読んで混ぜて
-// 書き、あとのベクトルの読み込みが書き込みから値を受け取れるようにする。それ以外の T は二分木の汎用の形になる。
+// 書き、あとのベクトルの読み込みが書き込みから値を受け取れるようにする。max_right と min_left は、根から l (r - 1) を
+// 含む節を下り、右 (左) の兄弟を順に見る O(log n)。代入の残った節は部分木が一定なので、最小と最大はその節の先頭か末尾で
+// 答えが決まり、和は接頭辞の和が値と長さの積になるので、その中を二分探索で決める。それ以外の T は二分木の汎用の形になる。
 namespace monoid {
 template <class V> struct AssignSum {
  using T= V;
@@ -177,6 +179,8 @@ template <class V, Kind K> class Wide {
  W block_agg(int h, int b) const { return Ln::block(row(h, b)); }
  W lanes_agg(int h, int b, int lo, int hi) const { return Ln::lanes(row(h, b), lo, hi); }
  W tag(int h, int c) const { return LV(h)[c >> 4].t[c & 15]; }
+ // 段 h の子 c の値 (h == 0 は葉)。
+ W node_value(int h, int c) const { return h == 0 ? V0()[c] : LV(h)[c >> 4].s[c & 15]; }
  // 段 h の塊 b のレーン [lo, hi) に x を代入する。最後の塊ではレーンごとの長さを使い、要素の無いレーンは書かない。
  void assign_lanes(int h, int b, int lo, int hi, W x) {
   if(b == last[h]) hi= std::min(hi, int(std::count_if(tl[h], tl[h] + 16, [](i64 v) { return v > 0; })));
@@ -302,6 +306,173 @@ template <class V, Kind K> class Wide {
      LV(h)[b].s[j]= c < cnt[h - 1] ? block_agg(h - 1, c) : PAD, LV(h)[b].t[j]= NONE;
     }
  }
+ // 段 h (1..H) の節 c は l を含む (h == H は仮想の根)。m は [l, 節の始まり) の積。
+ // 節の終わりまで偽にならなければ n を返し、偽になったら最初の位置を返す。
+ template <class C> int partial(int l, int h, int c, W& m, const C& check) const {
+  if(h < H)
+   if(const W t= tag(h, c); t != NONE) {
+    // 節の中はすべて t。和は接頭辞の和が t u になるので、その中の最大の u を二分探索で決める。
+    if constexpr(K == SUM) {
+     const i64 len= std::min<i64>((i64(c + 1) << (4 * h)), n) - l;
+     if(check(V(agg(val(t, len), m)))) { m= agg(val(t, len), m); return n; }
+     i64 lo= 0, hi= len;
+     while(hi - lo > 1) {
+      const i64 mid= (lo + hi) >> 1;
+      if(check(V(agg(val(t, mid), m)))) lo= mid;
+      else hi= mid;
+     }
+     return int(l + lo);
+    } else {
+     const W v= agg(m, t);
+     if(!check(V(v))) return l;
+     m= v;
+     return n;
+    }
+   }
+  const int jl= (l >> (4 * (h - 1))) & 15;
+  if(h == 1) {
+   // 子は葉 (位置そのもの)。
+   for(int j= jl; j < 16; ++j) {
+    const int p= (c << 4) + j;
+    if(p >= n) return n;
+    const W v= agg(m, V0()[p]);
+    if(!check(V(v))) return p;
+    m= v;
+   }
+   return n;
+  }
+  if(const int r= partial(l, h - 1, (c << 4) + jl, m, check); r != n) return r;
+  for(int j= jl + 1; j < 16; ++j) {
+   const int cc= (c << 4) + j;
+   const W v= agg(m, node_value(h - 1, cc));
+   if(!check(V(v))) return full(h - 1, cc, m, check);
+   m= v;
+  }
+  return n;
+ }
+ // 節 (段 h, 節 c) の全体が l より右で、check(agg(m, 節)) は偽。答えは節の中にある。h は 1 以上。
+ template <class C> int full(int h, int c, W& m, const C& check) const {
+  const i64 start= i64(c) << (4 * h);
+  if(const W t= tag(h, c); t != NONE) {
+   if constexpr(K == SUM) {
+    const i64 len= std::min<i64>(start + (i64(1) << (4 * h)), n) - start;
+    if(check(V(agg(val(t, len), m)))) { m= agg(val(t, len), m); return n; }
+    i64 lo= 0, hi= len;  // check(hi) は偽
+    while(hi - lo > 1) {
+     const i64 mid= (lo + hi) >> 1;
+     if(check(V(agg(val(t, mid), m)))) lo= mid;
+     else hi= mid;
+    }
+    return int(start + lo);
+   } else {
+    const W v= agg(m, t);
+    if(!check(V(v))) return int(start);
+    m= v;
+    return n;
+   }
+  }
+  if(h == 1) {
+   // 子は葉 (位置そのもの)。
+   for(int j= 0; j < 16; ++j) {
+    const int p= (c << 4) + j;
+    if(p >= n) return n;
+    const W v= agg(m, V0()[p]);
+    if(!check(V(v))) return p;
+    m= v;
+   }
+   return n;
+  }
+  for(int j= 0; j < 16; ++j) {
+   const int cc= (c << 4) + j;
+   const W v= agg(m, node_value(h - 1, cc));
+   if(!check(V(v))) return full(h - 1, cc, m, check);
+   m= v;
+  }
+  return n;
+ }
+ // 段 h (1..H) の節 c は x を含む (h == H は仮想の根)。m は [節の終わり, r) の積。
+ // x から左へ伸ばせる位置を返し、節の先頭まで伸ばせたら 0 を返す。
+ template <class C> int partial_right(int x, int h, int c, W& m, const C& check) const {
+  if(h < H)
+   if(const W t= tag(h, c); t != NONE) {
+    // [節の先頭, x] はすべて t。和は接頭辞の和が t u になるので、その中の最大の u を二分探索で決める。
+    if constexpr(K == SUM) {
+     const i64 len= x + 1 - (i64(c) << (4 * h));
+     if(check(V(agg(val(t, len), m)))) { m= agg(val(t, len), m); return 0; }
+     i64 lo= 0, hi= len;
+     while(hi - lo > 1) {
+      const i64 mid= (lo + hi) >> 1;
+      if(check(V(agg(val(t, mid), m)))) lo= mid;
+      else hi= mid;
+     }
+     return int(x + 1 - lo);
+    } else {
+     const W v= agg(t, m);
+     if(!check(V(v))) return x + 1;
+     m= v;
+     return 0;
+    }
+   }
+  const int jl= (x >> (4 * (h - 1))) & 15;
+  if(h == 1) {
+   // 子は葉 (位置そのもの)。x から左へ 1 つずつ見る。
+   for(int j= jl; j >= 0; --j) {
+    const int p= (c << 4) + j;
+    const W v= agg(V0()[p], m);
+    if(!check(V(v))) return p + 1;
+    m= v;
+   }
+   return 0;
+  }
+  if(const int res= partial_right(x, h - 1, (c << 4) + jl, m, check); res != 0) return res;
+  for(int j= jl - 1; j >= 0; --j) {
+   const int cc= (c << 4) + j;
+   const W v= agg(node_value(h - 1, cc), m);
+   if(!check(V(v))) return full_right(h - 1, cc, m, check);
+   m= v;
+  }
+  return 0;
+ }
+ // 節 (段 h, 節 c) の全体が x より左で、check(agg(節, m)) は偽。答えは節の中にある。
+ template <class C> int full_right(int h, int c, W& m, const C& check) const {
+  const i64 start= i64(c) << (4 * h);
+  const i64 end= std::min<i64>(start + (i64(1) << (4 * h)), n);
+  if(const W t= tag(h, c); t != NONE) {
+   if constexpr(K == SUM) {
+    const i64 len= end - start;
+    if(check(V(agg(val(t, len), m)))) { m= agg(val(t, len), m); return int(start); }
+    i64 lo= 0, hi= len;  // check(hi) は偽
+    while(hi - lo > 1) {
+     const i64 mid= (lo + hi) >> 1;
+     if(check(V(agg(val(t, mid), m)))) lo= mid;
+     else hi= mid;
+    }
+    return int(end - lo);
+   } else {
+    const W v= agg(t, m);
+    if(check(V(v))) { m= v; return int(start); }
+    return int(end);
+   }
+  }
+  if(h == 1) {
+   // 子は葉 (位置そのもの)。右から左へ見る。
+   for(int j= 15; j >= 0; --j) {
+    const int p= (c << 4) + j;
+    if(p >= n) continue;
+    const W v= agg(V0()[p], m);
+    if(!check(V(v))) return p + 1;
+    m= v;
+   }
+   return int(start);
+  }
+  for(int j= 15; j >= 0; --j) {
+   const int cc= (c << 4) + j;
+   const W v= agg(node_value(h - 1, cc), m);
+   if(!check(V(v))) return full_right(h - 1, cc, m, check);
+   m= v;
+  }
+  return int(start);
+ }
 public:
  Wide()= default;
  explicit Wide(int n): n(n) {
@@ -334,21 +505,15 @@ public:
  }
  template <class C> int max_right(int l, const C& check) const {
   assert(0 <= l && l <= n && check(TI));
-  int lo= l, hi= n + 1;
-  while(hi - lo > 1) {
-   const int mid= (lo + hi) >> 1;
-   (check(prod(l, mid)) ? lo : hi)= mid;
-  }
-  return lo;
+  if(l == n) return n;
+  W m= PAD;
+  return partial(l, H, 0, m, check);
  }
  template <class C> int min_left(int r, const C& check) const {
   assert(0 <= r && r <= n && check(TI));
-  int lo= -1, hi= r;
-  while(hi - lo > 1) {
-   const int mid= (lo + hi) >> 1;
-   (check(prod(mid, r)) ? hi : lo)= mid;
-  }
-  return hi;
+  if(r == 0) return 0;
+  W m= PAD;
+  return partial_right(r - 1, H, 0, m, check);
  }
 };
 template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
