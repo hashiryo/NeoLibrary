@@ -1,6 +1,8 @@
 #pragma once
+#include <bit>
 #include <limits>
 #include "neo/base/ds/range/SegmentTree.hpp"
+#include "neo/base/core/util/predicate.hpp"
 #include "neo/base/core/util/simd.hpp"
 // 区間代入と区間和 monoid::AssignSum<T>、区間代入と区間最小 monoid::AssignMin<T>、区間代入と区間最大 monoid::AssignMax<T>。
 // SegmentTree に渡すと、T が 64 bit 以下の符号付き整数なら、子を 16 個持つ遅延セグ木になる。段 0 は要素を 16 個ずつの
@@ -14,6 +16,8 @@
 // 書き、あとのベクトルの読み込みが書き込みから値を受け取れるようにする。max_right と min_left は、根から l (r - 1) を
 // 含む節を下り、右 (左) の兄弟を順に見る O(log n)。代入の残った節は部分木が一定なので、最小と最大はその節の先頭か末尾で
 // 答えが決まり、和は接頭辞の和が値と長さの積になるので、その中を二分探索で決める。それ以外の T は二分木の汎用の形になる。
+// max_right と min_left には、形の決まった述語 Ge (最小) と Le (最大) も渡せて、同じ道の途中で段ごとに 16 個の子を
+// AVX2 の 1 回の比較と movemask で見る速い道になる (和の木はまだ無い)。
 namespace monoid {
 template <class V> struct AssignSum {
  using T= V;
@@ -145,6 +149,61 @@ template <class W, Kind K> struct Lanes {
    const __m256i k= _mm256_cmpeq_epi64(_mm256_setr_epi64x(0, 1, 2, 3), _mm256_set1_epi64x(j & 3));
    _mm256_store_si256(q, _mm256_blendv_epi8(_mm256_load_si256(q), _mm256_set1_epi64x(v), k));
   }
+ }
+ // 述語 Ge (最小) と Le (最大) を外れる値。最小は x 未満、最大は x より大が外れ。
+ static constexpr bool out(W v, W x) { return K == MAX ? x < v : v < x; }
+ static __m256i vout(__m256i v, __m256i xv) {
+  if constexpr(K == MAX) return S ? _mm256_cmpgt_epi32(v, xv) : _mm256_cmpgt_epi64(v, xv);
+  else return S ? _mm256_cmpgt_epi32(xv, v) : _mm256_cmpgt_epi64(xv, v);
+ }
+ // 塊 p のレーン [j0, 16) で最初に述語を外れるレーン。無ければ -1。塊の外のレーンは PAD なので当たらない。
+ static int first_out(const W* p, int j0, W x) {
+#if defined(__AVX2__)
+  if constexpr(S) {
+   const __m256i xv= _mm256_set1_epi32(x);
+   const unsigned m0= (unsigned)_mm256_movemask_ps(_mm256_castsi256_ps(vout(ld(p), xv)));
+   const unsigned m1= (unsigned)_mm256_movemask_ps(_mm256_castsi256_ps(vout(ld(p + 8), xv)));
+   const unsigned m= (m0 | (m1 << 8)) & (~0u << j0);
+   return m ? std::countr_zero(m) : -1;
+  } else {
+   const __m256i xv= _mm256_set1_epi64x(x);
+   const unsigned m0= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(vout(ld(p), xv)));
+   const unsigned m1= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(vout(ld(p + 4), xv)));
+   const unsigned m2= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(vout(ld(p + 8), xv)));
+   const unsigned m3= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(vout(ld(p + 12), xv)));
+   const unsigned m= (m0 | (m1 << 4) | (m2 << 8) | (m3 << 12)) & (~0u << j0);
+   return m ? std::countr_zero(m) : -1;
+  }
+#else
+  for(int j= j0; j < 16; ++j)
+   if(out(p[j], x)) return j;
+  return -1;
+#endif
+ }
+ // 塊 p のレーン [0, j1] で最後に述語を外れるレーン。無ければ -1。
+ static int last_out(const W* p, int j1, W x) {
+  if(j1 < 0) return -1;
+#if defined(__AVX2__)
+  if constexpr(S) {
+   const __m256i xv= _mm256_set1_epi32(x);
+   const unsigned m0= (unsigned)_mm256_movemask_ps(_mm256_castsi256_ps(vout(ld(p), xv)));
+   const unsigned m1= (unsigned)_mm256_movemask_ps(_mm256_castsi256_ps(vout(ld(p + 8), xv)));
+   const unsigned m= (m0 | (m1 << 8)) & ((2u << j1) - 1);
+   return m ? int(std::bit_width(m)) - 1 : -1;
+  } else {
+   const __m256i xv= _mm256_set1_epi64x(x);
+   const unsigned m0= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(vout(ld(p), xv)));
+   const unsigned m1= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(vout(ld(p + 4), xv)));
+   const unsigned m2= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(vout(ld(p + 8), xv)));
+   const unsigned m3= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(vout(ld(p + 12), xv)));
+   const unsigned m= (m0 | (m1 << 4) | (m2 << 8) | (m3 << 12)) & ((2u << j1) - 1);
+   return m ? int(std::bit_width(m)) - 1 : -1;
+  }
+#else
+  for(int j= j1; j >= 0; --j)
+   if(out(p[j], x)) return j;
+  return -1;
+#endif
  }
 };
 template <class W> struct alignas(64) Blk {
@@ -473,6 +532,72 @@ template <class V, Kind K> class Wide {
   }
   return int(start);
  }
+ // 述語 Ge (最小) と Le (最大) を外れる値を探す。代入の残った節は部分木が一定なので、節の最初か最後で決まる。
+ // 段 h (1..H) の節 c は l を含む (h == H は仮想の根)。外れる最初の位置を返し、節の終わりまで外れなければ n。
+ int partial_out(int l, int h, int c, W x) const {
+  if(h < H)
+   if(const W t= tag(h, c); t != NONE) return Ln::out(t, x) ? l : n;
+  const int jl= (l >> (4 * (h - 1))) & 15;
+  if(h == 1) {
+   // 子は葉 (位置そのもの)。
+   const int j= Ln::first_out(V0() + (std::size_t(c) << 4), jl, x);
+   if(j < 0) return n;
+   const int p= (c << 4) + j;
+   return p >= n ? n : p;
+  }
+  if(const int r= partial_out(l, h - 1, (c << 4) + jl, x); r != n) return r;
+  const int j= Ln::first_out(LV(h - 1)[c].s, jl + 1, x);
+  return j < 0 ? n : full_out(h - 1, (c << 4) + j, x);
+ }
+ // 節 (段 h (1..H-1), 節 c) の全体が外れる。その中で最初に外れる位置。
+ int full_out(int h, int c, W x) const {
+  const i64 start= i64(c) << (4 * h);
+  if(const W t= tag(h, c); t != NONE) return Ln::out(t, x) ? int(start) : n;
+  if(h == 1) {
+   const int j= Ln::first_out(V0() + (std::size_t(c) << 4), 0, x);
+   return j < 0 ? n : int(start) + j;
+  }
+  const int j= Ln::first_out(LV(h - 1)[c].s, 0, x);
+  return j < 0 ? n : full_out(h - 1, (c << 4) + j, x);
+ }
+ // 段 h (1..H) の節 c は y を含む (h == H は仮想の根)。外れる最後の位置の次を返し、節の先頭まで外れなければ 0。
+ int partial_out_right(int y, int h, int c, W x) const {
+  if(h < H)
+   if(const W t= tag(h, c); t != NONE) return Ln::out(t, x) ? y + 1 : 0;
+  const int jl= (y >> (4 * (h - 1))) & 15;
+  if(h == 1) {
+   const int j= Ln::last_out(V0() + (std::size_t(c) << 4), jl, x);
+   return j < 0 ? 0 : (c << 4) + j + 1;
+  }
+  if(const int r= partial_out_right(y, h - 1, (c << 4) + jl, x); r != 0) return r;
+  const int j= Ln::last_out(LV(h - 1)[c].s, jl - 1, x);
+  return j < 0 ? 0 : full_out_right(h - 1, (c << 4) + j, x);
+ }
+ // 節 (段 h (1..H-1), 節 c) の全体が外れる。その中で最後に外れる位置 + 1。
+ int full_out_right(int h, int c, W x) const {
+  const i64 start= i64(c) << (4 * h);
+  if(const W t= tag(h, c); t != NONE) {
+   if(!Ln::out(t, x)) return int(start);
+   return int(std::min<i64>(start + (i64(1) << (4 * h)), n));
+  }
+  if(h == 1) {
+   const int j= Ln::last_out(V0() + (std::size_t(c) << 4), 15, x);
+   return j < 0 ? int(start) : int(start) + j + 1;
+  }
+  const int j= Ln::last_out(LV(h - 1)[c].s, 15, x);
+  return j < 0 ? int(start) : full_out_right(h - 1, (c << 4) + j, x);
+ }
+ // 形の決まった述語を受ける max_right と min_left の中身。
+ int max_right_typed(int l, W x) const {
+  assert(0 <= l && l <= n);
+  if(l == n) return n;
+  return partial_out(l, H, 0, x);
+ }
+ int min_left_typed(int r, W x) const {
+  assert(0 <= r && r <= n);
+  if(r == 0) return 0;
+  return partial_out_right(r - 1, H, 0, x);
+ }
 public:
  Wide()= default;
  explicit Wide(int n): n(n) {
@@ -514,6 +639,24 @@ public:
   if(r == 0) return 0;
   W m= PAD;
   return partial_right(r - 1, H, 0, m, check);
+ }
+ // 形の決まった述語 Ge (値が x 以上) を受ける max_right と min_left。最小の木だけ。
+ template <class U> int max_right(int l, Ge<U> g) const requires(K == MIN) {
+  static_assert(predicate_fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
+  return max_right_typed(l, W(g.x));
+ }
+ template <class U> int min_left(int r, Ge<U> g) const requires(K == MIN) {
+  static_assert(predicate_fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
+  return min_left_typed(r, W(g.x));
+ }
+ // 形の決まった述語 Le (値が x 以下) を受ける max_right と min_left。最大の木だけ。
+ template <class U> int max_right(int l, Le<U> g) const requires(K == MAX) {
+  static_assert(predicate_fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
+  return max_right_typed(l, W(g.x));
+ }
+ template <class U> int min_left(int r, Le<U> g) const requires(K == MAX) {
+  static_assert(predicate_fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
+  return min_left_typed(r, W(g.x));
  }
 };
 template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;

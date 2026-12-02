@@ -1,6 +1,8 @@
 #pragma once
+#include <bit>
 #include <limits>
 #include "neo/base/ds/range/SegmentTree.hpp"
+#include "neo/base/core/util/predicate.hpp"
 #include "neo/base/core/util/simd.hpp"
 // 区間加算と区間最小 monoid::AddMin<T>、区間加算と区間最大 monoid::AddMax<T>。SegmentTree<monoid::AddMin<T>> は、
 // T が 64 bit 以下の符号付き整数なら、子を 16 個持つ作用を配らない木になる (procon-judge の
@@ -11,7 +13,8 @@
 // 根から l と r - 1 が同じ子にある間は t を足しながら下り、分かれたら左右の道を下りて、全部掛かるレーンの最小に
 // そこまでの t を足して比べる。値は i64 で、16 個を 4 本の __m256i で扱う (gcc が __m256i の配列をスタックへ
 // 退避するので、マスクは別々の変数で作る)。要素の無いレーンは、最小なら i64 の最大、最大なら i64 の最小。
-// それ以外の T は二分木の汎用の形になる。
+// それ以外の T は二分木の汎用の形になる。max_right と min_left には、形の決まった述語 Ge (最小) と Le (最大) も
+// 渡せて、道の上で足した量を引いた境目で、段ごとに 16 個の子を AVX2 の 1 回の比較と movemask で見る速い道になる。
 namespace monoid {
 template <class V> struct AddMin {
  using T= V;
@@ -52,6 +55,76 @@ inline void masks(int lo, int hi, __m256i& k0, __m256i& k1, __m256i& k2, __m256i
  k1= _mm256_and_si256(_mm256_cmpgt_epi64(i1, L), _mm256_cmpgt_epi64(R, i1));
  k2= _mm256_and_si256(_mm256_cmpgt_epi64(i2, L), _mm256_cmpgt_epi64(R, i2));
  k3= _mm256_and_si256(_mm256_cmpgt_epi64(i3, L), _mm256_cmpgt_epi64(R, i3));
+}
+// 述語 Ge (最小の木) と Le (最大の木) を外れる値。最小の木は x 未満、最大の木は x より大が外れ。
+// 塊の値 s は上から足した量 off を込めて s + off で比べるので、境目 xa = x - off を先に出す。xa が i64 に
+// 収まらないときは、すべての値が外れるか 1 つも外れないかで決める (オーバーフローで黙って違わないように)。
+// 返すのは [lo, hi) で最初 (最後) に外れるレーン。無ければ -1。
+template <bool MAX> int first_out(const i64* p, int lo, int hi, i64 x, i64 off) {
+ if(lo >= hi) return -1;
+ const __int128 xa= (__int128)x - off;
+ if constexpr(MAX) {
+  if(xa < std::numeric_limits<i64>::min()) return lo;
+  if(xa >= std::numeric_limits<i64>::max()) return -1;
+ } else {
+  if(xa > std::numeric_limits<i64>::max()) return lo;
+  if(xa <= std::numeric_limits<i64>::min()) return -1;
+ }
+#if defined(__AVX2__)
+ const unsigned keep= (~0u << lo) & ((2u << (hi - 1)) - 1);
+ const __m256i xv= _mm256_set1_epi64x((i64)xa);
+ __m256i c0, c1, c2, c3;
+ if constexpr(MAX) {
+  c0= _mm256_cmpgt_epi64(ld(p), xv), c1= _mm256_cmpgt_epi64(ld(p + 4), xv);
+  c2= _mm256_cmpgt_epi64(ld(p + 8), xv), c3= _mm256_cmpgt_epi64(ld(p + 12), xv);
+ } else {
+  c0= _mm256_cmpgt_epi64(xv, ld(p)), c1= _mm256_cmpgt_epi64(xv, ld(p + 4));
+  c2= _mm256_cmpgt_epi64(xv, ld(p + 8)), c3= _mm256_cmpgt_epi64(xv, ld(p + 12));
+ }
+ const unsigned m0= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c0));
+ const unsigned m1= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c1));
+ const unsigned m2= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c2));
+ const unsigned m3= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c3));
+ const unsigned m= (m0 | (m1 << 4) | (m2 << 8) | (m3 << 12)) & keep;
+ return m ? std::countr_zero(m) : -1;
+#else
+ for(int j= lo; j < hi; ++j)
+  if(MAX ? i64(xa) < p[j] : p[j] < i64(xa)) return j;
+ return -1;
+#endif
+}
+template <bool MAX> int last_out(const i64* p, int lo, int hi, i64 x, i64 off) {
+ if(lo >= hi) return -1;
+ const __int128 xa= (__int128)x - off;
+ if constexpr(MAX) {
+  if(xa < std::numeric_limits<i64>::min()) return hi - 1;
+  if(xa >= std::numeric_limits<i64>::max()) return -1;
+ } else {
+  if(xa > std::numeric_limits<i64>::max()) return hi - 1;
+  if(xa <= std::numeric_limits<i64>::min()) return -1;
+ }
+#if defined(__AVX2__)
+ const unsigned keep= (~0u << lo) & ((2u << (hi - 1)) - 1);
+ const __m256i xv= _mm256_set1_epi64x((i64)xa);
+ __m256i c0, c1, c2, c3;
+ if constexpr(MAX) {
+  c0= _mm256_cmpgt_epi64(ld(p), xv), c1= _mm256_cmpgt_epi64(ld(p + 4), xv);
+  c2= _mm256_cmpgt_epi64(ld(p + 8), xv), c3= _mm256_cmpgt_epi64(ld(p + 12), xv);
+ } else {
+  c0= _mm256_cmpgt_epi64(xv, ld(p)), c1= _mm256_cmpgt_epi64(xv, ld(p + 4));
+  c2= _mm256_cmpgt_epi64(xv, ld(p + 8)), c3= _mm256_cmpgt_epi64(xv, ld(p + 12));
+ }
+ const unsigned m0= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c0));
+ const unsigned m1= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c1));
+ const unsigned m2= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c2));
+ const unsigned m3= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c3));
+ const unsigned m= (m0 | (m1 << 4) | (m2 << 8) | (m3 << 12)) & keep;
+ return m ? int(std::bit_width(m)) - 1 : -1;
+#else
+ for(int j= hi - 1; j >= lo; --j)
+  if(MAX ? i64(xa) < p[j] : p[j] < i64(xa)) return j;
+ return -1;
+#endif
 }
 struct alignas(64) Blk {
  i64 s[16], t[16];
@@ -199,6 +272,62 @@ template <class V, bool MAX> class Wide {
    off+= LV(g)[c].t[j], c= cc;
   }
  }
+ // 段 h (>= 1) の節 c の全体 (上から足した量 off を込み) が述語を外れる。その中で最初に外れる位置。
+ int descend_out(int h, int c, i64 off, i64 x) const {
+  for(int g= h - 1;; --g) {
+   const i64* p= g == 0 ? V0() + (std::size_t(c) << 4) : LV(g)[c].s;
+   const int j= first_out<MAX>(p, 0, 16, x, off);
+   if(j < 0) return n;  // ここへは来ない (節の全体が外れるので必ずある)
+   const int cc= (c << 4) + j;
+   if(g == 0) return cc;
+   off+= LV(g)[c].t[j], c= cc;
+  }
+ }
+ // 段 h (>= 1) の節 c の全体 (off を込み) が述語を外れる。その中で最後に外れる位置 + 1。
+ int descend_out_right(int h, int c, i64 off, i64 x) const {
+  for(int g= h - 1;; --g) {
+   const i64* p= g == 0 ? V0() + (std::size_t(c) << 4) : LV(g)[c].s;
+   const int j= last_out<MAX>(p, 0, 16, x, off);
+   if(j < 0) return 0;  // ここへは来ない
+   const int cc= (c << 4) + j;
+   if(g == 0) return cc + 1;
+   off+= LV(g)[c].t[j], c= cc;
+  }
+ }
+ // 形の決まった述語を受ける max_right の中身。塊ごとに足した量 off を引いた境目で、段ごとに 16 個の子を
+ // 1 回に比べて外れる位置を探す。
+ int max_right_typed(int l, i64 x) const {
+  assert(0 <= l && l <= n);
+  if(l == n) return n;
+  i64 off[8];
+  path_offsets(l, off);
+  if(const int j= first_out<MAX>(V0() + (l & ~15), l & 15, std::min(16, n - (l & ~15)), x, off[0]); j >= 0) return (l & ~15) + j;
+  for(int h= 1; h < H; ++h) {
+   const int sh= 4 * h, b= l >> (sh + 4);
+   const int j0= ((l >> sh) & 15) + 1;
+   if(const int j= first_out<MAX>(LV(h)[b].s, j0, 16, x, off[h]); j >= 0) {
+    const int c= (b << 4) + j;
+    if((i64(c) << sh) >= n) return n;
+    return descend_out(h, c, off[h] + LV(h)[b].t[j], x);
+   }
+  }
+  return n;
+ }
+ // 形の決まった述語を受ける min_left の中身。r - 1 から左へ、外れる値の最後の位置を探す。
+ int min_left_typed(int r, i64 x) const {
+  assert(0 <= r && r <= n);
+  if(r == 0) return 0;
+  const int y= r - 1;
+  i64 off[8];
+  path_offsets(y, off);
+  if(const int j= last_out<MAX>(V0() + (y & ~15), 0, (y & 15) + 1, x, off[0]); j >= 0) return (y & ~15) + j + 1;
+  for(int h= 1; h < H; ++h) {
+   const int sh= 4 * h, b= y >> (sh + 4);
+   const int j1= ((y >> sh) & 15) - 1;
+   if(const int j= last_out<MAX>(LV(h)[b].s, 0, j1 + 1, x, off[h]); j >= 0) return descend_out_right(h, (b << 4) + j, off[h] + LV(h)[b].t[j], x);
+  }
+  return 0;
+ }
  template <class F> void build(const F& init) {
   int cnt[8], nb= (n + 15) >> 4;
   if(nb == 0) nb= 1;
@@ -298,6 +427,25 @@ public:
    }
   }
   return 0;
+ }
+ // 形の決まった述語 Ge (値が x 以上) を受ける max_right と min_left。最小の木だけ。塊ごとに足した量を
+ // 戻してから同じ比べ方をする。
+ template <class U> int max_right(int l, Ge<U> g) const requires(!MAX) {
+  static_assert(predicate_fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
+  return max_right_typed(l, i64(g.x));
+ }
+ template <class U> int min_left(int r, Ge<U> g) const requires(!MAX) {
+  static_assert(predicate_fits<U, V>, "Ge の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Ge<long long> か Ge<int>)");
+  return min_left_typed(r, i64(g.x));
+ }
+ // 形の決まった述語 Le (値が x 以下) を受ける max_right と min_left。最大の木だけ。
+ template <class U> int max_right(int l, Le<U> g) const requires(MAX) {
+  static_assert(predicate_fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
+  return max_right_typed(l, i64(g.x));
+ }
+ template <class U> int min_left(int r, Le<U> g) const requires(MAX) {
+  static_assert(predicate_fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
+  return min_left_typed(r, i64(g.x));
  }
 };
 template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
