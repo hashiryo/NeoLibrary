@@ -6,7 +6,8 @@
 // なる。a[0..p) の和は、初めの値の接頭辞和 S0[p] と、b1 = Σ_{j<p} d[j] と b2 = Σ_{j<p} d[j] j を使って
 // S0[p] + p b1 - b2 で出す (BIT を 2 本使う定番の形と同じ)。区間の和は 2 つの接頭辞の 4 本の和を同じループで読む。
 // 区間の加算は 2 本の木に 2 点ずつ足す。値は u64 の桁あふれのまま計算し、差を T に戻すので、T の範囲に収まる和は
-// 正しく出る。max_right と min_left は区間の和を使った二分探索。それ以外の T は二分木の汎用の形になる。
+// 正しく出る。max_right と min_left は、2 本の木の累積を根から下りながら各境目で接頭辞の和を出して O(log n) で決める。
+// それ以外の T は二分木の汎用の形になる。
 namespace monoid {
 template <class V> struct AddSum {
  using T= V;
@@ -75,6 +76,47 @@ template <class V> class Wide {
   b1= Prefix(n), b2= Prefix(n);
  }
  u64 prefix(int p) const { return s0[p] + u64(p) * b1.prefix(p) - b2.prefix(p); }
+ // 段 h (0..H-1) の節 b の [節の始まり, x] を右から見る。a1, a2 は節の始まりでの B1 と B2。
+ // 節の始まりまで伸ばせたら -1 を返し、見つかったら答えの位置 (の 1 つ右) を返す。
+ template <class C> int partial_left(int x, int h, int b, u64 sr, u64 a1, u64 a2, const C& check) const {
+  const int sh= h * LB;
+  const std::size_t start= std::size_t(b) << (sh + LB);
+  const int jx= (x >> sh) & (B - 1);
+  if(h == 0) {
+   // 子は葉 (位置そのもの)。x から左へ 1 つずつ見る。
+   for(int j= jx; j >= 0; --j) {
+    const std::size_t p= start + std::size_t(j);
+    const u64 v= sr - (s0[p] + u64(p) * (a1 + b1.level(0)[(b << LB) + j]) - (a2 + b2.level(0)[(b << LB) + j]));
+    if(!check(V(v))) return int(p + 1);
+   }
+   return -1;
+  }
+  // 先に x を含むレーンを下り、そのあと左の兄弟を右から見る。
+  const u64 c1= a1 + b1.level(h)[(b << LB) + jx], c2= a2 + b2.level(h)[(b << LB) + jx];
+  if(const int res= partial_left(x, h - 1, (b << LB) + jx, sr, c1, c2, check); res >= 0) return res;
+  for(int j= jx - 1; j >= 0; --j) {
+   const std::size_t p= start + (std::size_t(j) << sh);
+   const u64 e1= a1 + b1.level(h)[(b << LB) + j], e2= a2 + b2.level(h)[(b << LB) + j];
+   const u64 v= sr - (s0[p] + u64(p) * e1 - e2);
+   if(!check(V(v))) return full_left(h, b, j, sr, e1, e2, check);
+  }
+  return -1;
+ }
+ // 段 h (1 以上) のレーン (節 b の j) の全体を左に伸ばすと偽。答えはレーンの中にある。
+ // a1, a2 はレーンの始まりでの B1 と B2。
+ template <class C> int full_left(int h, int b, int j, u64 sr, u64 a1, u64 a2, const C& check) const {
+  const int sh= h * LB;
+  const std::size_t start= (std::size_t(b) << (sh + LB)) + (std::size_t(j) << sh);
+  if(h == 0) return int(start + 1);
+  const int cb= (b << LB) + j;
+  for(int j2= B - 1; j2 >= 0; --j2) {
+   const std::size_t p= start + (std::size_t(j2) << (sh - LB));
+   const u64 e1= a1 + b1.level(h - 1)[(cb << LB) + j2], e2= a2 + b2.level(h - 1)[(cb << LB) + j2];
+   const u64 v= sr - (s0[p] + u64(p) * e1 - e2);
+   if(!check(V(v))) return full_left(h - 1, cb, j2, sr, e1, e2, check);
+  }
+  return int(start);  // ここには来ない (レーンの全体が偽と分かっている)
+ }
 public:
  Wide()= default;
  explicit Wide(int n): n(n) {
@@ -110,23 +152,42 @@ public:
   b1.add(l, d), b2.add(l, d * u64(l));
   if(r < n) b1.add(r, -d), b2.add(r, -d * u64(r));
  }
+ // check(prod(l, r)) が真になる最大の r。[l, x) の和を S(x) - S(l) で出し、8 分木を根から下りながら
+ // 各境目の値を比べる。x <= l の境目は空区間なので飛ばす。
  template <class C> int max_right(int l, const C& check) const {
   assert(0 <= l && l <= n && check(V()));
-  int lo= l, hi= n + 1;
-  while(hi - lo > 1) {
-   const int mid= (lo + hi) >> 1;
-   (check(prod(l, mid)) ? lo : hi)= mid;
+  if(l == n) return n;
+  const int H= b1.height();
+  const u64 l1= b1.prefix(l), l2= b2.prefix(l);
+  // S(x) - S(l) = s0[x] + x B1(x) - B2(x) + cst (2^64 の桁あふれのまま計算する)。
+  const u64 cst= l2 - s0[l] - u64(l) * l1;
+  u64 a1= 0, a2= 0;  // 段を下りながら、塊の始まりでの B1 と B2
+  std::size_t b= 0;
+  for(int h= H - 1;; --h) {
+   const int sh= h * LB;
+   const std::size_t start= b << (sh + LB);
+   int jb= 0;
+   for(int j= 1; j < B; ++j) {
+    const std::size_t x= start + (std::size_t(j) << sh);
+    if(x > std::size_t(n)) break;
+    if(x > std::size_t(l)) {
+     const u64 v= s0[x] + u64(x) * (a1 + b1.level(h)[(b << LB) + j]) - (a2 + b2.level(h)[(b << LB) + j]) + cst;
+     if(!check(V(v))) break;
+    }
+    jb= j;
+   }
+   if(h == 0) return int(start + jb);
+   a1+= b1.level(h)[(b << LB) + jb], a2+= b2.level(h)[(b << LB) + jb], b= (b << LB) + jb;
   }
-  return lo;
  }
+ // check(prod(l, r)) が真になる最小の l。[l, r) の和を S(r) - S(l) で出し、r - 1 を含む節を根から
+ // 下りながら、左の兄弟の境目の S(l) を右から比べる。x >= r の境目は空区間なので飛ばす。
  template <class C> int min_left(int r, const C& check) const {
   assert(0 <= r && r <= n && check(V()));
-  int lo= -1, hi= r;
-  while(hi - lo > 1) {
-   const int mid= (lo + hi) >> 1;
-   (check(prod(mid, r)) ? hi : lo)= mid;
-  }
-  return hi;
+  if(r == 0) return 0;
+  const u64 sr= s0[r] + u64(r) * b1.prefix(r) - b2.prefix(r);
+  const int res= partial_left(r - 1, b1.height() - 1, 0, sr, 0, 0, check);
+  return res < 0 ? 0 : res;
  }
 };
 template <class V> constexpr bool use_wide= std::is_integral_v<V> && !std::is_same_v<V, bool> && sizeof(V) <= 8;
