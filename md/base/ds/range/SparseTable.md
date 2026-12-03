@@ -29,3 +29,5 @@ long long m= st.prod(1, 4);  // max(1, 4, 1) = 4
 表は $N \log N$ 個で、$N = 5 \times 10^5$、4 byte の値で 36 MB です。最小を引くだけなら [RangeMin](RangeMin.md) のほうが速くて小さいです。RangeMin は最小専用ですが、表が $O(N)$ で、クエリも速いです。この構造は最小以外の冪等な演算のためのものです。たとえば最大、gcd、and、or です。
 
 `op` が冪等でないときは、[DisjointSparseTable](DisjointSparseTable.md) を使います。こちらは結合的なら何でも受けます。表の作りは同じくらいで、クエリで畳む回数が 1 回増えます。
+
+冪等な演算でも、`op` が軽いなら [BlockSparseTable](BlockSparseTable.md) のほうが速くて表も小さいです。列を 16 個ずつの塊に分けるので、表が $N \log N$ から $3N + (N / 16) \log (N / 16)$ に減り、同じ束の yosupo-staticrmq で 2.1〜2.2 倍速いです。この構造が勝つのは `gcd` のような重い `op` のときです。塊の構造は 1 回の問いに `op` を 3 回まで使うためです。

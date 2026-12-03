@@ -5,6 +5,7 @@
 //   Action:      using T、using E、mp(T&, E)、cp(E&, E) (遅延セグメント木の作用)
 //   ActionLen:   mp(T&, E, int) の形 (作用が区間の長さを受ける。Euler Tour Tree と部分木の遅延用)
 //   Commutative: using commute (可換であることの印)
+//   Idempotent:  using idempotent (冪等であることの印。op(a, a) = a)
 //   Group:       Monoid と inv(a) (群。逆元を持つモノイド)
 // 受ける範囲は、今の SegmentTree などの std::void_t と decltype(&M::op) の特殊化と同じにする。関数を呼ぶ式
 // (requires(typename M::T a) { M::op(a, a); }) では書かない。&M::op で、名前が 1 つの関数に決まることまで見る。
@@ -41,6 +42,8 @@ bool apply_action(typename M::T& v, const typename M::E& x, Len len) {
 }
 template <class M>
 concept Commutative= requires { typename M::commute; };
+template <class M>
+concept Idempotent= requires { typename M::idempotent; };
 template <class M>
 concept Group= Monoid<M> && requires(typename M::T a) { M::inv(a); };
 // 構造 M の値の型。M が型 T を持てばその T、持たなければ M 自身 (int などの型を値として並べる口)。

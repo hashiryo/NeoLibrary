@@ -51,3 +51,5 @@ auto p= st.prod(l, r);  // A[l] * A[l + 1] * ... * A[r - 1]
 段は 1 本の配列に、段ごとに 64 byte ずつ先頭をずらして詰めます。段の長さが 2 の冪なので、ずらさないと同じ添字の別の段が同じキャッシュの組に入ります。1 MB 以上は 2 MB 境界に置いて huge page を頼みます (Linux のみ)。
 
 表は $N \log N$ 個で、$N = 5 \times 10^5$、4 byte の値で 40 MB です。冪等な演算なら [SparseTable](SparseTable.md) のほうがクエリで畳む回数が 1 回少なくて済みます。最小だけなら、表が $O(N)$ の [RangeMin](RangeMin.md) のほうが速くて小さいです。今の Library の DisjointSparseTable は演算を `std::function` で受けるので、そのまま写すより速いです。
+
+結合法則だけで使える点は同じで、`op` が軽いなら [BlockDisjointSparseTable](BlockDisjointSparseTable.md) のほうが速くて表も小さいです。列を 16 個ずつの塊に分けるので、表が $N \log N$ から $3N + (N / 16) \log (N / 16)$ に減り、同じ束の yosupo-staticrmq で約 3.2 倍速いです。この構造が勝つのは `op` が重いときです。塊の構造は 1 回の問いに `op` を 3 回まで使うためです。
