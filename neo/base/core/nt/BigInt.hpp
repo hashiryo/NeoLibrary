@@ -9,11 +9,16 @@
 // 法を取るのは 1 回の条件付きの引き算で足りる。
 // 積の係数の上界 min(n, m) (10^9 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、
 // 10^9 進法では min(n, m) が 2^56 桁まで覆うので、実際の大きさでは気にしなくてよい。
+// 16 進の入出力は基数の変換が要るので、桁を 16^15 (= 2^60、u64 に収まる) の塊に分け、塊の数が
+// 2 の冪になるよう上を 0 で埋めて、区間を半分に分けて 16^{15 * 半分} を掛けて足す分割統治 (from_hex) と、
+// 16^{15 * 半分} で割って上と下に分ける分割統治 (to_hex) で O(M(n) log n) にする。
+// (16^15)^{2^j} の表は変換の中で作り、使い回す。
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 #include "neo/base/core/convolve/crt.hpp"
@@ -356,6 +361,8 @@ struct BigInt {
   }
   return s;
  }
+ static BigInt from_hex(std::string_view s);
+ std::string to_hex() const;
  bool is_zero() const { return d.empty(); }
  void normalize() {
   bigint_internal::trim(d);
@@ -434,3 +441,108 @@ struct BigInt {
  BigInt& operator%=(const BigInt& b) { return *this= *this % b; }
  friend std::ostream& operator<<(std::ostream& os, const BigInt& v) { return os << v.to_string(); }
 };
+
+namespace bigint_internal {
+// 16 進の 1 塊の桁数。16^15 = 2^60 なので、塊の値は u64 に収まる。
+constexpr int HEX_BLOCK= 15;
+
+// '0'..'9'、'A'..'F'、'a'..'f' の値を返す。
+inline u32 hex_digit_value(char c) { return c <= '9' ? u32(c - '0') : u32((c | 32) - 'a' + 10); }
+
+// (16^HEX_BLOCK)^{2^j} (j = 0 .. levels - 1) の表。2 乗で倍にする。
+inline std::vector<BigInt> hex_powers(int levels) {
+ std::vector<BigInt> pw(levels);
+ if (!levels) return pw;
+ pw[0]= BigInt(u64(1) << 60);
+ for (int j= 1; j < levels; ++j) pw[j]= pw[j - 1] * pw[j - 1];
+ return pw;
+}
+
+// b[l .. l + len) の値。len は 2 の冪 (level = log2(len)) で、b[j] は (16^15)^j の位の塊。
+inline BigInt from_hex_rec(const std::vector<u64>& b, const std::vector<BigInt>& pw, int l, int len, int level) {
+ if (level == 0) return BigInt(b[l]);
+ const int half= len >> 1;
+ const BigInt hi= from_hex_rec(b, pw, l + half, half, level - 1);
+ const BigInt lo= from_hex_rec(b, pw, l, half, level - 1);
+ return hi * pw[level - 1] + lo;
+}
+
+// x が持つ 16 進の塊を、上位から l 番目の塊から out に書く。len = 2^level 個の塊。
+inline void to_hex_rec(const BigInt& x, const std::vector<BigInt>& pw, int l, int len, int level, std::string& out) {
+ if (level == 0) {
+  u64 v= 0;
+  for (int i= int(x.d.size()); i--;) v= v * BASE + x.d[i];
+  for (int i= HEX_BLOCK; i--; v>>= 4) out[std::size_t(l) * HEX_BLOCK + i]= "0123456789ABCDEF"[v & 15];
+  return;
+ }
+ BigInt hi, lo;
+ divmod(x, pw[level - 1], hi, lo);
+ const int half= len >> 1;
+ to_hex_rec(hi, pw, l, half, level - 1, out);
+ to_hex_rec(lo, pw, l + half, half, level - 1, out);
+}
+}  // namespace bigint_internal
+
+// 16 進の文字列から。符号 ('+' と '-' を複数でも) と "0x"/"0X" の接頭辞を受け、桁は大文字と小文字の
+// どちらでもよい。先頭の 0 は無視し、全部 0 なら符号を付けない。
+inline BigInt BigInt::from_hex(std::string_view s) {
+ using namespace bigint_internal;
+ int p= 0, e= int(s.size());
+ bool negative= false;
+ for (; p < e && (s[p] == '-' || s[p] == '+'); ++p)
+  if (s[p] == '-') negative= !negative;
+ if (e - p >= 2 && s[p] == '0' && (s[p + 1] == 'x' || s[p + 1] == 'X')) p+= 2;
+ while (p < e && s[p] == '0') ++p;
+ BigInt r;
+ if (p < e) {
+  const int chunks= (e - p + HEX_BLOCK - 1) / HEX_BLOCK;
+  if (chunks == 1) {
+   u64 x= 0;
+   for (int q= p; q < e; ++q) x= (x << 4) | hex_digit_value(s[q]);
+   r.d= BigInt(x).d;
+  } else {
+   int level= 0;
+   while ((1 << level) < chunks) ++level;
+   std::vector<u64> b(std::size_t(1) << level, 0);
+   for (int j= 0; j < chunks; ++j) {
+    const int hi= e - j * HEX_BLOCK, lo= std::max(p, hi - HEX_BLOCK);
+    u64 x= 0;
+    for (int q= lo; q < hi; ++q) x= (x << 4) | hex_digit_value(s[q]);
+    b[j]= x;
+   }
+   const std::vector<BigInt> pw= hex_powers(level);
+   r.d= from_hex_rec(b, pw, 0, 1 << level, level).d;
+  }
+  r.neg= negative;
+ }
+ return r;
+}
+
+// 16 進の文字列へ。負の数に '-' を付け、桁は大文字で、先頭に 0 を付けず、0 は "0" を返す。
+inline std::string BigInt::to_hex() const {
+ using namespace bigint_internal;
+ if (d.empty()) return "0";
+ if (d.size() <= 2) {
+  u64 v= d[0] + (d.size() == 2 ? u64(d[1]) * BASE : 0);
+  char buf[HEX_BLOCK + 1];
+  int n= 0;
+  do buf[n++]= "0123456789ABCDEF"[v & 15], v>>= 4; while (v);
+  std::string s;
+  if (neg) s.push_back('-');
+  while (n) s.push_back(buf[--n]);
+  return s;
+ }
+ // 10 進の桁数 dec から、16 進の桁数の上界 ceil(dec log16 10) を出し (3322/4000 > log16 10)、
+ // 塊の数を 2 の冪に切り上げる。上を 0 で埋めた分は、書いたあとに先頭の 0 を落とす。
+ long long dec= 9ll * (static_cast<long long>(d.size()) - 1);
+ for (u32 t= d.back(); t; t/= 10) ++dec;
+ const int hmax= int((dec * 3322 + 3999) / 4000);
+ int level= 0;
+ while ((1 << level) < (hmax + HEX_BLOCK - 1) / HEX_BLOCK) ++level;
+ const std::vector<BigInt> pw= hex_powers(level);
+ std::string out(std::size_t(1 << level) * HEX_BLOCK, '0');
+ to_hex_rec(*this, pw, 0, 1 << level, level, out);
+ std::string s= out.substr(out.find_first_not_of('0'));
+ if (neg) s.insert(s.begin(), '-');
+ return s;
+}
