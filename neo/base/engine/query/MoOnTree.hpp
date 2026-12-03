@@ -2,8 +2,10 @@
 #include <algorithm>
 #include <cassert>
 #include <bit>
+#include <cstddef>
 #include <utility>
 #include <vector>
+#include "neo/base/ds/graph/adjacency.hpp"
 #include "neo/base/engine/query/Mo.hpp"
 #include "neo/base/engine/query/MoWithUpdates.hpp"
 // 木のパスの Mo's algorithm (树上莫队)。木を括弧列 (Euler tour で各頂点を 2 回並べた長さ 2N の列) に落とし、
@@ -50,12 +52,8 @@ struct MoOnTree {
  // 括弧列と LCA を作り、クエリを区間 [ql, qr) と、足す LCA (extra、不要なら -1) に直す。
  void build(int root= 0) {
   if(n_ == 0) return;
-  std::vector<int> deg(n_, 0);
-  for(auto [u, v]: edges_) ++deg[u], ++deg[v];
-  std::vector<int> start(n_ + 1, 0);
-  for(int i= 0; i < n_; ++i) start[i + 1]= start[i] + deg[i];
-  std::vector<int> adj(start[n_]), pos(start);
-  for(auto [u, v]: edges_) adj[pos[u]++]= v, adj[pos[v]++]= u;
+  std::vector<int> start(n_ + 1), adj(2 * edges_.size());
+  build_csr<Dir::both, int>(n_, edges_, [](std::size_t, int, int to) { return to; }, start.data(), adj.data());
   in_.resize(n_), out_.resize(n_), dep_.resize(n_), par_.resize(n_);
   tour_.clear(), tour_.reserve(2 * n_);
   std::vector<int> st, it(n_);

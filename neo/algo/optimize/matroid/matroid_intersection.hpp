@@ -2,10 +2,12 @@
 #include <algorithm>
 #include <array>
 #include <concepts>
+#include <cstddef>
 #include <limits>
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "neo/base/ds/graph/adjacency.hpp"
 // マトロイドの交差。台集合 [0, n) が同じ 2 つのマトロイド M1、M2 の共通独立集合を求める。
 // - matroid_intersection(m1, m2) は、要素数が最大の共通独立集合 (要素の番号の列) を返す。
 // - weighted_matroid_intersection(m1, m2, w, k) は、要素数 j ごとの重みの和の最大 best[j] (j = 0, 1, ...) と、要素数が
@@ -194,13 +196,8 @@ template <class M1, class M2, class T> std::pair<std::vector<T>, std::vector<int
    if(b.can_add(x)) snk[x]= 1;
    else b.circuit(x, [&](int y) { es.push_back({x, y}); });
   }
-  std::fill(start.begin(), start.end(), 0);
-  for(auto& [u, v]: es) ++start[u + 1];
-  for(int u= 0; u < n; ++u) start[u + 1]+= start[u];
   to.resize(es.size());
-  for(auto& [u, v]: es) to[start[u]++]= v;
-  for(int u= n; u > 0; --u) start[u]= start[u - 1];
-  start[0]= 0;
+  build_csr<Dir::forward, int>(n, es, [](std::size_t, int, int to) { return to; }, start.data(), to.data());
   // 長さの和と辺の数の組で最小の路。待ち行列は長さ n + 1 の輪 (同じ要素は同時に 1 つしか入らない)。始点へ入る辺は使わない。
   std::fill(d.begin(), d.end(), INF);
   int qh= 0, qt= 0;

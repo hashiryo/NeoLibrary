@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/ds/graph/adjacency.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -96,18 +97,11 @@ public:
   dp_= rerooting_internal::Buf<T>(N), dp1_= rerooting_internal::Buf<T>(N), dp2_= rerooting_internal::Buf<T>(N);
   pos_.resize(N), cst_.resize(N + 1), ppos_.resize(N);
   rerooting_internal::Vec<int> tmp(3 * std::size_t(N) + 1 + 4 * std::size_t(m));
-  int *vert= tmp.data(), *pe= vert + N, *st= pe + N, *adj= st + N + 1;  // adj[2j] = 隣、adj[2j + 1] = 辺
+  int *vert= tmp.data(), *pe= vert + N, *st= pe + N;  // st は CSR の start (N + 1 個)、後ろに Arc が 2 * m 個
   int *cst= cst_.data(), *ppos= ppos_.data();
-  std::fill(st, st + N + 1, 0);
-  for(const auto& [a, b]: edges) ++st[a + 1], ++st[b + 1];
-  for(int v= 0; v < N; ++v) st[v + 1]+= st[v];
-  for(int i= 0; i < m; ++i) {
-   const auto& [a0, b0]= edges[i];
-   const int a= a0, b= b0;
-   adj[2 * st[a]]= b, adj[2 * st[a] + 1]= i, ++st[a];
-   adj[2 * st[b]]= a, adj[2 * st[b] + 1]= i, ++st[b];
-  }
-  // 並べたあと、v の隣は adj の [v ? st[v - 1] : 0, st[v])。兄弟が隣り合うよう、根を全部先に置いてから BFS する。木なら根は 0 で、
+  Arc* adj= reinterpret_cast<Arc*>(st + N + 1);
+  build_csr<Dir::both, Arc>(N, edges, [](std::size_t i, int, int to) { return Arc{to, int(i)}; }, st, adj);
+  // 並べたあと、v の隣は adj の [st[v], st[v + 1])。兄弟が隣り合うよう、根を全部先に置いてから BFS する。木なら根は 0 で、
   // 森のときだけ先に連結成分ごとの根を探す (pos_ を見た印に使う)。
   int k= 0;
   if(m + 1 == N) {
@@ -122,18 +116,18 @@ public:
     while(!stk.empty()) {
      const int v= stk.back();
      stk.pop_back();
-     for(int j= v ? st[v - 1] : 0, e= st[v]; j < e; ++j)
-      if(!seen[adj[2 * j]]) seen[adj[2 * j]]= 1, stk.push_back(adj[2 * j]);
+     for(int j= st[v], e= st[v + 1]; j < e; ++j)
+      if(!seen[adj[j].to]) seen[adj[j].to]= 1, stk.push_back(adj[j].to);
     }
    }
   }
   for(int i= 0; i < N; ++i) {
    const int v= vert[i], ep= pe[i];
    cst[i]= k;
-   for(int j= v ? st[v - 1] : 0, e= st[v]; j < e; ++j)
-    if(adj[2 * j + 1] != ep) {
+   for(int j= st[v], e= st[v + 1]; j < e; ++j)
+    if(adj[j].id != ep) {
      assert(k < N);  // 閉路があると同じ頂点を何度も置く
-     ppos[k]= i, vert[k]= adj[2 * j], pe[k++]= adj[2 * j + 1];
+     ppos[k]= i, vert[k]= adj[j].to, pe[k++]= adj[j].id;
     }
   }
   cst[N]= N;

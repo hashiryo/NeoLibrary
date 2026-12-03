@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <vector>
 #include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/ds/graph/adjacency.hpp"
 // 弦グラフ (長さ 4 以上の誘導閉路を持たない無向グラフ) の判定。弦グラフなら完全除去順序 (PEO) を、
 // そうでなければ長さ 4 以上の誘導閉路を返す。最大基数探索 (MCS) を 2n+1 の配列バケット
 // (重みごとの双方向リスト) で O(N+M) に行い、PEO の検査は「x より後ろの隣接のうち最も早いもの」
@@ -19,13 +20,8 @@ struct ChordalRecognition {
 template <EdgeRange Es>
 inline ChordalRecognition chordal_recognition(int n, const Es& edges) {
  ChordalRecognition res;
- std::vector<int> st(n + 1, 0), to(2 * edges.size());
- for(auto& [u, v]: edges) ++st[u + 1], ++st[v + 1];
- for(int i= 0; i < n; ++i) st[i + 1]+= st[i];
- {
-  std::vector<int> p(st.begin(), st.end() - 1);
-  for(auto& [u, v]: edges) to[p[u]++]= v, to[p[v]++]= u;
- }
+ std::vector<int> st(n + 1), to(2 * edges.size());
+ build_csr<Dir::both, int>(n, edges, [](std::size_t, int, int to) { return to; }, st.data(), to.data());
  for(int i= 0; i < n; ++i) std::sort(to.begin() + st[i], to.begin() + st[i + 1]);
  auto adjacent= [&](int u, int v) { return std::binary_search(to.begin() + st[u], to.begin() + st[u + 1], v); };
 

@@ -1,8 +1,10 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <vector>
 #include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/ds/graph/adjacency.hpp"
 // マトロイドの交差 (matroid_intersection.hpp) に渡すマトロイドの型。どれも次を持つ。
 //   int size() const                       台集合の大きさ
 //   void build(const std::vector<int>& I)  独立集合 I に合わせて中の構造を作り直す
@@ -209,12 +211,9 @@ class TransversalMatroid {
  }
 public:
  template <EdgeRange Es> TransversalMatroid(int l, int r, const Es& edges): l_(l), r_(r), ls_(l + 1), rs_(r + 1), ml_(l, -1), mr_(r, -1), par_(r), in_(l), good_(r), vis_(r, 0) {
-  for(auto& [a, b]: edges) ++ls_[a + 1], ++rs_[b + 1];
-  for(int i= 0; i < l; ++i) ls_[i + 1]+= ls_[i];
-  for(int i= 0; i < r; ++i) rs_[i + 1]+= rs_[i];
   la_.resize(edges.size()), ra_.resize(edges.size());
-  std::vector<int> pl(ls_.begin(), ls_.end() - 1), pr(rs_.begin(), rs_.end() - 1);
-  for(auto& [a, b]: edges) la_[pl[a]++]= b, ra_[pr[b]++]= a;
+  build_csr<Dir::forward, int>(l, edges, [](std::size_t, int, int to) { return to; }, ls_.data(), la_.data());
+  build_csr<Dir::backward, int>(r, edges, [](std::size_t, int, int to) { return to; }, rs_.data(), ra_.data());
  }
  int size() const { return l_; }
  void build(const std::vector<int>& I) {
