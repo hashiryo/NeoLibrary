@@ -24,7 +24,7 @@ auto offline_lifetimes(int n_time, S& s, const Add& add,
 
 `items` の要素は時刻 `[begin, end)` の間だけ生きています。`asks` の要素は時刻 `time` の問いです。`add(s, x)` は要素 `x` を状態 `s` に足し、`answer(s, ask.x)` は問いに答えます。答えは `asks` の順に返ります。
 
-構造 `s` は、積んだ履歴の数 `time()` と、`time()` が $t$ だったときの状態に戻す `rollback(t)` だけを持てばよく、足す操作は入口にラムダで渡します。構造が要素の型を知らずに済み、同じ構造を別の要素の型で使えます。`time()` は履歴を積んだ操作の数で、`rollback(t)` の `t$` は今の `time()` 以下にします。足しても履歴を積まない操作（合併しなかった `unite` など）があってもかまいません。
+構造 `s` は、積んだ履歴の数 `time()` と、`time()` が $t$ だったときの状態に戻す `rollback(t)` だけを持てばよく、足す操作は入口にラムダで渡します。構造が要素の型を知らずに済み、同じ構造を別の要素の型で使えます。`time()` は履歴を積んだ操作の数で、`rollback(t)` の `t` は今の `time()` 以下にします。足しても履歴を積まない操作（合併しなかった `unite` など）があってもかまいません。この口の concept `Rollbackable` は [neo/base/core/util/Rollbackable.hpp](../../core/util/Rollbackable.md) にあり、ここでは読み込むだけです。
 
 ```cpp
 // 寿命つきの辺を足して、各時刻の連結成分の大きさを答える。

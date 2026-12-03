@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numeric>
 #include <vector>
-#include "neo/base/engine/query/offline_lifetimes.hpp"
+#include "neo/base/core/util/Rollbackable.hpp"
 // 回滚する Mo's algorithm (回滚莫队)。区間 [l, r) のクエリを集め、追加だけをして、クエリごとに一時的に足した
 // ぶんを巻き戻す。削除で答えを戻せないもの (最大値、最頻値など) に使う。
 //   RollbackMo mo;

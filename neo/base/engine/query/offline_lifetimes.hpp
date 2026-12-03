@@ -4,6 +4,7 @@
 #include <concepts>
 #include <type_traits>
 #include <vector>
+#include "neo/base/core/util/Rollbackable.hpp"
 // 時間の上のセグ木 (offline の削除)。寿命つきの要素を時刻のセグ木の節に載せ、DFS で節に入るときに足し、出るときに
 // 戻すことで、消せない構造 (足すことだけができる構造) で、要素の消える時刻つきの問いに答える。構造は、積んだ履歴の
 // 数 (time) と、time() が t だったときの状態に戻す (rollback) だけを持てばよく、足す操作は入口にラムダで渡す。
@@ -24,13 +25,6 @@ template <class X>
 struct TimedAsk {
  int time;
  X x;
-};
-// 積んだ履歴の数 (time) と、time() が t だったときの状態に戻す (rollback) を持つ。足す操作 (add) は含めないので、
-// 構造は要素の型を知らずに済む。
-template <class S>
-concept Rollbackable= requires(S& s, int t) {
- { s.time() } -> std::convertible_to<int>;
- s.rollback(t);
 };
 // 時刻 [0, n_time) の上で、寿命つきの要素を足して戻しながら問いに答える。答えは answer が作り、asks の順に返る。
 template <class S, class Add, class X, class Ask, class Answer>

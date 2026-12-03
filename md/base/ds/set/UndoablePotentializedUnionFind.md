@@ -38,4 +38,4 @@ uf.rollback(t);     // 1 と 2 の合併だけを戻す
 
 履歴に積むのは {子, 合併前の親} の 2 語だけで、合併前の重みは積みません。合併する子は根なので、戻したあとにその頂点は根に戻り、重みを読む所がありません。次に子として使うときに重みを書き直すので、戻さなくてかまいません。`rollback(t)` の `t` は、今の `time()` 以下にします。
 
-`time()` と `rollback(t)` を持つので、[時間の上のセグ木](../../engine/query/offline_lifetimes.md) の構造の口（`Rollbackable`）を満たします。口の形は群 `G` によらないので、ヘッダの末尾で `long long`（加法の群）の 1 つの実体について `static_assert` で確かめています。
+`time()` と `rollback(t)` を持つので、構造の口 [`Rollbackable`](../../core/util/Rollbackable.md) を満たし、[時間の上のセグ木](../../engine/query/offline_lifetimes.md) に渡せます。口の形は群 `G` によらないので、ヘッダの末尾で `long long`（加法の群）の 1 つの実体について `static_assert` で確かめています。
