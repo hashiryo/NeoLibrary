@@ -16,7 +16,7 @@
 //   mp が bool を返す形は Beats で、偽なら子へ下りて作り直す (葉では必ず真を返すこと)。
 // モノイドだけなら点の更新と区間の積、両方あれば遅延セグ木、作用だけなら双対セグ木になる。
 // neo/data_structure/segtree/ の標準の構造体 (monoid::Sum など) を渡すと、そのヘッダが中身を速い形に替える。
-// ここにあるのは、それ以外の構造体を受ける二分木の汎用の形。大きさは 2 の冪に揃え、ACL と同じ非再帰で書く。
+// ここにあるのは、それ以外の構造体を受ける二分木の汎用の形 (inv と commute を持つ可換な群は segtree/Group.hpp の 8 分の接頭辞積の木になる)。大きさは 2 の冪に揃え、ACL と同じ非再帰で書く。
 // 区間の積は、値が算術型なら節が決まった段ですぐ畳み、それ以外は覆う節の番号を分岐なしで集めてから左と右の 2 本の
 // 鎖で畳む。作用が残っているかは別の配列の印で持つので、作用の型に恒等元は要らない。
 namespace segment_tree_internal {
@@ -218,10 +218,16 @@ public:
  }
 };
 }  // namespace segment_tree_internal
+// 可換な群を受ける木。この include を先頭に置くと、上の Generic の assert の行番号がずれて、無関係な提出の
+// x86_64 の -S が変わるので、ここで読む。
+#include "neo/base/ds/range/segtree/Group.hpp"
 // 標準の構造体のヘッダ (neo/data_structure/segtree/) は、この型を構造体ごとに特殊化して中身を替える。
-template <class M> class SegmentTree: public segment_tree_internal::Generic<M> {
+// それ以外の構造体は、inv と commute を持つ可換な群 (作用なし、M::T が浮動小数点でない) なら 8 分の接頭辞積の
+// 木 (segtree_group_internal::Wide)、どれでもなければ二分木の汎用の形で受ける。
+template <class M> class SegmentTree: public std::conditional_t<segtree_group_internal::use_wide_group<M>, segtree_group_internal::Wide<M>, segment_tree_internal::Generic<M>> {
+ using Base= std::conditional_t<segtree_group_internal::use_wide_group<M>, segtree_group_internal::Wide<M>, segment_tree_internal::Generic<M>>;
 public:
- using segment_tree_internal::Generic<M>::Generic;
+ using Base::Base;
 };
 // 実装の名前。SegmentTree<M> を通さずに二分木を直接使いたいときの名前。
 template <class M> using BinarySegmentTree= segment_tree_internal::Generic<M>;
