@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <vector>
-#include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/sort_unique.hpp"
 // 長方形の加算と点の取得。座標を先に固定する形 (オフライン) で、加算する長方形を全部
 // 作る前に渡す。x を座標圧縮し、x の各節が持つ y を 1 本の配列に連結し、その上に節ごとの
 // BIT を同じく連結して置く。x の圧縮の添字は、値の範囲を 65536 個に分けた表と短い線形走査で引く。

@@ -17,14 +17,4 @@ procon-judge の self-sort-compress-u32 (一様な u32 を $10^6$ 個) では、
 
 ## 並べ替えて重複を除くだけなら `sort_unique`
 
-値の列を昇順に並べて重複を除くだけなら、`compress` ではなく `sort_unique` を使います。`compress` は各要素を順位に置き換えるので、値から順位への対応が要るときに使います。`sort_unique` は `std::sort` と `std::unique` と `erase` をその場で書いたのと同じで、どの型も `std::sort` で並べます。`compress` の核は AVX2 のネットワークなので、小さい列や 64 bit の型では `std::sort` より重いことがあります。
-
-```cpp
-template <class It> It sort_unique(It first, It last);
-template <class T> void sort_unique(std::vector<T>& a);
-template <class T, class Cmp> void sort_unique(std::vector<T>& a, Cmp cmp);
-```
-
-- `[first, last)` の版は、並べて重複を除いた終わりを返します。列は縮めないので、`std::unique` と同じく、残すべきでない要素は前に詰めるだけです。前後を区切った区間を並べるときはこちらを使います。
-- 列の版は、その場で `erase` して縮めます。
-- `cmp` の版は、`cmp` で並べ、`cmp` の同値 (どちらも小さくない) どうしを同じとみなして除きます。並べ方と重複の判定が同じ関係でないとき (EPS で近い点を同じとみなすときなど) は使わず、`std::sort` と `std::unique` をその場で書きます。
+値の列を昇順に並べて重複を除くだけなら、`compress` ではなく [sort_unique](sort_unique.md) を使います。`compress` は各要素を順位に置き換えるので、値から順位への対応が要るときに使います。このヘッダは `sort_unique.hpp` を include しているので、`compress.hpp` を include すれば `sort_unique` も使えます。

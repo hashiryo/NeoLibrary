@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/geo/Point.hpp"
-#include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/sort_unique.hpp"
 #include "neo/base/ds/range/Fenwick.hpp"
 #include "neo/base/ds/set/UnionFind.hpp"
 // マンハッタン距離の MST。点を 45 度回す操作を 4 通り試し、各点について x と y の両方が大きくない点のうち

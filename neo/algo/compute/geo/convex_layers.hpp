@@ -4,7 +4,7 @@
 #include <numeric>
 #include <vector>
 #include "neo/base/core/geo/Point.hpp"
-#include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/sort_unique.hpp"
 // 凸包を剥がして、各点が何層目で消えるかを返す (凸の層、onion decomposition)。
 // 点を y の順に並べ、区間ごとの左側の凸包の鎖を持つセグメント木を作る。点を消すと、根までの節の鎖を
 // 共通接線で繋ぎ直す (Overmars–van Leeuwen の削除つき動的凸包)。右側の鎖は、点を反転して同じ木で持つ。

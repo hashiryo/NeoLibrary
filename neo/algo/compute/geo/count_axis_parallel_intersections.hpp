@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 #include "neo/base/core/geo/Segment.hpp"
-#include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/sort_unique.hpp"
 #include "neo/base/ds/range/Fenwick.hpp"
 // 軸平行な線分の集合で、縦の線分と横の線分が交わる組の数を数える。x の小さい順に、横の線分の y を
 // 左端で Fenwick に足し、右端で引き、縦の線分の x で y の範囲の和を取る。同じ x では足すのが先で、

@@ -5,7 +5,7 @@
 #include <vector>
 #include "neo/base/core/geo/Segment.hpp"
 #include "neo/base/core/geo/angle.hpp"
-#include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/sort_unique.hpp"
 // 線分の集合を交点で分けて平面グラフを作る。頂点、辺、面を持ち、面の面積と外側かを返す。
 // 交差は線分の全ペアで調べる O(n^2)。辺は両方向に持ち、e と e ^ 1 が同じ辺の逆方向。
 // 頂点は、整数なら座標の exact な一致で、浮動小数なら sgn の EPS で同じ点とみなしてまとめる。同じ交点でも、

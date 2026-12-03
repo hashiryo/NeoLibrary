@@ -4,7 +4,7 @@
 #include <limits>
 #include <vector>
 #include "neo/base/core/geo/Segment.hpp"
-#include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/sort_unique.hpp"
 // 反時計回りの多角形。area は 2 倍の面積を 2 で割ったもので、整数なら切り捨て、area2 は 2 倍の面積。
 template <class K> class Polygon {
  using P= Point<K>;

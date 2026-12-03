@@ -1,6 +1,6 @@
 #pragma once
 #include "neo/base/core/geo/Polygon.hpp"
-#include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/sort_unique.hpp"
 // 凸多角形。点の集合から凸包を作るか、空のまま作る。頂点は反時計回り。
 template <class K> struct Convex: Polygon<K> {
  using P= Point<K>;

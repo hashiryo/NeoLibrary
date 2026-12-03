@@ -19,7 +19,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/sort_unique.hpp"
 #include "neo/base/ds/hash/HashMap.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
