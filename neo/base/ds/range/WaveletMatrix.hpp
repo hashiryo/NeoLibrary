@@ -18,7 +18,10 @@
 // 値 (0 以上 2^31 未満) をそのまま順位として使い、詰める手間と、クエリのたびに値から順位を引く手間を省く。
 // 1 段で 3 bit ずつ分ける 8 分の形で、段の数は 2 分の 1/3 になる。段ごとに 64 個ずつのブロックを、記号 (0 から 7) の
 // 3 本の bit の列と、ブロックより前の記号 t 未満の数 (t = 0..8) の 64 byte に詰める。k 番目は、両端で記号 1 から 7 未満の数を
-// 7 個ずつ求め、区間の中の数と k を比べた 7 つの比較の和で記号を選ぶ (分岐なし)。[lo, hi) の個数は、2 つの境の記号が同じ段を
+// 7 個ずつ求め、区間の中の数と k を比べた 7 つの比較の和で記号を選ぶ (分岐なし)。値の種類が 1〜4 か 9〜16 のときは、1 段 2 bit の
+// 4 分の形でも段の数が変わらない (どちらも ceil(lg / 3) = ceil(lg / 2)) ので、そのときだけ、32 byte のブロックを読む 4 分の段を
+// 構築で作り、k 番目はそちらを下りる (段あたりの popcount が 6 回で、8 分の 14 回より少ない)。個数の道は、1 つの記号をたどるだけなので
+// 8 分のままのほうが速い。k 番目以外の道は 8 分の段を使う。[lo, hi) の個数は、2 つの境の記号が同じ段を
 // 1 回で下り、違う段から下は 2 本を同じループで下りる。値から順位への変換は、値の範囲を最大 65536 個の区間に分けた表で狭めてから
 // cmov の二分探索で探す。2 MB 以上の配列は、Linux では 2 MB 境界の mmap に置いて MADV_HUGEPAGE を頼む。
 // procon-judge の yosupo-range-kth-smallest などで書き比べた wm8kp (k 番目) と wm8_rng ([lo, hi) の個数) を写したもの。
@@ -154,6 +157,11 @@ template <class T= int, bool Compress= true> class WaveletMatrix {
   u64 b0, b1, b2;  // 記号の bit 0、1、2
   u32 c[9];        // c[t] はブロックより前の記号 t 未満の数
  };
+ // 4 分の段。sigma が 1〜4 か 9〜16 のときの k 番目だけが使う。記号は 0 から 3 で、c[s] はブロックより前の記号 s の数。
+ struct alignas(32) Blk4 {
+  u64 h, l;  // 記号の上の bit と下の bit
+  u32 c[4];
+ };
  // 段の記号と、その 3 本の bit を全部の bit に広げたマスク。
  struct Sym {
   int s;
@@ -165,9 +173,12 @@ template <class T= int, bool Compress= true> class WaveletMatrix {
  };
  int n= 0, levels= 1, nb= 0;
  u32 sigma= 0;
+ bool quad= false;  // 4 分の段を作ったか (sigma が 1〜4 か 9〜16 で、8 分と段の数が同じとき)
  wavelet_matrix_internal::Ranks<T, Compress> val;
  wavelet_matrix_internal::Vec<Blk> b;  // 段 d (下から d 番目の 3 bit) のブロック j は b[d * nb + j]
  std::vector<std::array<int, 8>> z;    // z[d][s] は段 d の記号 s より小さい記号の数
+ wavelet_matrix_internal::Vec<Blk4> b4;  // quad のときだけ。段 d (下から d 番目の 2 bit) のブロック j は b4[d * nb + j]
+ std::vector<std::array<int, 4>> z4;     // quad のときだけ。z4[d][s] は段 d の記号 s より小さい記号の数
  [[gnu::always_inline]] static u64 low(int i) { return (u64(1) << (i & 63)) - 1; }
  // [0, i) の記号 s 未満の数と、記号 s の数。k はブロック i / 64。
  [[gnu::always_inline]] static int rank_lt(const Blk& k, int i, const Sym& y) { return int(k.c[y.s]) + __builtin_popcountll(y.lt(k) & low(i)); }
@@ -197,6 +208,7 @@ template <class T= int, bool Compress= true> class WaveletMatrix {
  // の受け渡しが効かずに遅かった)。D[t] も空の asm に通して、clang が比較をベクタにまとめないようにする。選んだ記号の数だけを、両端の
  // 配列から引く。
  [[gnu::always_inline]] u32 kth_rank(int l, int r, int k) const {
+  if(quad) return kth_rank4(l, r, k);
   u32 res= 0;
   for(int d= levels - 1; d >= 0; --d) {
    const Blk* B= level(d);
@@ -210,6 +222,30 @@ template <class T= int, bool Compress= true> class WaveletMatrix {
    l= Z[sy] + Ll[sy + 1] - Ll[sy];
    r= Z[sy] + Lr[sy + 1] - Lr[sy];
    res= res << 3 | u32(sy);
+  }
+  return res;
+ }
+ // 4 分の段を 2 bit ずつ下りる k 番目。段の数は 8 分と同じで、両端のブロック (32 byte) の popcount が段あたり 6 回で済む。
+ // 記号は、区間の中の記号 0 未満、1 未満、2 未満の数と k を比べた 3 つの比較の和で選ぶ (分岐なし)。
+ [[gnu::always_inline]] u32 kth_rank4(int l, int r, int k) const {
+  using wavelet_matrix_internal::mask;
+  using wavelet_matrix_internal::sel;
+  u32 res= 0;
+  for(int d= levels - 1; d >= 0; --d) {
+   const Blk4* B= b4.data() + std::size_t(d) * nb;
+   const Blk4 &bl= B[l >> 6], &br= B[r >> 6];
+   const u64 ml= low(l), mr= low(r);
+   const int l0= int(bl.c[0]) + __builtin_popcountll(~bl.h & ~bl.l & ml), l1= int(bl.c[1]) + __builtin_popcountll(~bl.h & bl.l & ml);
+   const int l2= int(bl.c[2]) + __builtin_popcountll(bl.h & ~bl.l & ml), l3= l - l0 - l1 - l2;
+   const int r0= int(br.c[0]) + __builtin_popcountll(~br.h & ~br.l & mr), r1= int(br.c[1]) + __builtin_popcountll(~br.h & br.l & mr);
+   const int r2= int(br.c[2]) + __builtin_popcountll(br.h & ~br.l & mr), r3= r - r0 - r1 - r2;
+   const int a0= r0 - l0, a01= a0 + (r1 - l1), a012= a01 + (r2 - l2);
+   const int g1= mask(k >= a0), g2= mask(k >= a01), g3= mask(k >= a012);
+   const std::array<int, 4>& Z= z4[d];
+   k-= sel(g3, a012, sel(g2, a01, a0 & g1));
+   l= sel(g3, Z[3] + l3, sel(g2, Z[2] + l2, sel(g1, Z[1] + l1, l0)));
+   r= sel(g3, Z[3] + r3, sel(g2, Z[2] + r2, sel(g1, Z[1] + r1, r0)));
+   res= res << 2 | u32((g1 & 1) + (g2 & 1) + (g3 & 1));
   }
   return res;
  }
@@ -258,8 +294,10 @@ template <class T= int, bool Compress= true> class WaveletMatrix {
   int lg= 1;
   while((u32(1) << lg) < sigma) ++lg;
   levels= (lg + 2) / 3, nb= n / 64 + 1;
+  quad= (lg + 1) / 2 == levels;
   b.assign(std::size_t(nb) * levels, Blk{});
   z.assign(levels, {});
+  if(quad) build4(cur);  // 4 分の段は、8 分と段の数が同じときだけ作る
   std::vector<R> nxt(n);
   for(int d= levels - 1; d >= 0; --d) {
    const int sh= 3 * d;
@@ -278,6 +316,32 @@ template <class T= int, bool Compress= true> class WaveletMatrix {
    int pos[8];
    for(int s= 0, acc= 0; s < 8; ++s) z[d][s]= pos[s]= acc, acc+= cnt[s];
    for(int i= 0; i < n; ++i) nxt[pos[u32(cur[i]) >> sh & 7]++]= cur[i];
+   cur.swap(nxt);
+  }
+ }
+ // 順位の列 cur から、1 段 2 bit の 4 分の段を作る。段 d は下から d 番目の 2 bit で、上の段から安定に分ける。
+ // 8 分の段を作るのとは別に 1 回なめる (quad のときだけで、段の数は 2 以下)。
+ template <class R> void build4(std::vector<R> cur) {
+  b4.assign(std::size_t(nb) * levels, Blk4{});
+  z4.assign(levels, {});
+  std::vector<R> nxt(n);
+  for(int d= levels - 1; d >= 0; --d) {
+   const int sh= 2 * d;
+   Blk4* B= b4.data() + std::size_t(d) * nb;
+   int cnt[4]= {};
+   for(int j= 0; j < nb; ++j) {
+    for(int s= 0; s < 4; ++s) B[j].c[s]= cnt[s];
+    const int m= std::max(0, std::min(64, n - j * 64));
+    u64 hb= 0, lb= 0;
+    for(int t= 0; t < m; ++t) {
+     const u32 sy= u32(cur[j * 64 + t]) >> sh & 3;
+     hb|= u64(sy >> 1) << t, lb|= u64(sy & 1) << t, ++cnt[sy];
+    }
+    B[j].h= hb, B[j].l= lb;
+   }
+   int pos[4];
+   for(int s= 0, acc= 0; s < 4; ++s) z4[d][s]= pos[s]= acc, acc+= cnt[s];
+   for(int i= 0; i < n; ++i) nxt[pos[u32(cur[i]) >> sh & 3]++]= cur[i];
    cur.swap(nxt);
   }
  }
