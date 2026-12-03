@@ -3,9 +3,6 @@
 #include <cstddef>
 #include <utility>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
 #include "neo/base/ds/graph/EdgeRange.hpp"
@@ -25,33 +22,12 @@
 // +x と -x が同じ距離で打ち消し合う。
 // 記録は、1 段ぶんの (Fenwick の先頭, 長さ) を頂点ごとの固定幅の配列に直接詰める。列の番号から長さと先頭を引く表を
 // 経由すると、段ごとの従属した読み込みが増える。記録と Fenwick 木は 1 MB 以上なら 2 MB 境界に置き、Linux では
-// huge page を頼んで触る前に用意させる (alloc.hpp の AllocNoInit に MADV_POPULATE_WRITE を足した確保を使う。
-// 記録には頂点ごとの枠のうち使わない所があり、触った所だけでは 2 MB のまとまりに畳めないため)。
+// huge page を頼んで触る前に用意させる (alloc.hpp の AllocPopulate を使う。記録には頂点ごとの枠のうち使わない所が
+// あり、触った所だけでは 2 MB のまとまりに畳めないため)。Fenwick 木は、reserve の枠を抱えず、使う大きさちょうどで
+// 確保し直す (使わない所まで用意すると、その分だけ 2 MB のまとまりが減る)。
 // 計算量は構築 O(N log N)、加算と取得が O(log^2 N)。
 namespace contour_add_internal {
-// alloc.hpp の AllocNoInit の確保に、Linux では MADV_POPULATE_WRITE (23) まで足す。触る前にページを用意させる。
-template <class T> struct AllocPopulate: alloc_internal::AllocNoInit<T> {
- using value_type= T;
- template <class U> struct rebind {
-  using other= AllocPopulate<U>;
- };
- AllocPopulate()= default;
- template <class U> AllocPopulate(const AllocPopulate<U>&) {}
- T* allocate(std::size_t n) {
-  T* p= alloc_internal::AllocNoInit<T>::allocate(n);
-#ifdef __linux__
-  const std::size_t bytes= n * sizeof(T);
-  if(bytes >= (std::size_t(1) << 20)) {
-   constexpr std::size_t H= std::size_t(1) << 21;
-   const std::size_t len= (bytes + H - 1) & ~(H - 1);
-   madvise(p, len, 23);  // MADV_POPULATE_WRITE (Linux 5.14 以降。古い kernel では EINVAL で無視される)
-  }
-#endif
-  return p;
- }
- template <class U> bool operator==(const AllocPopulate<U>&) const { return true; }
-};
-template <class T> using Vec= std::vector<T, AllocPopulate<T>>;
+template <class T> using Vec= std::vector<T, alloc_internal::AllocPopulate<T>>;
 }  // namespace contour_add_internal
 template <class A> class ContourAdd {
  static_assert(Group<A>, "ContourAdd の A は群 (T、ti、op、inv) を渡す");
@@ -69,8 +45,9 @@ template <class A> class ContourAdd {
  contour_add_internal::Vec<Rec> recs;  // n * stride
  contour_add_internal::Vec<T> fw;
  std::vector<T> base;  // 初めの値。空ならすべて ti()
- // 重心分解。列は 0..n-1 を重心、n.. を子成分の番号にして、長さだけ先に決める。
- void build() {
+ // 重心分解。列は 0..n-1 を重心、n.. を子成分の番号にして、長さだけ先に決める。組んだ列は tmp に置き、
+ // 呼び出し側が使う大きさちょうどで fw に写す。
+ void build(std::vector<T>& tmp) {
   const int* st= adj.start.data(), *to= adj.dat.data();
   std::vector<char> removed(n, 0);
   std::vector<int> par(n, -1), sz(n, 0), par2(n, -1), distc(n, 0);
@@ -150,15 +127,15 @@ template <class A> class ContourAdd {
     }
    }
    // 重心の列の枠。距離 0..maxdc に 1 起点で対応する。
-   const int fbase= (int)fw.size(), flen= maxdc + 1;
-   fw.resize(fw.size() + flen + 1, A::ti());
+   const int fbase= (int)tmp.size(), flen= maxdc + 1;
+   tmp.resize(tmp.size() + flen + 1, A::ti());
    // 子成分の列の枠。
    for(int e= st[c]; e < st[c + 1]; ++e) {
     const int v= to[e];
     if(removed[v]) continue;
     const int s= child_seq[v];
-    child_base[s]= (int)fw.size();
-    fw.resize(fw.size() + child_len[s] + 1, A::ti());
+    child_base[s]= (int)tmp.size();
+    tmp.resize(tmp.size() + child_len[s] + 1, A::ti());
    }
    for(std::size_t i= 0; i < comp2.size(); ++i) {
     const int u= comp2[i];
@@ -193,8 +170,12 @@ template <class A> class ContourAdd {
   ++stride;
   rec_cnt.assign(n, 0);
   recs.resize(std::size_t(n) * stride);
-  fw.clear(), fw.reserve(std::size_t(n) * 40);
-  build();
+  // Fenwick 木は、まず普通の列に組んでから、ちょうどの大きさで確保し直して写す。reserve の枠をそのまま
+  // 抱えると、使わない 2 MB のまとまりまで用意することになり、huge page の効きが提出より落ちる。
+  std::vector<T> tmp;
+  tmp.reserve(std::size_t(n) * 40);
+  build(tmp);
+  fw.assign(tmp.begin(), tmp.end());
  }
  // 列の位置 pos (0 起点) に x を足す。pos が列の長さ以上なら何もしない。
  [[gnu::always_inline]] static void bit_add(T* b, int len, int pos, T x) {

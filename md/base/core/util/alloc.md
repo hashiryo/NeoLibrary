@@ -7,8 +7,9 @@ documentation_of: ../../neo/base/core/util/alloc.hpp
 
 ```cpp
 namespace alloc_internal {
-template <class T, std::size_t OFF = 0> struct Alloc;        // 値を 0 で埋める
-template <class T, std::size_t OFF = 0> struct AllocNoInit;   // resize で値を 0 で埋めない
+template <class T, std::size_t OFF = 0> struct Alloc;           // 値を 0 で埋める
+template <class T, std::size_t OFF = 0> struct AllocNoInit;     // resize で値を 0 で埋めない
+template <class T, std::size_t OFF = 0> struct AllocPopulate;   // 上に加えて、Linux では触る前にページを用意させる
 }
 std::vector<int, alloc_internal::Alloc<int>> a(n);
 ```
@@ -16,3 +17,5 @@ std::vector<int, alloc_internal::Alloc<int>> a(n);
 `Alloc<T, OFF>` は、確保の大きさに `OFF` byte を足してから 64 byte か 2 MB に寄せ、返す先頭を `OFF` byte ずらします。同じ添字で引く 2 本の配列を同じ 2 MB 境界から始めないために使います (セグメント木の遅延と印)。
 
 `AllocNoInit<T, OFF>` は `Alloc<T, OFF>` の `construct` を、値を 0 で埋めない形に差し替えたものです。どの要素も使う前に必ず書く配列 (表を組む段で全部書くなど) に使います。
+
+`AllocPopulate<T, OFF>` は `AllocNoInit<T, OFF>` に、1 MB 以上の確保で Linux の `MADV_HUGEPAGE` のあとに `MADV_POPULATE_WRITE` (23) を呼ぶ道を足したものです。触らない枠が残る配列 (頂点ごとの枠のうち使わない所が残る記録など) を、計測の前にページへ用意させたいときに使います。触った所だけでは、残った枠の 2 MB のまとまりを huge page に畳めないためです。用意させる分だけ構築の時間とメモリが増えるので、穴の無い配列や、構築の重さが問題になる所には使いません。

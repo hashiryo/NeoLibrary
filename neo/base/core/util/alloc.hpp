@@ -47,4 +47,30 @@ struct AllocNoInit: Alloc<T, OFF> {
  template <class U, class... A> void construct(U* p, A&&... a) { ::new(static_cast<void*>(p)) U(std::forward<A>(a)...); }
  template <class U> bool operator==(const AllocNoInit<U, OFF>&) const { return true; }
 };
+// vector の resize で新しい要素を 0 で埋めず、1 MB 以上の確保では Linux で huge page を頼んだうえで、
+// 触る前に MADV_POPULATE_WRITE (23。Linux 5.14 以降で、古い kernel では EINVAL で無視される) でページを用意させる。
+// 触った所だけでは 2 MB のまとまりに畳めない配列 (頂点ごとの枠のうち使わない所が残る記録など) を、
+// 計測の前に用意させたいときに使う。用意させる分だけ構築の時間とメモリが増えるので、既定では使わない。
+template <class T, std::size_t OFF= 0>
+struct AllocPopulate: AllocNoInit<T, OFF> {
+ using value_type= T;
+ template <class U> struct rebind {
+  using other= AllocPopulate<U, OFF>;
+ };
+ AllocPopulate()= default;
+ template <class U> AllocPopulate(const AllocPopulate<U, OFF>&) {}
+ T* allocate(std::size_t n) {
+  T* p= AllocNoInit<T, OFF>::allocate(n);
+#ifdef __linux__
+  const std::size_t bytes= n * sizeof(T) + OFF;
+  if(bytes >= (std::size_t(1) << 20)) {
+   constexpr std::size_t H= std::size_t(1) << 21;
+   const std::size_t len= (bytes + H - 1) & ~(H - 1);
+   madvise(reinterpret_cast<char*>(p) - OFF, len, 23);
+  }
+#endif
+  return p;
+ }
+ template <class U> bool operator==(const AllocPopulate<U, OFF>&) const { return true; }
+};
 }  // namespace alloc_internal
