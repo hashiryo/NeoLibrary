@@ -8,22 +8,54 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/linalg/Matrix.hpp"
-// 正方行列の特性多項式 det(xI - A) の係数 p_0, p_1, ..., p_n (p_n = 1)。T は体で、ZMod なら法は素数。
+// 正方行列の特性多項式 det(xI - A) の係数 p_0, p_1, ..., p_n (p_n = 1)。T は可換環で、体なら割り算で、
+// 法が合成数の ZMod なら互除法で上 Hessenberg の形に直す。
 // 相似変換で上 Hessenberg の形 H に直してから、左上 k × k の特性多項式 p_k を
 // p_{k+1} = (x - H[k][k]) p_k - sum_{i<k} H[i][k] (prod_{j=i+1}^{k} H[j][j-1]) p_i で順に求める。
 // ZMod は行列を 2M 未満の u32 で持つ。列の操作は、全部の行で「行の列 k + 2 以降と f の内積」を列 k + 1 に足すことになるので、
 // 行 k + 2 以降は、行の更新と内積を 1 回の読み書きで済ませる (内積は更新したあとの値で取る)。行の更新は、掛ける数を行ごとに決まった
 // 値として Shoup の方法で 2M 未満に直し、内積は u64 にためて 4 回ごとに 2^32 の位を 2^32 mod M に掛けて畳む。漸化式の和は、
-// 多項式を u64 で持って 8 本ずつまとめて足す。ほかの体は素朴な形にする。
+// 多項式を u64 で持って 8 本ずつまとめて足す。ほかの型と、法が合成数の ZMod は素朴な形にする。
 // procon-judge の yosupo-characteristic-polynomial で書き比べた zmod_hess32 を写したもの。
 // 相似変換で上 Hessenberg 形に直す手順は、外から呼べる hessenberg に切り出してある。ZMod の道は、その手順を核に
-// 埋め込んだ速い形で、hessenberg は呼ばない。ほかの型の道は hessenberg を呼ぶ。
+// 埋め込んだ速い形で、hessenberg は呼ばない。ほかの型と、法が合成数の ZMod の道は hessenberg を呼ぶ。
 // 列 k の手順では、行 k + 1 以降から列 k の値が 0 でない行を選んで行 k + 1 に置き (行と列を同時に入れ替える)、
 // f_i = H[i][k] / H[k + 1][k] (i >= k + 2) として、行 i から行 k + 1 の f_i 倍を引き (左から L^{-1})、列 k + 1 に列 i の f_i 倍を
 // 足す (右から L)。
-// 相似変換で A を上 Hessenberg 形 (i >= j + 2 の A[i][j] が 0) に直して返す。T は体で、ZMod なら法は素数。
+// 相似変換で A を上 Hessenberg 形 (i >= j + 2 の A[i][j] が 0) に直して返す。T は可換環で、体なら割り算で、
+// 法が合成数の ZMod なら互除法で消す (2 行の組み換えで、片方の列の値を 0 にする)。
 // 列 k では、行 k + 1 以降から列 k の値が 0 でない行を選んで行 k + 1 に置き、行と列を同時に入れ替える。
 // 浮動小数点数は、列 k の絶対値が最大の行を選ぶ。
+namespace hessenberg_internal {
+using i64= long long;
+// 行列 A の行 p (= k + 1) と行 i (列 k の値はどちらも 0 でない) に、行列式 1 の 2×2 の変換
+// [[x, y], [-b / g, a / g]] (a = A[p][k]、b = A[i][k]、x a + y b = g = gcd(a, b)) を左から掛け、
+// 列 p と列 i にその逆行列を右から掛ける (相似変換)。A[p][k] は g に、A[i][k] は 0 になる。
+// 行 p と行 i は列 k より左が 0 なので、行の更新は列 k からでよい。
+template <class T> void euclid(Matrix<T>& A, int k, int i) {
+ const int n= A.h;
+ i64 a= A[k + 1][k].val(), b= A[i][k].val(), g= a, bb= b, x0= 1, x1= 0, y0= 0, y1= 1;
+ while(bb) {
+  const i64 q= g / bb;
+  g-= q * bb, std::swap(g, bb);
+  x0-= q * x1, std::swap(x0, x1);
+  y0-= q * y1, std::swap(y0, y1);
+ }
+ const T cx= T(x0), cy= T(y0), cu= T(-(b / g)), cv= T(a / g);
+ T* P= A[k + 1];
+ T* J= A[i];
+ for(int j= k; j < n; ++j) {
+  const T s= cx * P[j] + cy * J[j];
+  J[j]= cu * P[j] + cv * J[j];
+  P[j]= s;
+ }
+ for(int r= 0; r < n; ++r) {
+  const T s= cv * A[r][k + 1] - cu * A[r][i];
+  A[r][i]= cx * A[r][i] - cy * A[r][k + 1];
+  A[r][k + 1]= s;
+ }
+}
+}
 template <class T> Matrix<T> hessenberg(Matrix<T> A) {
  assert(A.h == A.w);
  const int n= A.h;
@@ -39,6 +71,15 @@ template <class T> Matrix<T> hessenberg(Matrix<T> A) {
   if(p != k + 1) {
    std::swap_ranges(A[p], A[p] + n, A[k + 1]);
    for(int i= 0; i < n; ++i) std::swap(A[i][p], A[i][k + 1]);
+  }
+  if constexpr(linalg_internal::is_zmod_v<T>) {
+   // 法が合成数なら、要に単元を選べるとは限らない。0 でない行を要の行に置いたあと、列の残りを
+   // 2 行の互除法の組み換えで消す (この道は割り算を使わない)。法が素数なら 0 でない値は単元なので、通らない。
+   if(!linalg_internal::zmat::prime_mod<T>()) {
+    for(int i= k + 2; i < n; ++i)
+     if(A[i][k] != zero) hessenberg_internal::euclid(A, k, i);
+    continue;
+   }
   }
   const T* P= A[k + 1];
   const T iv= one / P[k];
@@ -201,6 +242,7 @@ template <class Z> std::vector<Z> zmod(const Matrix<Z>& A) {
  for(int j= 0; j <= n; ++j) res[j]= Z::raw(u32(Pl[(size_t)n * wp + j]));
  return res;
 }
+// Hessenberg 形に直してから漸化式を回す道。体のほか、法が合成数の ZMod も受ける (hessenberg が互除法で消す)。
 template <class T> std::vector<T> field(Matrix<T> A) {
  const int n= A.h;
  const T zero= linalg_internal::zero<T>(), one= linalg_internal::one<T>();
@@ -224,6 +266,8 @@ template <class T> std::vector<T> field(Matrix<T> A) {
 }
 template <class T> std::vector<T> characteristic_polynomial(Matrix<T> A) {
  assert(A.h == A.w);
- if constexpr(linalg_internal::is_zmod_v<T>) return charpoly_internal::zmod(A);
- else return charpoly_internal::field(std::move(A));
+ if constexpr(linalg_internal::is_zmod_v<T>) {
+  if(linalg_internal::zmat::prime_mod<T>()) return charpoly_internal::zmod(A);
+ }
+ return charpoly_internal::field(std::move(A));
 }
