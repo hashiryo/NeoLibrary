@@ -26,6 +26,8 @@
 // 引く表を 1 回経由させると、その分だけ演算が伸びる。記録と Fenwick 木は 1 MB 以上なら 2 MB 境界に置き、
 // Linux では huge page を頼んで触る前に用意させる (alloc.hpp の AllocNoInit に MADV_POPULATE_WRITE を足した
 // 確保を使う。記録には頂点ごとの枠のうち使わない所があり、触った所だけでは 2 MB のまとまりに畳めないため)。
+// Fenwick 木は、reserve の枠を抱えず、使う大きさちょうどで確保し直す (使わない所まで用意すると、その分だけ
+// 2 MB のまとまりが減る)。
 // 計算量は構築 O(N log N)、加算と和が O(log^2 N)。
 namespace contour_sum_internal {
 // alloc.hpp の AllocNoInit の確保に、Linux では MADV_POPULATE_WRITE (23) まで足す。触る前にページを用意させる。
@@ -73,7 +75,7 @@ template <class A> class ContourSum {
  std::vector<CInfo> cinfo;  // n
  contour_sum_internal::Vec<T> fw;
  // 重心分解。成分を (成分の根, 親の重心) の組で積む。Fenwick 木の枠は A::ti() で埋めて伸ばす。
- void build() {
+ void build(std::vector<T>& tmp) {
   const int* st= adj.start.data(), *to= adj.dat.data();
   std::vector<char> removed(n, 0);
   std::vector<int> par(n, -1), sz(n, 0), dist(n, 0), par2(n, -1), distc(n, 0);
@@ -144,14 +146,14 @@ template <class A> class ContourSum {
    }
    // f の枠。距離 0..maxdc に 1 起点で対応する。
    CInfo ci;
-   ci.fbase= (int)fw.size();
+   ci.fbase= (int)tmp.size();
    ci.flen= maxdc + 1;
-   fw.resize(fw.size() + ci.flen + 1, A::ti());
+   tmp.resize(tmp.size() + ci.flen + 1, A::ti());
    // g の枠。親の重心からの距離は dist + 1 で、最大 maxd + 1。1 起点なので長さは maxd + 2。
    if(pc >= 0) {
-    ci.gbase= (int)fw.size();
+    ci.gbase= (int)tmp.size();
     ci.glen= maxd + 2;
-    fw.resize(fw.size() + ci.glen + 1, A::ti());
+    tmp.resize(tmp.size() + ci.glen + 1, A::ti());
    } else {
     ci.gbase= 0;
     ci.glen= 0;
@@ -182,8 +184,12 @@ template <class A> class ContourSum {
   rec_cnt.assign(n, 0);
   recs.resize(std::size_t(n) * stride);
   cinfo.assign(n, CInfo{0, 0, 0, 0});
-  fw.clear(), fw.reserve(std::size_t(n) * 40);
-  build();
+  // Fenwick 木は、まず普通の列に組んでから、ちょうどの大きさで確保し直して写す。reserve の枠をそのまま
+  // 抱えると、使わない 2 MB のまとまりまで用意することになり、huge page の効きが提出より落ちる。
+  std::vector<T> tmp;
+  tmp.reserve(std::size_t(n) * 40);
+  build(tmp);
+  fw.assign(tmp.begin(), tmp.end());
  }
  // 区間 [base, base + len] の Fenwick 木の位置 pos (1 起点) に x を足す。
  [[gnu::always_inline]] void fen_add(int base, int len, int pos, T x) {
