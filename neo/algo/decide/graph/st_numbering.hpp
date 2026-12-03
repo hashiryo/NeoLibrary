@@ -84,8 +84,9 @@ inline std::vector<int> st_numbering(int n, const Es& edges, int s, int t) {
   cur+= W(x);
   return r;
  };
- // start は隣接の CSR の区切り、adj は隣の頂点、pre は先頭順 (s が 0、t が 1)、par は DFS 木の親、low は low、it は
- // 頂点ごとの反復子、ord は先頭順から頂点への表、nxt と prv はリストの前後、bef は次の挿入が前 (1) か後ろ (0) か。
+ // start は隣接の CSR の区切り、adj は隣の頂点、pre は先頭順 (s が 0、t が 1)、par は DFS 木の親、
+ // low は部分木から後ろ向きの辺 1 本で届く最小の先頭順、it は頂点ごとの反復子、ord は先頭順から頂点への表、
+ // nxt と prv はリストの前後、bef は次の挿入が前 (1) か後ろ (0) か。
  u32 *start= take(N + 1), *adj= take(2 * m), *pre= take(N), *par= take(N), *low= take(N), *it= take(N), *ord= take(N), *nxt= take(N), *prv= take(N), *bef= take(N);
  // 隣接の CSR。数え上げのソートで組み、自己ループはそのまま入れて DFS で読み飛ばす。
  std::memset(start, 0, std::size_t(N + 1) * sizeof(u32));
