@@ -128,7 +128,8 @@ template <bool MAX> int last_out(const i64* p, int lo, int hi, i64 x, i64 off) {
 }
 struct alignas(64) Blk {
  i64 s[16], t[16];
-}; template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
+};
+template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
 template <class V, bool MAX> class Wide {
  static constexpr i64 PAD= MAX ? std::numeric_limits<i64>::min() : std::numeric_limits<i64>::max();
  static constexpr V TI= MAX ? std::numeric_limits<V>::lowest() : std::numeric_limits<V>::max();

@@ -208,7 +208,8 @@ template <class W, Kind K> struct Lanes {
 };
 template <class W> struct alignas(64) Blk {
  W s[16], t[16];
-}; template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
+};
+template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
 template <class V, Kind K> class Wide {
  // 塊に置く型。和は 64 bit が要るので、32 bit にするのは最小と最大で V が 32 bit 以下のときだけ。
  using W= std::conditional_t<K != SUM && sizeof(V) <= 4, i32, i64>;

@@ -159,7 +159,8 @@ template <class W, bool MAX> struct Lanes {
   return -1;
 #endif
  }
-}; template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
+};
+template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
 template <class V, bool MAX> class Wide {
  using W= std::conditional_t<sizeof(V) <= 4, i32, i64>;  // 塊に置く型
  using Ln= Lanes<W, MAX>;

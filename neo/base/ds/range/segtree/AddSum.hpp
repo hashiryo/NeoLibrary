@@ -65,7 +65,8 @@ public:
   for(int h= 0; h < H; ++h) s+= level(h)[std::size_t(r) >> (h * LB)];
   return s;
  }
-}; template <class V> constexpr bool use_wide= std::is_integral_v<V> && !std::is_same_v<V, bool> && sizeof(V) <= 8;
+};
+template <class V> constexpr bool use_wide= std::is_integral_v<V> && !std::is_same_v<V, bool> && sizeof(V) <= 8;
 template <class V> class Wide {
  int n= 0;
  segment_tree_internal::Vec<u64> s0;  // 初めの値の接頭辞和
