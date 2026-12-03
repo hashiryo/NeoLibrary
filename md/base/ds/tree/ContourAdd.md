@@ -36,13 +36,13 @@ long long v = ca.get(3);
 
 記録は、1 段ぶんの (Fenwick 木の先頭, 長さ, 距離) を頂点ごとの固定幅の配列に直接詰めます。列の番号から長さと先頭を引く表を 2 本経由すると、段ごとの従属した読み込みが 4 回になりますが、直接詰めると 1 回で済みます。記録と Fenwick 木はそれぞれ 1 MB 以上なら 2 MB 境界に置き、Linux では huge page を頼んで触る前に用意させます ([alloc](../../core/util/alloc.md) の `AllocPopulate` で、`MADV_POPULATE_WRITE`)。記録には頂点ごとの枠のうち使わない所があり、触った所だけでは 2 MB のまとまりに畳めないためです。Fenwick 木は、まず普通の列に組んでから、使う大きさちょうどで確保し直して写します。reserve の枠を抱えたままだと、使わない所まで用意することになります。構築は $O(N \log N)$、加算と取得は $O(\log^2 N)$、メモリは $O(N \log N)$ です。
 
-procon-judge の yosupo-vertex-get-range-contour-add-on-tree ($N, Q \le 2 \times 10^5$) で、この形を提出 (`ca_pack`) として参照解と比べました。x64-gcc (Xeon 6975P-C) の algo の最大と合計 (ms) です (run 47141635341)。
+procon-judge の yosupo-vertex-get-range-contour-add-on-tree ($N, Q \le 2 \times 10^5$) で、この形を提出 (`ca_pack`) として参照解と比べました。x64-gcc (Xeon 6975P-C) の algo の最大と合計 (ms) です (run 47165121106)。
 
 | 提出 | 最大 | 合計 |
 | --- | ---: | ---: |
-| `ca_pack` (この型と同じ形) | 67.4 | 585.6 |
-| 参照解 | 72.5 | 598.5 |
-| `ca_pack` で huge page なし | 72.3 | 591.7 |
-| 全クエリを先に列へ振り分けてから列ごとに流す形 (`ca_offline`。クエリを先に受け取る前提) | 41.4 | 387.1 |
+| `ca_pack` (この型と同じ形) | 63.3 | 510.0 |
+| 参照解 | 70.8 | 553.9 |
+| `ca_pack` で huge page なし | 69.0 | 570.9 |
+| 全クエリを先に列へ振り分けてから列ごとに流す形 (`ca_offline`。クエリを先に受け取る前提) | 41.3 | 382.8 |
 
 オンラインの形は、記録を詰めても参照解とほぼ同じ速さです。全クエリを先に受け取る形はもっと速いですが、クエリをまたいでまとめて処理する口はライブラリに置いていません。記録は algo-notes の notes/tree-contour.md にあります。

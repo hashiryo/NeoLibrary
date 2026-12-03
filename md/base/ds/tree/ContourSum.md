@@ -38,13 +38,13 @@ long long s = cs.sum(0, 2, 7);  // 頂点 0 から距離 2 以上 7 未満の頂
 
 頂点ごとの記録は、重心の番号、距離、g の添字を詰めた 12 byte の固定幅の配列にします。その重心の Fenwick 木の先頭と長さも記録に直接持つので、重心の番号から引く表を 1 回経由する分の演算が省けます。記録と Fenwick 木はそれぞれ 1 MB 以上なら 2 MB 境界に置き、Linux では huge page を頼んで触る前に用意させます ([alloc](../../core/util/alloc.md) の `AllocPopulate` で、`MADV_POPULATE_WRITE`)。記録には頂点ごとの枠のうち使わない所があり、触った所だけでは 2 MB のまとまりに畳めないためです。Fenwick 木は、まず普通の列に組んでから、使う大きさちょうどで確保し直して写します。reserve の枠を抱えたままだと、使わない所まで用意することになります。構築は $O(N \log N)$、加算と和は $O(\log^2 N)$、メモリは $O(N \log N)$ です。
 
-procon-judge の yosupo-vertex-add-range-contour-sum-on-tree ($N, Q \le 2 \times 10^5$) で、この形を提出 (`cs_dist_idx`) として参照解と比べました。x64-gcc (Xeon 6975P-C) の algo の最大と合計 (ms) です (run 47141635341)。
+procon-judge の yosupo-vertex-add-range-contour-sum-on-tree ($N, Q \le 2 \times 10^5$) で、この形を提出 (`cs_dist_idx`) として参照解と比べました。x64-gcc (Xeon 6975P-C) の algo の最大と合計 (ms) です (run 47165121106)。
 
 | 提出 | 最大 | 合計 |
 | --- | ---: | ---: |
-| `cs_dist_idx` (この型と同じ形) | 65.2 | 493.2 |
-| 同じで huge page なし | 84.6 | 572.4 |
-| 同じで記録を vector の vector に戻す | 117.2 | 785.1 |
-| 参照解 | 273.4 | 2421.9 |
+| `cs_dist_idx` (この型と同じ形) | 63.5 | 469.8 |
+| 同じで huge page なし | 74.2 | 524.9 |
+| 同じで記録を vector の vector に戻す | 92.7 | 650.8 |
+| 参照解 | 267.8 | 2362.0 |
 
 huge page と、記録を固定幅にすることの両方が効いています。記録は algo-notes の notes/tree-contour.md にあります。
