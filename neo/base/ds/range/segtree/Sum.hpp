@@ -41,7 +41,7 @@ template <class T> struct AllocNoInit: alloc_internal::Alloc<T> {
  template <class U> void construct(U* p) noexcept { ::new(static_cast<void*>(p)) U; }
  template <class U, class... A> void construct(U* p, A&&... a) { ::new(static_cast<void*>(p)) U(std::forward<A>(a)...); }
  template <class U> bool operator==(const AllocNoInit<U>&) const { return true; }
-};
+}; template <class V> constexpr bool use_wide= std::is_integral_v<V> && !std::is_same_v<V, bool> && sizeof(V) <= 8;
 template <class V> class Wide {
  int n= 0, H= 0;
  std::size_t loff[24]= {};  // 段 h の表は mem の loff[h] から (写しても壊れないよう、ポインタでなくずれで持つ)
@@ -168,8 +168,8 @@ public:
    acc+= L(h)[(b << LB) + jf], b= (b << LB) + jf;
   }
  }
+ static_assert(use_wide<V>, "WideSumTree は 64 bit 以下の整数 (bool を除く) だけを受けます。ほかの型は SegmentTree<monoid::Sum<V>> か BinarySegmentTree を使ってください");
 };
-template <class V> constexpr bool use_wide= std::is_integral_v<V> && !std::is_same_v<V, bool> && sizeof(V) <= 8;
 }
 template <class V> class SegmentTree<monoid::Sum<V>>: public std::conditional_t<segtree_sum_internal::use_wide<V>, segtree_sum_internal::Wide<V>, segment_tree_internal::Generic<monoid::Sum<V>>> {
  using Base= std::conditional_t<segtree_sum_internal::use_wide<V>, segtree_sum_internal::Wide<V>, segment_tree_internal::Generic<monoid::Sum<V>>>;

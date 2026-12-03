@@ -21,4 +21,4 @@ procon-judge の yosupo-range-add-range-min ($N = Q = 5 \times 10^5$) で測る�
 
 ## 実装の名前
 
-`SegmentTree<monoid::AddMin<V>>` と `SegmentTree<monoid::AddMax<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら最小が `WideAddMinTree<V>`、最大が `WideAddMaxTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。
+`SegmentTree<monoid::AddMin<V>>` と `SegmentTree<monoid::AddMax<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら最小が `WideAddMinTree<V>`、最大が `WideAddMaxTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。`WideAddMinTree<V>` と `WideAddMaxTree<V>` は、型の条件の外の `V` では static_assert で組めません。

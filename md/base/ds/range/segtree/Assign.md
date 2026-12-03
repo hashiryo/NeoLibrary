@@ -20,4 +20,4 @@ procon-judge に自作の 2 問を置いて測りました。self-segtree-range-
 
 ## 実装の名前
 
-`SegmentTree<monoid::AssignSum<V>>`、`SegmentTree<monoid::AssignMin<V>>`、`SegmentTree<monoid::AssignMax<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら、順に `WideAssignSumTree<V>`、`WideAssignMinTree<V>`、`WideAssignMaxTree<V>` が中身になります。それ以外は [BinarySegmentTree](../SegmentTree) です。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。
+`SegmentTree<monoid::AssignSum<V>>`、`SegmentTree<monoid::AssignMin<V>>`、`SegmentTree<monoid::AssignMax<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら、順に `WideAssignSumTree<V>`、`WideAssignMinTree<V>`、`WideAssignMaxTree<V>` が中身になります。それ以外は [BinarySegmentTree](../SegmentTree) です。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。`WideAssignSumTree<V>`、`WideAssignMinTree<V>`、`WideAssignMaxTree<V>` は、型の条件の外の `V` では static_assert で組めません。

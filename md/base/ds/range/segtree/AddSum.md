@@ -17,4 +17,4 @@ long long s= seg.prod(l, r);     // a[l] + ... + a[r - 1]
 
 ## 実装の名前
 
-`SegmentTree<monoid::AddSum<V>>` の中身です。`V` が 64 bit 以下の整数 (bool を除く) なら `WideAddSumTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。
+`SegmentTree<monoid::AddSum<V>>` の中身です。`V` が 64 bit 以下の整数 (bool を除く) なら `WideAddSumTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。`WideAddSumTree<V>` は、型の条件の外の `V` では static_assert で組めません。

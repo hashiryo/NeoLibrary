@@ -159,7 +159,7 @@ template <class W, bool MAX> struct Lanes {
   return -1;
 #endif
  }
-};
+}; template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
 template <class V, bool MAX> class Wide {
  using W= std::conditional_t<sizeof(V) <= 4, i32, i64>;  // 塊に置く型
  using Ln= Lanes<W, MAX>;
@@ -379,8 +379,8 @@ public:
   static_assert(predicate_internal::fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
   return min_left_out(r, W(g.x));
  }
+ static_assert(use_wide<V>, "WideMinTree と WideMaxTree は 64 bit 以下の符号付き整数だけを受けます。ほかの型は SegmentTree<monoid::Min<V>> か SegmentTree<monoid::Max<V>> (条件の外では二分木) か BinarySegmentTree を使ってください");
 };
-template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
 template <class V, bool MAX, class M> using Impl= std::conditional_t<use_wide<V>, Wide<V, MAX>, segment_tree_internal::Generic<M>>;
 }
 template <class V> class SegmentTree<monoid::Min<V>>: public segtree_min_internal::Impl<V, false, monoid::Min<V>> {

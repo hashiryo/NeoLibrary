@@ -65,7 +65,7 @@ public:
   for(int h= 0; h < H; ++h) s+= level(h)[std::size_t(r) >> (h * LB)];
   return s;
  }
-};
+}; template <class V> constexpr bool use_wide= std::is_integral_v<V> && !std::is_same_v<V, bool> && sizeof(V) <= 8;
 template <class V> class Wide {
  int n= 0;
  segment_tree_internal::Vec<u64> s0;  // 初めの値の接頭辞和
@@ -189,8 +189,8 @@ public:
   const int res= partial_left(r - 1, b1.height() - 1, 0, sr, 0, 0, check);
   return res < 0 ? 0 : res;
  }
+ static_assert(use_wide<V>, "WideAddSumTree は 64 bit 以下の整数 (bool を除く) だけを受けます。ほかの型は SegmentTree<monoid::AddSum<V>> か BinarySegmentTree を使ってください");
 };
-template <class V> constexpr bool use_wide= std::is_integral_v<V> && !std::is_same_v<V, bool> && sizeof(V) <= 8;
 template <class V> using Impl= std::conditional_t<use_wide<V>, Wide<V>, segment_tree_internal::Generic<monoid::AddSum<V>>>;
 }
 template <class V> class SegmentTree<monoid::AddSum<V>>: public segtree_add_sum_internal::Impl<V> {

@@ -52,6 +52,6 @@ template <class C> int min_left(int r, const C& check);
 | `AssignProdTree<M>` | [monoid::AssignProd](segtree/AssignProd) の二分木 | 任意のモノイド |
 | `ChminChmaxAddSumTree<V>` | [monoid::ChminChmaxAddSum](segtree/ChminChmaxAddSum) の Beats | 64 bit 以下の符号付き整数 |
 
-表の型の条件の外では、`SegmentTree<M>` は二分木になります。そのときの中身は `BinarySegmentTree<M>` です。`Wide...` の名前は、表の型の条件の中でだけ使ってください。
+表の型の条件の外では、`SegmentTree<M>` は二分木になります。そのときの中身は `BinarySegmentTree<M>` です。`Wide...` の名前は、表の型の条件の外の型では static_assert で組めません。
 
 二分木は大きさを 2 の冪に揃えた ACL と同じ非再帰の形です。区間の積は、値の型が算術型なら、節が決まった段ですぐ畳みます。それ以外の型 (1 次関数の合成や行列) では、覆う節の番号を分岐なしで集めてから、左と右の 2 本の鎖で畳みます。重い演算では、分岐の予測の外れが無くなるぶん速くなります。作用が残っているかは別の配列の印で持つので、作用の型に恒等元は要りません。1 MB 以上の配列は 2 MB 境界に置いて huge page を頼みます (Linux のみ)。作用と印の配列は、先頭を 2 KB と 64 byte ずらします。値と作用の要素が同じ大きさだと、同じ添字の 2 つの要素の番地の下位 21 bit がいつもそろい、Xeon 6975P-C で 2 割遅かったためです。速さは今の Library の SegmentTree と同じくらいです。

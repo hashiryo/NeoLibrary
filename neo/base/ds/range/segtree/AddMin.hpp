@@ -128,7 +128,7 @@ template <bool MAX> int last_out(const i64* p, int lo, int hi, i64 x, i64 off) {
 }
 struct alignas(64) Blk {
  i64 s[16], t[16];
-};
+}; template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
 template <class V, bool MAX> class Wide {
  static constexpr i64 PAD= MAX ? std::numeric_limits<i64>::min() : std::numeric_limits<i64>::max();
  static constexpr V TI= MAX ? std::numeric_limits<V>::lowest() : std::numeric_limits<V>::max();
@@ -447,8 +447,8 @@ public:
   static_assert(predicate_internal::fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
   return min_left_typed(r, i64(g.x));
  }
+ static_assert(use_wide<V>, "WideAddMinTree と WideAddMaxTree は 64 bit 以下の符号付き整数だけを受けます。ほかの型は SegmentTree<monoid::AddMin<V>> か SegmentTree<monoid::AddMax<V>> (条件の外では二分木) か BinarySegmentTree を使ってください");
 };
-template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
 template <class V, bool MAX, class M> using Impl= std::conditional_t<use_wide<V>, Wide<V, MAX>, segment_tree_internal::Generic<M>>;
 }
 template <class V> class SegmentTree<monoid::AddMin<V>>: public segtree_add_min_internal::Impl<V, false, monoid::AddMin<V>> {

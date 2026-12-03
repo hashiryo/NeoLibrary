@@ -20,4 +20,4 @@ int r2= seg.max_right(l, Ge<long long>{k});  // 同じ答えを、段ごとに 1
 
 ## 実装の名前
 
-`SegmentTree<monoid::Min<V>>` と `SegmentTree<monoid::Max<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら最小が `WideMinTree<V>`、最大が `WideMaxTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。
+`SegmentTree<monoid::Min<V>>` と `SegmentTree<monoid::Max<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら最小が `WideMinTree<V>`、最大が `WideMaxTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。`WideMinTree<V>` と `WideMaxTree<V>` は、型の条件の外の `V` では static_assert で組めません。

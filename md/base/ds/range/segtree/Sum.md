@@ -27,4 +27,4 @@ procon-judge の yosupo-point-add-range-sum ($N = Q = 5 \times 10^5$) で、同�
 
 ## 実装の名前
 
-`SegmentTree<monoid::Sum<V>>` の中身です。`V` が 64 bit 以下の整数 (bool を除く) なら `WideSumTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。
+`SegmentTree<monoid::Sum<V>>` の中身です。`V` が 64 bit 以下の整数 (bool を除く) なら `WideSumTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。`WideSumTree<V>` は、型の条件の外の `V` では static_assert で組めません。

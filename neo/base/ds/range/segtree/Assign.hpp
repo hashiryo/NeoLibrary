@@ -208,7 +208,7 @@ template <class W, Kind K> struct Lanes {
 };
 template <class W> struct alignas(64) Blk {
  W s[16], t[16];
-};
+}; template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
 template <class V, Kind K> class Wide {
  // 塊に置く型。和は 64 bit が要るので、32 bit にするのは最小と最大で V が 32 bit 以下のときだけ。
  using W= std::conditional_t<K != SUM && sizeof(V) <= 4, i32, i64>;
@@ -658,8 +658,8 @@ public:
   static_assert(predicate_internal::fits<U, V>, "Le の値の型は、木の値の型に収まる符号付き整数にしてください (木が long long なら Le<long long> か Le<int>)");
   return min_left_typed(r, W(g.x));
  }
+ static_assert(use_wide<V>, "WideAssignSumTree、WideAssignMinTree、WideAssignMaxTree は 64 bit 以下の符号付き整数だけを受けます。ほかの型は SegmentTree<monoid::AssignSum<V>> か SegmentTree<monoid::AssignMin<V>> か SegmentTree<monoid::AssignMax<V>> (条件の外では二分木) か BinarySegmentTree を使ってください");
 };
-template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;
 template <class V, Kind K, class M> using Impl= std::conditional_t<use_wide<V>, Wide<V, K>, segment_tree_internal::Generic<M>>;
 }
 template <class V> class SegmentTree<monoid::AssignSum<V>>: public segtree_assign_internal::Impl<V, segtree_assign_internal::SUM, monoid::AssignSum<V>> {
