@@ -23,4 +23,4 @@ std::vector<int> incremental_scc_times(int n, const Es& es);
 
 範囲が 1 つの時刻になったら、そこに残った辺の時刻はその値に決まります。最初に時刻 m - 1 の強連結成分を 1 回求め、最後まで別の成分にいる辺の時刻を m にして、成分ごとに分けて解きます。
 
-各段で縮めたグラフの強連結成分を求めるので、頂点と辺の数の和を m として O(n + m log m) の時間がかかります。強連結成分は [strongly_connected_components](strongly_connected_components.md) を縮めたグラフに当てて求めます。
+各段で縮めたグラフの強連結成分を求めるので、頂点の数を n、辺の数を m として O(n + m log m) の時間がかかります。強連結成分は [strongly_connected_components](strongly_connected_components.md) を縮めたグラフに当てて求めます。
