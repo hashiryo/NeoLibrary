@@ -8,8 +8,9 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/linalg/Matrix.hpp"
+#include "neo/base/core/nt/inv_gcd.hpp"
 // 正方行列の特性多項式 det(xI - A) の係数 p_0, p_1, ..., p_n (p_n = 1)。T は可換環で、体なら割り算で、
-// 法が合成数の ZMod なら互除法で上 Hessenberg の形に直す。
+// 法が合成数の ZMod なら、単元のある列は割り算で、単元の無い列だけ互除法で上 Hessenberg の形に直す。
 // 相似変換で上 Hessenberg の形 H に直してから、左上 k × k の特性多項式 p_k を
 // p_{k+1} = (x - H[k][k]) p_k - sum_{i<k} H[i][k] (prod_{j=i+1}^{k} H[j][j-1]) p_i で順に求める。
 // ZMod は行列を 2M 未満の u32 で持つ。列の操作は、全部の行で「行の列 k + 2 以降と f の内積」を列 k + 1 に足すことになるので、
@@ -23,8 +24,9 @@
 // f_i = H[i][k] / H[k + 1][k] (i >= k + 2) として、行 i から行 k + 1 の f_i 倍を引き (左から L^{-1})、列 k + 1 に列 i の f_i 倍を
 // 足す (右から L)。
 // 相似変換で A を上 Hessenberg 形 (i >= j + 2 の A[i][j] が 0) に直して返す。T は可換環で、体なら割り算で、
-// 法が合成数の ZMod なら互除法で消す (2 行の組み換えで、片方の列の値を 0 にする)。
+// 法が合成数の ZMod は、単元のある列を割り算で、単元の無い列だけ互除法で消す (2 行の組み換えで、片方の列の値を 0 にする)。
 // 列 k では、行 k + 1 以降から列 k の値が 0 でない行を選んで行 k + 1 に置き、行と列を同時に入れ替える。
+// 法が合成数の ZMod では、列に単元 (法と互いに素な値) の行があれば、その行を要に選ぶ (det.hpp と同じ見分け方)。
 // 浮動小数点数は、列 k の絶対値が最大の行を選ぶ。
 namespace hessenberg_internal {
 using i64= long long;
@@ -55,27 +57,43 @@ template <class T> void euclid(Matrix<T>& A, int k, int i) {
   A[r][k + 1]= s;
  }
 }
+// x が法 M の単元か (g = gcd(x, M) が 1 か)。det.hpp の unit_inv と同じ判定で、逆元は返さない。
+template <class T> bool is_unit(T x) { return inv_gcd(x.val(), T::mod()).first == 1; }
 }
 template <class T> Matrix<T> hessenberg(Matrix<T> A) {
  assert(A.h == A.w);
  const int n= A.h;
  const T zero= linalg_internal::zero<T>(), one= linalg_internal::one<T>();
+ bool prime= true;
+ if constexpr(linalg_internal::is_zmod_v<T>) prime= linalg_internal::zmat::prime_mod<T>();
  for(int k= 0; k + 2 < n; ++k) {
   int p= k + 1;
+  bool unit= true;  // 要に単元を選べたか (法が合成数の ZMod で、列に単元が無いときだけ偽)
   if constexpr(std::is_floating_point_v<T>) {
    for(int i= k + 2; i < n; ++i)
     if(std::abs(A[i][k]) > std::abs(A[p][k])) p= i;
-  } else
+  } else {
    while(p < n - 1 && A[p][k] == zero) ++p;
+   if constexpr(linalg_internal::is_zmod_v<T>) {
+    // 法が合成数なら、要に単元を選べるとは限らない。列に単元 (法と互いに素な値) の行があれば、
+    // その行を要にして割り算で消す。単元の無い列だけ、2 行の互除法の組み換えで消す (割り算を使わない)。
+    if(!prime && A[p][k] != zero) {
+     unit= false;
+     for(int i= k + 1; i < n; ++i)
+      if(A[i][k] != zero && hessenberg_internal::is_unit(A[i][k])) {
+       p= i, unit= true;
+       break;
+      }
+    }
+   }
+  }
   if(A[p][k] == zero) continue;
   if(p != k + 1) {
    std::swap_ranges(A[p], A[p] + n, A[k + 1]);
    for(int i= 0; i < n; ++i) std::swap(A[i][p], A[i][k + 1]);
   }
   if constexpr(linalg_internal::is_zmod_v<T>) {
-   // 法が合成数なら、要に単元を選べるとは限らない。0 でない行を要の行に置いたあと、列の残りを
-   // 2 行の互除法の組み換えで消す (この道は割り算を使わない)。法が素数なら 0 でない値は単元なので、通らない。
-   if(!linalg_internal::zmat::prime_mod<T>()) {
+   if(!unit) {
     for(int i= k + 2; i < n; ++i)
      if(A[i][k] != zero) hessenberg_internal::euclid(A, k, i);
     continue;
