@@ -12,7 +12,7 @@
 // 配列に置き、重い a の走査の手間が見合えば c へ入る辺の bitset も作る。a と c の共通の行き先は、a の bitset と c へ入る辺の
 // bitset の AND の popcount で大きさを見てから、bit を拾うか、bit を拾わずに短い方の列 (c へ入る辺か a から出る辺) を走査して
 // membership を引くかを選ぶ。まばらなグラフでは印の配列の走査だけになる。値や重みは持たない (和などは f の中で足す)。
-// 前処理 (次数の順位、CSR、bitset) も呼び出しの中で行う。O(N + M log N + M · ceil(N / 64) + M√M)。
+// 前処理 (次数の順位、CSR、bitset) も呼び出しの中で行う。O(N log N + M log M + M · ceil(N / 64) + M√M)。
 // f は三角形の数だけ呼ばれるので、1 回の呼び出しを軽くしておく (呼ぶ側のループに展開させるため always_inline)。
 template <EdgeRange Es, class F> [[gnu::always_inline]] inline void for_each_triangle(int n, const Es& es, const F& f) {
  const int m= (int)es.size();
