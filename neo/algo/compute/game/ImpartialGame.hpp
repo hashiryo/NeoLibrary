@@ -1,8 +1,8 @@
 #pragma once
-#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <vector>
+#include "neo/base/core/util/sort_unique.hpp"
 // 不偏ゲーム (左右どちらの手番でも打てる手が同じゲーム) の Grundy 数を、再帰とメモで求める型。
 // Game はゲームの状態の型で、std::map の鍵にできること (operator< があること)。F は Game を受けて
 // std::vector<Game> (そこから 1 手で移れる状態の並び) を返すもの。eval(g) は g の Grundy 数を返し、
@@ -14,8 +14,7 @@ template <typename Game, typename F> struct ImpartialGame {
  F f;  // : Game -> std::vector<Game>
  // 並びに現れない最小の非負整数。並びは書き換えてよい (整列して重複を除く)。
  [[gnu::always_inline]] static unsigned mex(std::vector<unsigned> s) {
-  std::sort(s.begin(), s.end());
-  s.erase(std::unique(s.begin(), s.end()), s.end());
+  sort_unique(s);
   const unsigned n= s.size();
   for(unsigned i= 0; i < n; ++i)
    if(s[i] != i) return i;
