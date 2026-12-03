@@ -17,6 +17,7 @@
 #endif
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/algebra/structure.hpp"
+#include "neo/base/core/linalg/closure.hpp"
 // 行列。大きさを実行時に決め、行優先の 1 本の配列 a に持つ (a[i * w + j] が i 行 j 列)。a は 2 MB 以上なら、Linux では
 // 2 MB 境界の mmap に置いて huge page を頼む (linalg_internal::HugeAlloc)。テンプレート引数 X は構造の場所で、
 // neo/base/core/algebra/structure.hpp の読み替えで構造 M を決める。X が値の型 T を持てば X が構造 (要素の型は X::T)、
@@ -984,3 +985,20 @@ template <class X> struct Matrix {
  friend bool operator==(const Matrix& l, const Matrix& r) { return l.h == r.h && l.w == r.w && l.a == r.a; }
  friend bool operator!=(const Matrix& l, const Matrix& r) { return !(l == r); }
 };
+// 正方行列 A の閉包 A* = I ⊕ A ⊕ A² ⊕ … (neo/base/core/linalg/closure.hpp)。条件 2 (どの閉路でも 1 ⊕ c = 1) の半環で使い、
+// A を写して閉じた行列を返す。
+template <class X> Matrix<X> closure(const Matrix<X>& a) {
+ assert(a.h == a.w);
+ Matrix<X> r= a;
+ closure<structure_of<X>>(a.h, r.a.data(), std::size_t(a.w));
+ return r;
+}
+// 条件 3 の閉包。M::star を持つ半環 (MinPlus、MaxPlus) で使い、閉路を回ると 1 より良くなる対に印を付ける。
+template <class X>
+requires requires(typename structure_of<X>::T c) { structure_of<X>::star(c); }
+Matrix<X> closure_with_cycle(const Matrix<X>& a) {
+ assert(a.h == a.w);
+ Matrix<X> r= a;
+ closure_with_cycle<structure_of<X>>(a.h, r.a.data(), std::size_t(a.w));
+ return r;
+}

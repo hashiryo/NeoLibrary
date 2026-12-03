@@ -10,6 +10,7 @@ template <class X> struct MinPlus;   // 和は min、積は +。0 は INF、1 �
 template <class X> struct MaxPlus;   // 和は max、積は +。0 は -INF、1 は 0
 template <class X> struct MaxMin;    // 和は max、積は min。0 は X の最小、1 は X の最大
 struct OrAnd;                        // 和は or、積は and。0 は false、1 は true
+static constexpr T star(T c);        // MinPlus と MaxPlus だけ。スカラーの c* = 1 ⊕ c ⊕ c² ⊕ …
 ```
 
 どの構造も `using T= X;`、`static T add(T, T)`、`static T mul(T, T)`、`static T zero()`、`static T one()` を持ちます。`Matrix<MinPlus<int>>` の要素は `int` で、`zero()` は INF、`one()` は 0 です。値の型としての `MinPlus` は無いので、値は `int` のまま扱います。
@@ -17,6 +18,8 @@ struct OrAnd;                        // 和は or、積は and。0 は false、1
 用途は、`MinPlus` が最短路、`MaxPlus` が最長路、`MaxMin` が道の幅の最大、`OrAnd` が到達です。たとえば `Matrix<MinPlus<long long>>` の $k$ 乗は、ちょうど $k$ 本の辺を通る最短路の長さになります。
 
 整数の INF は `T` の最大の半分 (`MinPlus<X>::INF`) です。`MinPlus` の積は、片方が INF ならそのまま INF にし、和が INF 以上になれば INF に丸めます。負の重みがあっても INF は INF のままです。`MaxPlus` も符号を逆にして同じです。浮動小数点数の INF は infinity で、積はそのまま足します。
+
+`MinPlus` と `MaxPlus` は、スカラーの star $c^* = 1 \oplus c \oplus c^2 \oplus \cdots$ を返す `static constexpr T star(T c)` も持ちます。$c$ を閉路の重みとすると、閉路を回り続けて得られる値です。MinPlus は $c \ge 0$ なら 1 (= 0)、$c < 0$ なら発散して $-\mathrm{INF}$ を返します。MaxPlus は $c \le 0$ なら 0、$c > 0$ なら INF です。閉包の条件 3 の道 ([closure](../linalg/closure.md) の `closure_with_cycle`) が、対角の star が 1 でなくなる頂点を発散した閉路として拾い、その star の値を印に使います。
 
 INF の扱いのほかに丸めはしないので、有限の値どうしの和が `T` の範囲を出ないように型を選んでください。
 

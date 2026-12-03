@@ -122,6 +122,9 @@ template <class X> struct MinPlus {
    return T((U(s) & ~m) | (U(INF) & m));
   }
  }
+ // スカラーの star c* = 1 ⊕ c ⊕ c² ⊕ … (c を閉路の重みとすると、閉路を回り続けて得られる値)。c >= 0 なら 1 (= 0)、
+ // c < 0 なら発散して −INF (neo/base/core/linalg/closure.hpp の closure_with_cycle の印)。
+ static constexpr T star(T c) { return c < T(0) ? T(-INF) : one(); }
  // 行列の積の速い道。fast_one_sided は p の値がすべて 0 以上 INF 以下か。このとき積は min(x + y, INF) と同じで (INF に 0 以上を
  // 足しても INF 以上)、min は単調なので、和 x + y の min を取ってから INF 以上を INF にしてよい。INF は 2^k - 1 の形なので、
  // 範囲に入るかは値の or が INF の外の bit を持たないかで分かる。
@@ -183,6 +186,8 @@ template <class X> struct MaxPlus {
    return T((U(s) & ~m) | (U(-INF) & m));
   }
  }
+ // スカラーの star c* = 1 ⊕ c ⊕ c² ⊕ …。c <= 0 なら 1 (= 0)、c > 0 なら発散して INF (closure_with_cycle の印)。
+ static constexpr T star(T c) { return c > T(0) ? T(INF) : one(); }
  // 行列の積の速い道。MinPlus の符号を逆にしたもので、fast_one_sided は p の値がすべて -INF 以上 0 以下か、fast_bounded は
  // すべて -INF か、絶対値が INF / 4 以下か。
  static constexpr bool fast_one_sided(const T* p, std::size_t n) { return fast_one_sided(p, p, n); }

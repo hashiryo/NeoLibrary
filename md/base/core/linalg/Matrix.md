@@ -26,11 +26,15 @@ Matrix operator*(const Matrix& l, const Matrix& r);
 Matrix operator*(Matrix l, const T& c);        // c * A、A *= c も
 std::vector<T> operator*(const Matrix& l, const std::vector<T>& v);
 bool operator==(const Matrix& l, const Matrix& r);
+Matrix closure(const Matrix<X>& a);                  // 閉包 A* = I ⊕ A ⊕ A² ⊕ … (条件 2)
+Matrix closure_with_cycle(const Matrix<X>& a);       // 条件 3 の閉包。閉路を回ると 1 より良くなる対に印
 ```
 
 テンプレート引数 `X` は構造の場所です。`X` が値の型 `T` を持つなら `X` が構造で、要素の型は `X::T` です (`Matrix<MinPlus<int>>` の要素は `int`)。持たなければ `PlusTimes<X>` の略記で、要素の型は `X` です (`Matrix<long long>`、`Matrix<ZMod<P>>`)。読み替えは [構造の読み替え](../algebra/structure.md) にあります。構造は値の型 `T` と、和 `add`、積 `mul`、0 の `zero`、1 の `one` を持てばよく、積は可換でなくてかまいません。引き算 `sub` とスカラー倍は、構造がそれを持つときだけ使えます。
 
 `A * B` は $h \times m$ と $m \times w$ の積、`A * v` は列ベクトルとの積、`A.pow(k)` は正方行列の $k$ 乗です。一般の構造では、積は i-k-j の順に足す $O(hmw)$、累乗は二分累乗です。構造が `MinPlus` か `MaxPlus` ([semiring.hpp](../algebra/semiring.md)) で、行列の値が速い道の範囲にあれば、INF の比べのない和で掛けます。要素が `int` なら、x86 でどの辺も 16 以上のとき、4 行 × 16 列の和を 8 本の ymm に持つタイルで掛けます。
+
+`closure(a)` は正方行列 `a` の閉包 $A^* = I \oplus A \oplus A^2 \oplus \cdots$ を、`a` を写して閉じた行列で返します (引数は変えません)。条件 2 (どの閉路でも $1 \oplus c = 1$) の半環で使い、中では [closure](closure.md) の口を呼びます。`closure_with_cycle(a)` は条件 3 の閉包で、`M::star` を持つ半環 (MinPlus、MaxPlus) だけで使え、閉路を回ると 1 より良くなる対に印を付けます。どちらも正方行列でなければ `assert` で止まります。要素の型が `bool` の `Matrix<OrAnd>` は、`a` が `std::vector<bool>` になるため使えません。
 
 ## ZMod の行列
 

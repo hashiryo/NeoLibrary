@@ -24,6 +24,7 @@ BitMatrix& operator+=(const BitMatrix& r);               // 和 (XOR)。+ もあ
 BitMatrix operator*(const BitMatrix& l, const BitMatrix& r);
 std::vector<int> operator*(const BitMatrix& l, const std::vector<int>& v);
 BitMatrix pow(uint64_t k) const;
+BitMatrix transitive_closure() const;                    // 推移閉包 (到達)。対角は 1
 bool det() const;
 int rank() const;
 std::optional<std::vector<int>> solve(const std::vector<int>& b) const;
@@ -35,6 +36,8 @@ std::optional<BitMatrix> inverse() const;
 行 i の j 列目は、`A[i]` の語 j / 64 の bit j % 64 です。行を語のまま読み書きしてもかまいませんが、w 列目より後ろの bit は 0 のままにしてください。文字列から作るときは文字の下位 bit を見て、行の長さはそろえます。行が 0 本の行列は `BitMatrix(0, w)` で作ります。`transposed_from(s)` は、文字列で与えた行列の転置を、元の行列を作らずに作ります。階数は転置しても変わりません。縦に長く列の少ない行列 ($2^{24} \times 1$ など) の階数は、この形で作ってから求めると、行ごとに 1 語を置かずに済みます。
 
 `solve(b)` は A x = b の解を 1 つ返し (自由な変数は 0)、解がなければ `std::nullopt` を返します。`solve_with_kernel(b)` は、解の 1 つと、A v = 0 の解空間の基底を行に並べた行列 (w - rank 行) の組を返します。`kernel()` は基底の行列だけを返します。ベクトルの要素は 0 か 1 の `int` です。`det()` と `inverse()` は正方行列で使い、`inverse()` は正則でなければ `std::nullopt` を返します。
+
+`transitive_closure()` は推移閉包 $A^* = I \oplus A \oplus A^2 \oplus \cdots$ (到達) を返します。対角は必ず 1 (長さ 0 の歩道) にします。k ごとに、k に届く行に行 k を OR していくので、$O(n^3 / 64)$ の語の演算です。正方行列で使い、w 列目より後ろの bit は 0 のままです。核は [closure](closure.md) の `closure_internal::reach` を共有しています。
 
 n 次の正方行列の積、行列式、逆行列は、どれも $O(n^3 / 64)$ の語の演算で求まります。
 

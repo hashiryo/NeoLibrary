@@ -1,5 +1,6 @@
 #pragma once
 #include "neo/base/core/util/simd.hpp"
+#include "neo/base/core/linalg/closure.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -540,6 +541,14 @@ public:
    if(k & 1) r= r * b;
    if(k > 1) b= b * b;
   }
+  return r;
+ }
+ // 推移閉包 A* = I ⊕ A ⊕ A² ⊕ … (到達)。対角は必ず 1 (長さ 0 の歩道) にする。行を語のまま OR していくので、
+ // O(n³ / 64) の語の演算。正方行列で使う。
+ BitMatrix transitive_closure() const {
+  assert(h == w);
+  BitMatrix r= *this;
+  closure_internal::reach(h, r.a.data(), W);
   return r;
  }
  bool det() const {
