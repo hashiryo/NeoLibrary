@@ -3,6 +3,7 @@
 #include <cassert>
 #include <utility>
 #include <vector>
+#include "neo/base/engine/query/offline_lifetimes.hpp"
 // 巻き戻せる union-find。合併を大きさの大きいほうに寄せ、経路圧縮はしないので find は O(log n)。
 // 履歴に積むのは {子, 合併前の p[子]} の 2 語だけで、合併を覆う unite の回数も数えない。
 // 戻す先は time() が返す積んだ数で指し、rollback(t) は time() が t だったときの状態に戻す。
@@ -39,3 +40,5 @@ class UndoableUnionFind {
    }
   }
 };
+// time() と rollback(t) で戻せるので、時間の上のセグ木 (offline_lifetimes) の構造の口 (Rollbackable) を満たす。
+static_assert(Rollbackable<UndoableUnionFind>);

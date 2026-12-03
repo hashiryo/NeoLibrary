@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/structure.hpp"
+#include "neo/base/engine/query/offline_lifetimes.hpp"
 // 巻き戻せるポテンシャル付き union-find。unite の意味と群 G の受け方は PotentializedUnionFind と同じで、
 // 経路圧縮をせず、合併を大きさの大きいほうに寄せるので find は O(log n)。
 // 履歴に積むのは {子, 合併前の p[子]} の 2 語だけ。合併前の重みは積まない。戻したあと根に戻った頂点の重みは
@@ -72,3 +73,6 @@ template <class G> class UndoablePotentializedUnionFind {
    }
   }
 };
+// time() と rollback(t) で戻せるので、時間の上のセグ木 (offline_lifetimes) の構造の口 (Rollbackable) を満たす。
+// 口の形は群 G によらないので、long long (加法の群) の 1 つの実体で確かめる。
+static_assert(Rollbackable<UndoablePotentializedUnionFind<long long>>);

@@ -28,3 +28,5 @@ int t = uf.time();  // 1
 uf.unite(c, d);
 uf.rollback(t);     // c と d の合併だけを戻す
 ```
+
+`time()` と `rollback(t)` を持つので、[時間の上のセグ木](../../engine/query/offline_lifetimes.md) の構造の口（`Rollbackable`）を満たします。ヘッダの末尾で `static_assert` で確かめています。
