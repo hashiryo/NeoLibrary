@@ -11,7 +11,7 @@
 // 1 本との比較で済ませ、非弦のときは証人 (x, z, y) から x と N(x)\{z} を避けた BFS で誘導閉路を作る。
 // 重みが上がるときに古いバケットから抜くので、同じ頂点が何度も積まれない。遅延バケット
 // (抜かずに取り出しで捨てる形) より、CI の x64 で n = m = 2e5 の 22 ケースが 33.0 対 28.4 ms。
-// 入力は単純無向グラフ (自己ループと多重辺は未定義)。記録は algo-notes の notes/heavy-algorithms.md。
+// 入力の自己ループと多重辺は落として単純グラフとして扱う。記録は algo-notes の notes/heavy-algorithms.md。
 struct ChordalRecognition {
  bool chordal = true;
  std::vector<int> order;  // 弦グラフのときの PEO (長さ n)
@@ -23,6 +23,16 @@ inline ChordalRecognition chordal_recognition(int n, const Es& edges) {
  std::vector<int> st(n + 1), to(2 * edges.size());
  build_csr<Dir::both, int>(n, edges, [](std::size_t, int, int to) { return to; }, st.data(), to.data());
  for(int i= 0; i < n; ++i) std::sort(to.begin() + st[i], to.begin() + st[i + 1]);
+ // 自己ループと多重辺を落として単純グラフにする。自己ループは弦性に効かず、多重辺は MCS の重みが頂点の数より
+ // 大きくなってバケット (n + 2 個) の外を読む。並べた列の重複と自分自身を前へ詰めるだけなので、隣接は昇順のまま。
+ int w= 0;
+ for(int i= 0; i < n; ++i) {
+  const int b= st[i], e= st[i + 1];
+  st[i]= w;
+  for(int k= b; k < e; ++k)
+   if(to[k] != i && (k == b || to[k] != to[k - 1])) to[w++]= to[k];
+ }
+ st[n]= w;
  auto adjacent= [&](int u, int v) { return std::binary_search(to.begin() + st[u], to.begin() + st[u + 1], v); };
 
  // MCS。重みが上がるときに古いバケットから抜いて、新しいバケットの先頭に積む。
