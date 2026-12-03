@@ -36,4 +36,4 @@ $$f(j) = j! \sum_{k \le j} \frac{c_k}{(j-k)!}$$
 
 です。値の列と階乗の冪の基底の係数の行き来は、$1/(k!)$ との畳み込み 1 回で済みます。補間の向きは、$u_j = y_j / j!$ に $e^{-x}$ (畳み込みの逆元) を掛けます。
 
-単項式の基底との行き来は分割統治です。単項式から Newton 基底へは、点を $0, 1, \ldots, n-1$ とした `monomial_to_newton` (`newton_basis.hpp`) を使います。Newton 基底から単項式へは、区間を半分に分けて、後半の多項式に前半の部分積木 $\prod_{j<mid} (x - j)$ を掛けて足す形で作ります。葉に近い 8 点以下の区間は、Horner の形で直接作ります。
+単項式の基底との行き来は、点を $0, 1, \ldots, n-1$ とした `newton_basis.hpp` の 2 つの変換です。単項式から Newton 基底へは `monomial_to_newton`、Newton 基底から単項式へは `newton_to_monomial` を使います。どちらも分割統治で、8 点以下の区間は Horner の形で直接作ります。
