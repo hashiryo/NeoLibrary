@@ -299,6 +299,8 @@ template <class T, class Conv= convolve_internal::Auto> T linear_recurrence(cons
 template <class T, class Conv= convolve_internal::Auto> std::vector<T> div_at_range(std::vector<T> P, std::vector<T> Q, unsigned long long k, int m) {
  assert(!Q.empty());
  assert(m >= 0);
+ // 窓の終わり r = k + m が 64 bit をあふれず、r + 1 (段を下ろすときの (r + 1) / 2 で使う) も収まること
+ assert(k + (unsigned long long)(m) >= k && k + (unsigned long long)(m) < ~0ull);
  if(m == 0) return {};
  if(m == 1) return {div_at<T, Conv>(std::move(P), std::move(Q), k)};
  // Q(0) = 1 にそろえる (窓を下ろしても 1 のまま)。
@@ -324,6 +326,7 @@ template <class T, class Conv= convolve_internal::Auto> std::vector<T> div_at_ra
 // P = (A Q) mod x^d を作って div_at_range に渡す (この P で P/Q は全項で a に一致する)。
 template <class T, class Conv= convolve_internal::Auto> std::vector<T> linear_recurrence_range(const std::vector<T>& c, const std::vector<T>& a, unsigned long long k, int m) {
  assert(m >= 0);
+ assert(k + (unsigned long long)(m) >= k && k + (unsigned long long)(m) < ~0ull);  // div_at_range と同じ (窓の終わりとその次の項)
  const int d= int(c.size());
  std::vector<T> out;
  if(d == 0) out.assign(m, T());

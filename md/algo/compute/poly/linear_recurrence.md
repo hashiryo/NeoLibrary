@@ -12,7 +12,7 @@ template <class T, class Conv> T linear_recurrence(const std::vector<T>& c, cons
 template <class T, class Conv> std::vector<T> linear_recurrence_range(const std::vector<T>& c, const std::vector<T>& a, unsigned long long k, int m);
 ```
 
-`div_at` と `div_at_range` には $Q(0)$ が可逆な $Q$ を渡します。`div_at_range` は $[x^k], [x^{k+1}], \ldots, [x^{k+m-1}]$ の m 項を返します。`linear_recurrence` は、$a_n = \sum_{j=1}^{d} c_j a_{n-j}$ ($n \ge d$) の第 k 項を返します。`c[j - 1]` が $c_j$ で、`a` には初項の $d$ 個を渡します。`a` が長ければ先頭の $d$ 個を使い、k が `a` の範囲なら `a[k]` をそのまま返します。`linear_recurrence_range` は、同じ並びで第 k 項から m 項を返します。並びは今の Library の `linear_recurrence` と同じです。
+`div_at` と `div_at_range` には $Q(0)$ が可逆な $Q$ を渡します。`div_at_range` は $[x^k], [x^{k+1}], \ldots, [x^{k+m-1}]$ の m 項を返します。範囲版の 2 つは、$k + m \le 2^{64} - 2$ でないと assert で止まります (窓の終わり $k + m$ の次の項を、段を下ろすときの $(r + 1) / 2$ に使うため)。`linear_recurrence` は、$a_n = \sum_{j=1}^{d} c_j a_{n-j}$ ($n \ge d$) の第 k 項を返します。`c[j - 1]` が $c_j$ で、`a` には初項の $d$ 個を渡します。`a` が長ければ先頭の $d$ 個を使い、k が `a` の範囲なら `a[k]` をそのまま返します。`linear_recurrence_range` は、同じ並びで第 k 項から m 項を返します。並びは今の Library の `linear_recurrence` と同じです。
 
 `T` は可換環で、`ZMod` の法が合成数でもかまいません。割り算は、最初に $Q(0)$ の逆元を掛けるときだけです。`Conv` は畳み込みの核で、省くと `T` の既定の核になります。
 
