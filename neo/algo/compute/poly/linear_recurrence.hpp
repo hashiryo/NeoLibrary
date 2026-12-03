@@ -157,6 +157,79 @@ template <class Conv, class K> K div_at_fast(std::vector<K> p, std::vector<K> q,
  for (int i= 0; i < len; ++i) ret+= p[i] * iq[kk - i];
  return ret;
 }
+// out[0 .. len) = (a b) の lo 次から lo + len - 1 次。Fast なら Conv の範囲の積で、そうでなければ二重ループ。
+template <bool Fast, class Conv, class K> void mul_window(const std::vector<K>& a, const std::vector<K>& b, int lo, int len, std::vector<K>& out) {
+ out.assign(len > 0 ? len : 0, K());
+ if (len <= 0) return;
+ if constexpr (Fast) convolve_range<Conv>(a.data(), int(a.size()), b.data(), int(b.size()), lo, lo + len, out.data());
+ else
+  for (int k= lo; k < lo + len; ++k) {
+   K s= K();
+   for (int i= std::max(0, k - int(b.size()) + 1), e= std::min(int(a.size()) - 1, k); i <= e; ++i) s+= a[i] * b[k - i];
+   out[k - lo]= s;
+  }
+}
+// out[shift + i] += (a b)[i] (neg なら引く)。out の外は捨てる。
+template <bool Fast, class Conv, class K> void mul_add_shifted(std::vector<K>& out, const std::vector<K>& a, const std::vector<K>& b, int shift, bool neg) {
+ if (a.empty() || b.empty() || shift >= int(out.size())) return;
+ const int c= std::min(int(out.size()) - shift, int(a.size() + b.size()) - 1);
+ std::vector<K> t;
+ mul_window<Fast, Conv, K>(a, b, 0, c, t);
+ if (neg)
+  for (int i= 0; i < c; ++i) out[shift + i]-= t[i];
+ else
+  for (int i= 0; i < c; ++i) out[shift + i]+= t[i];
+}
+// 1/g の係数の [l, r) を out に書く。g[0] = 1 で、g の先頭から使う。Fast のときは Conv の積と fps::inv。
+// g = E(x^2) + x O(x^2)、W(y) = E(y)^2 - y O(y)^2 とすると、1/g の偶数番目は E/W、奇数番目は -O/W で、
+// どちらも同じ分母 W を持つ。W を次の段の分母にして、要る窓 [l, r) を半分ずつ下ろす (l も r も半分になる)。
+// 窓が先頭に届いたら (l < |g|)、先頭 r 項の逆元を作って切る。
+template <bool Fast, class Conv, class K> void inv_range(std::vector<K>& out, std::vector<K> g, u64 l, u64 r) {
+ if (l < g.size()) {
+  std::vector<K> s;
+  if constexpr (Fast) s= fps::inv<Conv>(g, int(r));
+  else {
+   s.assign(int(r), K());  // g[0] = 1 なので、割らずに漸化式で作れる
+   for (std::size_t i= 0; i < r; ++i) {
+    K t= K();
+    for (std::size_t j= 1; j < g.size() && j <= i; ++j) t+= g[j] * s[i - j];
+    s[i]= (i == 0 ? K(1) : K()) - t;
+   }
+  }
+  out.assign(s.begin() + l, s.end());
+  return;
+ }
+ const int n= int(g.size());
+ std::vector<K> e((n + 1) / 2), o(n / 2);
+ for (int i= 0; i < int(e.size()); ++i) e[i]= g[2 * i];
+ for (int i= 0; i < int(o.size()); ++i) o[i]= g[2 * i + 1];
+ std::vector<K> w(n, K());
+ mul_add_shifted<Fast, Conv, K>(w, e, e, 0, false);  // W = E^2 - y O^2
+ mul_add_shifted<Fast, Conv, K>(w, o, o, 1, true);
+ while (!w.empty() && w.back() == K()) w.pop_back();
+ // 分母の窓は、E を掛ける分 (E の次数) だけ手前から要る ((E/W) の i 次は 1/W の i - deg E 次まで使う)。
+ const u64 l2= l / 2, r2= (r + 1) / 2, de= e.size() - 1;
+ const u64 lt= l2 >= de ? l2 - de : 0;
+ std::vector<K> t;
+ inv_range<Fast, Conv, K>(t, std::move(w), lt, r2);
+ // 偶数番目 s[2i] = (E/W)[i]、奇数番目 s[2i+1] = -(O/W)[i]。T は 1/W の lt からの窓。
+ const int even_off= int(l & 1), odd_off= 1 - even_off, dl= int(l2 - lt);
+ std::vector<K> ee, oo;
+ mul_window<Fast, Conv, K>(e, t, int((l + 1) / 2 - lt), int((r + 1) / 2 - (l + 1) / 2), ee);
+ mul_window<Fast, Conv, K>(o, t, dl, int(r / 2 - l / 2), oo);
+ out.assign(int(r - l), K());
+ for (int i= 0; i < int(ee.size()); ++i) out[even_off + 2 * i]= ee[i];
+ for (int i= 0; i < int(oo.size()); ++i) out[odd_off + 2 * i]= K() - oo[i];
+}
+// [x^k] から m 項。1/Q の [k - |P| + 1, k + m) を inv_range で出してから、P との積で窓を取る。
+template <bool Fast, class Conv, class K> std::vector<K> div_at_range_impl(std::vector<K> p, std::vector<K> q, u64 k, int m) {
+ const int lp= int(p.size());
+ const u64 l= k >= u64(lp - 1) ? k - (u64(lp) - 1) : 0;
+ std::vector<K> s, out;
+ inv_range<Fast, Conv, K>(s, std::move(q), l, k + u64(m));
+ mul_window<Fast, Conv, K>(p, s, int(k - l), m, out);
+ return out;
+}
 }  // namespace linrec_internal
 // [x^k] P(x)/Q(x)。Q(0) は可逆であること。Conv は畳み込みの核 (省くと T の既定の核)。
 // 核は T のあとのテンプレート引数 (linear_recurrence<Mint> と書く既存の呼び出しを壊さないため)。
@@ -218,4 +291,63 @@ template <class T, class Conv= convolve_internal::Auto> T linear_recurrence(cons
  P.resize(d);
  if constexpr(convolve_internal::is_zmod_v<T>) return T::raw(linrec_internal::zmod<T>(convolve_internal::to_u32(P), convolve_internal::to_u32(Q), k));
  else return linrec_internal::generic(P, Q, k);
+}
+// [x^k], [x^{k+1}], ..., [x^{k+m-1}] の m 項 (P(x)/Q(x)、Q(0) は可逆)。引数の意味は div_at と同じで、返すのは長さ m の列。
+// 1/Q の [k - deg P, k + m) の窓を、偶奇に分けて半分ずつ下ろして求め (Bostan–Mori の範囲版)、P との積で m 項を取る。
+// 窓は [x^k] 1 項のときと違って両方の偶奇にまたがるので、項ごとに段を回すことはできない (1 段は片方の偶奇しか残さない)。
+// 次数 d = |Q| が 40 以下のときと、核を include していないときは、素朴な積と漸化式の道を使う。
+template <class T, class Conv= convolve_internal::Auto> std::vector<T> div_at_range(std::vector<T> P, std::vector<T> Q, unsigned long long k, int m) {
+ assert(!Q.empty());
+ assert(m >= 0);
+ if(m == 0) return {};
+ if(m == 1) return {div_at<T, Conv>(std::move(P), std::move(Q), k)};
+ // Q(0) = 1 にそろえる (窓を下ろしても 1 のまま)。
+ if(!(Q[0] == T(1))) {
+  const T iv= T(1) / Q[0];
+  for(auto& x: P) x*= iv;
+  for(auto& x: Q) x*= iv;
+ }
+ while(!P.empty() && P.back() == T()) P.pop_back();
+ if(P.empty()) return std::vector<T>(m, T());
+ if(Q.size() == 1) {  // 1/Q = 1 なので、P をそのまま k から写す
+  std::vector<T> out(m, T());
+  for(int i= 0; i < m && k + i < P.size(); ++i) out[i]= P[k + i];
+  return out;
+ }
+ while(Q.size() > 1 && Q.back() == T()) Q.pop_back();
+ if constexpr(linrec_internal::fast_ok<T, Conv>) {
+  if(int(Q.size()) > 40) return linrec_internal::div_at_range_impl<true, Conv, T>(std::move(P), std::move(Q), k, m);
+ }
+ return linrec_internal::div_at_range_impl<false, Conv, T>(std::move(P), std::move(Q), k, m);
+}
+// a_n = Σ_{j=1}^{d} c_j a_{n-j} (n ≥ d) の第 k 項から m 項。引数の意味は linear_recurrence と同じ。
+// P = (A Q) mod x^d を作って div_at_range に渡す (この P で P/Q は全項で a に一致する)。
+template <class T, class Conv= convolve_internal::Auto> std::vector<T> linear_recurrence_range(const std::vector<T>& c, const std::vector<T>& a, unsigned long long k, int m) {
+ assert(m >= 0);
+ const int d= int(c.size());
+ std::vector<T> out;
+ if(d == 0) out.assign(m, T());
+ else {
+  std::vector<T> Q(d + 1);
+  Q[0]= T(1);
+  for(int j= 1; j <= d; ++j) Q[j]= T() - c[j - 1];
+  const int plen= k + (unsigned long long)(m) <= (unsigned long long)(d) ? int(k) + m : d;
+  std::vector<T> P;
+  if constexpr(linrec_internal::fast_ok<T, Conv>) {
+   if(d > 40) {
+    P.resize(plen);
+    convolve_range<Conv>(a.data(), d, Q.data(), d + 1, 0, plen, P.data());
+   }
+  }
+  if(P.empty()) {
+   std::vector<T> A(a.begin(), a.begin() + d);
+   P= convolve_naive(A, Q);
+   P.resize(plen);
+  }
+  out= div_at_range<T, Conv>(std::move(P), std::move(Q), k, m);
+ }
+ // 初項の範囲に入っている分は a をそのまま使う (linear_recurrence と同じ)。
+ for(int i= 0; i < m; ++i)
+  if(k + i < a.size()) out[i]= a[k + i];
+ return out;
 }
