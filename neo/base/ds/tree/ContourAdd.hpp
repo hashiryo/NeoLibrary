@@ -3,6 +3,9 @@
 #include <cstddef>
 #include <utility>
 #include <vector>
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
 #include "neo/base/ds/graph/EdgeRange.hpp"
@@ -22,10 +25,33 @@
 // +x と -x が同じ距離で打ち消し合う。
 // 記録は、1 段ぶんの (Fenwick の先頭, 長さ) を頂点ごとの固定幅の配列に直接詰める。列の番号から長さと先頭を引く表を
 // 経由すると、段ごとの従属した読み込みが増える。記録と Fenwick 木は 1 MB 以上なら 2 MB 境界に置き、Linux では
-// huge page を頼む (neo/base/core/util/alloc.hpp)。
+// huge page を頼んで触る前に用意させる (alloc.hpp の AllocNoInit に MADV_POPULATE_WRITE を足した確保を使う。
+// 記録には頂点ごとの枠のうち使わない所があり、触った所だけでは 2 MB のまとまりに畳めないため)。
 // 計算量は構築 O(N log N)、加算と取得が O(log^2 N)。
 namespace contour_add_internal {
-template <class T> using Vec= std::vector<T, alloc_internal::AllocNoInit<T>>;
+// alloc.hpp の AllocNoInit の確保に、Linux では MADV_POPULATE_WRITE (23) まで足す。触る前にページを用意させる。
+template <class T> struct AllocPopulate: alloc_internal::AllocNoInit<T> {
+ using value_type= T;
+ template <class U> struct rebind {
+  using other= AllocPopulate<U>;
+ };
+ AllocPopulate()= default;
+ template <class U> AllocPopulate(const AllocPopulate<U>&) {}
+ T* allocate(std::size_t n) {
+  T* p= alloc_internal::AllocNoInit<T>::allocate(n);
+#ifdef __linux__
+  const std::size_t bytes= n * sizeof(T);
+  if(bytes >= (std::size_t(1) << 20)) {
+   constexpr std::size_t H= std::size_t(1) << 21;
+   const std::size_t len= (bytes + H - 1) & ~(H - 1);
+   madvise(p, len, 23);  // MADV_POPULATE_WRITE (Linux 5.14 以降。古い kernel では EINVAL で無視される)
+  }
+#endif
+  return p;
+ }
+ template <class U> bool operator==(const AllocPopulate<U>&) const { return true; }
+};
+template <class T> using Vec= std::vector<T, AllocPopulate<T>>;
 }  // namespace contour_add_internal
 template <class A> class ContourAdd {
  static_assert(Group<A>, "ContourAdd の A は群 (T、ti、op、inv) を渡す");
