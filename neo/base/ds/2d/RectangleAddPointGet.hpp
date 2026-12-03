@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <vector>
+#include "neo/base/core/util/compress.hpp"
 // 長方形の加算と点の取得。座標を先に固定する形 (オフライン) で、加算する長方形を全部
 // 作る前に渡す。x を座標圧縮し、x の各節が持つ y を 1 本の配列に連結し、その上に節ごとの
 // BIT を同じく連結して置く。x の圧縮の添字は、値の範囲を 65536 個に分けた表と短い線形走査で引く。
@@ -18,8 +19,7 @@ template <class T = int, class W = long long> class RectangleAddPointGet {
       xs_.v.push_back(e[0]);
       xs_.v.push_back(e[2]);
     }
-    std::sort(xs_.v.begin(), xs_.v.end());
-    xs_.v.erase(std::unique(xs_.v.begin(), xs_.v.end()), xs_.v.end());
+    sort_unique(xs_.v);
     xs_.build();
     const int nx = (int)xs_.v.size();
     // 四隅の y を、その x が通る x の節すべてに積む。
@@ -49,8 +49,7 @@ template <class T = int, class W = long long> class RectangleAddPointGet {
       int w = 0;
       for (int i = 1; i <= nx; ++i) {
         const int b = yoff_[i], e = yoff_[i + 1];
-        std::sort(yv_.begin() + b, yv_.begin() + e);
-        const int u = (int)(std::unique(yv_.begin() + b, yv_.begin() + e) - (yv_.begin() + b));
+        const int u = (int)(sort_unique(yv_.begin() + b, yv_.begin() + e) - (yv_.begin() + b));
         start[i] = w;
         for (int j = 0; j < u; ++j) yv_[w + j] = yv_[b + j];
         ylen_[i] = u;

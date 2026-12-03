@@ -5,6 +5,7 @@
 #include <vector>
 #include "neo/base/core/geo/Segment.hpp"
 #include "neo/base/core/geo/angle.hpp"
+#include "neo/base/core/util/compress.hpp"
 // 線分の集合を交点で分けて平面グラフを作る。頂点、辺、面を持ち、面の面積と外側かを返す。
 // 交差は線分の全ペアで調べる O(n^2)。辺は両方向に持ち、e と e ^ 1 が同じ辺の逆方向。
 // 頂点は、整数なら座標の exact な一致で、浮動小数なら sgn の EPS で同じ点とみなしてまとめる。同じ交点でも、
@@ -29,14 +30,14 @@ public:
     if(s.on(ps[i])) l.push_back(i);
    // 端点は必ず入れる。EPS でまとめた代表点は、正規化した sgn の on の判定から外れることがある。
    l.push_back(vertex(s.p)), l.push_back(vertex(s.q));
-   std::sort(l.begin(), l.end()), l.erase(std::unique(l.begin(), l.end()), l.end());
+   sort_unique(l);
    std::sort(l.begin(), l.end(), [&](int i, int j) { return ps[i] < ps[j]; });
    for(int i= l.size(); --i;) {
     auto [u, v]= std::minmax(l[i], l[i - 1]);
     es.emplace_back(u, v);
    }
   }
-  std::sort(es.begin(), es.end()), es.erase(std::unique(es.begin(), es.end()), es.end());
+  sort_unique(es);
   for(auto [u, v]: es) dst.push_back(u), dst.push_back(v);
   const int m= dst.size();
   pos.assign(n + 1, 0), g.resize(m), icf.assign(m, -1), pr.resize(m), nx.resize(m);

@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/geo/Point.hpp"
+#include "neo/base/core/util/compress.hpp"
 #include "neo/base/ds/range/Fenwick.hpp"
 #include "neo/base/ds/set/UnionFind.hpp"
 // マンハッタン距離の MST。点を 45 度回す操作を 4 通り試し、各点について x と y の両方が大きくない点のうち
@@ -44,8 +45,7 @@ template <class K> ManhattanMst<K> manhattan_mst(std::vector<Point<K>> ps) {
   std::vector<K> xs;
   xs.reserve(n);
   for(auto& p: ps) xs.push_back(p.x);
-  std::sort(xs.begin(), xs.end());
-  xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
+  sort_unique(xs);
   int m= xs.size();
   Fenwick<manhattan_mst_internal::MaxPoint<K>> fw(m);
   for(int id: ids) {

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <vector>
 #include "neo/base/core/geo/Segment.hpp"
+#include "neo/base/core/util/compress.hpp"
 #include "neo/base/ds/range/Fenwick.hpp"
 // 軸平行な線分の集合で、縦の線分と横の線分が交わる組の数を数える。x の小さい順に、横の線分の y を
 // 左端で Fenwick に足し、右端で引き、縦の線分の x で y の範囲の和を取る。同じ x では足すのが先で、
@@ -37,7 +38,7 @@ template <class K> long long count_axis_parallel_intersections(const std::vector
   }
  }
  std::sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.x != b.x ? a.x < b.x : a.type < b.type; });
- std::sort(ys.begin(), ys.end()), ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
+ sort_unique(ys);
  Fenwick<count_axis_parallel_intersections_internal::Sum> fw(ys.size());
  long long ans= 0;
  for(const auto& e: ev) {

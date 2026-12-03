@@ -24,6 +24,24 @@
 // 順位を引く。64 個を超えた塊は std::sort。符号付きの値は最上位 bit を反転した鍵で並べる。作業用の配列と返す xs は、2^19 byte 以上なら
 // Linux では huge page を頼む。ほかの型は、写しを並べて重複を除き、各要素を二分探索で引く。procon-judge の self-sort-compress-u32 の
 // pack_msd16_net32_fused_all と、self-sort-compress-i64 の msd16_net32_fused_ph を写したもの。
+// 列を昇順に並べ、重複を除いて縮めるだけなら、compress ではなくこちらの sort_unique を使う。compress の核は AVX2 のネットワークで、
+// 小さい列や 64 bit の型では std::sort より重いことがある。列の版の sort_unique は std::sort と std::unique と erase をその場で書いたのと
+// 同じで、展開されれば機械語も変わらない。
+// [first, last) を並べ、重複を除いた終わりを返す版 (残すべきでない要素は前に詰めるだけで、列は縮めない)。
+template <class It> [[gnu::always_inline]] inline It sort_unique(It first, It last) {
+ std::sort(first, last);
+ return std::unique(first, last);
+}
+// 列 a を並べ、重複を除いて縮める。
+template <class T> [[gnu::always_inline]] inline void sort_unique(std::vector<T>& a) {
+ std::sort(a.begin(), a.end());
+ a.erase(std::unique(a.begin(), a.end()), a.end());
+}
+// 比べ方 cmp で並べ、cmp の同値 (どちらも小さくない) どうしを同じとみなして除く。
+template <class T, class Cmp> [[gnu::always_inline]] inline void sort_unique(std::vector<T>& a, Cmp cmp) {
+ std::sort(a.begin(), a.end(), cmp);
+ a.erase(std::unique(a.begin(), a.end(), [&](const T& x, const T& y) { return !cmp(x, y) && !cmp(y, x); }), a.end());
+}
 namespace compress_internal {
 using u32= unsigned;
 using u64= unsigned long long;

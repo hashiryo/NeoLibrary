@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include "neo/base/core/util/compress.hpp"
 #include "neo/base/ds/hash/HashMap.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
@@ -389,10 +390,7 @@ template <class S, class Tr, class Ac, class Rej> CompPtr build(int m, const S& 
  C->st= std::make_shared<const std::deque<S>>(std::move(dec)), C->st_type= &typeid(S);
  return C;
 }
-inline void sort_unique_tail(std::vector<int>& v, std::size_t b) {
- std::sort(v.begin() + b, v.end());
- v.erase(std::unique(v.begin() + b, v.end()), v.end());
-}
+inline void sort_unique_tail(std::vector<int>& v, std::size_t b) { v.erase(sort_unique(v.begin() + b, v.end()), v.end()); }
 // NFA の部分集合構成。tr(s, j) と eps(s) は状態の列 (std::set など) を返す。部分集合は ε 遷移で閉じたものを持つ。
 template <bool EPS, class S, class Tr, class Ac, class Eps> CompPtr build_nfa(int m, const S& init, const Tr& tr, const Ac& ac, const Eps& eps) {
  Numbering<S> num;

@@ -5,6 +5,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "neo/base/core/util/compress.hpp"
 // 関数の集合に関数を足しながら、点 x での最小 (MAX が true なら最大) を引く Li Chao 木。2 つの型を置く。
 // - LiChaoTree<T, MAX, F>(lo, hi): x の範囲 [lo, hi) を渡す。節は使う所だけ作る。
 // - LiChaoTreePoints<T, MAX, F>(xs): 問いの x を全部先に渡す。座標を詰めた完全二分木を配列に置き、問いは葉から根へ上る。
@@ -181,7 +182,7 @@ public:
  struct SortedUnique {};
  // 問いの x を全部渡す (順は問わず、重複があってよい)。
  explicit LiChaoTreePoints(std::vector<long long> xs) {
-  std::sort(xs.begin(), xs.end()), xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
+  sort_unique(xs);
   init(std::move(xs));
  }
  // 並べて重複を除いた x を渡す。呼ぶ側が点の添字を持つ使い方のため。

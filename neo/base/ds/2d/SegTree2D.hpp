@@ -10,6 +10,7 @@
 // モノイド M は M::T、M::op、M::ti を持ち、op は可換とする。
 #include <algorithm>
 #include <vector>
+#include "neo/base/core/util/compress.hpp"
 
 template <class M, class T = typename M::T> class SegTree2D {
  public:
@@ -20,8 +21,7 @@ template <class M, class T = typename M::T> class SegTree2D {
     py_ = y;
     cur_ = v;
     xs_ = x;
-    std::sort(xs_.begin(), xs_.end());
-    xs_.erase(std::unique(xs_.begin(), xs_.end()), xs_.end());
+    sort_unique(xs_);
     nx_ = (int)xs_.size();
     sz_ = 1;
     while (sz_ < nx_) sz_ <<= 1;
