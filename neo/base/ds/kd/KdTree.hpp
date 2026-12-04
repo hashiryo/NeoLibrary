@@ -14,6 +14,7 @@
 // 点 i の値は set (置き換え) と mul (op で足す) で変えられる。直方体の範囲は半開
 // [lo[0], hi[0]) × … で受け、空なら M::ti() を返す。1 点の更新は O(log N)、
 // 範囲の値は O(sqrt N) (外接直方体が範囲に入る節を丸ごと足し、交わらない節を打ち切る)。
+// 直方体に入る点の値は enum_cuboid で列挙できる (順序は問わない)。
 // 球は中心 c と半径の 2 乗 r2 で受け (距離は各軸の差の 2 乗の和)、KdBall の数え上げと
 // 同じ枝刈りで O(sqrt N)。同じ座標の点が複数あってもよい (別の節になる)。
 template <class pos_t, int K, class M> class KdTree {
@@ -61,6 +62,16 @@ template <class pos_t, int K, class M> class KdTree {
   T prod_ball(const Pos& c, long long r2) const {
     if (n_ == 0) return M::ti();
     return prod_ball_(root_, c, r2);
+  }
+
+  // [lo[0], hi[0]) × … × [lo[K-1], hi[K-1]) に入る点の値の列。順序は問わない。
+  std::vector<T> enum_cuboid(const Pos& lo, const Pos& hi) const {
+    std::vector<T> ret;
+    for (int k = 0; k < K; ++k)
+      if (!(lo[k] < hi[k])) return ret;
+    if (n_ == 0) return ret;
+    enum_(root_, lo, hi, ret);
+    return ret;
   }
 
  private:
@@ -175,5 +186,18 @@ template <class pos_t, int K, class M> class KdTree {
     if (p.ch[0] >= 0) ret = M::op(ret, prod_ball_(p.ch[0], c, r2));
     if (p.ch[1] >= 0) ret = M::op(ret, prod_ball_(p.ch[1], c, r2));
     return ret;
+  }
+
+  // 交わらない節を打ち切り、自分の点が範囲に入っていれば値を積む。
+  void enum_(int v, const Pos& lo, const Pos& hi, std::vector<T>& ret) const {
+    const Node& p = t_[v];
+    for (int k = 0; k < K; ++k)
+      if (p.hi[k] <= lo[k] || hi[k] <= p.lo[k]) return;
+    bool in = true;
+    for (int k = 0; k < K; ++k)
+      if (!(lo[k] <= p.p[k] && p.p[k] < hi[k])) in = false;
+    if (in) ret.push_back(p.val);
+    if (p.ch[0] >= 0) enum_(p.ch[0], lo, hi, ret);
+    if (p.ch[1] >= 0) enum_(p.ch[1], lo, hi, ret);
   }
 };
