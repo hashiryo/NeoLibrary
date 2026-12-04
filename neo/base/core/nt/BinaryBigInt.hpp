@@ -8,7 +8,8 @@
 // 積は 3 素数の NTT (crt.hpp の crt_engine<Ntt>::conv_at) と Garner で求める。係数の上界
 // min(n, m) (2^32 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、2^32 進法では
 // min(n, m) が 2^25 桁 (16 進で 2^28 文字) まで覆うので、実際の大きさでは気にしなくてよい。
-// 割り算は BigInt と同じく、除数か商が短いときは Knuth の D、大きいときは Newton 法。
+// 割り算は、除数か商が短いときは Knuth の D。長いときは除数の逆数の近似を倍々に詰めて作り、
+// 商を P 桁ずつの塊に分けて求める。P は掛け算の長さの見積もりで選ぶ。
 // 丸めは C++ と同じ切り捨てで、余りの符号は割られる数に合わせる。
 // シフトは 32 の倍数の桁の移動と、32 bit 未満のずらしで行う。負の数の >> は床 (算術シフト) にする。
 // & と | と ^ は 0 以上の値どうしだけを受ける (負の数は assert で止める)。
@@ -99,6 +100,20 @@ inline void sub_abs_inplace(std::vector<u32>& a, const std::vector<u32>& b) {
  }
  assert(!borrow);
  trim(a);
+}
+
+// a >= b のとき a - b を a に書く。a < b のときは空にする (逆数の詰めで、ずれても止まらないように)。
+inline void sub_abs_inplace_or_zero(std::vector<u32>& a, const std::vector<u32>& b) {
+ if (cmp_abs(a, b) < 0) a.clear();
+ else sub_abs_inplace(a, b);
+}
+
+// a - b (a >= b のとき)。足りなければ空を返す。
+inline std::vector<u32> sub_or_zero(const std::vector<u32>& a, const std::vector<u32>& b) {
+ if (cmp_abs(a, b) < 0) return {};
+ std::vector<u32> r= a;
+ sub_abs_inplace(r, b);
+ return r;
 }
 
 inline std::vector<u32> mul_small(const std::vector<u32>& a, u32 m) {
@@ -199,43 +214,38 @@ inline void knuth_divmod(const u32* a, int n, const u32* b, int m, std::vector<u
  trim(q), trim(r);
 }
 
-// b は正規化済み (m 桁、末尾は BASE/2 以上)。floor(BASE^(m+K) / b) を K + 1 桁で返す。
-// 2 段に分ける。
-// 1. 作業の桁で倍々に詰める。x ≈ BASE^(m+p)/b を、E = BASE^(m+p) - b x (>= 0) として
-//      x <- x BASE^p + floor(E x / BASE^m)
-//    で p = 1, 2, 4, ... と倍にする (掛けるのは m x (p + 1) と (m + p) x (p + 1) で軽い)。
-// 2. 答えの桁で 2 回詰める。I = x BASE^(K-p) から、E = BASE^(m+K) - b I、I += floor(E I / BASE^(m+K))。
-//    切り捨ての 1 が答えの 1 桁分にしかならないので、1 段で誤差が 1、2 に収まる。
-//    (1. の誤差は p 桁の尺度で 1 桁分に収まっているので、最初の 1 段でほぼ 0 になる。)
-inline std::vector<u32> reciprocal(const u32* b, int m, int K) {
+// b は正規化済み (m 桁、末尾は BASE/2 以上)。BASE^(m+P) / b の近似 (P + 1 桁) を返す。誤差は数 ulp。
+// p 桁の近似から 2p 桁の近似を作るには、除数の上の 2p + 2 桁で足りる。そこで p を倍にしながら P + 2 桁まで詰め、
+// p が m/2 より小さい間は短い除数で掛ける (掛け算の大きさが p に比例し、和が最後の段の 2 倍に収まる)。
+// 倍々の誤差は切り捨てに引かれて 1 ulp より大きくなることがあるので、最後に答えの桁で 1 回詰める。
+inline std::vector<u32> reciprocal(const u32* b, int m, int P) {
  std::vector<u32> dividend(m + 2, 0), x, rr;
  dividend[m + 1]= 1;  // BASE^(m+1)
  knuth_divmod(dividend.data(), m + 2, b, m, x, rr);  // x = floor(BASE^(m+1) / b) (2 桁)
- const std::vector<u32> bb(b, b + m);
  int p= 1;
- while (2 * p < K + 1) {
-  std::vector<u32> E(m + p + 1, 0), prod= mul(bb, x);
-  E[m + p]= 1;
-  sub_abs_inplace(E, prod);  // E = BASE^(m+p) - b x >= 0
+ while (p < P + 2) {
+  const int h= std::min(m, 2 * p + 2);  // b の上の h 桁で足りる
+  std::vector<u32> E(h + p + 1, 0);
+  E[h + p]= 1;
+  sub_abs_inplace_or_zero(E, mul(std::vector<u32>(b + (m - h), b + m), x));  // E = BASE^(h+p) - b_hi x
   std::vector<u32> T= mul(E, x);
-  T.erase(T.begin(), T.begin() + std::min<int>(m, int(T.size())));
+  T.erase(T.begin(), T.begin() + std::min<int>(h, int(T.size())));  // floor(E x / BASE^h)
   x.insert(x.begin(), p, 0);
   x= add_abs(x, T);
   p*= 2;
  }
+ // 答えの桁にそろえてから 1 回詰める (E = BASE^(m+P) - b I、I += floor(E I / BASE^(m+P)))。
  std::vector<u32> I= x;
- I.insert(I.begin(), K - p, 0);  // I = x BASE^(K-p) (K >= p)
- std::vector<u32> target(m + K + 1, 0);
- target[m + K]= 1;
- for (int it= 0; it < 2; ++it) {
-  std::vector<u32> prod= mul(bb, I);
-  assert(cmp_abs(target, prod) >= 0);  // I は真の値を超えない
-  std::vector<u32> E= target;
-  sub_abs_inplace(E, prod);
-  std::vector<u32> W= mul(E, I);
-  W.erase(W.begin(), W.begin() + std::min<int>(m + K, int(W.size())));
-  I= add_abs(I, W);
- }
+ if (P > p) I.insert(I.begin(), P - p, 0);
+ else if (P < p) I.erase(I.begin(), I.begin() + (p - P)), trim(I);
+ std::vector<u32> target(m + P + 1, 0);
+ target[m + P]= 1;
+ const std::vector<u32> prod= mul(std::vector<u32>(b, b + m), I);
+ const bool above= cmp_abs(target, prod) < 0;  // I が真の逆数より大きい
+ const std::vector<u32> E= above ? sub_or_zero(prod, target) : sub_or_zero(target, prod);
+ std::vector<u32> W= mul(E, I);
+ W.erase(W.begin(), W.begin() + std::min<int>(m + P, int(W.size())));
+ I= above ? sub_or_zero(I, W) : add_abs(I, W);
  trim(I);
  return I;
 }
@@ -279,13 +289,14 @@ inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b
 }
 
 // a / b の商と余り (どちらも非負)。a >= b >= 1 で、b の末尾は 0 でない。
+// 除数が短いか商が短いときは Knuth の D。それ以外は正規化したうえで逆数の近似を作り、
+// 商を P 桁ずつの塊に分けて求める。塊ごとの商は cur x I の上 P 桁で、余りを見て直す。
 inline void divmod_pos(const std::vector<u32>& a, const std::vector<u32>& b, std::vector<u32>& q, std::vector<u32>& r) {
  const int n0= int(a.size()), m0= int(b.size());
  if (m0 <= 512 || n0 - m0 + 1 <= 24) {
   knuth_divmod(a.data(), n0, b.data(), m0, q, r);
   return;
  }
- // Newton 法。正規化して逆数の近似を作り、q を求めてから最後に直す。
  const u32 d= u32(BASE / (u64(b[m0 - 1]) + 1));
  const std::vector<u32> A= mul_small(a, d), B= mul_small(b, d);
  const int n= int(A.size()), m= int(B.size()), K= n - m + 1;
@@ -297,18 +308,55 @@ inline void divmod_pos(const std::vector<u32>& a, const std::vector<u32>& b, std
   assert(z == 0);
   return;
  }
- const std::vector<u32> I= reciprocal(B.data(), m, K);
- std::vector<u32> P= mul(A, I);
- P.erase(P.begin(), P.begin() + std::min<int>(m + K, int(P.size())));  // floor(A I / BASE^(m+K))
- q= std::move(P);
- trim(q);
- std::vector<u32> qb= mul(q, B);
+ // 商を P 桁ずつの塊に分ける。塊の数は、掛け算の長さの見積もりで選ぶ。
+ // NTT の長さは 2 の冪に切り上げ、1 回ごとの決まった手間 (確保と Garner) も足す。
+ const auto ntt_cost= [](u64 sz) {
+  u64 l= 1;
+  int lg= 0;
+  while (l < sz) l<<= 1, ++lg;
+  return l * u64(lg) + 60000;
+ };
+ u64 nb= 1, best= ~u64(0);
+ for (u64 t= 1; t <= 24 && u64(K) >= 24 * t; ++t) {
+  const u64 P= (u64(K) + t - 1) / t;
+  const u64 c= t * (ntt_cost(u64(m) + 2 * P + 1) + ntt_cost(u64(m) + P)) + 3 * ntt_cost(u64(m) + P) + ntt_cost(u64(m) + 3 * P / 2);
+  if (c < best) best= c, nb= t;
+ }
+ const int P= int((u64(K) + nb - 1) / nb);
+ const std::vector<u32> I= reciprocal(B.data(), m, P);  // BASE^(m+P) / B の近似 (P + 1 桁)
+ q.assign(K, 0);
  const std::vector<u32> one(1, 1);
- while (cmp_abs(A, qb) < 0) sub_abs_inplace(q, one), sub_abs_inplace(qb, B);
- std::vector<u32> rem= A;
- sub_abs_inplace(rem, qb);
- while (cmp_abs(rem, B) >= 0) q= add_abs(q, one), sub_abs_inplace(rem, B);
- // rem は d 倍されているので、d で割って戻す。
+ std::vector<u32> rem;  // 直前までの余り (< B)
+ int hi= n, left= K, pos= K;
+ for (bool first= true; left > 0; first= false) {
+  const int s= std::min(P, left);
+  std::vector<u32> cur;
+  if (first) {
+   // 最初の塊は A の上の (m + s - 1) 桁。B が m 桁なので cur < B BASE^s になり、商が s 桁に収まる。
+   const int lo= n - (m + s - 1);
+   cur.assign(A.begin() + lo, A.end()), hi= lo;
+  } else {
+   // rem を s 桁上げて、A の続きの s 桁を足す。rem < B なので cur < B BASE^s。
+   cur= rem;
+   cur.insert(cur.begin(), s, 0);
+   cur= add_abs(cur, std::vector<u32>(A.begin() + (hi - s), A.begin() + hi));
+   hi-= s;
+  }
+  // cur / B の商 (s 桁) を cur x I の上で求め、余りを見て直す。
+  std::vector<u32> qi= mul(cur, I);
+  qi.erase(qi.begin(), qi.begin() + std::min<int>(m + P, int(qi.size())));
+  trim(qi);
+  std::vector<u32> qb= mul(qi, B);
+  while (cmp_abs(cur, qb) < 0) sub_abs_inplace(qi, one), sub_abs_inplace(qb, B);
+  rem= cur;
+  sub_abs_inplace(rem, qb);
+  while (cmp_abs(rem, B) >= 0) qi= add_abs(qi, one), sub_abs_inplace(rem, B);
+  pos-= s;
+  for (int i= 0; i < s; ++i) q[pos + i]= i < int(qi.size()) ? qi[i] : 0;
+  left-= s;
+ }
+ trim(q);
+ // 余りは d 倍されているので、d で割って戻す。
  u32 z;
  r= divmod_small(rem, d, z);
  assert(z == 0);
