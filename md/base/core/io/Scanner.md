@@ -46,6 +46,7 @@ auto b = in.read_vec<long long>(n);       // n 個読んで vector で返す
 
 - 符号つきと符号なしの整数は、64 bit までと `__int128` を読みます。符号 (`+` と `-`) を受け、最初の数字でない文字で止まります。桁が型の幅を超えた分は切り捨てます。符号なしの型に `-` を渡すと、2 の補数として読みます。
 - `char` は、空白でない次の 1 文字です。トークンの残りは読みません。
+- `bool` は整数として読み、0 以外を `true` にします。
 - `std::string` はトークン全体です。
 - 浮動小数点数は `float`、`double`、`long double` を読みます。
 - `static T read(std::string_view)` を持つ型は、トークンをそのまま `T::read` に渡します。`BigInt`、`BinaryBigInt`、`Rational`、`DyadicRational` がこれに当たります。トークンは領域を指す `std::string_view` なので写しません。`T::read` はトークンを保持しないでください。
