@@ -28,7 +28,7 @@
 // a-b の有無は、a か b の次数が 2 以下なら隣の XOR で、小さいほうの次数が 8 以下ならその頂点のリストの走査で、どちらも 9 以上なら次数の大きい頂点どうしの辺の表 (開番地法のハッシュ) で見る。
 // 次数は減るだけなので、表を作った後に増える辺の鍵は、辺を作るときに同じ所を通って入る。表からは何も除かない。
 // 作業領域は std::vector に取る。
-// procon-judge の yosupo-tree-decomposition-width-2 で書き比べた、Library Checker の C++ 最速の提出 (yosupo_404920、canard の生成物) と同じ方法で、入出力を FastScanner と fwrite から pj.hpp の形にしている。
+// 方法は、procon-judge の yosupo-tree-decomposition-width-2 で書き比べた、Library Checker の C++ 最速の提出 (yosupo_404920、canard の生成物) と同じ。
 struct TreeDecompositionWidth2 {
  int width;                                  // 木分解の幅 (0, 1, 2)。頂点が 0 個なら 0
  int root;                                   // 袋の木の根 (最後に消した頂点)。頂点が 0 個なら -1
