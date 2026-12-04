@@ -4,7 +4,7 @@
 // 列は vector<vector<K>> で値で受けて中で動かす。空の列は 1 を返し、次数 0 の多項式が混ざってもよい。
 // 多項式は末尾の 0 を取り除いて扱い、0 は空の vector にする (1 本でも 0 があれば積は空)。戻り値も末尾の 0 を取り除く。
 // 次数 0 の多項式は最後にまとめて掛ける。
-// 積の 0 次から len - 1 次までを作る形 (len は項の数) も持つ。掛ける前と後で len 次以上を切る。
+// 積の先頭 n 項 (0 次から n - 1 次まで、n は項の数) を作る形も持つ。掛ける前と後で n 次以上を切り、戻り値はいつも n 項。
 // 核はテンプレート引数 Conv で受け、畳み込みの共通の口 (convolve.hpp) の convolve と convolve_range に渡す。
 #include <algorithm>
 #include <cstddef>
@@ -56,21 +56,20 @@ std::vector<K> poly_product(std::vector<std::vector<K>> fs) {
  return res;
 }
 
-// fs の積の 0 次から len - 1 次まで (len は項の数)。len が 0 以下なら空を返す。
-// 掛ける前と後で len 次以上を切るので、大きい次数の多項式が混ざっていても、途中の積は len 項までに収まる。
-// 戻り値は、積の次数が len - 1 より小さいと分かるとき (len 項より短いとき) は末尾の 0 を取り除き、
-// 途中で切ったときは len 項そのままを返す (切った先の 0 と、積の末尾の 0 が区別できないため)。
-// len = 0 は空、空の列は {1}、0 を含む列は空を返す。次数 0 の多項式は、切る前と同じく最後にまとめて掛ける。
+// fs の積の先頭 n 項 (0 次から n - 1 次まで、n は項の数)。n が 0 以下なら空を返す。
+// fps の「先頭 n 項」と同じ約束で、戻り値はいつも n 項 (積の次数が n - 1 より小さいときは 0 で埋める)。
+// 掛ける前と後で n 次以上を切るので、大きい次数の多項式が混ざっていても、途中の積は n 項までに収まる。
+// 空の列は {1, 0, ..., 0} (n 項)、0 を含む列は 0 が n 個になる。次数 0 の多項式は、切る前と同じく最後にまとめて掛ける。
 template <class Conv= convolve_internal::Auto, class K>
-std::vector<K> poly_product(std::vector<std::vector<K>> fs, int len) {
- if (len <= 0) return {};
+std::vector<K> poly_product(std::vector<std::vector<K>> fs, int n) {
+ if (n <= 0) return {};
  K c(1);
  std::vector<std::vector<K>> p;
  p.reserve(fs.size());
  for (auto& f: fs) {
   while (!f.empty() && f.back() == K()) f.pop_back();
-  if (f.empty()) return {};  // 0 を含むので、積は 0
-  if (int(f.size()) > len) f.resize(len);  // 掛ける前に len 次以上を切る
+  if (f.empty()) return std::vector<K>(n);  // 0 を含むので、積は 0
+  if (int(f.size()) > n) f.resize(n);  // 掛ける前に n 次以上を切る
   if (f.size() == 1) {
    c*= f[0];
    continue;
@@ -78,8 +77,9 @@ std::vector<K> poly_product(std::vector<std::vector<K>> fs, int len) {
   p.push_back(std::move(f));
  }
  if (p.empty()) {
-  if (c == K()) return {};  // 切った先が全部 0 だった
-  return {c};
+  std::vector<K> res(n);
+  res[0]= c;
+  return res;
  }
  std::sort(p.begin(), p.end(), [](const std::vector<K>& a, const std::vector<K>& b) { return a.size() < b.size(); });
  std::vector<K> res;
@@ -97,14 +97,13 @@ std::vector<K> poly_product(std::vector<std::vector<K>> fs, int len) {
    std::vector<K> a= take();
    std::vector<K> b= take();
    const int full= int(a.size() + b.size()) - 1;
-   if (full > len) q.push_back(convolve_range<Conv>(a, b, 0, len));  // 掛けた後も len 項まで
+   if (full > n) q.push_back(convolve_range<Conv>(a, b, 0, n));  // 掛けた後も n 項まで
    else q.push_back(convolve<Conv>(a, b));
   }
   res= std::move(q.back());
  }
  if (c != K(1))
   for (auto& x: res) x*= c;
- if (int(res.size()) < len)  // 切っていなければ、今の形と同じく末尾の 0 を落とす
-  while (!res.empty() && res.back() == K()) res.pop_back();
+ res.resize(n);  // 積の次数が n - 1 より小さければ、残りは 0 で埋める
  return res;
 }
