@@ -105,6 +105,7 @@ template <class Int, bool merge = true> class RangeSet {
     }
     return removed;
   }
+  Int erase(Int x) { return erase(x, x); }
 
   // x 以上で集合に無い最小の値。隣接する区間が併合されていなければ (merge = false)、右に続く区間も辿る。
   Int mex(Int x) const {

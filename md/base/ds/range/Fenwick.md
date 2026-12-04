@@ -21,6 +21,9 @@ template <class M> struct Fenwick {
 列から作る口は、列を写してから子の積を親へ足し上げるので $O(n)$ です。0 で埋めてから 1 つずつ `add` すると $O(n \log n)$ かかります。
 
 ```cpp
+#include "neo/base/ds/range/Fenwick.hpp"
+#include "neo/base/ds/range/segtree/Sum.hpp"
+
 std::vector<i64> a = {3, 1, 4, 1, 5};
 Fenwick<monoid::Sum<i64>> fw(a);  // a[i] を i 番目に置いた状態
 ```

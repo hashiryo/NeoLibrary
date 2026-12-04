@@ -20,6 +20,22 @@ template <class T> std::vector<int> lcp_array(const std::vector<T>& s, const std
 - `suffix_array(s)` に `std::vector<T>` を渡すと、値を座標圧縮してから解きます。`T` は `<` で比べられれば何でもよく、$O(n \log n)$ です。
 - `lcp_array(s, sa)` は、`s` とその接尾辞配列 `sa` から LCP 配列を返します。$i$ 番目は `sa[i]` と `sa[i + 1]` の接尾辞の最長共通接頭辞の長さで、長さは $n - 1$ です。`std::vector<T>` の版は値を `==` で比べます。$O(n)$ です。
 
+## 接尾辞配列の上でパターンを探す
+
+接尾辞配列は接尾辞を辞書順に並べたものなので、`std::string::compare` を検査にした `std::partition_point` を 2 回で、パターン `p` を接頭辞に持つ接尾辞の範囲が引けます。今の Library の `SuffixArray::pattern_matching` に当たります。
+
+```cpp
+std::string s, p;
+std::vector<int> sa = suffix_array(s);
+auto lo = std::partition_point(sa.begin(), sa.end(),
+                               [&](int i) { return s.compare(i, p.size(), p) < 0; });
+auto hi = std::partition_point(lo, sa.end(),
+                               [&](int i) { return s.compare(i, p.size(), p) <= 0; });
+// [lo, hi) の接尾辞が p で始まる。p が無ければ lo == hi
+```
+
+`compare(i, m, p)` は接尾辞が `p` より短ければ負を返すので、`p` を接頭辞に持つ接尾辞だけが `lo` と `hi` の間に入ります。時間は $O(|p| \log n)$ です。
+
 1 回目の induced sorting は、libsais (Ilya Grebnov) の組み立て方で回します。位置を「自分が L 型か」と「1 つ前が L 型か」の 4 種類に分けて文字ごとに数え、次の走査で読む位置だけを区画に詰めて置くので、走査の中に分岐がありません。同じ走査の中で、LMS 部分文字列の順位も付けます。文字の種類が長さに比べて多い段では、この表が大きくなりすぎるので、表を 1 本だけ持つ素直な induced sorting で並べます。最後の induced sorting では、置く値の符号に「1 つ前を今の走査で induce するか」を持たせる sais-lite (Yuta Mori) の手を使います。L 型と S 型の種類を配列に持たず、LMS の位置は 1 bit の印で持ちます。
 
 induced sorting の走査では、置き先のバケットが続けて同じになりやすい入力ならその位置をレジスタに置き、毎回替わる入力なら表で読み書きします。どちらにするかは、初めの 4096 個ほどで見積もって決めます。最後の induced sorting の前に LMS をバケットの末尾へ移すときは、libsais と同じく文字ごとの塊で写します。1 個ずつ表の位置を減らしながら移すと、同じ文字の LMS が続く入力で、表への書き込みを次の読み込みが待つためです。

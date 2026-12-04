@@ -58,7 +58,9 @@ $h_i$ を `s[0, i)` のハッシュ、$p_i$ を基数の $i$ 乗として持ち�
 | `lcs(l, r)` | 無し (必要になったときに足す) |
 | `concat_cmp(l, r)` | 無し (必要になったときに足す) |
 
-今の Library の `sub` は 2 つ目の引数が長さで、この型は終わりの位置 (半開区間 `[l, r)`) です。書き直すときは `sub(b, m)` を `sub(b, b + m)` にします。
+今の Library の `sub` は 2 つ目の引数が長さで、この型は終わりの位置 (半開区間 `[l, r)`) です。書き直すときは `sub(b, m)` を `sub(b, b + m)` にします。2 引数の `sub` の呼びはすべて直してください。始まりが 0 でない呼び (`rh.sub(t, n - t)` を `rh.sub(t, n)` にする) を 1 つでも抜かすと、assert で落ちます (aoj/2711)。
+
+`RollingHash::hash()` (全体のハッシュ) は `rh.sub(0).hash()` か `rh.get(0, rh.size())` です。`concat_hash(a, b, c)` は、2 つずつ `concat(x, y, len_y)` で畳んで `concat(concat(a.hash(), b.hash(), b.size()), c.hash(), c.size())` と書きます。
 
 今の Library の `lcs` と `concat_cmp` は、この回に書き直した問題 (atcoder/abc272-f、hackerrank の 2 問、yuki/2454、yuki/765) が使わないので足していません。
 

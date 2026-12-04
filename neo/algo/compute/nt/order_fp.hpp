@@ -46,6 +46,8 @@ class OrderFp {
 public:
  // p は素数
  constexpr explicit OrderFp(u64 p): p_(p), fac_(p - 1), mont_(p) { assert(2 <= p && is_prime(p)); }
+ // p - 1 の素因数分解。今の Library の OrderFp::factors に当たる。
+ constexpr const Factors& factors() const { return fac_; }
  // x の位数。x ≡ 0 なら 0、x ≡ 1 なら 1。
  constexpr u64 operator()(u64 x) const {
   if(x%= p_; !x) return 0;

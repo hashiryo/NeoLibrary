@@ -11,7 +11,9 @@ struct Section { Int l, r; Int length() const; operator bool() const; };  // 空
 size_t size() const;                                  // 区間の本数
 Section covered_by(Int l, Int r) const;                // [l, r] を含む区間。無ければ空
 Int insert(Int l, Int r);                             // 入れて、新しく覆われた点の数
+Int insert(Int x);                                    // 点を入れる (insert(x, x))
 Int erase(Int l, Int r);                              // 除いて、覆われなくなった点の数
+Int erase(Int x);                                     // 点を消す (erase(x, x))
 Int mex(Int x) const;                                 // x 以上で集合に無い最小の値
 // begin() / end() で区間を列挙できる
 ```

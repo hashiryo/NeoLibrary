@@ -16,4 +16,6 @@ int compare(int l1, int r1, int l2, int r2) const;  // s[l1, r1) と s[l2, r2) �
 
 [接尾辞配列](suffix_array.md)と LCP 配列を作り、LCP 配列に区間最小 (RangeMin) を載せます。`lcp(i, j)` は、2 つの接尾辞の接尾辞配列での順位の間の、LCP 配列の最小です。1 つのクエリで、順位の表を 2 回と区間最小の表を引きます。`compare` は LCP の次の 1 文字を比べます。
 
+接尾辞配列を順に走査しながら LCP も引く使い方では、接尾辞の順位の表 (`sa` と `rank`) が要りますが、`SuffixLCP` はこれらを外に出しません。`suffix_array` と `lcp_array` と `RangeMin` を組んでください (aoj/3112 の提出は、`sa` から `rnk` を作り、`lc` に `RangeMin` を載せて、順位の間の最小を引いています)。
+
 procon-judge の self-string-suffix-lcp (長さ $10^6$ の文字列に $10^6$ 個のクエリ) で書き比べました。EPYC 9V45 の x64-gcc では、構築とクエリを合わせた時間がケースごとの最大で 58.7 ms でした (abacabad... の形の列)。同じ回に、今の Library の SuffixArray と LCPArray は 95.5 ms、ローリングハッシュで長さを二分探索する形は 492.5 ms でした。先頭の 32 文字を直接比べ、それで決まらないクエリが初めて来たときに構造を作る形は、一様な文字列では構造を作らずに済んで 3 ms ほどになります。ただし LCP の長いクエリばかりの列では、直接比べた分が上乗せになって 73.4 ms かかりました。記録は algo-notes の notes/string-basics.md にあります。
