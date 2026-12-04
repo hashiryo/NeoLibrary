@@ -13,6 +13,17 @@ StronglyConnectedComponents strongly_connected_components(int n, const Es& edges
 
 頂点は 0 から n - 1 の番号で、`edges` は有向辺 (a, b) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。自己ループや多重辺があってもかまいません。返す `count` は成分の数、`comp[v]` は頂点 v の成分の番号 (0 以上 `count` 未満) です。番号は成分を縮めた DAG のトポロジカル順に振り、どの辺 (a, b) でも `comp[a] <= comp[b]` になります。頂点と辺の数の和に比例する時間で求めます。
 
+返すのは `count` と `comp` だけです。今の Library の `StronglyConnectedComponents` が返す `dag` (成分を縮めた DAG の辺) と `block` (成分ごとの頂点の列) に当たる口はありません。縮めた DAG は、辺を 1 回走査して (comp[u], comp[v]) を集め、sort と unique すれば作れます。成分ごとの頂点の列は、`comp[i]` ごとに i を振り分ければ作れます。
+
+```cpp
+auto scc = strongly_connected_components(n, edges);
+std::vector<std::pair<int, int>> dag;
+for (auto [u, v] : edges)
+  if (scc.comp[u] != scc.comp[v]) dag.emplace_back(scc.comp[u], scc.comp[v]);
+std::sort(dag.begin(), dag.end());
+dag.erase(std::unique(dag.begin(), dag.end()), dag.end());
+```
+
 ## 中身
 
 DFS の前に、入次数 0 の頂点を待ち行列で剥がします。剥がした頂点はどれも 1 頂点の成分で、剥がした順がトポロジカル順の先頭に来ます。剥がされない頂点から剥がした頂点への辺は無いので、残りの頂点は、剥がした頂点を見ないまま path-based (Gabow) の反復の DFS で分けます。DFS は読み込みが 1 本の鎖につながりますが、剥がしは待ち行列の頂点ごとに独立なので、読み込みを並べて出せます。辺の両端を一様に選んだ平均の出次数 1 のグラフでは、97% 以上の頂点が剥がれます。

@@ -35,6 +35,16 @@ PST v3 = v1;              // 根を写すだけ (O(1))
 i64 s = v2.prod(0, n);
 ```
 
+版の列を `vector` に持ち、新しい版を積む形がよくあります。値の順位を葉に持つ木で `seg[i]` を「先頭 i 個を置いた版」にすると、`kth` で区間の k 番目を引けます。
+
+```cpp
+using PST = PersistentSegmentTree<monoid::Sum<int>>;
+std::vector<PST> seg(n + 1);
+seg[0] = PST(m);  // 値 0 から m - 1 を葉に持つ空の版 (0 <= a[i] < m)
+for (int i = 0; i < n; ++i) seg[i + 1] = seg[i].set(a[i], 1);  // 新しい版を積む
+int v = PST::kth(seg[l], seg[r], k);  // a[l..r) の k 番目 (0 始まり) に小さい値
+```
+
 ## 2 版の差
 
 `T` が整数 (数え上げ) のとき、次の 2 つが使えます。

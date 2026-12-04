@@ -25,7 +25,7 @@ std::vector<i64> a = {3, 1, 4, 1, 5};
 Fenwick<monoid::Sum<i64>> fw(a);  // a[i] を i 番目に置いた状態
 ```
 
-`add` は、和のモノイドなら値を足し、最大のモノイドなら値を大きくします。`prod(r)` は接頭辞 `[0, r)` の積です。区間 `[l, r)` の積は、逆元のあるモノイドなら `prod(r)` と `prod(l)` から作れますが、この木はそこまでを持ちません。
+`add` は、和のモノイドなら値を足し、最大のモノイドなら値を大きくします。`prod(r)` は接頭辞 `[0, r)` の積です。区間 `[l, r)` の積は、逆元のあるモノイドなら `prod(r)` と `prod(l)` から作れますが、この木はそこまでを持ちません。今の Library の `BinaryIndexedTree::sum(l, r)` に当たる口はないので、和なら `prod(r) - prod(l)` と書いて移してください。
 
 `max_right(check)` は `check(prod(r))` が真になる最大の r (0 以上 n 以下) を返します。前提は [SegmentTree](SegmentTree.md) の `max_right` と同じで、`check(ti())` が真、条件が r の伸びに対して単調なことです。木を上の bit から降りるので O(log n) です。
 

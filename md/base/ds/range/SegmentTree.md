@@ -34,6 +34,8 @@ template <class C> int min_left(int r, const C& check);
 
 `mp` が bool を返す形は Segment Tree Beats です。偽を返すと子へ下りて作り直します (葉では必ず真を返すこと)。`max_right` と `min_left` は ACL と同じで、`check(ti())` が真、条件が区間の伸びに対して単調であることを前提にします。
 
+今の Library の `SegmentTree` にある `unsafe_set` と引数なしの `build` に当たる口はありません。初期値をまとめて入れるときは、関数を渡す構築子 `SegmentTree(n, [](int i) { return ...; })` で作ってください。木の大きさは 2 の冪に丸めるので、`mp` が bool を返す Beats では、詰め物の葉の分だけ余計に子へ下りることがあります (答えは変わりません)。
+
 中身は、次を順に見て選びます。口はどれも同じです。
 
 1. [segtree/](segtree/) の標準の構造体 (`monoid::Sum`、`monoid::AddMin`、`monoid::AffineSum` など) は、そのヘッダが中身を子を 8〜16 個持つ AVX2 の木に替えます。

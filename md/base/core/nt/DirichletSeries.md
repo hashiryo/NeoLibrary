@@ -48,11 +48,7 @@ $K = \max(\lceil (N / \log_2 N)^{2/3} \rceil, \lfloor \sqrt{N} \rfloor + 1)$、$
 
 ## 今の Library の版との違い
 
-`number_theory/DirichletSeries.hpp` と同じ口にしました。中身は同じ算法で、直した所が 3 つあります。
-
-- `operator()(n)` が $n > K$ で `x[K + N/n]` を読んでいました。`x` の大きさは $K + 1$ なので範囲外です。assert で止めるようにしました。
-- `get_1sq` が $K + 1$ の平方数のとき `x[K + 1]` に書いていました (これも範囲外)。$i^2 \le K$ に直しました。
-- `pow(M)` の $M \ge \sqrt{N}$ の道で、小さい側の累積和 `X[1..K]` がどれも $f(1)$ だけ小さくなっていました ($X[0]$ を $-f(1)$ にしたまま、$X[i] = X[i-1] + x[i]$ で組み直していたため)。$X[0] = 0$ に直しました。
+`number_theory/DirichletSeries.hpp` と同じ口で、算法も同じです。ここに以前挙げていた 3 つの直し (`operator()` の $n \le K$ の assert、`get_1sq` の $i^2 \le K$、`pow` の $X[0] = 0$) は、今の Library にも入ったので、移すときに口を直す所はありません。
 
 ## 例
 

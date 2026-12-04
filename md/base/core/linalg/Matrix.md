@@ -13,7 +13,7 @@ template <class X> struct Matrix {
  std::vector<T, linalg_internal::HugeAlloc<T>> a;
  Matrix(int h, int w);               // 0 で埋める
  Matrix(int h, int w, const T& v);
- Matrix(const std::vector<std::vector<T>>& v);
+ Matrix(const std::vector<std::vector<T>>& v);  // 例: Matrix<ZMod<P>> a({{1, 1}, {1, 0}});
  static Matrix identity(int n);
  int height() const;
  int width() const;
@@ -31,6 +31,8 @@ Matrix closure_with_cycle(const Matrix<X>& a);       // 条件 3 の閉包。閉
 ```
 
 テンプレート引数 `X` は構造の場所です。`X` が値の型 `T` を持つなら `X` が構造で、要素の型は `X::T` です (`Matrix<MinPlus<int>>` の要素は `int`)。持たなければ `PlusTimes<X>` の略記で、要素の型は `X` です (`Matrix<long long>`、`Matrix<ZMod<P>>`)。読み替えは [構造の読み替え](../algebra/structure.md) にあります。構造は値の型 `T` と、和 `add`、積 `mul`、0 の `zero`、1 の `one` を持てばよく、積は可換でなくてかまいません。引き算 `sub` とスカラー倍は、構造がそれを持つときだけ使えます。
+
+初期化子の並びを渡すときは、`Matrix<ZMod<P>> a({{1, 1}, {1, 0}});` のように型を書いて直接初期化してください。`Matrix<ZMod<P>> a = {{1, 1}, {1, 0}};` と書くと、外側の括弧が `(int h, int w)` の構築子の引数 2 つと読まれ、内側の並びを `int` に直せないので CE になります。型の別名を作ってあれば、`using Mat = Matrix<ZMod<P>>; Mat a = Mat({{1, 1}, {1, 0}});` とも書けます。
 
 `A * B` は $h \times m$ と $m \times w$ の積、`A * v` は列ベクトルとの積、`A.pow(k)` は正方行列の $k$ 乗です。一般の構造では、積は i-k-j の順に足す $O(hmw)$、累乗は二分累乗です。構造が `MinPlus` か `MaxPlus` ([semiring.hpp](../algebra/semiring.md)) で、行列の値が速い道の範囲にあれば、INF の比べのない和で掛けます。要素が `int` なら、x86 でどの辺も 16 以上のとき、4 行 × 16 列の和を 8 本の ymm に持つタイルで掛けます。
 
