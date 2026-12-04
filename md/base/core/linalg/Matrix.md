@@ -13,11 +13,14 @@ template <class X> struct Matrix {
  std::vector<T, linalg_internal::HugeAlloc<T>> a;
  Matrix(int h, int w);               // 0 で埋める
  Matrix(int h, int w, const T& v);
- Matrix(const std::vector<std::vector<T>>& v);  // 例: Matrix<ZMod<P>> a({{1, 1}, {1, 0}});
+ Matrix(const std::vector<std::vector<T>>& v);
+ Matrix(std::initializer_list<std::initializer_list<T>> v);  // 例: Matrix<ZMod<P>> a = {{1, 1}, {1, 0}};
  static Matrix identity(int n);
  int height() const;
  int width() const;
  T* operator[](int i);               // i 行目の先頭
+ Matrix submatrix(const std::vector<int>& rows, const std::vector<int>& cols) const;
+ Matrix submatrix_rm(std::vector<int> rows, std::vector<int> cols) const;
  Matrix pow(uint64_t k) const;
  Matrix transpose() const;
 };
@@ -32,9 +35,11 @@ Matrix closure_with_cycle(const Matrix<X>& a);       // 条件 3 の閉包。閉
 
 テンプレート引数 `X` は構造の場所です。`X` が値の型 `T` を持つなら `X` が構造で、要素の型は `X::T` です (`Matrix<MinPlus<int>>` の要素は `int`)。持たなければ `PlusTimes<X>` の略記で、要素の型は `X` です (`Matrix<long long>`、`Matrix<ZMod<P>>`)。読み替えは [構造の読み替え](../algebra/structure.md) にあります。構造は値の型 `T` と、和 `add`、積 `mul`、0 の `zero`、1 の `one` を持てばよく、積は可換でなくてかまいません。引き算 `sub` とスカラー倍は、構造がそれを持つときだけ使えます。
 
-初期化子の並びを渡すときは、`Matrix<ZMod<P>> a({{1, 1}, {1, 0}});` のように型を書いて直接初期化してください。`Matrix<ZMod<P>> a = {{1, 1}, {1, 0}};` と書くと、外側の括弧が `(int h, int w)` の構築子の引数 2 つと読まれ、内側の並びを `int` に直せないので CE になります。型の別名を作ってあれば、`using Mat = Matrix<ZMod<P>>; Mat a = Mat({{1, 1}, {1, 0}});` とも書けます。
+初期化子の並びは、`Matrix<ZMod<P>> a = {{1, 1}, {1, 0}};` とも `Matrix<ZMod<P>> a({{1, 1}, {1, 0}});` とも書けます。`std::vector<std::vector<T>>` を渡す構築子もあるので、`std::vector<std::vector<T>>` の変数からも作れます。中括弧の並びが初期化子の並びに直せないとき (`Matrix<T> a{3, 4}` や `Matrix<T> a(3, 4)`) は `(int h, int w)` の構築子が選ばれ、3 行 4 列になります。
 
-`A * B` は $h \times m$ と $m \times w$ の積、`A * v` は列ベクトルとの積、`A.pow(k)` は正方行列の $k$ 乗です。一般の構造では、積は i-k-j の順に足す $O(hmw)$、累乗は二分累乗です。構造が `MinPlus` か `MaxPlus` ([semiring.hpp](../algebra/semiring.md)) で、行列の値が速い道の範囲にあれば、INF の比べのない和で掛けます。要素が `int` なら、x86 でどの辺も 16 以上のとき、4 行 × 16 列の和を 8 本の ymm に持つタイルで掛けます。
+`a.submatrix(rows, cols)` は、行の番号を並べた `rows` と列の番号を並べた `cols` を選んだ小行列を返します。`a.submatrix_rm(rows, cols)` は、その番号の行と列を除いた小行列を返します。番号は重複してもよく、`submatrix_rm` は sort と unique をしてから除きます。どちらも今の Library の `Matrix` と同じ名前で同じ意味です。
+
+`A * B` は $h \times m$ と $m \times w$ の積、`A * v` は列ベクトルとの積、`A.pow(k)` は正方行列の $k$ 乗です。一般の構造では、積は i-k-j の順に足す $O(hmw)$、累乗は二分累乗です。積の 1 行分の更新 ($c_j \leftarrow c_j \oplus (x \otimes r_j)$) は、`c` と `r` が重ならないことを `__restrict` で伝えた関数に分けています (伝えないとベクトル化されない処理系があるため)。構造が `MinPlus` か `MaxPlus` ([semiring.hpp](../algebra/semiring.md)) で、行列の値が速い道の範囲にあれば、INF の比べのない和で掛けます。要素が `int` なら、x86 でどの辺も 16 以上のとき、4 行 × 16 列の和を 8 本の ymm に持つタイルで掛けます。
 
 `closure(a)` は正方行列 `a` の閉包 $A^* = I \oplus A \oplus A^2 \oplus \cdots$ を、`a` を写して閉じた行列で返します (引数は変えません)。条件 2 (どの閉路でも $1 \oplus c = 1$) の半環で使い、中では [closure](closure.md) の口を呼びます。`closure_with_cycle(a)` は条件 3 の閉包で、`M::star` を持つ半環 (MinPlus、MaxPlus) だけで使え、閉路を回ると 1 より良くなる対に印を付けます。どちらも正方行列でなければ `assert` で止まります。要素の型が `bool` の `Matrix<OrAnd>` は、`a` が `std::vector<bool>` になるため使えません。
 

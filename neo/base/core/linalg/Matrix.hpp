@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <new>
 #include <type_traits>
@@ -113,6 +114,11 @@ template <class T> constexpr T one() {
 // GCC 15 は 64 bit の値の min のループをベクトル化しない。
 template <class M> [[gnu::always_inline]] inline void fast_axpy(typename M::T* __restrict c, const typename M::T* __restrict r, typename M::T x, int n) {
  for(int j= 0; j < n; ++j) c[j]= M::add(c[j], M::fast_mul(x, r[j]));
+}
+// 一般の構造の積の 1 行分 c[j]= M::add(c[j], M::mul(x, r[j])) (j < n)。fast_axpy と同じく、c と r が重ならないことを
+// 伝えないとベクトル化されない処理系がある。積 1 回あたり h m 回呼ぶので、呼び出しの費用を積まないよう展開する。
+template <class M> [[gnu::always_inline]] inline void axpy(typename M::T* __restrict c, const typename M::T* __restrict r, typename M::T x, int n) {
+ for(int j= 0; j < n; ++j) c[j]= M::add(c[j], M::mul(x, r[j]));
 }
 #ifdef __x86_64__
 // MinPlus<int> と MaxPlus<int> の速い道の積 c = a b を、4 行 × 16 列の和を 8 本の ymm に持つタイルで求める。a は h4 行 × m 列
@@ -849,6 +855,17 @@ template <class X> struct Matrix {
    for(int j= 0; j < w; ++j) a[(size_t)i * w + j]= v[i][j];
   }
  }
+ // 初期化子の並び (Matrix<T> a = {{1, 1}, {1, 0}};)。内側の並びの長さはすべて同じでなければならない。
+ // 中括弧の並びが初期化子の並びに直せないとき (Matrix<T> a{3, 4} など) は (int, int) の構築子が選ばれる。
+ Matrix(std::initializer_list<std::initializer_list<T>> v): h((int)v.size()), w(v.size() ? (int)v.begin()->size() : 0), a((size_t)h * w) {
+  int i= 0;
+  for(const auto& row: v) {
+   assert((int)row.size() == w);
+   int j= 0;
+   for(const T& x: row) a[(size_t)i * w + j++]= x;
+   ++i;
+  }
+ }
  static Matrix identity(int n) {
   Matrix r(n, n);
   for(int i= 0; i < n; ++i) r.a[(size_t)i * n + i]= M::one();
@@ -935,11 +952,7 @@ template <class X> struct Matrix {
    }
    for(int i= 0; i < l.h; ++i) {
     T* ci= c[i];
-    for(int k= 0; k < l.w; ++k) {
-     const T x= l[i][k];
-     const T* rk= r[k];
-     for(int j= 0; j < r.w; ++j) ci[j]= M::add(ci[j], M::mul(x, rk[j]));
-    }
+    for(int k= 0; k < l.w; ++k) linalg_internal::axpy<M>(ci, r[k], l[i][k], r.w);
    }
   }
   return c;
@@ -981,6 +994,29 @@ template <class X> struct Matrix {
   for(int i= 0; i < h; ++i)
    for(int j= 0; j < w; ++j) r.a[(size_t)j * h + i]= a[(size_t)i * w + j];
   return r;
+ }
+ // 行の番号を並べた rows と列の番号を並べた cols を選んだ小行列 (rows.size() × cols.size())。番号は行の順、列の順に
+ // 並んでいる必要はなく、重複してもよい。
+ Matrix submatrix(const std::vector<int>& rows, const std::vector<int>& cols) const {
+  Matrix r((int)rows.size(), (int)cols.size());
+  for(int i= 0; i < (int)rows.size(); ++i)
+   for(int j= 0; j < (int)cols.size(); ++j) r.a[(size_t)i * cols.size() + j]= a[(size_t)rows[i] * w + cols[j]];
+  return r;
+ }
+ // 行の番号を並べた rows と列の番号を並べた cols を除いた小行列。番号は sort と unique してから除く。
+ Matrix submatrix_rm(std::vector<int> rows, std::vector<int> cols) const {
+  std::sort(rows.begin(), rows.end()), rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+  std::sort(cols.begin(), cols.end()), cols.erase(std::unique(cols.begin(), cols.end()), cols.end());
+  std::vector<int> rs, cs;
+  for(int i= 0, j= 0; i < h; ++i) {
+   if(j < (int)rows.size() && rows[j] == i) ++j;
+   else rs.push_back(i);
+  }
+  for(int i= 0, j= 0; i < w; ++i) {
+   if(j < (int)cols.size() && cols[j] == i) ++j;
+   else cs.push_back(i);
+  }
+  return submatrix(rs, cs);
  }
  friend bool operator==(const Matrix& l, const Matrix& r) { return l.h == r.h && l.w == r.w && l.a == r.a; }
  friend bool operator!=(const Matrix& l, const Matrix& r) { return !(l == r); }
