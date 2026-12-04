@@ -14,8 +14,8 @@ template <class Z> struct Factorial {
  std::vector<Z> fac_, ifac_;
  int n_= -1;
  [[gnu::always_inline]] void ensure(int n) {
-  if(n <= n_) return;
   assert(0 <= n);
+  if(n <= n_) return;
   assert((unsigned)n < Z::mod());
   fac_.resize(n + 1), ifac_.resize(n + 1);
   if(n_ < 0) fac_[0]= Z(1), n_= 0;

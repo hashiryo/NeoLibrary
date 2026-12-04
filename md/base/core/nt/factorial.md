@@ -20,7 +20,7 @@ template <class Z> struct Factorial {
 
 `Z` は `ZMod` です。法が素数で、$0 \le n < p$ の範囲で使います。$n \ge p$ では階乗が 0 になり、`nCr` は Lucas の定理が要ります。`r < 0` と `n < r` では 0 を返します。
 
-表は `fac` と `ifac` の 2 本です。`ifac[n] = fac[n]^{-1}` を 1 回の逆元で作り、下向きの掛け算で `ifac[0]` まで埋めます。`ensure` は足りない分だけを延ばし、前の表はそのまま使います。今の Library の `FactorialPrecalculation` は `iv`、`fct`、`fiv` の 3 本を持ち、`fiv` を 1 つずつ `inv(k)` を掛けて作ります。2 本にするとメモリが 3 分の 2 になり、`fiv` の作り方も掛け算だけになります。
+表は `fac` と `ifac` の 2 本です。`ifac[n] = fac[n]^{-1}` を 1 回の逆元で作り、下向きの掛け算で `ifac[0]` まで埋めます。`ensure` は足りない分だけを延ばし、前の表はそのまま使います。負の `n` は `ensure` の先頭の assert で止まります (`fact` と `finv` は `0 \le n`)。今の Library の `FactorialPrecalculation` は `F::fact(n)` のように static に使いますが、`Factorial` は `Factorial<Z> f(n);` と実体を作って `f.fact(k)` と呼びます。今の Library の版は `iv`、`fct`、`fiv` の 3 本を持ち、`fiv` を 1 つずつ `inv(k)` を掛けて作ります。2 本にするとメモリが 3 分の 2 になり、`fiv` の作り方も掛け算だけになります。
 
 `ensure(n)` は $O(n)$、各問いは $O(1)$ です。
 
