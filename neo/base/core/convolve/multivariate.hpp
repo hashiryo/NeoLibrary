@@ -21,6 +21,7 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/ntt.hpp"
+#include "neo/base/core/poly/geometric.hpp"
 
 // AVX2 の実装 (SIMDe を含む) を読んだときだけ、ranked を組める。
 #if !defined(NEO_NTT_SCALAR) && (defined(__AVX2__) || defined(SIMDE_ENABLE_NATIVE_ALIASES))
@@ -659,4 +660,78 @@ template <class Ntt, class K> std::vector<K> multivariate_convolve(const std::ve
  const auto plan= multivariate_internal::plan_split<P>(dim, n);
  if (plan.cost < multivariate_internal::graded_cost<P>(dim, n)) return multivariate_internal::split_convolve<Ntt, K>(dim, f, g, plan.outer);
  return multivariate_internal::graded<Ntt, K>(dim, f, g);
+}
+
+// 巡回の多変数畳み込み (mod x_i^{n_i} - 1)。f, g は ∏ n_i 個の配列で、
+// i = i_0 + i_1 n_0 + i_2 n_0 n_1 + ... の位置が (x_0^{i_0}, x_1^{i_1}, ...) の係数。
+// roots[k] は n_k の原始根 (n_k 乗して初めて 1 になる元) で、呼ぶ側が渡す。
+// 各軸を根の等比数列の上で評価し (chirp-z を畳み込みで回す multipoint_eval_geometric)、点ごとに積を取って、
+// 逆の根で戻して ∏ n_i で割る。1 本の線は n_k <= 16 なら Horner で 1 点ずつ評価する。
+// K は体で、ZMod<0> も使える (核は Crt などを渡す)。O(Σ_k (∏ n_i) log n_k) で、核の手間を掛ける。
+// 法が素数で n_k | 法 - 1 のときだけ根が作れる (法 998244353 なら 2^23 までの 2 の冪と 7、17 などが使える)。
+namespace multivariate_cyclic_internal {
+// 1 点ずつ Horner で回す軸の大きさの上限。
+constexpr int DIRECT= 16;
+// 1 本の線 (長さ n) を、根 r の等比数列の点 1, r, ..., r^{n-1} で評価する。scratch は作業用。
+template <class Conv, class K> void line(std::vector<K>& a, std::vector<K>& scratch, K r) {
+ const int n= int(a.size());
+ if (n <= DIRECT) {
+  scratch.resize(n);
+  K x= K(1);
+  for (int j= 0; j < n; ++j) {
+   K s= K();
+   for (int i= n - 1; i >= 0; --i) s= s * x + a[i];
+   scratch[j]= s, x*= r;
+  }
+  a= scratch;
+ } else {
+  a= multipoint_eval_geometric<Conv>(a, K(1), r, n);
+ }
+}
+}  // namespace multivariate_cyclic_internal
+
+template <class Conv= convolve_internal::Auto, class K>
+std::vector<K> multivariate_convolve_cyclic(const std::vector<int>& ns, const std::vector<K>& roots, const std::vector<K>& f, const std::vector<K>& g) {
+ assert(roots.size() == ns.size() && f.size() == g.size());
+ std::size_t n= 1;
+ for (int e: ns) n*= std::size_t(e);
+ assert(f.size() == n);
+ const int d= int(ns.size());
+ std::vector<int> step(d);
+ for (int k= 0, s= 1; k < d; ++k) step[k]= s, s*= ns[k];
+ std::vector<K> h(f), w(g), a, scratch;
+ // 順: 各軸の線を根の等比数列の上で評価する。h と w は線の分け方が同じなので、同じ所で回す。
+ for (int k= 0; k < d; ++k) {
+  const int len= ns[k];
+  if (len <= 1) continue;
+  const std::size_t st= step[k], block= st * len;
+  a.resize(len);
+  for (std::size_t base= 0; base < n; base+= block)
+   for (std::size_t off= 0; off < st; ++off) {
+    const std::size_t s0= base + off;
+    for (int j= 0; j < len; ++j) a[j]= h[s0 + j * st];
+    multivariate_cyclic_internal::line<Conv>(a, scratch, roots[k]);
+    for (int j= 0; j < len; ++j) h[s0 + j * st]= a[j];
+    for (int j= 0; j < len; ++j) a[j]= w[s0 + j * st];
+    multivariate_cyclic_internal::line<Conv>(a, scratch, roots[k]);
+    for (int j= 0; j < len; ++j) w[s0 + j * st]= a[j];
+   }
+ }
+ for (std::size_t i= 0; i < n; ++i) h[i]*= w[i];
+ // 逆: 逆の根で戻して、軸ごとに 1/n_k を掛ける。
+ for (int k= 0; k < d; ++k) {
+  const int len= ns[k];
+  if (len <= 1) continue;
+  const std::size_t st= step[k], block= st * len;
+  const K ir= roots[k].inv(), iv= K(len).inv();
+  a.resize(len);
+  for (std::size_t base= 0; base < n; base+= block)
+   for (std::size_t off= 0; off < st; ++off) {
+    const std::size_t s0= base + off;
+    for (int j= 0; j < len; ++j) a[j]= h[s0 + j * st];
+    multivariate_cyclic_internal::line<Conv>(a, scratch, ir);
+    for (int j= 0; j < len; ++j) h[s0 + j * st]= a[j] * iv;
+   }
+ }
+ return h;
 }

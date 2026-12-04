@@ -1,7 +1,11 @@
 ---
-title: 多変数の畳み込み (truncated)
+title: 多変数の畳み込み
 documentation_of: ../../neo/base/core/convolve/multivariate.hpp
 ---
+
+切り詰めの形 (各次元で $\mathrm{dim}_i$ 以上の次数を落とす) と、巡回の形 (mod $x_i^{n_i} - 1$ で折り返す) の 2 つがあります。
+
+## 切り詰めの形 (truncated)
 
 `dim` で各次元の大きさを受け取り、$n = \prod_i \mathrm{dim}_i$ 個の配列 2 本の、各次元で $\mathrm{dim}_i$ 以上の次数を落とした積を求めます。
 
@@ -50,3 +54,17 @@ grade の法 $m$ は、変数の数以上で最小の $\{1, 2, 4, 7, 8, 14, 16, 
 | split | grade あたり $3q$ 本 | $2^{\mathrm{lg}}$ (lg $\le 15$) | $q$ 行あたり pairs 本 | 内が小さい、$q$ が小さい |
 | graded (fused) | $3m$ 本 | $2^{\lceil \log_2 (2n - 1) \rceil}$ | $m$ 回の畳み込みの葉でまとめる | $k$ が小さい |
 | graded (クラス形) | $2k$ (順) $+ k$ (逆) | $2n$ 以上の 2 冪 | $k^2$ 本 | 上のどれにも当てはまらない形 |
+
+## 巡回の形 (mod $x_i^{n_i} - 1$)
+
+```cpp
+template <class Conv, class K>
+std::vector<K> multivariate_convolve_cyclic(const std::vector<int>& ns, const std::vector<K>& roots,
+                                             const std::vector<K>& f, const std::vector<K>& g);
+```
+
+各次元を $n_i$ で折り返した積 (mod $x_i^{n_i} - 1$) を求めます。$f, g$ は $\prod_i n_i$ 個の配列で、$i = i_0 + i_1 n_0 + i_2 n_0 n_1 + \cdots$ の位置が $(x_0^{i_0}, x_1^{i_1}, \dots)$ の係数です。`roots[i]` は $n_i$ の原始根 ($n_i$ 乗して初めて 1 になる元) で、呼ぶ側が渡します。
+
+各軸の線を、根の等比数列の点 $1, r, \dots, r^{n_i - 1}$ で評価し (`multipoint_eval_geometric` の chirp-z)、点ごとに積を取って、逆の根で戻して $\prod_i n_i$ で割ります。線の長さが 16 以下なら 1 点ずつ Horner で評価します。
+
+truncated の形と違い、係数の型は法が実行時の `ZMod<0>` でもかまいません。そのときは核に `Crt` を渡します。法が素数で、すべての $n_i$ が法 $-\ 1$ を割るときだけ根が作れます。
