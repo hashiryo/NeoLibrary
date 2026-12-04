@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include "neo/algo/optimize/matroid/matroid_intersection.hpp"
+#include "neo/base/core/matroid/concepts.hpp"
 // マトロイドの和。台集合 [0, n) が同じ k 個のマトロイド M_0, ..., M_{k-1} について、互いに素な独立集合 I_0, ..., I_{k-1}
 // の和集合が最大になる分け方を求める。要素 x を入れた集合の番号 owner[x] (どれにも入れない要素は -1) を返す。
 // - matroid_union(ms) は、和集合の要素数が最大になる分け方を返す。
@@ -20,8 +21,6 @@
 // procon-judge の self-matroid-forest-union と self-matroid-xor-union で書き比べた形 (中身は
 // problems/_shared/matroid/union_algos.hpp)。記録は algo-notes の notes/matroid.md にある。
 namespace matroid_internal {
-template <class M>
-concept HasAdd= requires(M& m, int x) { m.add(x); };
 // matroid_union が使う操作の包み。circuit が無い型には、I の要素を全部 can_exchange で調べて閉路を作る。
 template <class M> class UnionAdapter {
  M& m_;
@@ -31,10 +30,10 @@ public:
  void build(const std::vector<int>& I) { I_= &I, m_.build(I); }
  [[gnu::always_inline]] bool can_add(int x) { return m_.can_add(x); }
  void add(int x) {
-  if constexpr(HasAdd<M>) m_.add(x);
+  if constexpr(Add<M>) m_.add(x);
  }
  template <class F> void circuit(int x, F&& f) {
-  if constexpr(HasCircuit<M>) m_.circuit(x, f);
+  if constexpr(Circuit<M>) m_.circuit(x, f);
   else
    for(int y: *I_)
     if(m_.can_exchange(y, x)) f(y);
@@ -64,7 +63,7 @@ template <class M> std::vector<int> union_impl(std::vector<M>& ms, const std::ve
   for(int j= 0; j < k; ++j) {
    if(st[j] == 2) as[j].build(I[j]), st[j]= 0;
    if(as[j].can_add(s)) {
-    if constexpr(HasAdd<M>) {
+    if constexpr(Add<M>) {
      owner[s]= j, pos[s]= I[j].size(), I[j].push_back(s), as[j].add(s);
      if(st[j] == 0) st[j]= 1;
     } else move(s, j);

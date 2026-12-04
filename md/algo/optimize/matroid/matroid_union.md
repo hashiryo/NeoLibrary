@@ -1,6 +1,6 @@
 ---
 title: マトロイドの和
-documentation_of: ../../neo/algo/optimize/matroid/matroid_union.hpp
+documentation_of: ../../../neo/algo/optimize/matroid/matroid_union.hpp
 ---
 
 台集合が同じ $k$ 個のマトロイド $M_0, \dots, M_{k-1}$ (要素は $0$ から $n-1$ の番号) について、互いに素な独立集合 $I_0, \dots, I_{k-1}$ を、和集合の要素数が最大になるように分けます。
@@ -19,7 +19,7 @@ template <class M> std::vector<int> matroid_union(std::vector<M>& ms, const std:
 void add(int x);  // x が I に無く、I + x が独立のとき、中の構造を作り直さずに x を足し、can_add だけを正しく保つ
 ```
 
-`add` を持たない型でも動きます。持つ型は、どの集合にもそのまま入る要素を足すたびの `build` を省けるので、グラフ的マトロイドで 10 倍近く速くなりました。[GraphicMatroid、PartitionMatroid、XorMatroid](./matroids.md) が持ちます。
+`add` を持たない型でも動きます。持つ型は、どの集合にもそのまま入る要素を足すたびの `build` を省けるので、グラフ的マトロイドで 10 倍近く速くなりました。[GraphicMatroid、PartitionMatroid、XorMatroid](../../../base/core/matroid/matroids.md) が持ちます。
 
 ## 使い方
 
