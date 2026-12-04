@@ -1,0 +1,657 @@
+#pragma once
+// 2 進の多倍長整数。桁は u32 で 2^32 進法に持ち (下位の桁から並べる)、符号は別に持つ。
+// 16 進の入出力は 16 進の 8 文字が 1 桁にそのまま入るので、桁数に比例する。
+// 10 進の入出力は基数の変換が要るので、10^9 の塊に分け、塊の数が 2 の冪になるよう上を 0 で埋めて、
+// (10^9)^{2^j} を掛けて足す分割統治 (from_string) と、同じ冪で割って上と下に分ける分割統治 (to_string) で
+// O(M(n) log n) にする。(10^9)^{2^j} の表は変換の中で作り、使い回す。
+// 積は 3 素数の NTT (crt.hpp の crt_engine<Ntt>::conv_at) と Garner で求める。係数の上界
+// min(n, m) (2^32 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、2^32 進法では
+// min(n, m) が 2^25 桁 (16 進で 2^28 文字) まで覆うので、実際の大きさでは気にしなくてよい。
+// 割り算は BigInt と同じく、除数か商が短いときは Knuth の D、大きいときは Newton 法。
+// 丸めは C++ と同じ切り捨てで、余りの符号は割られる数に合わせる。
+// シフトは 32 の倍数の桁の移動と、32 bit 未満のずらしで行う。負の数の >> は床 (算術シフト) にする。
+// & と | と ^ は 0 以上の値どうしだけを受ける (負の数は assert で止める)。
+// BigInt (10^9 進法) との直接の変換の口は置かない。10 進の文字列を通せば変換できる。
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <ostream>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+#include "neo/base/core/convolve/crt.hpp"
+#include "neo/base/core/convolve/ntt.hpp"
+
+namespace binary_bigint_internal {
+using u32= unsigned;
+using u64= unsigned long long;
+using u128= unsigned __int128;
+constexpr u64 BASE= u64(1) << 32;
+// 16 進の 8 文字、10 進の 9 文字が 1 桁 (1 塊) に対応する。
+constexpr int HEX_DIG= 8;
+constexpr int DEC_DIG= 9;
+constexpr u32 DEC_BASE= 1000000000;
+
+// 積に使う 3 素数 (crt_internal::PRIMES の先頭 3 本と同じ)。
+constexpr u32 Q0= 998244353, Q1= 897581057, Q2= 880803841;
+
+constexpr u64 pow_mod(u64 a, u64 e, u64 p) {
+ u64 r= 1;
+ while (e) {
+  if (e & 1) r= r * a % p;
+  a= a * a % p, e>>= 1;
+ }
+ return r;
+}
+// Garner の定数: Q0^{-1} mod Q1 と (Q0 Q1)^{-1} mod Q2。
+constexpr u32 I01= u32(pow_mod(Q0, Q1 - 2, Q1));
+constexpr u64 Q0Q1= u64(Q0) * Q1;
+constexpr u32 I012= u32(pow_mod(Q0Q1 % Q2, Q2 - 2, Q2));
+
+// 3 つの素数の下の値から、Q0 Q1 Q2 未満の真の値 (積の係数) を戻す。
+inline u128 garner3(u32 r0, u32 r1, u32 r2) {
+ const u32 c0= r0;
+ const u32 c1= u32(u64((r1 + Q1 - c0 % Q1) % Q1) * I01 % Q1);
+ const u64 x01= u64(c0) + u64(c1) * Q0;  // < Q0 Q1 < 2^63
+ const u32 c2= u32(u64((r2 + Q2 - x01 % Q2) % Q2) * I012 % Q2);
+ return u128(x01) + u128(c2) * Q0Q1;
+}
+
+inline void trim(std::vector<u32>& v) {
+ while (!v.empty() && !v.back()) v.pop_back();
+}
+
+inline int cmp_abs(const std::vector<u32>& a, const std::vector<u32>& b) {
+ if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
+ for (int i= int(a.size()); i--;)
+  if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+ return 0;
+}
+
+inline std::vector<u32> add_abs(const std::vector<u32>& a, const std::vector<u32>& b) {
+ const int n= int(a.size()), m= int(b.size()), e= std::max(n, m);
+ std::vector<u32> r(e + 1);
+ u64 c= 0;
+ for (int i= 0; i < e; ++i) {
+  const u64 t= c + (i < n ? a[i] : 0) + (i < m ? b[i] : 0);
+  r[i]= u32(t), c= t >> 32;
+ }
+ r[e]= u32(c);
+ trim(r);
+ return r;
+}
+
+// a >= b のとき、a - b を a に書く。
+inline void sub_abs_inplace(std::vector<u32>& a, const std::vector<u32>& b) {
+ assert(cmp_abs(a, b) >= 0);
+ long long borrow= 0;
+ for (size_t i= 0; i < b.size(); ++i) {
+  const long long t= (long long)a[i] - (long long)b[i] - borrow;
+  if (t < 0) a[i]= u32(t + (long long)BASE), borrow= 1;
+  else a[i]= u32(t), borrow= 0;
+ }
+ for (size_t i= b.size(); i < a.size() && borrow; ++i) {
+  if (a[i]) a[i]--, borrow= 0;
+  else a[i]= u32(BASE - 1);
+ }
+ assert(!borrow);
+ trim(a);
+}
+
+inline std::vector<u32> mul_small(const std::vector<u32>& a, u32 m) {
+ if (a.empty() || m == 0) return {};
+ std::vector<u32> r(a.size() + 1);
+ u64 c= 0;
+ for (size_t i= 0; i < a.size(); ++i) {
+  const u64 t= u64(a[i]) * m + c;
+  r[i]= u32(t), c= t >> 32;
+ }
+ r[a.size()]= u32(c);
+ trim(r);
+ return r;
+}
+
+// a を m で割った商。余りは rem に入れる。
+inline std::vector<u32> divmod_small(const std::vector<u32>& a, u32 m, u32& rem) {
+ std::vector<u32> q(a.size());
+ u64 r= 0;
+ for (size_t i= a.size(); i--;) {
+  const u64 t= r * BASE + a[i];
+  q[i]= u32(t / m), r= t % m;
+ }
+ rem= u32(r);
+ trim(q);
+ return q;
+}
+
+inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b);
+
+// a (n 桁) を b (m 桁) で割った商 q と余り r。n >= m >= 1、b の末尾は 0 でない (Knuth の D)。
+inline void knuth_divmod(const u32* a, int n, const u32* b, int m, std::vector<u32>& q, std::vector<u32>& r) {
+ if (m == 1) {
+  q.assign(n, 0);
+  u64 rem= 0;
+  for (int i= n; i--;) {
+   const u64 t= rem * BASE + a[i];
+   q[i]= u32(t / b[0]), rem= t % b[0];
+  }
+  trim(q), r.assign(1, u32(rem)), trim(r);
+  return;
+ }
+ // 正規化: d = BASE / (b の末尾 + 1)。b の末尾は BASE / 2 以上になる。
+ const u32 d= u32(BASE / (u64(b[m - 1]) + 1));
+ std::vector<u32> ua(n + 1), ub(m);
+ u64 c= 0;
+ for (int i= 0; i < n; ++i) {
+  const u64 t= u64(a[i]) * d + c;
+  ua[i]= u32(t), c= t >> 32;
+ }
+ ua[n]= u32(c);
+ c= 0;
+ for (int i= 0; i < m; ++i) {
+  const u64 t= u64(b[i]) * d + c;
+  ub[i]= u32(t), c= t >> 32;
+ }
+ assert(c == 0 && ub[m - 1] >= BASE / 2);
+ q.assign(n - m + 1, 0);
+ for (int j= n - m; j >= 0; --j) {
+  const u64 num= u64(ua[j + m]) * BASE + ua[j + m - 1];
+  u64 qhat= num / ub[m - 1], rhat= num % ub[m - 1];
+  while (qhat >= BASE || u128(qhat) * ub[m - 2] > u128(rhat) * BASE + ua[j + m - 2]) {
+   --qhat, rhat+= ub[m - 1];
+   if (rhat >= BASE) break;
+  }
+  // ua[j .. j + m] から qhat * ub を引く。
+  u64 carry= 0, borrow= 0;
+  for (int i= 0; i < m; ++i) {
+   const u64 t= qhat * ub[i] + carry;
+   carry= t >> 32;
+   const u64 lo= u64(u32(t)) + borrow;
+   if (ua[j + i] < lo) ua[j + i]= u32(u64(ua[j + i]) + BASE - lo), borrow= 1;
+   else ua[j + i]-= u32(lo), borrow= 0;
+  }
+  const u64 top= carry + borrow;
+  if (u64(ua[j + m]) < top) {
+   // 引きすぎた: qhat を 1 減らして ub を足し戻す (借りで回り込んだ分が戻る)。
+   --qhat;
+   u64 cc= 0;
+   for (int i= 0; i < m; ++i) {
+    const u64 t= u64(ua[j + i]) + ub[i] + cc;
+    ua[j + i]= u32(t), cc= t >> 32;
+   }
+   ua[j + m]= u32(u64(ua[j + m]) + cc);
+  } else {
+   ua[j + m]= u32(u64(ua[j + m]) - top);
+  }
+  q[j]= u32(qhat);
+ }
+ // 余りは ua を d で割ったもの (割り切れる)。
+ r.assign(m, 0);
+ u64 rem= 0;
+ for (int i= m; i--;) {
+  const u64 t= rem * BASE + ua[i];
+  r[i]= u32(t / d), rem= t % d;
+ }
+ assert(rem == 0);
+ trim(q), trim(r);
+}
+
+// b は正規化済み (m 桁、末尾は BASE/2 以上)。floor(BASE^(m+K) / b) を K + 1 桁で返す。
+// 2 段に分ける。
+// 1. 作業の桁で倍々に詰める。x ≈ BASE^(m+p)/b を、E = BASE^(m+p) - b x (>= 0) として
+//      x <- x BASE^p + floor(E x / BASE^m)
+//    で p = 1, 2, 4, ... と倍にする (掛けるのは m x (p + 1) と (m + p) x (p + 1) で軽い)。
+// 2. 答えの桁で 2 回詰める。I = x BASE^(K-p) から、E = BASE^(m+K) - b I、I += floor(E I / BASE^(m+K))。
+//    切り捨ての 1 が答えの 1 桁分にしかならないので、1 段で誤差が 1、2 に収まる。
+//    (1. の誤差は p 桁の尺度で 1 桁分に収まっているので、最初の 1 段でほぼ 0 になる。)
+inline std::vector<u32> reciprocal(const u32* b, int m, int K) {
+ std::vector<u32> dividend(m + 2, 0), x, rr;
+ dividend[m + 1]= 1;  // BASE^(m+1)
+ knuth_divmod(dividend.data(), m + 2, b, m, x, rr);  // x = floor(BASE^(m+1) / b) (2 桁)
+ const std::vector<u32> bb(b, b + m);
+ int p= 1;
+ while (2 * p < K + 1) {
+  std::vector<u32> E(m + p + 1, 0), prod= mul(bb, x);
+  E[m + p]= 1;
+  sub_abs_inplace(E, prod);  // E = BASE^(m+p) - b x >= 0
+  std::vector<u32> T= mul(E, x);
+  T.erase(T.begin(), T.begin() + std::min<int>(m, int(T.size())));
+  x.insert(x.begin(), p, 0);
+  x= add_abs(x, T);
+  p*= 2;
+ }
+ std::vector<u32> I= x;
+ I.insert(I.begin(), K - p, 0);  // I = x BASE^(K-p) (K >= p)
+ std::vector<u32> target(m + K + 1, 0);
+ target[m + K]= 1;
+ for (int it= 0; it < 2; ++it) {
+  std::vector<u32> prod= mul(bb, I);
+  assert(cmp_abs(target, prod) >= 0);  // I は真の値を超えない
+  std::vector<u32> E= target;
+  sub_abs_inplace(E, prod);
+  std::vector<u32> W= mul(E, I);
+  W.erase(W.begin(), W.begin() + std::min<int>(m + K, int(W.size())));
+  I= add_abs(I, W);
+ }
+ trim(I);
+ return I;
+}
+
+inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b) {
+ const int n= int(a.size()), m= int(b.size());
+ if (n == 0 || m == 0) return {};
+ if (std::min(n, m) <= 64) {
+  std::vector<u128> c(n + m);
+  for (int i= 0; i < n; ++i)
+   for (int j= 0; j < m; ++j) c[i + j]+= u128(a[i]) * b[j];
+  std::vector<u32> r(n + m);
+  u128 carry= 0;
+  for (int i= 0; i < n + m; ++i) {
+   const u128 t= c[i] + carry;
+   r[i]= u32(t), carry= t >> 32;
+  }
+  assert(carry == 0);
+  trim(r);
+  return r;
+ }
+ const int sz= n + m - 1;
+ std::vector<u32> xa(n), xb(m), rs(std::size_t(3) * sz);
+ auto conv= [&]<u32 P>(u32* out) {
+  for (int i= 0; i < n; ++i) xa[i]= a[i] % P;
+  for (int i= 0; i < m; ++i) xb[i]= b[i] % P;
+  crt_engine<Ntt>::template conv_at<P>(xa.data(), n, xb.data(), m, sz, out);
+ };
+ conv.template operator()<Q0>(rs.data());
+ conv.template operator()<Q1>(rs.data() + sz);
+ conv.template operator()<Q2>(rs.data() + 2 * sz);
+ std::vector<u32> r(n + m);
+ u128 carry= 0;
+ for (int i= 0; i < sz; ++i) {
+  const u128 t= garner3(rs[i], rs[sz + i], rs[2 * sz + i]) + carry;
+  r[i]= u32(t), carry= t >> 32;
+ }
+ for (int i= sz; carry; ++i) r[i]= u32(carry), carry>>= 32;
+ trim(r);
+ return r;
+}
+
+// a / b の商と余り (どちらも非負)。a >= b >= 1 で、b の末尾は 0 でない。
+inline void divmod_pos(const std::vector<u32>& a, const std::vector<u32>& b, std::vector<u32>& q, std::vector<u32>& r) {
+ const int n0= int(a.size()), m0= int(b.size());
+ if (m0 <= 512 || n0 - m0 + 1 <= 24) {
+  knuth_divmod(a.data(), n0, b.data(), m0, q, r);
+  return;
+ }
+ // Newton 法。正規化して逆数の近似を作り、q を求めてから最後に直す。
+ const u32 d= u32(BASE / (u64(b[m0 - 1]) + 1));
+ const std::vector<u32> A= mul_small(a, d), B= mul_small(b, d);
+ const int n= int(A.size()), m= int(B.size()), K= n - m + 1;
+ if (m <= 24 || K <= 24) {
+  knuth_divmod(A.data(), n, B.data(), m, q, r);
+  // 余りは d 倍されている。
+  u32 z;
+  r= divmod_small(r, d, z);
+  assert(z == 0);
+  return;
+ }
+ const std::vector<u32> I= reciprocal(B.data(), m, K);
+ std::vector<u32> P= mul(A, I);
+ P.erase(P.begin(), P.begin() + std::min<int>(m + K, int(P.size())));  // floor(A I / BASE^(m+K))
+ q= std::move(P);
+ trim(q);
+ std::vector<u32> qb= mul(q, B);
+ const std::vector<u32> one(1, 1);
+ while (cmp_abs(A, qb) < 0) sub_abs_inplace(q, one), sub_abs_inplace(qb, B);
+ std::vector<u32> rem= A;
+ sub_abs_inplace(rem, qb);
+ while (cmp_abs(rem, B) >= 0) q= add_abs(q, one), sub_abs_inplace(rem, B);
+ // rem は d 倍されているので、d で割って戻す。
+ u32 z;
+ r= divmod_small(rem, d, z);
+ assert(z == 0);
+}
+
+// 十進の文字列の '0'..'9' を値にする。
+inline u32 dec_digit_value(char c) { return u32(c - '0'); }
+// '0'..'9'、'A'..'F'、'a'..'f' の値を返す。
+inline u32 hex_digit_value(char c) { return c <= '9' ? u32(c - '0') : u32((c | 32) - 'a' + 10); }
+}  // namespace binary_bigint_internal
+
+// 2 進の多倍長整数。符号と 2^32 進の桁 (下位から、末尾に 0 を置かない) を持つ。0 の符号は正。
+// 除算は C++ と同じ切り捨てで、余りの符号は割られる数に合わせる。
+struct BinaryBigInt {
+ using u32= binary_bigint_internal::u32;
+ bool neg= false;
+ std::vector<u32> d;
+
+ BinaryBigInt()= default;
+ template <class T> requires std::is_integral_v<T> BinaryBigInt(T v) {
+  unsigned long long x;
+  if constexpr (std::is_signed_v<T>) {
+   if (v < 0) neg= true, x= 0ull - (unsigned long long)v;
+   else x= (unsigned long long)v;
+  } else {
+   x= (unsigned long long)v;
+  }
+  if (x) {
+   d.assign(1, u32(x));
+   if (x >> 32) d.push_back(u32(x >> 32));
+  }
+ }
+ // 10 進の文字列から。符号 ('+' と '-' を複数でも) を受け、先頭の 0 は無視する。
+ static BinaryBigInt from_string(std::string_view s);
+ std::string to_string() const;
+ // 16 進の文字列から。符号 ('+' と '-' を複数でも) と "0x"/"0X" の接頭辞を受け、桁は大文字と小文字の
+ // どちらでもよい。先頭の 0 は無視し、全部 0 なら符号を付けない。
+ static BinaryBigInt from_hex(std::string_view s);
+ std::string to_hex() const;
+ bool is_zero() const { return d.empty(); }
+ void normalize() {
+  binary_bigint_internal::trim(d);
+  if (d.empty()) neg= false;
+ }
+ BinaryBigInt abs() const {
+  BinaryBigInt r= *this;
+  r.neg= false;
+  return r;
+ }
+ BinaryBigInt operator-() const {
+  BinaryBigInt r= *this;
+  if (!r.d.empty()) r.neg= !r.neg;
+  return r;
+ }
+ friend int cmp(const BinaryBigInt& a, const BinaryBigInt& b) {
+  if (a.neg != b.neg) return a.neg ? -1 : 1;
+  const int c= binary_bigint_internal::cmp_abs(a.d, b.d);
+  return a.neg ? -c : c;
+ }
+ friend bool operator==(const BinaryBigInt& a, const BinaryBigInt& b) { return a.neg == b.neg && a.d == b.d; }
+ friend bool operator!=(const BinaryBigInt& a, const BinaryBigInt& b) { return !(a == b); }
+ friend bool operator<(const BinaryBigInt& a, const BinaryBigInt& b) { return cmp(a, b) < 0; }
+ friend bool operator>(const BinaryBigInt& a, const BinaryBigInt& b) { return cmp(a, b) > 0; }
+ friend bool operator<=(const BinaryBigInt& a, const BinaryBigInt& b) { return cmp(a, b) <= 0; }
+ friend bool operator>=(const BinaryBigInt& a, const BinaryBigInt& b) { return cmp(a, b) >= 0; }
+ friend BinaryBigInt operator+(const BinaryBigInt& a, const BinaryBigInt& b) {
+  using namespace binary_bigint_internal;
+  BinaryBigInt r;
+  if (a.neg == b.neg) {
+   r.d= add_abs(a.d, b.d), r.neg= a.neg;
+  } else if (cmp_abs(a.d, b.d) >= 0) {
+   r.d= a.d, sub_abs_inplace(r.d, b.d), r.neg= a.neg;
+  } else {
+   r.d= b.d, sub_abs_inplace(r.d, a.d), r.neg= b.neg;
+  }
+  if (r.d.empty()) r.neg= false;
+  return r;
+ }
+ friend BinaryBigInt operator-(const BinaryBigInt& a, const BinaryBigInt& b) { return a + (-b); }
+ friend BinaryBigInt operator*(const BinaryBigInt& a, const BinaryBigInt& b) {
+  BinaryBigInt r;
+  r.d= binary_bigint_internal::mul(a.d, b.d);
+  r.neg= !r.d.empty() && (a.neg != b.neg);
+  return r;
+ }
+ // 商と余り (切り捨て)。b は 0 でないこと。
+ friend void divmod(const BinaryBigInt& a, const BinaryBigInt& b, BinaryBigInt& q, BinaryBigInt& r) {
+  using namespace binary_bigint_internal;
+  assert(!b.d.empty());
+  if (a.d.empty()) {
+   q= BinaryBigInt(), r= BinaryBigInt();
+   return;
+  }
+  if (cmp_abs(a.d, b.d) < 0) {
+   q= BinaryBigInt(), r= a;
+   return;
+  }
+  divmod_pos(a.d, b.d, q.d, r.d);
+  q.neg= !q.d.empty() && (a.neg != b.neg), r.neg= !r.d.empty() && a.neg;
+ }
+ friend BinaryBigInt operator/(const BinaryBigInt& a, const BinaryBigInt& b) {
+  BinaryBigInt q, r;
+  divmod(a, b, q, r);
+  return q;
+ }
+ friend BinaryBigInt operator%(const BinaryBigInt& a, const BinaryBigInt& b) {
+  BinaryBigInt q, r;
+  divmod(a, b, q, r);
+  return r;
+ }
+ // 2^s 倍。s >= 0。
+ friend BinaryBigInt operator<<(const BinaryBigInt& a, int s) {
+  using namespace binary_bigint_internal;
+  assert(s >= 0);
+  BinaryBigInt r;
+  if (a.d.empty()) return r;
+  const int ws= s >> 5, bs= s & 31;
+  r.d.assign(a.d.size() + ws + (bs ? 1 : 0), 0);
+  if (bs == 0) {
+   for (size_t i= 0; i < a.d.size(); ++i) r.d[i + ws]= a.d[i];
+  } else {
+   u32 carry= 0;
+   for (size_t i= 0; i < a.d.size(); ++i) {
+    r.d[i + ws]= u32(u64(a.d[i]) << bs) | carry;
+    carry= u32(u64(a.d[i]) >> (32 - bs));
+   }
+   r.d[a.d.size() + ws]= carry;
+  }
+  trim(r.d), r.neg= a.neg;
+  return r;
+ }
+ // floor(a / 2^s)。s >= 0。負の数は床 (算術シフト) なので -1 >> 1 は -1 になり、切り捨ての / とは違う。
+ friend BinaryBigInt operator>>(const BinaryBigInt& a, int s) {
+  using namespace binary_bigint_internal;
+  assert(s >= 0);
+  BinaryBigInt r;
+  if (a.d.empty()) return r;
+  const int ws= s >> 5, bs= s & 31;
+  // 落としたビットがあるか (負の数を床に丸めるのに使う)。
+  bool lost= false;
+  for (int i= 0; i < ws && i < int(a.d.size()) && !lost; ++i) lost= a.d[i] != 0;
+  if (a.neg && !lost && bs && ws < int(a.d.size())) lost= (a.d[ws] & ((u32(1) << bs) - 1)) != 0;
+  if (ws >= int(a.d.size())) {
+   // 絶対値の桁が全部落ちる。a は 0 でないので落としたビットがあり、負なら -1 (床) になる。
+   if (a.neg) r.d.assign(1, 1), r.neg= true;
+   return r;
+  }
+  const int n= int(a.d.size()) - ws;
+  r.d.assign(n, 0);
+  if (bs == 0) {
+   for (int i= 0; i < n; ++i) r.d[i]= a.d[i + ws];
+  } else {
+   for (int i= 0; i < n; ++i) {
+    const u32 hi= i + 1 < n ? a.d[i + ws + 1] : 0;
+    r.d[i]= (a.d[i + ws] >> bs) | u32(u64(hi) << (32 - bs));
+   }
+  }
+  trim(r.d);
+  if (a.neg) {
+   if (lost) {
+    // 絶対値に 1 を足してから符号を付ける (床)。
+    u64 c= 1;
+    for (size_t i= 0; i < r.d.size() && c; ++i) {
+     const u64 t= u64(r.d[i]) + c;
+     r.d[i]= u32(t), c= t >> 32;
+    }
+    if (c) r.d.push_back(u32(c));
+   }
+   r.neg= true;
+  }
+  return r;
+ }
+ // 0 以上の値どうしのビットごとの演算。負の数は assert で止める。
+ friend BinaryBigInt operator&(const BinaryBigInt& a, const BinaryBigInt& b) {
+  using namespace binary_bigint_internal;
+  assert(!a.neg && !b.neg);
+  BinaryBigInt r;
+  const size_t n= std::min(a.d.size(), b.d.size());
+  r.d.resize(n);
+  for (size_t i= 0; i < n; ++i) r.d[i]= a.d[i] & b.d[i];
+  trim(r.d);
+  return r;
+ }
+ friend BinaryBigInt operator|(const BinaryBigInt& a, const BinaryBigInt& b) {
+  using namespace binary_bigint_internal;
+  assert(!a.neg && !b.neg);
+  BinaryBigInt r;
+  const size_t n= std::max(a.d.size(), b.d.size());
+  r.d.resize(n);
+  for (size_t i= 0; i < n; ++i) r.d[i]= (i < a.d.size() ? a.d[i] : 0) | (i < b.d.size() ? b.d[i] : 0);
+  trim(r.d);
+  return r;
+ }
+ friend BinaryBigInt operator^(const BinaryBigInt& a, const BinaryBigInt& b) {
+  using namespace binary_bigint_internal;
+  assert(!a.neg && !b.neg);
+  BinaryBigInt r;
+  const size_t n= std::max(a.d.size(), b.d.size());
+  r.d.resize(n);
+  for (size_t i= 0; i < n; ++i) r.d[i]= (i < a.d.size() ? a.d[i] : 0) ^ (i < b.d.size() ? b.d[i] : 0);
+  trim(r.d);
+  return r;
+ }
+ BinaryBigInt& operator+=(const BinaryBigInt& b) { return *this= *this + b; }
+ BinaryBigInt& operator-=(const BinaryBigInt& b) { return *this= *this - b; }
+ BinaryBigInt& operator*=(const BinaryBigInt& b) { return *this= *this * b; }
+ BinaryBigInt& operator/=(const BinaryBigInt& b) { return *this= *this / b; }
+ BinaryBigInt& operator%=(const BinaryBigInt& b) { return *this= *this % b; }
+ BinaryBigInt& operator<<=(int s) { return *this= *this << s; }
+ BinaryBigInt& operator>>=(int s) { return *this= *this >> s; }
+ friend std::ostream& operator<<(std::ostream& os, const BinaryBigInt& v) { return os << v.to_string(); }
+};
+
+namespace binary_bigint_internal {
+// (10^9)^{2^j} (j = 0 .. levels - 1) の表。2 乗で倍にする。
+inline std::vector<BinaryBigInt> dec_powers(int levels) {
+ std::vector<BinaryBigInt> pw(levels);
+ if (!levels) return pw;
+ pw[0]= BinaryBigInt(DEC_BASE);
+ for (int j= 1; j < levels; ++j) pw[j]= pw[j - 1] * pw[j - 1];
+ return pw;
+}
+
+// b[l .. l + len) の値。len は 2 の冪 (level = log2(len)) で、b[j] は (10^9)^j の位の塊。
+inline BinaryBigInt from_dec_rec(const std::vector<u32>& b, const std::vector<BinaryBigInt>& pw, int l, int len, int level) {
+ if (level == 0) return BinaryBigInt(b[l]);
+ const int half= len >> 1;
+ const BinaryBigInt hi= from_dec_rec(b, pw, l + half, half, level - 1);
+ const BinaryBigInt lo= from_dec_rec(b, pw, l, half, level - 1);
+ return hi * pw[level - 1] + lo;
+}
+
+// x が持つ 10 進の塊を、下位から l 番目の塊から out に書く。len = 2^level 個の塊。
+inline void to_dec_rec(const BinaryBigInt& x, const std::vector<BinaryBigInt>& pw, int l, int len, int level, std::string& out) {
+ if (level == 0) {
+  u32 v= x.d.empty() ? 0 : x.d[0];  // x < 10^9 なので 1 桁に収まる
+  for (int i= DEC_DIG; i--; v/= 10) out[std::size_t(l) * DEC_DIG + i]= char('0' + v % 10);
+  return;
+ }
+ BinaryBigInt hi, lo;
+ divmod(x, pw[level - 1], hi, lo);
+ const int half= len >> 1;
+ to_dec_rec(hi, pw, l, half, level - 1, out);
+ to_dec_rec(lo, pw, l + half, half, level - 1, out);
+}
+}  // namespace binary_bigint_internal
+
+// 10 進の文字列から。符号 ('+' と '-' を複数でも) を受け、先頭の 0 は無視する。
+inline BinaryBigInt BinaryBigInt::from_string(std::string_view s) {
+ using namespace binary_bigint_internal;
+ int p= 0, e= int(s.size());
+ bool negative= false;
+ for (; p < e && (s[p] == '-' || s[p] == '+'); ++p)
+  if (s[p] == '-') negative= !negative;
+ while (p < e && s[p] == '0') ++p;
+ BinaryBigInt r;
+ if (p < e) {
+  const int chunks= (e - p + DEC_DIG - 1) / DEC_DIG;
+  if (chunks == 1) {
+   u32 x= 0;
+   for (int q= p; q < e; ++q) x= x * 10 + dec_digit_value(s[q]);
+   if (x) r.d.assign(1, x);
+  } else {
+   int level= 0;
+   while ((1 << level) < chunks) ++level;
+   std::vector<u32> b(std::size_t(1) << level, 0);
+   for (int j= 0; j < chunks; ++j) {
+    const int hi= e - j * DEC_DIG, lo= std::max(p, hi - DEC_DIG);
+    u32 x= 0;
+    for (int q= lo; q < hi; ++q) x= x * 10 + dec_digit_value(s[q]);
+    b[j]= x;
+   }
+   const std::vector<BinaryBigInt> pw= dec_powers(level);
+   r.d= from_dec_rec(b, pw, 0, 1 << level, level).d;
+  }
+  r.neg= negative;
+ }
+ return r;
+}
+
+// 10 進の文字列へ。負の数に '-' を付け、先頭に 0 を付けず、0 は "0" を返す。
+inline std::string BinaryBigInt::to_string() const {
+ using namespace binary_bigint_internal;
+ if (d.empty()) return "0";
+ // 2 進の桁数から、10 進の桁数の上界 ceil(bits log10 2) を出し (30103/100000 > log10 2)、
+ // 塊の数を 2 の冪に切り上げる。上を 0 で埋めた分は、書いたあとに先頭の 0 を落とす。
+ long long bits= 32ll * (static_cast<long long>(d.size()) - 1);
+ for (u32 t= d.back(); t; t>>= 1) ++bits;
+ const long long dec= (bits * 30103 + 99999) / 100000;
+ int level= 0;
+ while ((1 << level) < (dec + DEC_DIG - 1) / DEC_DIG) ++level;
+ const std::vector<BinaryBigInt> pw= dec_powers(level);
+ std::string out(std::size_t(1 << level) * DEC_DIG, '0');
+ to_dec_rec(*this, pw, 0, 1 << level, level, out);
+ std::string s= out.substr(out.find_first_not_of('0'));
+ if (neg) s.insert(s.begin(), '-');
+ return s;
+}
+
+// 16 進の文字列から。符号 ('+' と '-' を複数でも) と "0x"/"0X" の接頭辞を受け、桁は大文字と小文字の
+// どちらでもよい。先頭の 0 は無視し、全部 0 なら符号を付けない。
+inline BinaryBigInt BinaryBigInt::from_hex(std::string_view s) {
+ using namespace binary_bigint_internal;
+ int p= 0, e= int(s.size());
+ bool negative= false;
+ for (; p < e && (s[p] == '-' || s[p] == '+'); ++p)
+  if (s[p] == '-') negative= !negative;
+ if (e - p >= 2 && s[p] == '0' && (s[p + 1] == 'x' || s[p + 1] == 'X')) p+= 2;
+ while (p < e && s[p] == '0') ++p;
+ BinaryBigInt r;
+ if (p < e) {
+  const int nd= (e - p + HEX_DIG - 1) / HEX_DIG;
+  r.d.resize(nd);
+  for (int j= 0; j < nd; ++j) {
+   const int hi= e - j * HEX_DIG, lo= std::max(p, hi - HEX_DIG);
+   u32 x= 0;
+   for (int q= lo; q < hi; ++q) x= (x << 4) | hex_digit_value(s[q]);
+   r.d[j]= x;
+  }
+  trim(r.d);
+  r.neg= negative && !r.d.empty();
+ }
+ return r;
+}
+
+// 16 進の文字列へ。負の数に '-' を付け、桁は大文字で、先頭に 0 を付けず、0 は "0" を返す。
+inline std::string BinaryBigInt::to_hex() const {
+ using namespace binary_bigint_internal;
+ if (d.empty()) return "0";
+ int top= 0;
+ for (u32 t= d.back(); t; t>>= 4) ++top;
+ std::string s;
+ s.reserve((neg ? 1 : 0) + (d.size() - 1) * HEX_DIG + top);
+ if (neg) s.push_back('-');
+ {
+  char buf[HEX_DIG];
+  u32 v= d.back();
+  for (int i= top; i--; v>>= 4) buf[i]= "0123456789ABCDEF"[v & 15];
+  s.append(buf, top);
+ }
+ for (size_t i= d.size() - 1; i--;) {
+  char buf[HEX_DIG];
+  u32 v= d[i];
+  for (int j= HEX_DIG; j--; v>>= 4) buf[j]= "0123456789ABCDEF"[v & 15];
+  s.append(buf, HEX_DIG);
+ }
+ return s;
+}

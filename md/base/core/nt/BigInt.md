@@ -5,6 +5,8 @@ documentation_of: ../../neo/base/core/nt/BigInt.hpp
 
 符号つきの多倍長整数です。桁は `u32` で $10^9$ 進法に持ち、積は 3 素数の NTT、割り算は Knuth の D と Newton 法で行います。
 
+入出力が 10 進ならこの型を、16 進や bit 演算が主なら $2^{32}$ 進法の [BinaryBigInt](./BinaryBigInt.md) を使います。BinaryBigInt は 16 進の入出力が桁数に比例し、この型は 16 進の入出力に基数の変換が要ります。
+
 ```cpp
 struct BigInt {
   BigInt();
