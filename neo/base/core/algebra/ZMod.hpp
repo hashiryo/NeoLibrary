@@ -228,14 +228,13 @@ public:
   buf[n++]= char('0' + x);
   while(n) out.push_back(buf[--n]);
  }
- friend std::ostream& operator<<(std::ostream& os, ZMod r) {
-  std::string s;
-  r.write(s);
-  return os << s;
- }
+ // stream の << と >> は、中の整数の stream の入出力をそのまま使う。
+ // 基数の指定 (std::hex など) と、読めないときの失敗の印が、整数と同じになるようにするため。
+ // read と write は Scanner と Printer のための口で、10 進だけを扱う。
+ friend std::ostream& operator<<(std::ostream& os, ZMod r) { return os << r.val(); }
  friend std::istream& operator>>(std::istream& is, ZMod& r) {
-  std::string s;
-  if(is >> s) r= read(s);
+  i64 n;
+  is >> n, r= ZMod(n);
   return is;
  }
 };

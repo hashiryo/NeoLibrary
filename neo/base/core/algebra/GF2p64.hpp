@@ -462,16 +462,11 @@ public:
   buf[n++]= char('0' + v);
   while(n) out.push_back(buf[--n]);
  }
- friend std::ostream& operator<<(std::ostream& os, const GF2p64_& r) {
-  std::string s;
-  r.write(s);
-  return os << s;
- }
- friend std::istream& operator>>(std::istream& is, GF2p64_& r) {
-  std::string s;
-  if(is >> s) r= read(s);
-  return is;
- }
+ // stream の << と >> は、中の u64 の stream の入出力をそのまま使う。
+ // 基数の指定 (std::hex など) と、読めないときの失敗の印が、u64 と同じになるようにするため。
+ // read と write は Scanner と Printer のための口で、10 進だけを扱う。
+ friend std::ostream& operator<<(std::ostream& os, const GF2p64_& r) { return os << r.x; }
+ friend std::istream& operator>>(std::istream& is, GF2p64_& r) { return is >> r.x; }
 };
 #undef VP
 }
