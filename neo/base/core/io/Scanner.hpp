@@ -1,0 +1,210 @@
+#pragma once
+// 入力を速く読む道具。fd 0 から read(2) で来ている分だけを読み足す。
+// 入力を最初に全部読む形ではないので、対話の問題でも、届いた分だけで読める。
+// 長いトークンは領域を倍々に広げて受け、その領域を指す std::string_view として型の read に渡す (写さない)。
+// 読める型は、符号つきと符号なしの整数 (64 bit までと __int128)、char (空白でない次の 1 文字)、std::string (トークン)、
+// 浮動小数点数、static T read(std::string_view) を持つ型、法を持つ整数の型 (static mod() と val() を持ち、read を持たない型。ZMod がこれに当たる)。
+// 入力の終わりを過ぎて読もうとしたときと、整数か浮動小数点数のトークンが読めないときは、stderr に 1 行出して exit(1) する。
+// scanf や std::cin と混ぜてはいけない (Scanner は fd 0 から直接読むので、stdio のバッファと食い違う)。同じ fd に 2 つ以上の Scanner を作ってもいけない。
+// read(2) の所だけ #ifdef で切り替える (Windows は _read)。Windows では確かめていない。
+#include <cerrno>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <vector>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+namespace scanner_internal {
+#ifdef __SIZEOF_INT128__
+using wide_unsigned= unsigned __int128;
+#else
+using wide_unsigned= unsigned long long;
+#endif
+// 空白は空白、\t、\n、\r。
+constexpr bool is_white(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+[[noreturn]] inline void fail(const char* message) {
+ std::fprintf(stderr, "Scanner: %s\n", message);
+ std::exit(1);
+}
+// 読めなかったトークンの先頭を添えて落とす。長いトークンでも stderr を埋めないよう、先頭の 32 文字までにする。
+[[noreturn]] inline void fail_token(const char* message, std::string_view token) {
+ const std::size_t n= token.size() < 32 ? token.size() : 32;
+ std::fprintf(stderr, "Scanner: %s (トークンの先頭: %.*s%s)\n", message, int(n), token.data(), n < token.size() ? "..." : "");
+ std::exit(1);
+}
+template <class T> struct is_vector: std::false_type {};
+template <class T> struct is_vector<std::vector<T>>: std::true_type {};
+template <class T> constexpr bool is_vector_v= is_vector<T>::value;
+// static T read(std::string_view) を持つ型。
+template <class T> constexpr bool has_read_v= requires(std::string_view s) { T::read(s); };
+// static mod() と val() を持ち、read を持たない型 (ZMod など)。
+template <class T, class= void> struct is_modular: std::false_type {};
+template <class T>
+struct is_modular<T, std::void_t<decltype(T::mod()), decltype(std::declval<const T&>().val()), decltype(T(0ll))>>: std::true_type {};
+template <class T> constexpr bool is_modular_v= is_modular<T>::value && !has_read_v<T>;
+template <class T> constexpr bool always_false_v= false;
+#ifdef __SIZEOF_INT128__
+template <class T> constexpr bool is_int128_v= std::is_same_v<T, __int128> || std::is_same_v<T, unsigned __int128>;
+#else
+template <class T> constexpr bool is_int128_v= false;
+#endif
+}
+// 入力を読む道具。1 つの翻訳単位に 1 つ作り、in >> x と in.read(...) で読む。
+class Scanner {
+ public:
+  // fd は既定で 0 (標準入力)。buffer_size は最初の領域の大きさで、トークンが収まらなければ倍々に広げる。
+  explicit Scanner(int fd= 0, std::size_t buffer_size= std::size_t(1) << 16)
+      : fd_(fd), buf_(new char[buffer_size ? buffer_size : 1]), cap_(buffer_size ? buffer_size : 1) {}
+  Scanner(const Scanner&)= delete;
+  Scanner& operator=(const Scanner&)= delete;
+  // in.read() の戻り値。int n = in.read(); のように、そのまま T として受ける。
+  // 変換は && 付きなので、auto x = in.read(); と受けた x を使うと組めない (読み漏れを防ぐ)。
+  struct Reader {
+   Scanner& in;
+   template <class T> operator T() && { return in.read_one<T>(); }
+  };
+  Reader read() { return Reader{*this}; }
+  // 左から順に読んで tuple で返す。auto [a, b] = in.read<int, long long>(); は a、b の順に読む。
+  template <class T, class... Rest> std::tuple<T, Rest...> read() { return std::tuple<T, Rest...>{read_one<T>(), read_one<Rest>()...}; }
+  template <class T> std::vector<T> read_vec(int n) {
+   std::vector<T> v(n);
+   for (auto& e : v) read_into(e);
+   return v;
+  }
+  // 左から順に読む。std::vector を渡すと、大きさを決めた分だけ要素を順に読む。
+  template <class T> Scanner& operator>>(T& x) {
+   read_into(x);
+   return *this;
+  }
+ private:
+  template <class T> void read_into(T& x) {
+   if constexpr (scanner_internal::is_vector_v<T>) {
+    for (auto& e : x) read_into(e);
+   } else x= read_one<T>();
+  }
+  template <class T> T read_one() {
+   if constexpr (scanner_internal::has_read_v<T>) return T::read(next_token());
+   else if constexpr (std::is_same_v<T, char>) return read_char();
+   else if constexpr (std::is_same_v<T, std::string>) return std::string(next_token());
+   else if constexpr (std::is_same_v<T, bool>) return read_integer<unsigned>() != 0;
+   else if constexpr (scanner_internal::is_int128_v<T> || std::is_integral_v<T>) return read_integer<T>();
+   else if constexpr (std::is_floating_point_v<T>) return read_floating<T>();
+   else if constexpr (scanner_internal::is_modular_v<T>) return read_modular<T>();
+   else static_assert(scanner_internal::always_false_v<T>, "Scanner が読めない型");
+  }
+  int fd_;
+  std::unique_ptr<char[]> buf_;
+  std::size_t cap_= 0, pos_= 0, len_= 0;
+  bool eof_= false;
+  // 領域の後ろに、来ている分だけを読み足す。読めたら true、入力の終わりか読みのエラーなら false。
+  bool fill() {
+   if (eof_) return false;
+   if (len_ == cap_) grow();
+   std::ptrdiff_t got;
+   do {
+#ifdef _WIN32
+    got= ::_read(fd_, buf_.get() + len_, unsigned(cap_ - len_));
+#else
+    got= ::read(fd_, buf_.get() + len_, cap_ - len_);
+#endif
+   } while (got < 0 && errno == EINTR);
+   if (got <= 0) {
+    eof_= true;
+    return false;
+   }
+   len_+= std::size_t(got);
+   return true;
+  }
+  void grow() {
+   const std::size_t ncap= cap_ ? cap_ * 2 : 1;
+   std::unique_ptr<char[]> nb(new char[ncap]);
+   if (len_) std::memcpy(nb.get(), buf_.get(), len_);
+   buf_= std::move(nb);
+   cap_= ncap;
+  }
+  // 空白を飛ばして次のトークンの先頭に pos_ を合わせる。入力の終わりなら false。
+  // 読んだ分を使い切ったときだけ先頭に詰め直すので、トークンの途中のバイトは動かない。
+  bool skip_white() {
+   for (;;) {
+    while (pos_ < len_ && scanner_internal::is_white(buf_[pos_])) ++pos_;
+    if (pos_ < len_) return true;
+    pos_= len_= 0;
+    if (!fill()) return false;
+   }
+  }
+  // 次のトークン。領域を指す view を返すので、次の読みの前に使い切ること。
+  std::string_view next_token() {
+   if (!skip_white()) scanner_internal::fail("入力の終わりを過ぎて読もうとした。問題の入力の形を確かめる");
+   const std::size_t start= pos_;
+   for (;;) {
+    while (pos_ < len_ && !scanner_internal::is_white(buf_[pos_])) ++pos_;
+    if (pos_ < len_) break;
+    if (!fill()) break;
+   }
+   return std::string_view(buf_.get() + start, pos_ - start);
+  }
+  char read_char() {
+   if (!skip_white()) scanner_internal::fail("入力の終わりを過ぎて読もうとした。問題の入力の形を確かめる");
+   return buf_[pos_++];
+  }
+  // 符号と 10 進の桁を読む。型の幅を超えた分は 2^64 (128 bit の型なら 2^128) で切り捨てる。
+  template <class T> T read_integer() {
+   const std::string_view s= next_token();
+   std::size_t first= 0;
+   bool neg= false;
+   if (first < s.size() && (s[first] == '-' || s[first] == '+')) {
+    neg= s[first] == '-';
+    ++first;
+   }
+   if (first == s.size() || s[first] < '0' || s[first] > '9') scanner_internal::fail_token("整数のトークンが読めなかった。問題の入力の形を確かめる", s);
+   using U= std::make_unsigned_t<T>;
+   scanner_internal::wide_unsigned v= 0;
+   for (std::size_t i= first; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) v= v * 10 + scanner_internal::wide_unsigned(s[i] - '0');
+   return T(neg ? U(0) - U(v) : U(v));
+  }
+  template <class T> T read_floating() {
+   const std::string_view s= next_token();
+   char small[64];
+   std::string big;
+   const char* p;
+   if (s.size() < sizeof small) {
+    std::memcpy(small, s.data(), s.size());
+    small[s.size()]= '\0';
+    p= small;
+   } else {
+    big.assign(s.data(), s.size());
+    p= big.c_str();
+   }
+   char* end;
+   T v;
+   if constexpr (std::is_same_v<T, float>) v= std::strtof(p, &end);
+   else if constexpr (std::is_same_v<T, double>) v= std::strtod(p, &end);
+   else v= std::strtold(p, &end);
+   if (end == p) scanner_internal::fail_token("浮動小数点数のトークンが読めなかった。問題の入力の形を確かめる", s);
+   return v;
+  }
+  // 法を持つ整数の型は、符号と 10 進の桁を、桁ごとに法で畳みながら読む (10 万桁の数もそのまま読める)。
+  template <class T> T read_modular() {
+   const std::string_view s= next_token();
+   std::size_t first= 0;
+   bool neg= false;
+   if (first < s.size() && (s[first] == '-' || s[first] == '+')) {
+    neg= s[first] == '-';
+    ++first;
+   }
+   if (first == s.size() || s[first] < '0' || s[first] > '9') scanner_internal::fail_token("整数のトークンが読めなかった。問題の入力の形を確かめる", s);
+   const unsigned long long m= (unsigned long long)T::mod();
+   unsigned long long r= 0;
+   for (std::size_t i= first; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) r= (r * 10 + (unsigned long long)(s[i] - '0')) % m;
+   return neg && r ? T(-(long long)r) : T((long long)r);
+  }
+};

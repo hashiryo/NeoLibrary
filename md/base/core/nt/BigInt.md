@@ -12,13 +12,18 @@ struct BigInt {
   BigInt();
   template <class T> BigInt(T v);          // 整数型から
   explicit BigInt(const std::string& s);   // 10 進の文字列から
-  static BigInt from_hex(std::string_view s);  // 16 進の文字列から
+  static BigInt read(std::string_view s);  // 10 進のトークンから (Scanner が呼ぶ)
   std::string to_string() const;
+  void write(std::string& out) const;      // 10 進で out の後ろに書き足す (Printer が呼ぶ)
+  static BigInt from_hex(std::string_view s);  // 16 進の文字列から
   std::string to_hex() const;              // 16 進の文字列へ
   // 比較 (== != < <= > >=)、+ - * / %、単項 -、+= -= *= /= %=
+  // ostream と istream の演算子は 10 進
 };
 friend void divmod(const BigInt& a, const BigInt& b, BigInt& q, BigInt& r);
 ```
+
+この型の文字の形は 10 進です。`read` と `write` と `ostream` と `istream` の演算子は 10 進で、`Scanner` と `Printer` からそのまま使えます。16 進は別の基数なので、重いことが名前で分かる `from_hex` と `to_hex` で呼びます。`read` は文字列の構築子と同じく符号 ('+' と '-' を複数でも) を受け、先頭の 0 は無視します。`write` は `to_string` と同じ形で、`out` の後ろに書き足します。
 
 除算は C++ と同じ切り捨てで、余りの符号は割られる数に合わせます。0 の符号は正で、`to_string` は "0" を返します。$10^9$ 進法にしたのは、10 進の入出力が桁数に比例する割り算だけで済むためです ($2^{32}$ 進法だと基数の変換にもう 1 回多倍長の割り算が要ります)。桁の値は $10^9$ 未満で、NTT の素数 (最小 880803841) の 2 倍未満なので、法を取るのは条件つきの引き算 1 回で足ります。
 

@@ -2,6 +2,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include "neo/base/core/nt/gcd.hpp"
 // 分数 num / den の型。Int は整数型で、作るときに den > 0 へそろえる。den = 0 は ±∞ として扱う。
@@ -22,6 +23,35 @@ template <class Int> constexpr Int gcd_wide(Int a, Int b) {
 template <class Int> constexpr Int gcd_any(Int a, Int b) {
  if constexpr(sizeof(Int) <= 8) return gcd(a, b);
  else return gcd_wide(a, b);
+}
+// make_unsigned が自分自身でなければ符号つき (std の is_signed は -std=c++20 で __int128 を符号なしと見るため)。
+template <class Int> constexpr bool is_signed_int_v= !std::is_same_v<std::make_unsigned_t<Int>, Int>;
+// 整数の文字列から。符号 ('+' と '-') を受け、最初の数字でない文字で止まり、i をその位置にする。
+template <class Int> constexpr Int parse_int(std::string_view s, std::size_t& i) {
+ using U= std::make_unsigned_t<Int>;
+ bool neg= false;
+ if (i < s.size() && (s[i] == '-' || s[i] == '+')) neg= s[i] == '-', ++i;
+ U v= 0;
+ for (; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) v= U(v * 10 + unsigned(s[i] - '0'));
+ return Int(neg ? U(0) - v : v);
+}
+// 整数を 10 進で out の後ろに書き足す。std::to_string は __int128 を受けないので自前で書く。
+template <class Int> void append_int(std::string& out, Int x) {
+ using U= std::make_unsigned_t<Int>;
+ U u= U(x);
+ if constexpr(is_signed_int_v<Int>) {
+  if(x < 0) {
+   out.push_back('-');
+   u= U(0) - U(x);
+  }
+ }
+ char buf[64];
+ int n= 0;
+ do {
+  buf[n++]= char('0' + int(u % 10));
+  u/= 10;
+ } while(u);
+ while(n) out.push_back(buf[--n]);
 }
 }
 template <class Int, bool reduction= true> struct Rational {
@@ -44,6 +74,30 @@ template <class Int, bool reduction= true> struct Rational {
    den= std::stoi(str.substr(it + 1));
   }
   if constexpr(reduction) reduce(num, den);
+ }
+ // "n" か "n/d" の文字列から。文字列の構築子と同じく、Int の範囲で読み、reduction なら約分する。
+ static constexpr Rational read(std::string_view s) {
+  Rational ret;
+  std::size_t i= 0;
+  ret.num= rational_internal::parse_int<Int>(s, i);
+  if(i < s.size() && s[i] == '/') {
+   ++i;
+   ret.den= rational_internal::parse_int<Int>(s, i);
+  } else ret.den= 1;
+  if constexpr(reduction) reduce(ret.num, ret.den);
+  return ret;
+ }
+ // to_string と同じ形 (num、den != 1 なら "/" と den。num = 0 なら "0") で out の後ろに書き足す。
+ void write(std::string& out) const {
+  if(!num) {
+   out.push_back('0');
+   return;
+  }
+  rational_internal::append_int(out, num);
+  if(den != 1) {
+   out.push_back('/');
+   rational_internal::append_int(out, den);
+  }
  }
  [[gnu::always_inline]] static constexpr void reduce(Int& a, Int& b) {
   const Int g= rational_internal::gcd_any(a, b);
@@ -120,10 +174,14 @@ template <class Int, bool reduction= true> struct Rational {
  }
  friend std::istream& operator>>(std::istream& is, Rational& r) {
   std::string s;
-  if(is >> s; s != "") r= Rational(s);
+  if(is >> s; s != "") r= read(s);
   return is;
  }
- friend std::ostream& operator<<(std::ostream& os, const Rational& r) { return os << r.to_string(); }
+ friend std::ostream& operator<<(std::ostream& os, const Rational& r) {
+  std::string s;
+  r.write(s);
+  return os << s;
+ }
 };
 // 1/0 を最大、1/INT_MAX を最小 (0 のすぐ上)、-1/0 を最小の下として持つ。有理数には最大も最小も無いので、
 // 番兵としての値だけを置く。

@@ -9,6 +9,7 @@
 // 法を取るのは 1 回の条件付きの引き算で足りる。
 // 積の係数の上界 min(n, m) (10^9 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、
 // 10^9 進法では min(n, m) が 2^56 桁まで覆うので、実際の大きさでは気にしなくてよい。
+// 10 進の入出力は文字列の構築子と to_string、と 1 トークンを受ける read と out に書き足す write。
 // 16 進の入出力は基数の変換が要るので、桁を 16^15 (= 2^60、u64 に収まる) の塊に分け、塊の数が
 // 2 の冪になるよう上を 0 で埋めて、区間を半分に分けて 16^{15 * 半分} を掛けて足す分割統治 (from_hex) と、
 // 16^{15 * 半分} で割って上と下に分ける分割統治 (to_hex) で O(M(n) log n) にする。
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <istream>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -348,6 +350,25 @@ struct BigInt {
   bigint_internal::trim(d);
   if (d.empty()) neg= false;
  }
+ // 10 進の文字列から。文字列の構築子と同じく、符号 ('+' と '-' を複数でも) を受け、先頭の 0 は無視する。
+ static BigInt read(std::string_view s) {
+  BigInt r;
+  int p= 0, e= int(s.size());
+  for (; p < e && (s[p] == '-' || s[p] == '+'); ++p)
+   if (s[p] == '-') r.neg= !r.neg;
+  while (p < e && s[p] == '0') ++p;
+  const int L= e - p;
+  r.d.resize((L + bigint_internal::DIG - 1) / bigint_internal::DIG);
+  for (int i= 0; i < int(r.d.size()); ++i) {
+   const int hi= e - i * bigint_internal::DIG, lo= std::max(p, hi - bigint_internal::DIG);
+   u32 x= 0;
+   for (int j= lo; j < hi; ++j) x= x * 10 + u32(s[j] - '0');
+   r.d[i]= x;
+  }
+  bigint_internal::trim(r.d);
+  if (r.d.empty()) r.neg= false;
+  return r;
+ }
  std::string to_string() const {
   if (d.empty()) return "0";
   std::string s;
@@ -360,6 +381,21 @@ struct BigInt {
    s.append(buf, bigint_internal::DIG);
   }
   return s;
+ }
+ // 10 進で out の後ろに書き足す。to_string と同じ形。
+ void write(std::string& out) const {
+  if (d.empty()) {
+   out.push_back('0');
+   return;
+  }
+  if (neg) out.push_back('-');
+  out+= std::to_string(d.back());
+  char buf[bigint_internal::DIG];
+  for (int i= int(d.size()) - 1; i-- > 0;) {
+   u32 x= d[i];
+   for (int j= bigint_internal::DIG; j--; x/= 10) buf[j]= char('0' + x % 10);
+   out.append(buf, bigint_internal::DIG);
+  }
  }
  static BigInt from_hex(std::string_view s);
  std::string to_hex() const;
@@ -439,7 +475,16 @@ struct BigInt {
  BigInt& operator*=(const BigInt& b) { return *this= *this * b; }
  BigInt& operator/=(const BigInt& b) { return *this= *this / b; }
  BigInt& operator%=(const BigInt& b) { return *this= *this % b; }
- friend std::ostream& operator<<(std::ostream& os, const BigInt& v) { return os << v.to_string(); }
+ friend std::ostream& operator<<(std::ostream& os, const BigInt& v) {
+  std::string s;
+  v.write(s);
+  return os << s;
+ }
+ friend std::istream& operator>>(std::istream& is, BigInt& v) {
+  std::string s;
+  if (is >> s; !s.empty()) v= read(s);
+  return is;
+ }
 };
 
 namespace bigint_internal {

@@ -11,6 +11,8 @@ template <class Int, bool reduction = true> struct Rational {
  constexpr Rational();                        // 0/1
  constexpr Rational(Int n, Int d = 1);        // 符号を den > 0 にそろえ、reduction なら約分する
  constexpr Rational(const std::string& str);  // "n" か "n/d"。std::stoi で読む
+ static constexpr Rational read(std::string_view s);  // "n" か "n/d" を Int の範囲で読む (Scanner が呼ぶ)
+ void write(std::string& out) const;                  // to_string と同じ形で書き足す (Printer が呼ぶ)
  static constexpr void reduce(Int& a, Int& b);
  static constexpr Rational raw(Int n, Int d); // 約分も符号のそろえもしない
  constexpr Rational operator-() const;
@@ -29,6 +31,8 @@ template <class Int, bool reduction = true> struct Rational {
  friend std::ostream& operator<<(std::ostream& os, const Rational& r);
 };
 ```
+
+`read` は文字列の構築子と同じ形 (`"n"` か `"n/d"`) で、`Int` の範囲で読む点だけが違います。文字列の構築子は `std::stoi` を使うので `int` の範囲しか読めません。`read` は `__int128` の `Int` も読めます。`read` も文字列の構築子も、`n/d` の `d` が負なら負のまま持ち、符号はそろえません (2 引数の構築子はそろえます)。`write` は `to_string` と同じ形 (`num` と、`den` が 1 でなければ `"/den"`。`num` が 0 なら `"0"`) で `out` の後ろに書き足します。
 
 `reduction = true` のときは、作るときと `+`、`-`、`*`、`/` のたびに約分します。`*` と `/` は、掛ける前に斜めに約分してから掛けるので、途中の値が小さく収まります。`reduction = false` のときは約分しないので、式の途中の値の大きさを自分で見積もって使います。
 

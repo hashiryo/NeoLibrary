@@ -1,8 +1,9 @@
 #pragma once
 // 2 進の多倍長整数。桁は u32 で 2^32 進法に持ち (下位の桁から並べる)、符号は別に持つ。
-// 16 進の入出力は 16 進の 8 文字が 1 桁にそのまま入るので、桁数に比例する。
+// 16 進の入出力は 16 進の 8 文字が 1 桁にそのまま入るので、桁数に比例する。型の文字の形は 16 進なので、
+// 1 トークンを受ける read と out に書き足す write と、ostream と istream の演算子も 16 進で書く。
 // 10 進の入出力は基数の変換が要るので、10^9 の塊に分け、塊の数が 2 の冪になるよう上を 0 で埋めて、
-// (10^9)^{2^j} を掛けて足す分割統治 (from_string) と、同じ冪で割って上と下に分ける分割統治 (to_string) で
+// (10^9)^{2^j} を掛けて足す分割統治 (from_decimal) と、同じ冪で割って上と下に分ける分割統治 (to_decimal) で
 // O(M(n) log n) にする。(10^9)^{2^j} の表は変換の中で作り、使い回す。
 // 積は 3 素数の NTT (crt.hpp の crt_engine<Ntt>::conv_at) と Garner で求める。係数の上界
 // min(n, m) (2^32 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、2^32 進法では
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <istream>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -340,12 +342,15 @@ struct BinaryBigInt {
   }
  }
  // 10 進の文字列から。符号 ('+' と '-' を複数でも) を受け、先頭の 0 は無視する。
- static BinaryBigInt from_string(std::string_view s);
- std::string to_string() const;
+ static BinaryBigInt from_decimal(std::string_view s);
+ std::string to_decimal() const;
  // 16 進の文字列から。符号 ('+' と '-' を複数でも) と "0x"/"0X" の接頭辞を受け、桁は大文字と小文字の
  // どちらでもよい。先頭の 0 は無視し、全部 0 なら符号を付けない。
  static BinaryBigInt from_hex(std::string_view s);
  std::string to_hex() const;
+ // 型の文字の形は 16 進なので、read と write と stream の演算子は 16 進で読み書きする。
+ static BinaryBigInt read(std::string_view s) { return from_hex(s); }
+ void write(std::string& out) const;
  bool is_zero() const { return d.empty(); }
  void normalize() {
   binary_bigint_internal::trim(d);
@@ -517,7 +522,16 @@ struct BinaryBigInt {
  BinaryBigInt& operator%=(const BinaryBigInt& b) { return *this= *this % b; }
  BinaryBigInt& operator<<=(int s) { return *this= *this << s; }
  BinaryBigInt& operator>>=(int s) { return *this= *this >> s; }
- friend std::ostream& operator<<(std::ostream& os, const BinaryBigInt& v) { return os << v.to_string(); }
+ friend std::ostream& operator<<(std::ostream& os, const BinaryBigInt& v) {
+  std::string s;
+  v.write(s);
+  return os << s;
+ }
+ friend std::istream& operator>>(std::istream& is, BinaryBigInt& v) {
+  std::string s;
+  if (is >> s; !s.empty()) v= read(s);
+  return is;
+ }
 };
 
 namespace binary_bigint_internal {
@@ -555,7 +569,7 @@ inline void to_dec_rec(const BinaryBigInt& x, const std::vector<BinaryBigInt>& p
 }  // namespace binary_bigint_internal
 
 // 10 進の文字列から。符号 ('+' と '-' を複数でも) を受け、先頭の 0 は無視する。
-inline BinaryBigInt BinaryBigInt::from_string(std::string_view s) {
+inline BinaryBigInt BinaryBigInt::from_decimal(std::string_view s) {
  using namespace binary_bigint_internal;
  int p= 0, e= int(s.size());
  bool negative= false;
@@ -588,7 +602,7 @@ inline BinaryBigInt BinaryBigInt::from_string(std::string_view s) {
 }
 
 // 10 進の文字列へ。負の数に '-' を付け、先頭に 0 を付けず、0 は "0" を返す。
-inline std::string BinaryBigInt::to_string() const {
+inline std::string BinaryBigInt::to_decimal() const {
  using namespace binary_bigint_internal;
  if (d.empty()) return "0";
  // 2 進の桁数から、10 進の桁数の上界 ceil(bits log10 2) を出し (30103/100000 > log10 2)、
@@ -654,4 +668,28 @@ inline std::string BinaryBigInt::to_hex() const {
   s.append(buf, HEX_DIG);
  }
  return s;
+}
+
+// 16 進で out の後ろに書き足す。to_hex と同じ形。
+inline void BinaryBigInt::write(std::string& out) const {
+ using namespace binary_bigint_internal;
+ if (d.empty()) {
+  out.push_back('0');
+  return;
+ }
+ int top= 0;
+ for (u32 t= d.back(); t; t>>= 4) ++top;
+ if (neg) out.push_back('-');
+ {
+  char buf[HEX_DIG];
+  u32 v= d.back();
+  for (int i= top; i--; v>>= 4) buf[i]= "0123456789ABCDEF"[v & 15];
+  out.append(buf, top);
+ }
+ for (size_t i= d.size() - 1; i--;) {
+  char buf[HEX_DIG];
+  u32 v= d[i];
+  for (int j= HEX_DIG; j--; v>>= 4) buf[j]= "0123456789ABCDEF"[v & 15];
+  out.append(buf, HEX_DIG);
+ }
 }

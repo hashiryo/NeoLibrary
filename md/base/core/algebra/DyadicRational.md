@@ -13,13 +13,17 @@ class DyadicRational {
  DyadicRational(const std::vector<LValue>& left, const std::vector<RValue>& right);  // 手の値から
  // initializer_list との組み合わせも 3 通りある
  double to_double() const;
+ static DyadicRational read(std::string_view s);  // 十進の小数として読む (Scanner が呼ぶ)
+ void write(std::string& out) const;              // to_double を最短の十進で書き足す (Printer が呼ぶ)
  bool operator==(const DyadicRational& r) const;  // !=、<、>、<=、>= も
  DyadicRational& operator+=(const DyadicRational& r);  // -= も
  DyadicRational operator-() const;                     // +、- も
- friend std::istream& operator>>(std::istream& is, DyadicRational& r);  // double として読む
- friend std::ostream& operator<<(std::ostream& os, const DyadicRational& r);  // to_double を出す
+ friend std::istream& operator>>(std::istream& is, DyadicRational& r);  // 十進の小数として読む
+ friend std::ostream& operator<<(std::ostream& os, const DyadicRational& r);  // write と同じ形で出す
 };
 ```
+
+`read` と `write` と `operator>>` と `operator<<` は `to_double()` を経由します。`write` は、読み直して同じ `double` に戻る最短の桁数の十進 (`0.25`、`0.1`、`1e+15` など) で書きます。`read` は十進の小数を `double` として読んでから作るので、$2^{-53}$ より細かい位は落ちます。読めないトークンは 0 になります。`operator>>` は、ストリームからトークンを読めなかったときは値を変えません。
 
 値は `integ_ + frac_ / 2^63` で、`frac_` は $0 \le \text{frac\_} < 2^{63}$ に取るので、同じ値の表し方は 1 つだけです。`double` から作ると、その値を $2^{-63}$ 単位で下に丸めた値になります。2 進有理数である `double` は、そのままの値になります。整数部は `int` に持つので、`double` から作るときは $|x| < 2^{31}$ を前提にします。
 
@@ -36,7 +40,7 @@ DyadicRational three(std::vector<double>{2.0}, std::vector<double>{}); // {2 |} 
 
 左右の手の値の間が $2^{-63}$ より狭くて、その間に入る表せる値が無いときは、左の手の値を返します。
 
-1 つの演算は $O(1)$ です。手の値の並びから作るのは、並びの長さの和に比例する時間です。`operator<<` と `operator>>` は `double` を経由するので、$2^{-53}$ より細かい位は落ちます。`operator>>` で数を読めなかったときは 0 になります。
+1 つの演算は $O(1)$ です。手の値の並びから作るのは、並びの長さの和に比例する時間です。`write` は最大 17 回 `snprintf` と `strtod` を呼びます。
 
 今の Library の版から移したときに直した所が 3 つあります。
 

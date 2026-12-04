@@ -3,10 +3,14 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
 #include <istream>
 #include <limits>
 #include <ostream>
+#include <string>
+#include <string_view>
 #include <vector>
 // 2 進有理数 (分母が 2 の冪の有理数) の型。整数部 integ_ と、2^-63 単位の小数部 frac_ (0 <= frac_ < 2^63) で持つので、
 // 表し方は 1 つに決まる。値は integ_ + frac_ / 2^63 で、足し算と引き算 (と符号の反転) と、比較 (==、!=、<、>、<=、>=) ができる。
@@ -76,6 +80,22 @@ public:
  template <class LValue= double, class RValue= double> DyadicRational(const std::vector<LValue>& left, const std::initializer_list<RValue>& right): DyadicRational(realize<LValue, RValue>(left, right)) {}
  template <class LValue= double, class RValue= double> DyadicRational(const std::initializer_list<LValue>& left, const std::vector<RValue>& right): DyadicRational(realize<LValue, RValue>(left, right)) {}
  [[gnu::always_inline]] double to_double() const { return integ_ + double(frac_) / denom; }
+ // 十進の小数の文字列から。double として読んでから作るので、2^-53 より細かい位は落ちる。読めないトークンは 0 になる。
+ static DyadicRational read(std::string_view s) {
+  std::string t(s);  // strtod は終端の '\0' が要る
+  return DyadicRational(std::strtod(t.c_str(), nullptr));
+ }
+ // to_double の値を、往復して同じ double に戻る最短の十進で out の後ろに書き足す。
+ void write(std::string& out) const {
+  char buf[32];
+  const double x= to_double();
+  int n= 0;
+  for (int p= 1; p <= 17; ++p) {
+   n= std::snprintf(buf, sizeof buf, "%.*g", p, x);
+   if (std::strtod(buf, nullptr) == x) break;
+  }
+  out.append(buf, std::size_t(n));
+ }
  [[gnu::always_inline]] bool operator==(const DyadicRational& r) const { return integ_ == r.integ_ && frac_ == r.frac_; }
  [[gnu::always_inline]] bool operator!=(const DyadicRational& r) const { return !(*this == r); }
  [[gnu::always_inline]] bool operator<(const DyadicRational& r) const { return integ_ == r.integ_ ? frac_ < r.frac_ : integ_ < r.integ_; }
@@ -120,10 +140,14 @@ public:
   return ret;
  }
  friend std::istream& operator>>(std::istream& is, DyadicRational& r) {
-  double x= 0;  // 読めなかったときに初期化されていない値を読まないよう 0 にしておく
-  is >> x;
-  r= DyadicRational(x);
+  std::string s;
+  if(!(is >> s) || s.empty()) return is;  // 読めなかったときに初期化されていない値を読まないよう、値を変えない
+  r= read(s);
   return is;
  }
- friend std::ostream& operator<<(std::ostream& os, const DyadicRational& r) { return os << r.to_double(); }
+ friend std::ostream& operator<<(std::ostream& os, const DyadicRational& r) {
+  std::string s;
+  r.write(s);
+  return os << s;
+ }
 };
