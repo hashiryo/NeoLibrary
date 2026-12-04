@@ -25,7 +25,7 @@ bool can_exchange(int y, int x);        // y が I にあり x が I に無い�
 template <class F> void circuit(int x, F f);  // I + x が独立でないとき、I + x の閉路に入る I の要素 y ごとに f(y)
 ```
 
-型がどの操作を持つかは [concepts](../../../base/core/matroid/concepts.md) の Independence、Exchange、Circuit、Incremental で見ます。足りないほうはライブラリが補います。
+型がどの操作を持つかは [concepts](../../../base/core/matroid/concepts.md) の Independence、Exchange、Circuit、Incremental、Decremental、Updatable で見ます。足りないほうはライブラリが補います。
 
 - `can_exchange` が無い型: x の閉路を `build` ごとに覚えて、y が入っているかを答えます。
 - `circuit` が無い型: I の要素を全部 `can_exchange` で調べて閉路を作ります。
@@ -36,7 +36,8 @@ template <class F> void circuit(int x, F f);  // I + x が独立でないとき�
 
 - 重みなし: 2 引数の判定で交換グラフの層を BFS で作り、層に沿った最短の増加路を DFS で次々に探します (Cunningham の方法)。$M_2$ への問いはどれも x を固定して y を変える形にしてあるので、`can_exchange` を持たない型は $M_2$ の側に回します。判定の回数は $O(n r^{1.5})$ 回ほどです ($r$ は答えの要素数)。
 - 両方の型が `add` を持つときは、長さ 0 の増加路 (両方にそのまま入る要素) の相では、両方を `build` し直さずに `add` で足します。`add` のあとの中の構造は `can_add` しか正しくないので、次の相の前に 1 回だけ `build` します。増加路の 8〜9 割が長さ 0 の形 (グラフ的 × 分割で 3000 頂点、9000 辺、300 色、上限 10) では `build` が時間の 8〜9 割だったので、手元の計測で 4 倍ほど速くなりました。xor × 分割のように長さ 0 の増加路が少ない形では、速さは変わりません。
-- 重み付き: 閉路の列挙で交換グラフを作ります。要素の長さ (I に無い $x$ は $-w(x)$、I にある $y$ は $w(y)$) の和と辺の数の組で最小の路を、Bellman-Ford (待ち行列) で求めて 1 本ずつ増やします。`circuit` を持たない型を渡すと、増加路 1 本ごとに $O(n r)$ 回の判定が要るので遅くなります。
+- さらに両方の型が `Updatable` (`add` も `erase` も、どちらのあとも全部の判定が正しい) のときは、長い増加路も `build` し直しません。外す要素 (増加路の奇数の位置) を先に `erase` してから、足す要素 (偶数の位置) を `add` します。足すときの集合は最後の独立集合の部分集合なので、途中でも独立です。最初の `build` のあとは、交差のあいだずっと `build` しません。グラフ的 × 分割の 5000 頂点、20000 辺の形では、長い増加路のたびの `build` (時間の 23 %) が無くなって 1.3 倍ほど速くなりました (手元)。
+- 重み付き: 閉路の列挙で交換グラフを作ります。要素の長さ (I に無い $x$ は $-w(x)$、I にある $y$ は $w(y)$) の和と辺の数の組で最小の路を、Bellman-Ford (待ち行列) で求めて 1 本ずつ増やします。`circuit` を持たない型を渡すと、増加路 1 本ごとに $O(n r)$ 回の判定が要るので遅くなります。両方が `Updatable` のときは、増やしたあとの `build` の代わりに、外す要素の `erase` と足す要素の `add` を当てます。
 
 方式は procon-judge の self-matroid-graphic-partition、self-matroid-xor-partition、self-matroid-weighted-graphic-partition で書き比べて選びました。重み付きでは、Frank の重みの分け方をポテンシャルにした Dijkstra より、待ち行列の Bellman-Ford のほうが速くなりました。
 

@@ -21,6 +21,8 @@ void add(int x);  // x が I に無く、I + x が独立のとき、中の構造
 
 `add` を持たない型でも動きます。持つ型は、どの集合にもそのまま入る要素を足すたびの `build` を省けるので、グラフ的マトロイドで 10 倍近く速くなりました。[GraphicMatroid、PartitionMatroid、XorMatroid](../../../base/core/matroid/matroids.md) が持ちます。
 
+`add` と `erase` を持つ型 ([concepts](../../../base/core/matroid/concepts.md) の `Updatable`) は、入れ替えのたびの `build` も省けます。入れ替えは、外す要素を `erase` してから足す要素を `add` するだけになります。これで、森 $k$ 本の和の格子の形 (100 × 100 の格子、$k = 2$) は手元で 42 倍ほど速くなりました (build が時間の 99 % だったため)。
+
 ## 使い方
 
 森 $k$ 本の和で、辺を $k$ 本の森に分けます。

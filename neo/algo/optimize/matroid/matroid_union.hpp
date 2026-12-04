@@ -9,7 +9,8 @@
 //   順に並べると、和集合の重みの和が最大になる (辺素な 2 本の全域森の重みの和の最小なら、重みの小さい順)。
 // ms の型は同じで、matroid_intersection に渡す型 (size、build、can_add と、can_exchange か circuit) か、さらに add(x)
 // (I + x が独立のとき、中の構造を作り直さずに x を足し、can_add だけを正しく保つ) を持つ型。add を持つ型は、そのまま入る
-// 要素ごとの build を省ける。ms の各マトロイドは、中の構造を書き換えられる。
+// 要素ごとの build を省ける。さらに Updatable (add も erase も、どちらのあとも全部の判定が正しい) の型は、入れ替えの
+// たびの build も省ける (erase で外してから add で足し直す)。ms の各マトロイドは、中の構造を書き換えられる。
 // Edmonds のマトロイドの分割の算法。要素を 1 つずつ入れ、どの M_j にもそのまま入らなければ、交換の列を幅優先で探す。要素 u
 // を I_j に入れると、I_j + u の閉路の要素 y が押し出されるので、y をほかの I_j' に入れ直す。どれかにそのまま入る要素に着いた
 // ら、列に沿って入れ替える。列が見つからない要素は捨てる。
@@ -31,6 +32,9 @@ public:
  [[gnu::always_inline]] bool can_add(int x) { return m_.can_add(x); }
  void add(int x) {
   if constexpr(Incremental<M>) m_.add(x);
+ }
+ void erase(int x) {
+  if constexpr(Decremental<M>) m_.erase(x);
  }
  template <class F> void circuit(int x, F&& f) {
   if constexpr(Circuit<M>) m_.circuit(x, f);
@@ -54,16 +58,24 @@ template <class M> std::vector<int> union_impl(std::vector<M>& ms, const std::ve
   if(owner[x] >= 0) {
    auto& v= I[owner[x]];
    const int last= v.back();
-   v[pos[x]]= last, pos[last]= pos[x], v.pop_back(), st[owner[x]]= 2;
+   v[pos[x]]= last, pos[last]= pos[x], v.pop_back();
+   if constexpr(Updatable<M>) as[owner[x]].erase(x);
+   else st[owner[x]]= 2;
   }
   owner[x]= j;
-  if(j >= 0) pos[x]= I[j].size(), I[j].push_back(x), st[j]= 2;
+  if(j >= 0) {
+   pos[x]= I[j].size(), I[j].push_back(x);
+   if constexpr(Updatable<M>) as[j].add(x);
+   else st[j]= 2;
+  }
  };
  auto direct= [&](int s) {
   for(int j= 0; j < k; ++j) {
    if(st[j] == 2) as[j].build(I[j]), st[j]= 0;
    if(as[j].can_add(s)) {
-    if constexpr(Incremental<M>) {
+    if constexpr(Updatable<M>) {
+     owner[s]= j, pos[s]= I[j].size(), I[j].push_back(s), as[j].add(s);
+    } else if constexpr(Incremental<M>) {
      owner[s]= j, pos[s]= I[j].size(), I[j].push_back(s), as[j].add(s);
      if(st[j] == 0) st[j]= 1;
     } else move(s, j);

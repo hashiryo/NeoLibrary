@@ -9,6 +9,10 @@
 //   Incremental:  add(x)。独立と分かっている要素を、中の構造を作り直さずに足せる型が持つ (足したあと次の build まで、
 //                 can_add だけを正しく保つ)。Add という名前は、遅延セグメント木の作用に提出が struct Add と付けることが
 //                 多く、その提出がこのヘッダを読むと名前がぶつかって CE になるので使わない。
+//   Decremental:  erase(x)。I に入っている要素を、中の構造を作り直さずに外せる型が持つ (外したあと can_add、
+//                 can_exchange、circuit はそのまま正しい)。
+//   Updatable:    add と erase の両方を持ち、どちらのあとも次の build を待たずに can_add、can_exchange、circuit が
+//                 正しい型が持つ (Incremental の約束より強い。算法はこのとき build を全部省く)。
 // 名前は、代数の構造の判定 (neo/base/core/algebra/concepts.hpp の Monoid、Group、Commutative) と同じく、性質の名前を
 // 並べた形にしている。マトロイドの用語の base (基) は、algorithm の土台と紛れるので使わない。
 // 判定は呼ぶ式で書く。circuit は template、add は型によって引数の形が変わりうるので、algebra/concepts.hpp の &M::op の形
@@ -27,3 +31,7 @@ template <class M>
 concept Circuit= Independence<M> && requires(M& m, int x) { m.circuit(x, [](int) {}); };
 template <class M>
 concept Incremental= Independence<M> && requires(M& m, int x) { m.add(x); };
+template <class M>
+concept Decremental= Independence<M> && requires(M& m, int x) { m.erase(x); };
+template <class M>
+concept Updatable= Incremental<M> && Decremental<M>;
