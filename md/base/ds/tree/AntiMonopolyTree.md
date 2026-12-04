@@ -34,3 +34,5 @@ public:
 `OfflineSubtree` は、辺 (v, p) を切って p を親とした v の部分木を、切った成分として扱います。型 1 のクエリは「切る・成分全体への加算・つなぐ」、型 2 のクエリは「切る・成分の和・つなぐ」の 3 イベントに分けて積みます。辺の重みは削除時刻の符号反転で、初期の辺は `link` として積みます。`solve` の中で、辺の寿命の前計算と再生をします。
 
 Library Checker の dynamic_tree_subtree_add_subtree_sum の首位 (anon123 の 401546、192 ms) の核を写したものです。procon-judge の提出の CI (run 46103525567、x64-gcc、Xeon 6975P-C) は、最大 241 ms、合計 1646 ms、メモリ 39 MB でした。記録は algo-notes の notes/dynamic-tree.md にあります。
+
+同じ論文の挿入だけの森 (増加最小全域森) は [遅延反対独占木](LazyAntiMonopolyTree.md) にあります。
