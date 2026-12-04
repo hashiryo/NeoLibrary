@@ -24,12 +24,16 @@
 // Decremental、Updatable で見る。can_exchange が無い型には、x の閉路を build ごとに覚えて、y が入っているかを答える。
 // circuit が無い型には、I の要素を全部 can_exchange で調べて閉路を作る (重み付きで増加路 1 本ごとに O(n |I|) 回の判定になる)。
 //
-// 重みなしは、2 引数の判定で交換グラフの層を BFS で作り、層に沿った最短の増加路を DFS で次々に探す (Cunningham の方法)。
-// M2 への問いは、どれも x を固定して y を変える形にしている。can_exchange を持たない型は M2 の側に回す。
-// 両方の型が add を持つときは、長さ 0 の増加路 (両方にそのまま入る要素) の相では build し直さずに add で足す道
-// (intersect_add) を使う。add の契約から、次の相の前に 1 回だけ build する。さらに両方が Updatable (add も erase も、
-// どちらのあとも全部の判定が正しい) のときは、長い増加路も、外す要素を erase してから足す要素を add する道
-// (intersect_updatable) を使い、最初の build のあとは build しない。
+// 重みなしは、交換グラフの層を BFS で作り、層に沿った最短の増加路を DFS で次々に探す (Cunningham の方法)。M2 への問いは、
+// どれも x を固定して y を変える形にしている。can_exchange を持たない型は M2 の側に回す。
+// 型の持つ操作で 1 本の道を if constexpr に切り替える (intersect_impl の Add と Upd)。
+//   Updatable (add も erase も、どちらのあとも全部の判定が正しい): 長さ 0 の増加路は add で足し、長い増加路は、外す要素を
+//     先に erase してから足す要素を add する。最初の build のあとは build しない。
+//   Incremental (add は次の build まで can_add だけを保つ): 長さ 0 の増加路は add で足し、次の相の前に 1 回だけ build する。
+//     長い増加路はその場で build し直す。
+//   そのほか: 増加路のあとに build し直す。
+// 層の隣は、型が閉路の列挙を持つときは閉路の列挙で取り出す (I の要素すべてと組み合わせて can_exchange を聞かない)。走査の
+// ほうが安い形もあるので、層ごとに最初の 1 つの閉路の大きさを見て、閉路が走査する要素数の 5 倍以下なら閉路を使う。
 // 重み付きは、閉路の列挙で交換グラフを作り、要素の長さ (I に無い x は -w(x)、I にある y は w(y)) の和と辺の数の組で最小
 // の路を Bellman-Ford (待ち行列) で求めて、1 本ずつ増やす。両方が Updatable のときは、増やしたあとの build の代わりに
 // erase と add を当てる。
@@ -47,6 +51,8 @@ template <class M> class Adapter {
  unsigned ver_= 1, tag_= 0;
  int owner_= -1;
 public:
+ // 型が閉路の列挙を自分で持つか。持つときは、層の隣を閉路の列挙で取り出す (補う走査より速いことが多い)。
+ static constexpr bool circuit_native= Circuit<M>;
  explicit Adapter(M& m): m_(m) {
   if constexpr(!Exchange<M>) cache_.resize(m.size()), stamp_.assign(m.size(), 0), mark_.assign(m.size(), 0);
  }
@@ -87,217 +93,39 @@ public:
     if(m_.can_exchange(y, x)) f(y);
  }
 };
-// 重みなし。b への問いは x を固定する形だけ。a への問いも、層を作るところと終点に届かない要素を除くところは x を固定する
-// 順に回す (増加路の DFS で I の要素 u から次の層の x を探すところだけ x が変わる)。
-template <class A, class B> std::vector<int> intersect(A& a, B& b) {
- const int n= a.size();
- std::vector<char> in(n), dead(n), good(n);
- std::vector<int> I, rest_out, rest_in, it, stk;
- auto rebuild= [&] {
-  I.erase(std::remove_if(I.begin(), I.end(), [&](int y) { return !in[y]; }), I.end());
-  for(int v: stk)
-   if(in[v]) I.push_back(v);
-  a.build(I), b.build(I);
- };
- rebuild();
- std::vector<std::vector<int>> L;
- while(true) {
-  // 層を作る。偶数の層は I に無い要素、奇数の層は I の要素。L[0] は M1 に足せる要素で、M2 に足せる要素が現れた層で止める。
-  L.assign(1, {});
-  rest_out.clear();
-  for(int x= 0; x < n; ++x)
-   if(!in[x]) (a.can_add(x) ? L[0] : rest_out).push_back(x);
-  rest_in= I;
-  int top= -1;
-  for(int d= 0; !L[d].empty(); d+= 2) {
-   if(std::any_of(L[d].begin(), L[d].end(), [&](int x) { return b.can_add(x); })) {
-    top= d;
-    break;
-   }
-   L.emplace_back(), L.emplace_back();
-   for(int x: L[d])
-    for(size_t k= 0; k < rest_in.size();)
-     if(const int y= rest_in[k]; b.can_exchange(y, x)) L[d + 1].push_back(y), rest_in[k]= rest_in.back(), rest_in.pop_back();
-     else ++k;
-   for(size_t k= 0; k < rest_out.size();) {
-    const int x= rest_out[k];
-    if(std::any_of(L[d + 1].begin(), L[d + 1].end(), [&](int y) { return a.can_exchange(y, x); })) L[d + 2].push_back(x), rest_out[k]= rest_out.back(), rest_out.pop_back();
-    else ++k;
-   }
-  }
-  if(top < 0) break;
-  // 今の I で終点まで届かない要素を、後ろの層から除く。
-  {
-   auto& T= L[top];
-   T.erase(std::remove_if(T.begin(), T.end(), [&](int x) { return !b.can_add(x); }), T.end());
-   for(int d= top - 1; d >= 0; --d) {
-    auto& C= L[d];
-    const auto& nx= L[d + 1];
-    if(d % 2 == 0) C.erase(std::remove_if(C.begin(), C.end(), [&](int u) { return std::none_of(nx.begin(), nx.end(), [&](int v) { return b.can_exchange(v, u); }); }), C.end());
-    else {
-     for(int y: C) good[y]= 0;
-     for(int x: nx)
-      for(int y: C)
-       if(!good[y] && a.can_exchange(y, x)) good[y]= 1;
-     C.erase(std::remove_if(C.begin(), C.end(), [&](int y) { return !good[y]; }), C.end());
-    }
-   }
-  }
-  // 層に沿った最短の増加路を、今の I での判定で次々に探す。行き止まりの要素はこの段階の残りで使わない。
-  std::fill(dead.begin(), dead.end(), 0);
-  it.assign(top + 1, 0);
-  bool any= false;
-  for(int s: L[0]) {
-   if(dead[s] || in[s] || !a.can_add(s)) continue;
-   stk.assign(1, s), it[0]= 0;
-   while(!stk.empty()) {
-    const int d= (int)stk.size() - 1, u= stk.back();
-    if(d == top) {
-     if(b.can_add(u)) {
-      for(int v: stk) in[v]^= 1, dead[v]= 1;
-      rebuild(), any= true;
-      break;
-     }
-     dead[u]= 1, stk.pop_back();
-     continue;
-    }
-    const auto& nx= L[d + 1];
-    bool moved= false;
-    while(it[d] < (int)nx.size()) {
-     const int v= nx[it[d]++];
-     if(dead[v]) continue;
-     if(d % 2 == 0 ? b.can_exchange(v, u) : a.can_exchange(u, v)) {
-      stk.push_back(v), it[d + 1]= 0, moved= true;
-      break;
-     }
-    }
-    if(!moved) dead[u]= 1, stk.pop_back();
-   }
-  }
-  stk.clear();
-  if(!any) break;
- }
- return I;
-}
-// 重みなしで、両方の型が add を持つときの道。長さ 0 の増加路の相 (top == 0) は交換の判定を使わないので、build し直さずに
-// add で足す。add の契約から、次の相の前に 1 回だけ build する。I の並びは add の順に保つ (XorMatroid の build は I が今の
-// 並びと同じなら何もしないので、残った build も安くなる)。
-template <class A, class B> std::vector<int> intersect_add(A& a, B& b) {
- const int n= a.size();
- std::vector<char> in(n), dead(n), good(n);
- std::vector<int> I, rest_out, rest_in, it, stk;
- auto rebuild= [&] {
-  I.erase(std::remove_if(I.begin(), I.end(), [&](int y) { return !in[y]; }), I.end());
-  for(int v: stk)
-   if(in[v]) I.push_back(v);
-  a.build(I), b.build(I);
- };
- rebuild();
- bool dirty= false;
- std::vector<std::vector<int>> L;
- while(true) {
-  // add のあとの中の構造は can_add しか正しくないので、層を作る前に build する。
-  if(dirty) a.build(I), b.build(I), dirty= false;
-  // 層を作る。偶数の層は I に無い要素、奇数の層は I の要素。L[0] は M1 に足せる要素で、M2 に足せる要素が現れた層で止める。
-  L.assign(1, {});
-  rest_out.clear();
-  for(int x= 0; x < n; ++x)
-   if(!in[x]) (a.can_add(x) ? L[0] : rest_out).push_back(x);
-  rest_in= I;
-  int top= -1;
-  for(int d= 0; !L[d].empty(); d+= 2) {
-   if(std::any_of(L[d].begin(), L[d].end(), [&](int x) { return b.can_add(x); })) {
-    top= d;
-    break;
-   }
-   L.emplace_back(), L.emplace_back();
-   for(int x: L[d])
-    for(size_t k= 0; k < rest_in.size();)
-     if(const int y= rest_in[k]; b.can_exchange(y, x)) L[d + 1].push_back(y), rest_in[k]= rest_in.back(), rest_in.pop_back();
-     else ++k;
-   for(size_t k= 0; k < rest_out.size();) {
-    const int x= rest_out[k];
-    if(std::any_of(L[d + 1].begin(), L[d + 1].end(), [&](int y) { return a.can_exchange(y, x); })) L[d + 2].push_back(x), rest_out[k]= rest_out.back(), rest_out.pop_back();
-    else ++k;
-   }
-  }
-  if(top < 0) break;
-  // 今の I で終点まで届かない要素を、後ろの層から除く。
-  {
-   auto& T= L[top];
-   T.erase(std::remove_if(T.begin(), T.end(), [&](int x) { return !b.can_add(x); }), T.end());
-   for(int d= top - 1; d >= 0; --d) {
-    auto& C= L[d];
-    const auto& nx= L[d + 1];
-    if(d % 2 == 0) C.erase(std::remove_if(C.begin(), C.end(), [&](int u) { return std::none_of(nx.begin(), nx.end(), [&](int v) { return b.can_exchange(v, u); }); }), C.end());
-    else {
-     for(int y: C) good[y]= 0;
-     for(int x: nx)
-      for(int y: C)
-       if(!good[y] && a.can_exchange(y, x)) good[y]= 1;
-     C.erase(std::remove_if(C.begin(), C.end(), [&](int y) { return !good[y]; }), C.end());
-    }
-   }
-  }
-  // 層に沿った最短の増加路を、今の I での判定で次々に探す。行き止まりの要素はこの段階の残りで使わない。
-  std::fill(dead.begin(), dead.end(), 0);
-  it.assign(top + 1, 0);
-  bool any= false;
-  for(int s: L[0]) {
-   if(dead[s] || in[s] || !a.can_add(s)) continue;
-   stk.assign(1, s), it[0]= 0;
-   while(!stk.empty()) {
-    const int d= (int)stk.size() - 1, u= stk.back();
-    if(d == top) {
-     if(b.can_add(u)) {
-      if(top == 0) {
-       in[u]= 1, dead[u]= 1;
-       a.add(u), b.add(u), I.push_back(u);
-       dirty= true, any= true;
-       break;
-      }
-      for(int v: stk) in[v]^= 1, dead[v]= 1;
-      rebuild(), any= true;
-      break;
-     }
-     dead[u]= 1, stk.pop_back();
-     continue;
-    }
-    const auto& nx= L[d + 1];
-    bool moved= false;
-    while(it[d] < (int)nx.size()) {
-     const int v= nx[it[d]++];
-     if(dead[v]) continue;
-     if(d % 2 == 0 ? b.can_exchange(v, u) : a.can_exchange(u, v)) {
-      stk.push_back(v), it[d + 1]= 0, moved= true;
-      break;
-     }
-    }
-    if(!moved) dead[u]= 1, stk.pop_back();
-   }
-  }
-  stk.clear();
-  if(!any) break;
- }
- return I;
-}
-// 重みなしで、両方の型が Updatable (add も erase も、どちらのあとも全部の判定が正しい) のときの道。build は最初の 1 回だけ。
-// 長さ 0 の増加路は add で足し、長い増加路は、外す要素 (奇数の位置) を先に erase してから、足す要素 (偶数の位置) を add する。
-// どちらの操作も全部の判定を正しく保つので、相の切り替えでも build しない。I の並びは erase で末尾の要素が穴に入って変わるが、
-// 返すのは集合として同じもの。
-template <class A, class B> std::vector<int> intersect_updatable(A& a, B& b) {
+// 重みなしの交差の道。Add: 両方が add を持つ (Incremental)。Upd: 両方が Updatable。中身は上のコメントのとおり。
+template <bool Add, bool Upd, class A, class B> std::vector<int> intersect_impl(A& a, B& b) {
+ constexpr bool ACirc= A::circuit_native, BCirc= B::circuit_native;
  const int n= a.size();
  std::vector<char> in(n), dead(n), good(n);
  std::vector<int> I, pos(n, -1), rest_out, rest_in, it, stk;
- a.build(I), b.build(I);
+ std::vector<unsigned> seen(n, 0), mark(n, 0);
+ unsigned seen_stamp= 0, mark_stamp= 0;
+ // 偶数層の DFS の候補 (b の閉路と次の層の共通)。u が変わったら作り直す。
+ std::vector<std::vector<int>> cand;
+ std::vector<int> cand_src;
+ [[maybe_unused]] bool dirty= false;
+ auto rebuild= [&] {
+  I.erase(std::remove_if(I.begin(), I.end(), [&](int y) { return !in[y]; }), I.end());
+  for(int v: stk)
+   if(in[v]) I.push_back(v);
+  if constexpr(Upd)
+   for(size_t k= 0; k < I.size(); ++k) pos[I[k]]= k;
+  a.build(I), b.build(I);
+ };
+ rebuild();
  std::vector<std::vector<int>> L;
  while(true) {
+  // add のあと (Upd でない型) は、中の構造が can_add しか正しくないので、層を作る前に build する。
+  if constexpr(!Upd) {
+   if(dirty) a.build(I), b.build(I), dirty= false;
+  }
   // 層を作る。偶数の層は I に無い要素、奇数の層は I の要素。L[0] は M1 に足せる要素で、M2 に足せる要素が現れた層で止める。
   L.assign(1, {});
   rest_out.clear();
   for(int x= 0; x < n; ++x)
    if(!in[x]) (a.can_add(x) ? L[0] : rest_out).push_back(x);
-  rest_in= I;
+  rest_in= I, ++seen_stamp;
   int top= -1;
   for(int d= 0; !L[d].empty(); d+= 2) {
    if(std::any_of(L[d].begin(), L[d].end(), [&](int x) { return b.can_add(x); })) {
@@ -305,15 +133,49 @@ template <class A, class B> std::vector<int> intersect_updatable(A& a, B& b) {
     break;
    }
    L.emplace_back(), L.emplace_back();
-   for(int x: L[d])
-    for(size_t k= 0; k < rest_in.size();)
-     if(const int y= rest_in[k]; b.can_exchange(y, x)) L[d + 1].push_back(y), rest_in[k]= rest_in.back(), rest_in.pop_back();
+   if constexpr(BCirc) {
+    // 走査 (rest_in の要素すべてとの判定) と閉路 (Σ|C| 要素) のどちらが安いかを、最初の 1 つの閉路の大きさで見て選ぶ。
+    // 閉路の 1 要素は判定 1 回より 3〜5 倍安いので、閉路が走査の 5 倍までの長さなら閉路を使う。
+    long long csz= 0;
+    if(!L[d].empty()) b.circuit(L[d][0], [&](int) { ++csz; });
+    if(csz > 0 && csz <= 5 * (long long)rest_in.size()) {
+     for(int x: L[d]) b.circuit(x, [&](int y) { if(seen[y] != seen_stamp) seen[y]= seen_stamp, L[d + 1].push_back(y); });
+    } else
+     for(int x: L[d])
+      for(size_t k= 0; k < rest_in.size();)
+       if(const int y= rest_in[k]; b.can_exchange(y, x)) L[d + 1].push_back(y), rest_in[k]= rest_in.back(), rest_in.pop_back();
+       else ++k;
+   } else
+    for(int x: L[d])
+     for(size_t k= 0; k < rest_in.size();)
+      if(const int y= rest_in[k]; b.can_exchange(y, x)) L[d + 1].push_back(y), rest_in[k]= rest_in.back(), rest_in.pop_back();
+      else ++k;
+   if constexpr(ACirc) {
+    // 同じく、|L[d+1]| 回の判定と Σ|C| 要素を比べて選ぶ。
+    long long csz= 0;
+    if(!rest_out.empty()) a.circuit(rest_out[0], [&](int) { ++csz; });
+    if(csz > 0 && csz <= 5 * (long long)L[d + 1].size()) {
+     ++mark_stamp;
+     for(int y: L[d + 1]) mark[y]= mark_stamp;
+     for(size_t k= 0; k < rest_out.size();) {
+      const int x= rest_out[k];
+      bool hit= false;
+      a.circuit(x, [&](int y) { hit|= mark[y] == mark_stamp; });
+      if(hit) L[d + 2].push_back(x), rest_out[k]= rest_out.back(), rest_out.pop_back();
+      else ++k;
+     }
+    } else
+     for(size_t k= 0; k < rest_out.size();) {
+      const int x= rest_out[k];
+      if(std::any_of(L[d + 1].begin(), L[d + 1].end(), [&](int y) { return a.can_exchange(y, x); })) L[d + 2].push_back(x), rest_out[k]= rest_out.back(), rest_out.pop_back();
+      else ++k;
+     }
+   } else
+    for(size_t k= 0; k < rest_out.size();) {
+     const int x= rest_out[k];
+     if(std::any_of(L[d + 1].begin(), L[d + 1].end(), [&](int y) { return a.can_exchange(y, x); })) L[d + 2].push_back(x), rest_out[k]= rest_out.back(), rest_out.pop_back();
      else ++k;
-   for(size_t k= 0; k < rest_out.size();) {
-    const int x= rest_out[k];
-    if(std::any_of(L[d + 1].begin(), L[d + 1].end(), [&](int y) { return a.can_exchange(y, x); })) L[d + 2].push_back(x), rest_out[k]= rest_out.back(), rest_out.pop_back();
-    else ++k;
-   }
+    }
   }
   if(top < 0) break;
   // 今の I で終点まで届かない要素を、後ろの層から除く。
@@ -323,44 +185,72 @@ template <class A, class B> std::vector<int> intersect_updatable(A& a, B& b) {
    for(int d= top - 1; d >= 0; --d) {
     auto& C= L[d];
     const auto& nx= L[d + 1];
-    if(d % 2 == 0) C.erase(std::remove_if(C.begin(), C.end(), [&](int u) { return std::none_of(nx.begin(), nx.end(), [&](int v) { return b.can_exchange(v, u); }); }), C.end());
-    else {
+    if(d % 2 == 0) {
+     if constexpr(BCirc) {
+      ++mark_stamp;
+      for(int v: nx) mark[v]= mark_stamp;
+      C.erase(std::remove_if(C.begin(), C.end(), [&](int u) {
+       bool hit= false;
+       b.circuit(u, [&](int y) { hit|= mark[y] == mark_stamp; });
+       return !hit;
+      }), C.end());
+     } else C.erase(std::remove_if(C.begin(), C.end(), [&](int u) { return std::none_of(nx.begin(), nx.end(), [&](int v) { return b.can_exchange(v, u); }); }), C.end());
+    } else {
      for(int y: C) good[y]= 0;
-     for(int x: nx)
-      for(int y: C)
-       if(!good[y] && a.can_exchange(y, x)) good[y]= 1;
+     if constexpr(ACirc) {
+      ++mark_stamp;
+      for(int y: C) mark[y]= mark_stamp;
+      for(int x: nx) a.circuit(x, [&](int y) { if(mark[y] == mark_stamp) good[y]= 1; });
+     } else
+      for(int x: nx)
+       for(int y: C)
+        if(!good[y] && a.can_exchange(y, x)) good[y]= 1;
      C.erase(std::remove_if(C.begin(), C.end(), [&](int y) { return !good[y]; }), C.end());
     }
    }
   }
   // 層に沿った最短の増加路を、今の I での判定で次々に探す。行き止まりの要素はこの段階の残りで使わない。
   std::fill(dead.begin(), dead.end(), 0);
-  it.assign(top + 1, 0);
+  it.assign(top + 1, 0), cand.resize(top + 1), cand_src.assign(top + 1, -1);
   bool any= false;
   for(int s: L[0]) {
    if(dead[s] || in[s] || !a.can_add(s)) continue;
-   stk.assign(1, s), it[0]= 0;
+   stk.assign(1, s), it[0]= 0, cand_src[0]= -1;
    while(!stk.empty()) {
     const int d= (int)stk.size() - 1, u= stk.back();
     if(d == top) {
      if(b.can_add(u)) {
       if(top == 0) {
-       in[u]= 1, dead[u]= 1;
-       a.add(u), b.add(u), pos[u]= I.size(), I.push_back(u);
+       if constexpr(Upd) {
+        in[u]= 1, dead[u]= 1;
+        a.add(u), b.add(u), pos[u]= I.size(), I.push_back(u);
+       } else if constexpr(Add) {
+        in[u]= 1, dead[u]= 1;
+        a.add(u), b.add(u), I.push_back(u);
+        dirty= true;
+       } else {
+        for(int v: stk) in[v]^= 1, dead[v]= 1;
+        rebuild();
+       }
        any= true;
        break;
       }
-      // 外す要素を先に、足す要素をあとにする。足すときの集合は最後の独立集合の部分集合なので、途中でも独立。
-      for(int k= 1; k < (int)stk.size(); k+= 2) {
-       const int y= stk[k], p= pos[y], last= I.back();
-       in[y]= 0, dead[y]= 1;
-       a.erase(y), b.erase(y);
-       I[p]= last, pos[last]= p, I.pop_back(), pos[y]= -1;
-      }
-      for(int k= 0; k < (int)stk.size(); k+= 2) {
-       const int x= stk[k];
-       in[x]= 1, dead[x]= 1;
-       a.add(x), b.add(x), pos[x]= I.size(), I.push_back(x);
+      if constexpr(Upd) {
+       // 外す要素を先に、足す要素をあとにする。足すときの集合は最後の独立集合の部分集合なので、途中でも独立。
+       for(int k= 1; k < (int)stk.size(); k+= 2) {
+        const int y= stk[k], p= pos[y], last= I.back();
+        in[y]= 0, dead[y]= 1;
+        a.erase(y), b.erase(y);
+        I[p]= last, pos[last]= p, I.pop_back(), pos[y]= -1;
+       }
+       for(int k= 0; k < (int)stk.size(); k+= 2) {
+        const int x= stk[k];
+        in[x]= 1, dead[x]= 1;
+        a.add(x), b.add(x), pos[x]= I.size(), I.push_back(x);
+       }
+      } else {
+       for(int v: stk) in[v]^= 1, dead[v]= 1;
+       rebuild();
       }
       any= true;
       break;
@@ -370,12 +260,37 @@ template <class A, class B> std::vector<int> intersect_updatable(A& a, B& b) {
     }
     const auto& nx= L[d + 1];
     bool moved= false;
-    while(it[d] < (int)nx.size()) {
-     const int v= nx[it[d]++];
-     if(dead[v]) continue;
-     if(d % 2 == 0 ? b.can_exchange(v, u) : a.can_exchange(u, v)) {
-      stk.push_back(v), it[d + 1]= 0, moved= true;
-      break;
+    // 偶数層は、b の閉路と次の層の共通だけを候補にする (層の要素すべてと can_exchange を聞かない)。u が変わったら作り直す。
+    const std::vector<int>* candp= nullptr;
+    if constexpr(BCirc) {
+     if(d % 2 == 0) {
+      if(cand_src[d] != u) {
+       cand_src[d]= u, cand[d].clear();
+       ++mark_stamp;
+       for(int y: nx) mark[y]= mark_stamp;
+       b.circuit(u, [&](int y) { if(mark[y] == mark_stamp) cand[d].push_back(y); });
+       it[d]= 0;
+      }
+      candp= &cand[d];
+     }
+    }
+    if(candp) {
+     while(it[d] < (int)candp->size()) {
+      const int v= (*candp)[it[d]++];
+      if(dead[v]) continue;
+      if(b.can_exchange(v, u)) {
+       stk.push_back(v), it[d + 1]= 0, cand_src[d + 1]= -1, moved= true;
+       break;
+      }
+     }
+    } else {
+     while(it[d] < (int)nx.size()) {
+      const int v= nx[it[d]++];
+      if(dead[v]) continue;
+      if(d % 2 == 0 ? b.can_exchange(v, u) : a.can_exchange(u, v)) {
+       stk.push_back(v), it[d + 1]= 0, cand_src[d + 1]= -1, moved= true;
+       break;
+      }
      }
     }
     if(!moved) dead[u]= 1, stk.pop_back();
@@ -393,13 +308,13 @@ template <class M1, class M2> std::vector<int> matroid_intersection(M1&& m1, M2&
  matroid_internal::Adapter<T1> a(m1);
  matroid_internal::Adapter<T2> b(m2);
  if constexpr(Updatable<T1> && Updatable<T2>) {
-  if constexpr(!Exchange<T1> && Exchange<T2>) return matroid_internal::intersect_updatable(b, a);
-  else return matroid_internal::intersect_updatable(a, b);
+  if constexpr(!Exchange<T1> && Exchange<T2>) return matroid_internal::intersect_impl<true, true>(b, a);
+  else return matroid_internal::intersect_impl<true, true>(a, b);
  } else if constexpr(Incremental<T1> && Incremental<T2>) {
-  if constexpr(!Exchange<T1> && Exchange<T2>) return matroid_internal::intersect_add(b, a);
-  else return matroid_internal::intersect_add(a, b);
- } else if constexpr(!Exchange<T1> && Exchange<T2>) return matroid_internal::intersect(b, a);
- else return matroid_internal::intersect(a, b);
+  if constexpr(!Exchange<T1> && Exchange<T2>) return matroid_internal::intersect_impl<true, false>(b, a);
+  else return matroid_internal::intersect_impl<true, false>(a, b);
+ } else if constexpr(!Exchange<T1> && Exchange<T2>) return matroid_internal::intersect_impl<false, false>(b, a);
+ else return matroid_internal::intersect_impl<false, false>(a, b);
 }
 template <class M1, class M2, class T> std::pair<std::vector<T>, std::vector<int>> weighted_matroid_intersection(M1&& m1, M2&& m2, const std::vector<T>& w, int k= -1) {
  matroid_internal::Adapter<std::remove_cvref_t<M1>> a(m1);
