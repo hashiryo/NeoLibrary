@@ -20,8 +20,8 @@
 // 数える。クエリは O(B)、構築は O(m (V + N) + N B)、記憶は O(m V + N B)。幅 B を sqrt(N) の前後に取ると記憶は
 // O(N sqrt(N)) で、N = 10^5 で値が全部違う列のとき 190 MB ほどになる。
 // procon-judge の yosupo-static-range-inversions-query-online の blocks.hpp を NeoLibrary の書き方に書き直したもの。
-// 同じ形 (幅 320) の blocks.hpp は、同じ束の x64-gcc の順位表で 584.3 ms の 1 位だった
-// (algo-notes の notes/non-monoid-range-queries.md)。
+// 同じ形 (幅 320) の blocks.hpp は、書き比べの束の x64-gcc で 584.3 ms の 2 位だった (1 位は幅 160 の blocks_fine.hpp の
+// 536.7 ms。algo-notes の notes/non-monoid-range-queries.md)。
 namespace range_inversions_internal {
 using i64= long long;
 // 1 MB 以上の表は 2 MB 境界に寄せ、Linux では huge page を頼む。

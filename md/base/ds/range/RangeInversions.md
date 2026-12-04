@@ -48,4 +48,4 @@ inv2.query(0, 4);  // 2 (10 > -5、10 > 4)。-5 と 4、同じ -5 どうしは�
 
 構築は、`P` をブロックごとのヒストグラムの累積で、`pc` をブロックの中で値の順に並べた累積で、`pref` と `suff` をブロックの中の Fenwick 木で、`ans` を隣のブロックとの間の `P` の差で作ります。
 
-この形は、procon-judge の yosupo-static-range-inversions-query-online ($N, Q \le 10^5$) の `blocks.hpp` と同じです。同じ束の x64-gcc (Xeon 6975P-C) で `blocks.hpp` は 584.3 ms の 1 位で、幅を詰めた `blocks_fine.hpp` は 536.7 ms、オンラインの写しは Library Checker の速い提出に見当たらなかった (どれも先のクエリを読む Mo や右端の掃きでした) ため、書き比べの記録は algo-notes の notes/non-monoid-range-queries.md にあります。
+この形は、procon-judge の yosupo-static-range-inversions-query-online ($N, Q \le 10^5$) の `blocks.hpp` と同じです。書き比べの束 (run 47420672079、x64-gcc、Xeon 6975P-C) では、幅 160 に詰めた `blocks_fine.hpp` が 536.7 ms (281 MB) で 1 位、幅 320 の `blocks.hpp` が 584.3 ms (190 MB) で 2 位でした。この型を呼ぶ `lib-neo.hpp` は、別の束 (run 47426716306、x64-gcc、AMD EPYC 9V45) で 646.2 ms の 2 位で、同じ束の `blocks.hpp` (754.2 ms) より 16.7 % 速いです。オンラインの写しは Library Checker の速い提出に見当たらなかった (どれも先のクエリを読む Mo や右端の掃きでした) ため、書き比べの記録は algo-notes の notes/non-monoid-range-queries.md にあります。
