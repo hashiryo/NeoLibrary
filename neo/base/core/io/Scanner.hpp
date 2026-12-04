@@ -132,7 +132,7 @@ class Scanner {
    cap_= ncap;
   }
   // 空白を飛ばして次のトークンの先頭に pos_ を合わせる。入力の終わりなら false。
-  // 読んだ分を使い切ったときだけ先頭に詰め直すので、トークンの途中のバイトは動かない。
+  // 読んだ分を使い切ったら、先頭から読み直す。
   bool skip_white() {
    for (;;) {
     while (pos_ < len_ && scanner_internal::is_white(buf_[pos_])) ++pos_;
@@ -142,12 +142,20 @@ class Scanner {
    }
   }
   // 次のトークン。領域を指す view を返すので、次の読みの前に使い切ること。
+  // トークンが読んだ分の終わりにかかったら、読み終えた前の部分を捨ててトークンを先頭に詰めてから読み足す。
+  // 詰めないと、領域がいっぱいのときに前の部分ごと倍に広げるので、領域が入力の長さまで育つ。
+  // 詰めたあとも領域がいっぱいなら、トークンが領域より長いので、fill が倍に広げる。
+  // 返す view はトークンを読み終えてから作るので、指し先は動かない。
   std::string_view next_token() {
    if (!skip_white()) scanner_internal::fail("入力の終わりを過ぎて読もうとした。問題の入力の形を確かめる");
-   const std::size_t start= pos_;
+   std::size_t start= pos_;
    for (;;) {
     while (pos_ < len_ && !scanner_internal::is_white(buf_[pos_])) ++pos_;
     if (pos_ < len_) break;
+    if (start > 0) {
+     std::memmove(buf_.get(), buf_.get() + start, len_ - start);
+     pos_-= start, len_-= start, start= 0;
+    }
     if (!fill()) break;
    }
    return std::string_view(buf_.get() + start, pos_ - start);
