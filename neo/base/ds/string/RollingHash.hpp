@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -106,12 +107,69 @@ public:
  // s[l, r) のハッシュ。0 <= l <= r <= n。
  [[gnu::always_inline]] u64 get(int l, int r) const {
   using namespace rolling_hash_internal;
-  return sub(h[at(r)], mul(h[at(l)], pw[r - l]));
+  return rolling_hash_internal::sub(h[at(r)], mul(h[at(l)], pw[r - l]));
  }
  // s[a, a + len) と s[b, b + len) が等しいか。a + len <= n、b + len <= n。
  [[gnu::always_inline]] bool equal(int a, int b, int len) const {
   using namespace rolling_hash_internal;
-  return sub(h[at(a + len)], h[at(b + len)]) == mul(sub(h[at(a)], h[at(b)]), pw[len]);
+  return rolling_hash_internal::sub(h[at(a + len)], h[at(b + len)]) == mul(rolling_hash_internal::sub(h[at(a)], h[at(b)]), pw[len]);
+ }
+ // 部分列の参照。元のインスタンスより長く生きられない。基数はすべてのインスタンスで同じなので、別のインスタンスの部分列どうしも
+ // 比べられる。== は長さも比べる (値が 0 の項が先頭にあってもハッシュが変わらないため)。< は、最初に違う項の値を 2^61 - 1 で
+ // 割った余りで比べる (char と unsigned char の列では元の値の順と同じ)。
+ struct Sub {
+  const RollingHash* p;
+  int b, n;
+  int size() const { return n; }
+  std::uint64_t hash() const { return p->get(b, b + n); }
+  Sub sub(int l, int r) const {
+   assert(0 <= l && l <= r && r <= n);
+   return {p, b + l, r - l};
+  }
+  Sub sub(int l) const {
+   assert(0 <= l && l <= n);
+   return {p, b + l, n - l};
+  }
+  bool operator==(const Sub& r) const { return n == r.n && hash() == r.hash(); }
+  bool operator!=(const Sub& r) const { return !(*this == r); }
+ };
+ // s[l, r) の参照。0 <= l <= r <= n。
+ Sub sub(int l, int r) const {
+  assert(0 <= l && l <= r && r <= n);
+  return {this, l, r - l};
+ }
+ // s[l, n) の参照。0 <= l <= n。
+ Sub sub(int l) const {
+  assert(0 <= l && l <= n);
+  return {this, l, n - l};
+ }
+ // 2 つの参照の最長共通接頭辞の長さ。1、2、4、... と長さを倍にして範囲を絞ってから二分探索する。
+ static int common_prefix(const Sub& a, const Sub& b) {
+  using namespace rolling_hash_internal;
+  const int lim= std::min(a.n, b.n);
+  if(a.p == b.p && a.b == b.b) return lim;
+  const u64 d= rolling_hash_internal::sub(a.p->h[at(a.b)], b.p->h[at(b.b)]);
+  auto eq= [&](int m) { return rolling_hash_internal::sub(a.p->h[at(a.b + m)], b.p->h[at(b.b + m)]) == mul(d, a.p->pw[m]); };
+  int ok= 0, ng= lim + 1;
+  for(int m= 1; m <= lim; m*= 2) {
+   if(!eq(m)) {
+    ng= m;
+    break;
+   }
+   ok= m;
+  }
+  while(ng - ok > 1) {
+   const int m= (ok + ng) / 2;
+   (eq(m) ? ok : ng)= m;
+  }
+  return ok;
+ }
+ // 別のインスタンスの部分列どうしの最長共通接頭辞の長さ。
+ friend int lcp(const Sub& a, const Sub& b) { return common_prefix(a, b); }
+ // 辞書順。最初に違う項の値を 2^61 - 1 で割った余りで比べる (char と unsigned char の列では元の値の順と同じ)。
+ friend bool operator<(const Sub& a, const Sub& b) {
+  const int k= common_prefix(a, b);
+  return k == std::min(a.n, b.n) ? a.n < b.n : a.p->get(a.b + k, a.b + k + 1) < b.p->get(b.b + k, b.b + k + 1);
  }
  // s[a, n) と s[b, n) の最長共通接頭辞の長さ。1、2、4、... と長さを倍にして範囲を絞ってから二分探索する (LCP が L なら比べるのは
  // 2 log L 回ほど)。
@@ -119,8 +177,8 @@ public:
   using namespace rolling_hash_internal;
   const int lim= n - std::max(a, b);
   if(a == b) return lim;
-  const u64 d= sub(h[at(a)], h[at(b)]);
-  auto eq= [&](int m) { return sub(h[at(a + m)], h[at(b + m)]) == mul(d, pw[m]); };
+  const u64 d= rolling_hash_internal::sub(h[at(a)], h[at(b)]);
+  auto eq= [&](int m) { return rolling_hash_internal::sub(h[at(a + m)], h[at(b + m)]) == mul(d, pw[m]); };
   int ok= 0, ng= lim + 1;
   for(int m= 1; m <= lim; m*= 2) {
    if(!eq(m)) {

@@ -15,6 +15,18 @@ int lcp(int a, int b) const;              // s[a, n) と s[b, n) の最長共通
 static std::uint64_t hash(const std::string& t);
 template <class T> static std::uint64_t hash(const std::vector<T>& t);
 static std::uint64_t concat(std::uint64_t x, std::uint64_t y, std::size_t len_y);
+
+// 部分列の参照 (RollingHash の中の型)
+struct Sub { const RollingHash* p; int b, n; };
+Sub sub(int l, int r) const;  // s[l, r) の参照
+Sub sub(int l) const;         // s[l, n) の参照
+int Sub::size() const;
+std::uint64_t Sub::hash() const;
+Sub Sub::sub(int l, int r) const;
+Sub Sub::sub(int l) const;
+bool operator==(const Sub& a, const Sub& b);
+bool operator<(const Sub& a, const Sub& b);
+int lcp(const Sub& a, const Sub& b);       // 最長共通接頭辞の長さ
 ```
 
 基数はプロセスごとに乱択し、すべてのインスタンスで同じものを使います。そのため、別の列の部分列のハッシュや、`hash(t)` で求めた列のハッシュと比べられます。文字列の版は文字を unsigned char の値として、`std::vector<T>` の版は値を $2^{61} - 1$ で割った余りとして扱います。値が 0 の項が先頭にあっても列のハッシュは変わらないので、長さの違う列を比べるときは長さも比べてください。長さの同じ異なる 2 つの列のハッシュが一致する確率は、長さを $\ell$ として、基数の選び方について $\ell / (2^{61} - 1)$ 以下です。
@@ -25,5 +37,29 @@ static std::uint64_t concat(std::uint64_t x, std::uint64_t y, std::size_t len_y)
 - `concat(x, y, len_y)` は、ハッシュ `x` の列の後ろに、ハッシュ `y` で長さ `len_y` の列をつないだもののハッシュを返します。$O(\log \mathit{len}_y)$ です。
 
 $h_i$ を `s[0, i)` のハッシュ、$p_i$ を基数の $i$ 乗として持ちます。`s[l, r)` のハッシュは $h_r - h_l p_{r - l}$ です。2 つの部分列が等しいかは、$h_{a + \mathit{len}} - h_{b + \mathit{len}} = (h_a - h_b) p_{\mathit{len}}$ で見ます。表は 2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼みます。$h$ は 512 個ごとに 1 つずらして置きます。2 MB 境界から置いた $h$ と $p$ の同じ添字の項や、2 の冪おきの項が、キャッシュの同じ組へ集まるのを防ぐためです。
+
+## 部分列の参照 `Sub`
+
+`sub(l, r)` と `sub(l)` は、元のインスタンスと範囲を持つ軽い参照を返します。参照は元のインスタンスより長く生きられません。基数がすべてのインスタンスで同じなので、別のインスタンスの部分列どうしも比べられます。接尾辞どうしの比較や、2 本の文字列の同じ長さの部分列の比較に使います。
+
+- `==` はハッシュと長さを比べます。長さの違う列は等しくありません。
+- `<` は、2 つの参照の最長共通接頭辞を $k$ として、$k$ が短い方の長さに等しければ短い方が小さく、そうでなければ最初に違う項 `get(k, k + 1)` の大小で決めます。$O(\log L)$ です。値は $2^{61} - 1$ で割った余りで比べるので、char と unsigned char の列では元の値の順と同じです。
+- `lcp(a, b)` は 2 つの参照の最長共通接頭辞の長さです。同じインスタンスの部分列どうしでも、別のインスタンスでも使えます。$O(\log L)$ です。
+- `Sub::sub(l, r)` は参照の内側の参照を返します。
+
+## 今の Library の RollingHash との対応
+
+| 今の Library | この型 |
+| --- | --- |
+| `sub(b, m)`、`sub(b)` | `sub(l, r)`、`sub(l)` (`Sub` を返す) |
+| `lcp(l, r)` | `lcp(a, b)` (`Sub` を取る) |
+| `operator<` | `operator<` (`Sub` を取る) |
+| `operator==` | `operator==` (`Sub` を取る。長さも比べる) |
+| `lcs(l, r)` | 無し (必要になったときに足す) |
+| `concat_cmp(l, r)` | 無し (必要になったときに足す) |
+
+今の Library の `sub` は 2 つ目の引数が長さで、この型は終わりの位置 (半開区間 `[l, r)`) です。書き直すときは `sub(b, m)` を `sub(b, b + m)` にします。
+
+今の Library の `lcs` と `concat_cmp` は、この回に書き直した問題 (atcoder/abc272-f、hackerrank の 2 問、yuki/2454、yuki/765) が使わないので足していません。
 
 procon-judge の self-string-substring-equal (長さ $10^6$ の文字列に $10^6$ 個の一致判定) で書き比べました。EPYC 7763 の x64-gcc では、構築とクエリを合わせた時間がケースごとの最大で 16.1 ms でした。同じ回に、今の Library の RollingHash (法 998244353 の 2 つの組) は 53.8 ms、表を 4 KB のページに置いた形は 28.5 ms でした。接尾辞配列と区間最小で LCP を引く形は 69.2 ms です。法を $2^{64}$ にした多項式のハッシュは、Thue–Morse 列の長さ $2^{12}$ の塊とその a と b を入れ替えた塊を、どの基数でも区別できません。記録は algo-notes の notes/string-basics.md にあります。
