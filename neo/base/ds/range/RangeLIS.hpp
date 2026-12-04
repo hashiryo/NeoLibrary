@@ -1,15 +1,16 @@
 #pragma once
 #include <algorithm>
 #include <numeric>
+#include <type_traits>
 #include <vector>
 #include "neo/base/ds/range/WaveletMatrix.hpp"
-// 順列 p (0 以上 n 未満の値がちょうど 1 回ずつ出る列) について、区間 [l, r) の最長増加部分列 (LIS) の長さを答える。
-// Tiskin の seaweed の行 row を、行列の積の doubling (単位 Monge の積を ant の掃き取りで統合する) で作り、
-// WaveletMatrix<int, false> に載せる。行の値は 1 以上 n 以下 (位置 + 1) か 0 (糸が無い) で、
-//   LIS(p[l, r)) = #{i in [0, r) : row[i] <= l} - l
+// 列 a について、区間 [l, r) の最長増加部分列 (LIS) の長さ (狭義) を答える。
+// a が 0 以上 n 未満の順列なら、それをそのまま順列 p として使う。そうでなければ、値の昇順に添字を並べ、
+// 同じ値どうしは後ろの添字を先にして番号を振り直した順列 p に直す (狭義の増加部分列の長さは変わらない)。
+// 順列 p からは、Tiskin の seaweed の行 row を、行列の積の doubling (単位 Monge の積を ant の掃き取りで
+// 統合する) で作り、WaveletMatrix<int, false> に載せる。行の値は 1 以上 n 以下 (位置 + 1) か 0 (糸が無い) で、
+//   LIS(a[l, r)) = #{i in [0, r) : row[i] <= l} - l
 // が成り立つ。0 も 1 つの値として数える。構築は O(n log n)、1 回の query は O(log n)。
-// 順列でない列は、値の順 (同じ値は後ろが先) に並べて順位を振った順列に直すと、狭義の増加部分列の長さが変らない
-// (md の「順列でない列を使うとき」)。
 // procon-judge の yosupo-static-range-lis-query で、この形 (doubling と WaveletMatrix) が同じ束の x64-gcc の
 // 首位だった (algo-notes の notes/non-monoid-range-queries.md)。seaweed の構築は、ほかに使う所が無いので
 // このヘッダの内部の名前空間に置いている。
@@ -99,12 +100,42 @@ inline vi seaweed_row(const vi& p) {
  for(int i= 0; i < n; ++i) ++res[i];
  return res;
 }
+// 列 a を、狭義の増加部分列の長さが変わらない順列 p に直す。a が 0 以上 n 未満の値の順列ならそのまま
+// (値を番号として使い、振り直さない)。そうでなければ、値の昇順に添字を並べ、同じ値どうしは後ろの添字を
+// 先にして、並べた順に 0 から番号を振る。同じ値の前にあるものほど大きい番号になるので、同じ値の 2 つが
+// 同時に増加部分列へ入ることはない。整数でない型は、順列かを見ずに必ず並べ替える。
+template <class T> inline vi to_permutation(const std::vector<T>& a) {
+ const int n= (int)a.size();
+ vi p(n);
+ if constexpr(std::is_integral_v<T> && sizeof(T) <= sizeof(long long)) {
+  bool is_permutation= true;
+  std::vector<char> seen(n, false);
+  for(int i= 0; i < n; ++i) {
+   const long long v= (long long)a[i];
+   if(v < 0 || v >= (long long)n || seen[(int)v]) {
+    is_permutation= false;
+    break;
+   }
+   seen[(int)v]= true;
+  }
+  if(is_permutation) {
+   for(int i= 0; i < n; ++i) p[i]= (int)a[i];
+   return p;
+  }
+ }
+ vi ord(n);
+ std::iota(ord.begin(), ord.end(), 0);
+ std::sort(ord.begin(), ord.end(), [&](int i, int j) { return a[i] == a[j] ? i > j : a[i] < a[j]; });
+ for(int k= 0; k < n; ++k) p[ord[k]]= k;
+ return p;
+}
 }  // namespace range_lis_internal
 class RangeLIS {
  WaveletMatrix<int, false> wm_;
 public:
- // p は 0 以上 n 未満の値がちょうど 1 回ずつ出る列。順列でない列は md の仕方で順列に直してから渡す。
- explicit RangeLIS(const std::vector<int>& p): wm_(range_lis_internal::seaweed_row(p)) {}
- // p[l, r) の最長増加部分列の長さ。0 <= l <= r <= N。
+ // a は任意の列 (整数に限らず、== と < を持つ型ならよい)。0 以上 n 未満の順列ならそのまま使い、
+ // そうでなければ range_lis_internal::to_permutation で順列に直してから作る。
+ template <class T> explicit RangeLIS(const std::vector<T>& a): wm_(range_lis_internal::seaweed_row(range_lis_internal::to_permutation(a))) {}
+ // a[l, r) の最長増加部分列の長さ (狭義)。0 <= l <= r <= N。
  [[gnu::always_inline]] int query(int l, int r) const { return wm_.count_le(0, r, l) - l; }
 };
