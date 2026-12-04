@@ -120,7 +120,9 @@ std::vector<std::ranges::range_value_t<Ws>> k_shortest_walks(int n, int s, int t
  }
  // H(v) を木の順に作る。
  internal::PersistentHeap<W> heap;
- heap.reserve((size_t)m * 4 + 16);
+ // 節は、横道 1 本につき 1 つと、meld が写す分だけ増える。いちばん多い dense の入力では辺の数の 8.9 倍に
+ // なった。予約が足りないと倍々に伸び、そのたびに全部を写して遅くなるので、余裕を見て 20 倍を予約する。
+ heap.reserve((size_t)m * 20 + 16);
  std::vector<int> root(n, 0), tracks;
  for(const int v: order) {
   int cur= (v == t) ? 0 : root[tchild[v]];
