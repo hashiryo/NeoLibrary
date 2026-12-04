@@ -14,7 +14,14 @@ void mul(int i, T v);   // op(今の値, v) にする
 T prod(int l, int d, int r, int u) const;  // [l, r) × [d, u) の積。空なら ti()
 ```
 
-モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op`)。`op` は可換とします。同じ (x, y) の点が複数あると、値は op でまとまります。計算量は、構築が $O(N \log N)$、1 点の更新と長方形の積が $O(\log^2 N)$ です。
+モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op`)。`op` は可換とします。同じ (x, y) の点が複数あっても、それぞれが別の点として残ります (値はまとまりません)。計算量は、構築が $O(N \log N)$、1 点の更新と長方形の積が $O(\log^2 N)$ です。
+
+今の Library の `SegmentTree_2D` から移すときは 3 点が違います。座標は `int` だけで、点の座標は構築のときに `std::vector<int>` で渡します。`set` と `mul` は座標ではなく点の番号を受け、`get` はありません。`prod` の引数の順は今の Library と違います。
+
+```cpp
+prod(x_lo, y_lo, x_hi, y_hi);  // Neo の SegTree2D
+prod(x_lo, x_hi, y_lo, y_hi);  // 今の Library の SegmentTree_2D
+```
 
 ## 中身
 
