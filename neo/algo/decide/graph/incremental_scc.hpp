@@ -16,6 +16,8 @@
 // 区間が 1 つになったら、そこに残った辺の時刻はその値に決まる。
 // 最初に時刻 m - 1 の強連結成分を 1 回求め、最後まで別の成分にいる辺を m にして、成分ごとに分けて解く。
 // 各段の強連結成分の和は O((n + m) log m) で、隣接は strongly_connected_components が組む。
+// 縮めたグラフで全部の頂点が別の成分で、時刻 mid 以下の自己ループの辺が無ければ、時刻 mid までの辺はどの 2 頂点も
+// 強連結にしないので、どの辺の時刻も mid より後になる。そのときは振り分けをせず、右の区間 (mid, hi] に進む。
 namespace incremental_scc_internal {
 struct TimedEdge {
  int from, to, time;  // time は辺の番号 (足した時刻) で、そのまま返す列の番号になる
@@ -60,6 +62,15 @@ class Solver {
    for(std::size_t i= 0; i < cnt; ++i)
     if(e[i].time <= mid) graph_.push_back({map_[e[i].from], map_[e[i].to]});
    StronglyConnectedComponents scc= strongly_connected_components(vertices, graph_);
+   if(scc.count == vertices) {  // 縮めたグラフの自己ループが無ければ、全部そのまま右に送る (振り分けを飛ばす)
+    bool loop= false;
+    for(std::size_t i= 0; i < cnt && !loop; ++i)
+     if(e[i].time <= mid && map_[e[i].from] == map_[e[i].to]) loop= true;
+    if(!loop) {
+     clear_map(vertices), lo= mid;
+     continue;
+    }
+   }
    label_= std::move(scc.comp);
    rep_.resize(scc.count);
    for(int c= 0; c < scc.count; ++c) rep_[c]= -1;
