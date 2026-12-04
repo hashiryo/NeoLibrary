@@ -20,7 +20,7 @@
 // さらに、次の 2 つのうち書きやすいほう (両方でもよい) を持つ。足りないほうはここで補う。
 //   bool can_exchange(int y, int x)     y が I にあり x が I に無いとき、I - y + x が独立か
 //   void circuit(int x, F f)            I + x が独立でないとき、I + x のただ 1 つの閉路に入る I の要素 y ごとに f(y) を呼ぶ
-// 型がどの操作を持つかは、neo/base/core/matroid/concepts.hpp の Independence、Exchange、Circuit、Add で見る。
+// 型がどの操作を持つかは、neo/base/core/matroid/concepts.hpp の Independence、Exchange、Circuit、Incremental で見る。
 // can_exchange が無い型には、x の閉路を build ごとに覚えて、y が入っているかを答える。circuit が無い型には、I の要素を
 // 全部 can_exchange で調べて閉路を作る (重み付きで増加路 1 本ごとに O(n |I|) 回の判定になる)。
 //
@@ -55,7 +55,7 @@ public:
  [[gnu::always_inline]] bool can_add(int x) { return m_.can_add(x); }
  // 独立と分かっている要素を足す。add の契約 (次の build まで can_exchange と circuit は使えない) から、閉路の覚え書きも
  // ここで無効にする。
- [[gnu::always_inline]] void add(int x) requires Add<M> {
+ [[gnu::always_inline]] void add(int x) requires Incremental<M> {
   m_.add(x);
   if constexpr(!Exchange<M>) ++ver_, owner_= -1;
  }
@@ -278,7 +278,7 @@ template <class M1, class M2> std::vector<int> matroid_intersection(M1&& m1, M2&
  using T2= std::remove_cvref_t<M2>;
  matroid_internal::Adapter<T1> a(m1);
  matroid_internal::Adapter<T2> b(m2);
- if constexpr(Add<T1> && Add<T2>) {
+ if constexpr(Incremental<T1> && Incremental<T2>) {
   if constexpr(!Exchange<T1> && Exchange<T2>) return matroid_internal::intersect_add(b, a);
   else return matroid_internal::intersect_add(a, b);
  } else if constexpr(!Exchange<T1> && Exchange<T2>) return matroid_internal::intersect(b, a);

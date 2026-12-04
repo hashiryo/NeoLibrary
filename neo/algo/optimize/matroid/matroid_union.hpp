@@ -30,7 +30,7 @@ public:
  void build(const std::vector<int>& I) { I_= &I, m_.build(I); }
  [[gnu::always_inline]] bool can_add(int x) { return m_.can_add(x); }
  void add(int x) {
-  if constexpr(Add<M>) m_.add(x);
+  if constexpr(Incremental<M>) m_.add(x);
  }
  template <class F> void circuit(int x, F&& f) {
   if constexpr(Circuit<M>) m_.circuit(x, f);
@@ -63,7 +63,7 @@ template <class M> std::vector<int> union_impl(std::vector<M>& ms, const std::ve
   for(int j= 0; j < k; ++j) {
    if(st[j] == 2) as[j].build(I[j]), st[j]= 0;
    if(as[j].can_add(s)) {
-    if constexpr(Add<M>) {
+    if constexpr(Incremental<M>) {
      owner[s]= j, pos[s]= I[j].size(), I[j].push_back(s), as[j].add(s);
      if(st[j] == 0) st[j]= 1;
     } else move(s, j);

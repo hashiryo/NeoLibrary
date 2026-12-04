@@ -25,7 +25,7 @@ bool can_exchange(int y, int x);        // y が I にあり x が I に無い�
 template <class F> void circuit(int x, F f);  // I + x が独立でないとき、I + x の閉路に入る I の要素 y ごとに f(y)
 ```
 
-型がどの操作を持つかは [concepts](../../../base/core/matroid/concepts.md) の Independence、Exchange、Circuit、Add で見ます。足りないほうはライブラリが補います。
+型がどの操作を持つかは [concepts](../../../base/core/matroid/concepts.md) の Independence、Exchange、Circuit、Incremental で見ます。足りないほうはライブラリが補います。
 
 - `can_exchange` が無い型: x の閉路を `build` ごとに覚えて、y が入っているかを答えます。
 - `circuit` が無い型: I の要素を全部 `can_exchange` で調べて閉路を作ります。

@@ -6,8 +6,9 @@
 //   Exchange:     can_exchange(y, x)。y が I にあり x が I に無いとき、I - y + x が独立かを答えられる型が持つ。
 //   Circuit:      circuit(x, f)。I + x が独立でないとき、I + x のただ 1 つの閉路に入る I の要素 y ごとに f(y) を呼べる
 //                 型が持つ。
-//   Add:          add(x)。独立と分かっている要素を、中の構造を作り直さずに足せる型が持つ (足したあと次の build まで、
-//                 can_add だけを正しく保つ)。
+//   Incremental:  add(x)。独立と分かっている要素を、中の構造を作り直さずに足せる型が持つ (足したあと次の build まで、
+//                 can_add だけを正しく保つ)。Add という名前は、遅延セグメント木の作用に提出が struct Add と付けることが
+//                 多く、その提出がこのヘッダを読むと名前がぶつかって CE になるので使わない。
 // 名前は、代数の構造の判定 (neo/base/core/algebra/concepts.hpp の Monoid、Group、Commutative) と同じく、性質の名前を
 // 並べた形にしている。マトロイドの用語の base (基) は、algorithm の土台と紛れるので使わない。
 // 判定は呼ぶ式で書く。circuit は template、add は型によって引数の形が変わりうるので、algebra/concepts.hpp の &M::op の形
@@ -25,4 +26,4 @@ concept Exchange= Independence<M> && requires(M& m, int y, int x) {
 template <class M>
 concept Circuit= Independence<M> && requires(M& m, int x) { m.circuit(x, [](int) {}); };
 template <class M>
-concept Add= Independence<M> && requires(M& m, int x) { m.add(x); };
+concept Incremental= Independence<M> && requires(M& m, int x) { m.add(x); };
