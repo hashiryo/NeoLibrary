@@ -8,13 +8,22 @@ documentation_of: ../../neo/base/core/poly/poly_product.hpp
 ```cpp
 template <class Conv, class K>
 std::vector<K> poly_product(std::vector<std::vector<K>> fs);
+template <class Conv, class K>
+std::vector<K> poly_product(std::vector<std::vector<K>> fs, int len);
 ```
 
 `fs` は係数の vector の vector で、値で受けて中で動かします。戻り値は全部の積です。多項式は末尾の 0 を取り除いて扱い、0 は空の vector とします (1 本でも 0 があれば、積は空を返します)。次数 0 の多項式が混ざってもかまいません。
 
 空の列は 1 (`{1}`) を返します。戻り値も末尾の 0 を取り除いた形です。
 
-核はテンプレート引数 `Conv` で受け、畳み込みの共通の口 (`neo/base/core/convolve/convolve.hpp`) の `convolve` に渡します。省くと、include した核のうち `K` を受け持つ既定の核になります。
+2 つ目の形は、積の 0 次から len - 1 次までだけを返します (len は項の数)。len 次以上は、掛ける前の各多項式と、掛けた後の途中の積の両方で切るので、大きい次数の多項式が混ざっていても、途中の積は len 項までに収まります。逆元など、積の先頭の項しか使わないときに使います。
+
+- len が 0 以下なら空を返します。
+- 空の列は、len が 1 以上なら `{1}` です。0 を含む列は、len によらず空です。
+- 次数 0 の多項式は、1 つ目の形と同じく最後にまとめて掛けます。
+- 戻り値の長さは、積の次数が len - 1 より小さいと分かるとき (戻り値が len 項より短いとき) だけ末尾の 0 を取り除いた形で、途中で切ったときは len 項そのままです。切った先の 0 と、積の末尾の 0 は区別できないためです。
+
+核はテンプレート引数 `Conv` で受け、畳み込みの共通の口 (`neo/base/core/convolve/convolve.hpp`) の `convolve` と `convolve_range` に渡します。省くと、include した核のうち `K` を受け持つ既定の核になります。切り詰める形は途中の積が len 項までに収まるので、次数の和が len よりずっと大きい列でも、掛け算 1 回の手間は len で抑えられます。
 
 ## 掛ける順
 
