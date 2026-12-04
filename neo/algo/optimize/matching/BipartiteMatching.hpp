@@ -150,6 +150,45 @@ public:
   if(d == 0) return 0;
   return blk[x] == (x < L ? K - 1 : 0) ? 1 : 2;
  }
+ // 左の頂点 0, 1, ..., L - 1 の相手の列 (mate) が辞書順で最小になる最大マッチングに組み直す。左 a の隣接を右の
+ // 頂点の昇順に見て、a を辞書順で小さくできる所まで小さくする。左の頂点がすべて相手のいる最大マッチングがあるとき
+ // (完全マッチングがあるときなど) は、その中の辞書順最小になる。相手のいない左の頂点があるときは、その頂点は
+ // 相手のいないままにする。手間は O(L M)。Dulmage-Mendelsohn 分解などの覚えは捨てる。
+ void make_lexicographic() {
+  // 左の頂点ごとの隣接を、右の頂点の昇順に並べ替える (辺の番号も一緒に動かす)。
+  std::vector<std::pair<int, int>> buf(M);
+  for(int a= 0; a < L; ++a) {
+   const int len= sl[a + 1] - sl[a];
+   for(int k= 0; k < len; ++k) buf[k]= {al[sl[a] + k], ei[sl[a] + k]};
+   std::sort(buf.begin(), buf.begin() + len);
+   for(int k= 0; k < len; ++k) al[sl[a] + k]= buf[k].first, ei[sl[a] + k]= buf[k].second;
+  }
+  // l の相手を外し、相手のいない右の頂点へ増加路を探す。見つけたら沿って組み直す。l より前の頂点は動かさない。
+  std::vector<char> alive(L, 1);
+  std::vector<int> par(L), cur(L);
+  for(int l= 0; l < L; ++l) {
+   if(ml[l] >= 0) {
+    const int r0= ml[l];
+    ml[l]= -1, mr[r0]= -1;
+    std::fill(par.begin(), par.end(), -1);
+    std::copy(sl.begin(), sl.begin() + L, cur.begin());
+    par[l]= -2;
+    int v= l, r= -1;
+    while(v >= 0) {
+     if(cur[v] == sl[v + 1]) v= par[v];
+     else if(r= al[cur[v]++]; mr[r] < 0) break;
+     else if(const int u= mr[r]; alive[u] && par[u] == -1) par[u]= v, v= u;
+    }
+    // 増加路をたどって、相手を 1 つずつずらす。
+    while(r >= 0 && v >= 0) {
+     const int prev= ml[v];
+     ml[v]= r, mr[r]= v, r= prev, v= par[v];
+    }
+   }
+   alive[l]= 0;
+  }
+  K= -1, fst.clear(), bst.clear();
+ }
 private:
  using Big= std::vector<int, bipartite_matching_internal::BigAlloc<int>>;
  int L, R, M, sz= 0, K= -1;

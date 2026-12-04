@@ -20,11 +20,14 @@ std::vector<int> min_edge_cover() const;
 std::pair<int, std::vector<int>> dulmage_mendelsohn();
 int edge_kind(int i);
 int vertex_kind(int v);
+void make_lexicographic();
 ```
 
 入口が 2 つあります。`BipartiteMatching(l, r, edges)` は、左の頂点 l 個と右の頂点 r 個と、辺 (左 a、右 b) の列を受けます。頂点は、左 a を a、右 b を l + b の番号で扱います。`BipartiteMatching(color, edges)` は、一般のグラフの辺の列と、2 色の塗り分け (`bipartite_coloring` で求める) を受けます。頂点は元の番号のまま扱い、色 0 の頂点を左、色 1 の頂点を右とします。辺の列はどちらの入口でも、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。色の列は `int` の列なので、辺の列とは取り違えません。辺はどちらの入口でも、渡した列の添字で扱います。多重辺があってもかまいません。
 
 マッチングは構築の中で求めます。`size()` は最大マッチングの辺の数、`mate(v)` は頂点 v の相手 (いなければ -1) です。`matching()` は、最大マッチングに使う辺の番号を昇順に返します。
+
+`make_lexicographic()` は、左の頂点 0, 1, ..., l - 1 の相手の列 (`mate`) が辞書順で最小になる最大マッチングに組み直します。左の頂点がすべて相手のいる最大マッチングがあるとき (完全マッチングがあるときなど) は、その中の辞書順最小になります。相手のいない左の頂点があるときは、その頂点は相手のいないままにします。手間は $O(l m)$ です。呼ぶと、Dulmage-Mendelsohn 分解などの覚えは捨てます。
 
 `min_vertex_cover(order)` と `max_independent_set(order)` の `order` は頂点の順列で、前の頂点ほど被覆 (独立集合) に入れます。order の順で辞書順最小の解になり、返す頂点も order の順に並びます。省くと番号の順にします。`min_edge_cover()` は、最小辺被覆に使う辺の番号を昇順に返します。辺の無い頂点があれば空を返します。
 
