@@ -10,6 +10,7 @@
 // min(n, m) が 2^25 桁 (16 進で 2^28 文字) まで覆うので、実際の大きさでは気にしなくてよい。
 // 割り算は、除数か商が短いときは Knuth の D。長いときは除数の逆数の近似を倍々に詰めて作り、
 // 商を P 桁ずつの塊に分けて求める。塊ごとの商は割られる数の上の桁だけを逆数に掛けて求め、余りを見て直す。
+// 逆数の段の積も、上の桁への繰り上げに要る分だけを掛ける。
 // P は掛け算の長さの見積もりで選ぶ (逆数は倍々の段の積を足して見る)。
 // 丸めは C++ と同じ切り捨てで、余りの符号は割られる数に合わせる。
 // シフトは 32 の倍数の桁の移動と、32 bit 未満のずらしで行う。負の数の >> は床 (算術シフト) にする。
@@ -218,6 +219,7 @@ inline void knuth_divmod(const u32* a, int n, const u32* b, int m, std::vector<u
 // b は正規化済み (m 桁、末尾は BASE/2 以上)。BASE^(m+P) / b の近似 (P + 1 桁) を返す。誤差は数 ulp。
 // p 桁の近似から 2p 桁の近似を作るには、除数の上の 2p + 2 桁で足りる。そこで p を倍にしながら P + 2 桁まで詰め、
 // p が m/2 より小さい間は短い除数で掛ける (掛け算の大きさが p に比例し、和が最後の段の 2 倍に収まる)。
+// E との積は、繰り上げを作る 2 桁を残して E の下の桁を切り落とす (E の下の桁は積の下の桁にしか効かない)。
 // 倍々の誤差は切り捨てに引かれて 1 ulp より大きくなることがあるので、最後に答えの桁で 1 回詰める。
 inline std::vector<u32> reciprocal(const u32* b, int m, int P) {
  std::vector<u32> dividend(m + 2, 0), x, rr;
@@ -229,8 +231,19 @@ inline std::vector<u32> reciprocal(const u32* b, int m, int P) {
   std::vector<u32> E(h + p + 1, 0);
   E[h + p]= 1;
   sub_abs_inplace_or_zero(E, mul(std::vector<u32>(b + (m - h), b + m), x));  // E = BASE^(h+p) - b_hi x
-  std::vector<u32> T= mul(E, x);
-  T.erase(T.begin(), T.begin() + std::min<int>(h, int(T.size())));  // floor(E x / BASE^h)
+  // E の下 (h - 2 - p) 桁は積の下 h 桁にしか効かないので、上の桁だけを x に掛ける。
+  // 積の h - 2 桁目と h - 1 桁目から h 桁目への繰り上げを作る (下の桁の寄与は 1 未満)。
+  const int st= std::max(0, h - 2 - p);
+  const std::vector<u32> y= mul(std::vector<u32>(E.begin() + std::min(st, int(E.size())), E.end()), x);
+  auto yat= [&](int j) { return 0 <= j && j < int(y.size()) ? y[j] : 0u; };
+  u128 carry= (u128(yat(h - 1 - st)) * BASE + yat(h - 2 - st)) >> 64;
+  std::vector<u32> T(2 * p + 2);
+  for (int i= 0; i < 2 * p + 2; ++i) {
+   const u128 t= yat(h + i - st) + carry;
+   T[i]= u32(t), carry= t >> 32;
+  }
+  assert(carry == 0);
+  trim(T);  // floor(E x / BASE^h)
   x.insert(x.begin(), p, 0);
   x= add_abs(x, T);
   p*= 2;
@@ -244,8 +257,18 @@ inline std::vector<u32> reciprocal(const u32* b, int m, int P) {
  const std::vector<u32> prod= mul(std::vector<u32>(b, b + m), I);
  const bool above= cmp_abs(target, prod) < 0;  // I が真の逆数より大きい
  const std::vector<u32> E= above ? sub_or_zero(prod, target) : sub_or_zero(target, prod);
- std::vector<u32> W= mul(E, I);
- W.erase(W.begin(), W.begin() + std::min<int>(m + P, int(W.size())));
+ // W = E x I も、E の下 (m - 2) 桁は W の下 (m + P) 桁にしか効かないので、上の桁だけを掛ける。
+ const int st= std::min(m - 2, int(E.size()));
+ const std::vector<u32> y= mul(std::vector<u32>(E.begin() + st, E.end()), I);
+ auto yat= [&](int j) { return 0 <= j && j < int(y.size()) ? y[j] : 0u; };
+ u128 carry= (u128(yat(P + 1)) * BASE + yat(P)) >> 64;
+ std::vector<u32> W(P + 2);
+ for (int i= 0; i < P + 2; ++i) {
+  const u128 t= yat(P + 2 + i) + carry;
+  W[i]= u32(t), carry= t >> 32;
+ }
+ assert(carry == 0);
+ trim(W);
  I= above ? sub_or_zero(I, W) : add_abs(I, W);
  trim(I);
  return I;
