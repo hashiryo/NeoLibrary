@@ -19,6 +19,7 @@ ENTRIES: list[tuple[str, str, int]] = [
     ("base/core", "数学と代数", 20),
     ("base/core/algebra", "代数", 10),
     ("base/core/linalg", "線形代数", 20),
+    ("base/core/matroid", "マトロイドの型", 22),
     ("base/core/nt", "数論", 30),
     ("base/core/convolve", "畳み込み", 35),
     ("base/core/poly", "多項式", 40),
