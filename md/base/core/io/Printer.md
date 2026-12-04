@@ -20,17 +20,19 @@ out.flush();                    // 溜めた分を流して fflush する
 - `char` はその文字を、`const char*` と `std::string` と `std::string_view` は文字列を書きます。
 - `bool` は `1` と `0` を書きます。
 - 浮動小数点数は `float`、`double`、`long double` を書きます。
-- 法を持つ整数の型は `val()` を書きます。`ZMod` がそのまま使えます。
-- `void write(std::string&) const` を持つ型は `write` に書かせます。`BigInt`、`BinaryBigInt`、`Rational`、`DyadicRational` がこれに当たります。
+- `void write(std::string&) const` を持つ型は `write` に書かせます。`BigInt`、`BinaryBigInt`、`Rational`、`DyadicRational`、`ZMod`、`GF2p64` がこれに当たります。
+- `out` に `<<` で書く `template <class Out> void write(Out&) const` を持つ型は、`Printer` 自身を `Out` として渡します。幾何の `Point`、`Line`、`Segment`、`Circle` がこれに当たります。この形は `Out` に `<<` があるかを型の側で制約しているので、上の `write(std::string&)` とは取り違えません。
+- 法を持つ整数の型は `val()` を書きます。`write` を持たない型がこれに当たり、今の NeoLibrary にはありません。
 
 ```cpp
 Printer out;
 out << BigInt(123) << ' ' << ZMod<998244353>(1000000000) << '\n';  // 123 1755647
+out << Point<double>{1.5, -2} << '\n';                             // 1.5 -2
 ```
 
 ## 浮動小数点数の桁
 
-浮動小数点数は、その型で読み直して同じ値に戻る最短の桁数の `%g` で書きます。`double` なら 17 桁まで、`float` なら 9 桁まで、`long double` なら 21 桁まで試し、読み直して同じ値になる最初の桁数を使います。
+既定では、その型で読み直して同じ値に戻る最短の桁数の `%g` で書きます。`out.shortest()` でこの形に戻せます。
 
 ```cpp
 out << 0.1;          // 0.1
@@ -39,7 +41,17 @@ out << 1e15;         // 1e+15
 out << 1.5;          // 1.5
 ```
 
-大きい数と小さい数は指数の形になります。小数の桁数を決めて書く問題は、`printf` を使ってください。この形は 1 つの値について最大 17 回 `snprintf` と `strtod` を呼ぶので、浮動小数点数を大量に書くと遅くなります。
+小数の桁数を決めて書くときは `out.fixed(k)` を呼びます。以後の浮動小数点数を、小数 `k` 桁の固定の形で書きます (`k >= 0`)。丸めは `printf("%.*f")` と同じです。
+
+```cpp
+out.fixed(3) << 0.5 << ' ' << -0.0 << ' ' << 1e18 << '\n';  // 0.500 -0.000 1000000000000000000.000
+out << 1.0 / 3.0 << '\n';                                   // 0.333
+out.shortest() << 1.0 / 3.0 << '\n';                        // 0.3333333333333333
+```
+
+`fixed(k)` と `shortest()` はメンバです。`std::fixed` のような自由関数にすると `using namespace std` の提出と名前がぶつかるためです。`Printer` 1 つに対して 1 つの設定を持ち、`shortest()` が既定です。
+
+`std::to_chars` が浮動小数点数を受ける処理系 (`__cpp_lib_to_chars >= 201611L`。libstdc++ にはあります) では、固定の形も最短の形も `std::to_chars` で書きます。受けない処理系では、固定の形を `snprintf("%.*f")` で、最短の形を今までの 1〜17 桁の `%g` の探索で書きます。`long double` は `std::to_chars` の対応が処理系によって違うので、どちらの形も `snprintf` の `%Lf` と `%Lg` で書きます。
 
 ## 溜め方と流し方
 
@@ -58,4 +70,4 @@ exit(0);
 
 ## 計算量
 
-整数 1 つの書きは、その桁数に比例します。浮動小数点数 1 つの書きは、上の桁数の決め方で最大 17 回の `snprintf` と `strtod` です。
+整数 1 つの書きは、その桁数に比例します。浮動小数点数 1 つの書きは、固定の形なら `std::to_chars` か `snprintf` 1 回で、最短の形なら `std::to_chars` 1 回か、`snprintf` と `strtod` を最大 17 回です。

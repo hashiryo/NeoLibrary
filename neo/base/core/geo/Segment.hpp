@@ -20,7 +20,22 @@ template <class K> struct Segment {
   K a= dot(r - p, d), b;
   return sgn(a) > 0 ? sgn(a - (b= norm2(d))) < 0 ? p + a / b * d : q : p;
  }
- friend std::ostream& operator<<(std::ostream& os, const Segment& s) { return os << s.p << "---" << s.q; }
+ // in から p、q の 2 点を >> で読む。
+ template <class In> requires(geo_internal::has_extract_v<In, K>) static Segment read(In& in) {
+  Segment s;
+  in >> s.p >> s.q;
+  return s;
+ }
+ // out に p、q の 2 点を "px py qx qy" の形で << で書く。
+ template <class Out> requires(geo_internal::has_insert_v<Out, K>) void write(Out& out) const { out << p << ' ' << q; }
+ friend std::istream& operator>>(std::istream& is, Segment& s) {
+  s= read(is);
+  return is;
+ }
+ friend std::ostream& operator<<(std::ostream& os, const Segment& s) {
+  s.write(os);
+  return os;
+ }
 };
 // 1 点で交わるならその点、交わらないなら空、同じ直線なら 2 点。
 template <class K> std::vector<Point<K>> cross_points(const Segment<K>& s, const Line<K>& l) {

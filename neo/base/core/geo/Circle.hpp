@@ -28,7 +28,22 @@ template <class R> struct Circle {
   d*= r, e*= std::sqrt(a);
   return {Line<R>(p, !(d + e)), Line<R>(p, !(d - e))};
  }
- friend std::ostream& operator<<(std::ostream& os, const Circle& c) { return os << c.o << " " << c.r; }
+ // in から中心 o と半径 r を >> で読む。
+ template <class In> requires(geo_internal::has_extract_v<In, R>) static Circle read(In& in) {
+  Circle c;
+  in >> c.o >> c.r;
+  return c;
+ }
+ // out に中心 o と半径 r を "ox oy r" の形で << で書く。
+ template <class Out> requires(geo_internal::has_insert_v<Out, R>) void write(Out& out) const { out << o << ' ' << r; }
+ friend std::istream& operator>>(std::istream& is, Circle& c) {
+  c= read(is);
+  return is;
+ }
+ friend std::ostream& operator<<(std::ostream& os, const Circle& c) {
+  c.write(os);
+  return os;
+ }
 };
 // 2 点で交わるなら 2 点、接するなら 1 点、交わらないなら空、同じ円なら円周上の 3 点。
 // 円 c の周上を p -> q と反時計回りに結んだ弧が円 d の内部にあるようにしてある。

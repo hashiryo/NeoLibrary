@@ -12,12 +12,20 @@ static constexpr unsigned mod();
 template <class T> constexpr ZMod(T n);
 static constexpr ZMod raw(unsigned x);
 constexpr unsigned val() const;
+static ZMod read(std::string_view token);
+void write(std::string& out) const;
 constexpr ZMod pow(unsigned long long e) const;
 constexpr ZMod inv() const;
 constexpr Fixed fixed() const;
 ```
 
 四則演算 (`+`、`-`、`*`、`/` と複合代入、単項の `-`)、`==`、`!=`、ストリームの入出力があります。`ZMod(n)` は 128 bit 以下の整数型を受け、負の値も $M$ で割った余りに直します。`raw(x)` は、$2M$ 未満の $x$ を、還元しないでそのまま値とします。`val()` は $M$ 未満の値を返します。`inv()` は、割り算を使わない拡張 gcd で逆元を求めます (`neo/base/core/nt/inv_gcd.hpp` の 32 bit の道の写し)。$\gcd(\mathrm{val}(), M) = 1$ でなければ assert で止まります。
+
+## 文字との変換
+
+文字の形は 10 進です。`read(token)` は符号 (`+` と `-`) と 10 進の桁を、桁ごとに法で畳みながら読みます。10 万桁の数もそのまま読め、`ZMod<0>` は読んだときの法を使います。`write(out)` は `val()` を 10 進で `out` の後ろに書き足します。ストリームの `<<` と `>>` は `write` と `read` を呼ぶ包みで、`>>` はトークンを文字列として読んで `read` に渡すので、前の `is >> long long` では読めなかった 64 bit を超える数も読めます。
+
+`Scanner` と `Printer` も、トークン 1 つの `read` と `write` を法を持つ整数の決まりより先に見るので、`ZMod` はこの 2 つで読み書きします。10 進の 10 万桁の入出力も、法で畳みながら読む分と、`val()` の桁を書く分だけです。
 
 `set_mod(m)` は `ZMod<0>` だけで呼べます ($1 \le m < 2^{30}$)。法は `ZMod<0>` の全体で 1 つで、変えると、それまでに作った値と `fixed()` の前計算は使えなくなります。
 

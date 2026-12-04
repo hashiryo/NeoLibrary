@@ -8,6 +8,11 @@
 // 比較 (operator< と operator==) は座標の比較そのもので、EPS を入れない。並べ替えの順序が推移的であることと、
 // 同じ座標の点を重複として扱うことを優先する。位置の判定は sgn(cross(...)) のように sgn を通して書く。
 namespace geo_internal {
+// in から >> で K が読めるか。幾何の型の read は、Scanner と istream の両方から使えるようこの形にする。
+// std::string_view は >> を持たないので、Scanner のトークン 1 つの read(std::string_view) とは取り違えない。
+template <class In, class K> constexpr bool has_extract_v= requires(In& in, K& v) { in >> v; };
+// out に << で K が書けるか。write を ostream と Printer の両方から使えるようにする見分け。
+template <class Out, class K> constexpr bool has_insert_v= requires(Out& out, const K& v) { out << v; };
 template <class K> struct wide {
  using type= K;
 };
@@ -71,8 +76,22 @@ template <class K> struct Point {
  constexpr bool operator>=(const Point& p) const { return !(*this < p); }
  constexpr bool operator==(const Point& p) const { return x == p.x && y == p.y; }
  constexpr bool operator!=(const Point& p) const { return x != p.x || y != p.y; }
- friend std::istream& operator>>(std::istream& is, Point& p) { return is >> p.x >> p.y; }
- friend std::ostream& operator<<(std::ostream& os, const Point& p) { return os << "(" << p.x << ", " << p.y << ")"; }
+ // in から x、y の順に >> で読む。Scanner と istream のどちらも In になれる。
+ template <class In> requires(geo_internal::has_extract_v<In, K>) static Point read(In& in) {
+  Point p;
+  in >> p.x >> p.y;
+  return p;
+ }
+ // out に "x y" の形で << で書く。ostream と Printer のどちらも Out になれる。
+ template <class Out> requires(geo_internal::has_insert_v<Out, K>) void write(Out& out) const { out << x << ' ' << y; }
+ friend std::istream& operator>>(std::istream& is, Point& p) {
+  p= read(is);
+  return is;
+ }
+ friend std::ostream& operator<<(std::ostream& os, const Point& p) {
+  p.write(os);
+  return os;
+ }
 };
 template <class K> constexpr wide_t<K> dot(const Point<K>& p, const Point<K>& q) {
  return wide_t<K>(p.x) * q.x + wide_t<K>(p.y) * q.y;

@@ -3,8 +3,10 @@
 // out << x、out.print(a, b, c) (空白で区切って最後に改行)、out.flush() を使う。
 // 破棄のときに flush するが、exit() で終えると破棄が走らず、溜めた分が残るので、そのときは先に flush() すること。
 // 書ける型は、整数 (64 bit までと __int128)、char、const char*、std::string、std::string_view、浮動小数点数、
-// 法を持つ整数の型 (val() を書く)、void write(std::string&) const を持つ型 (BigInt など)。
-// 浮動小数点数は、その型で往復して同じ値に戻る最短の桁数の %g で書く (0.1 は "0.1"、1/3 は "0.3333333333333333"、1e15 は "1e+15")。
+// void write(std::string&) const を持つ型 (BigInt、ZMod、GF2p64 など)、out に << で書く void write(Out&) const を持つ型 (幾何の型)、
+// 法を持つ整数の型 (val() を書き、write を持たない型)。型の側の write を先に見て、無いときだけ整数や法を持つ整数の決まりに落ちる。
+// 浮動小数点数は既定で、その型で往復して同じ値に戻る最短の %g で書く (out.shortest())。out.fixed(k) で小数 k 桁の固定の形に変えられる。
+// std::to_chars が浮動小数点数を受ける処理系では to_chars で書き、無いときは固定の形を snprintf("%.*f")、最短の形を %g の探索に落とす。
 // printf や std::cout と混ぜると順序が入れ替わるので、混ぜないこと。
 #include <cstddef>
 #include <cstdio>
@@ -12,7 +14,16 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
+#include <charconv>
+#ifndef NEO_PRINTER_TO_CHARS
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
+#define NEO_PRINTER_TO_CHARS 1
+#else
+#define NEO_PRINTER_TO_CHARS 0
+#endif
+#endif
 namespace printer_internal {
 // 2 桁ずつ表から写して、整数を速く書く。
 inline constexpr char digits2[] =
@@ -45,34 +56,61 @@ inline char* put_int(char* p, long long x) {
  }
  return put_u64(p, (unsigned long long)x);
 }
-// その型で往復して同じ値に戻る最短の桁数の %g で書く。書いた長さを返す。
-inline int format_floating(char* buf, double x) {
- for (int p= 1; p <= 17; ++p) {
-  const int n= std::snprintf(buf, 32, "%.*g", p, x);
-  if (std::strtod(buf, nullptr) == x) return n;
- }
- return std::snprintf(buf, 32, "%.17g", x);
-}
-inline int format_floating(char* buf, float x) {
+// その型で往復して同じ値に戻る最短の形 (%g の最短) で書く。書いた長さを返す。
+// std::to_chars が浮動小数点数を受ける処理系では to_chars の shortest を使う。
+inline int format_shortest(char* buf, float x) {
+#if NEO_PRINTER_TO_CHARS
+ if (const auto [p, ec]= std::to_chars(buf, buf + 32, x); ec == std::errc()) return int(p - buf);
+#endif
  for (int p= 1; p <= 9; ++p) {
   const int n= std::snprintf(buf, 32, "%.*g", p, double(x));
   if (std::strtof(buf, nullptr) == x) return n;
  }
  return std::snprintf(buf, 32, "%.9g", double(x));
 }
-inline int format_floating(char* buf, long double x) {
+inline int format_shortest(char* buf, double x) {
+#if NEO_PRINTER_TO_CHARS
+ if (const auto [p, ec]= std::to_chars(buf, buf + 32, x); ec == std::errc()) return int(p - buf);
+#endif
+ for (int p= 1; p <= 17; ++p) {
+  const int n= std::snprintf(buf, 32, "%.*g", p, x);
+  if (std::strtod(buf, nullptr) == x) return n;
+ }
+ return std::snprintf(buf, 32, "%.17g", x);
+}
+inline int format_shortest(char* buf, long double x) {
+ // to_chars の long double は処理系によって無いので、いつも %Lg を探す。
  for (int p= 1; p <= 21; ++p) {
   const int n= std::snprintf(buf, 32, "%.*Lg", p, x);
   if (std::strtold(buf, nullptr) == x) return n;
  }
  return std::snprintf(buf, 32, "%.21Lg", x);
 }
-// void write(std::string&) const を持つ型。
-template <class T> constexpr bool has_write_v= requires(const T& x, std::string& s) { x.write(s); };
+// 小数 k 桁の固定の形で書く。書いた長さを返し、収まらなければ snprintf の要る長さ (cap 以上) を返す。
+inline int format_fixed(char* buf, std::size_t cap, float x, int k) {
+#if NEO_PRINTER_TO_CHARS
+ if (const auto [p, ec]= std::to_chars(buf, buf + cap, x, std::chars_format::fixed, k); ec == std::errc()) return int(p - buf);
+#endif
+ return std::snprintf(buf, cap, "%.*f", k, double(x));
+}
+inline int format_fixed(char* buf, std::size_t cap, double x, int k) {
+#if NEO_PRINTER_TO_CHARS
+ if (const auto [p, ec]= std::to_chars(buf, buf + cap, x, std::chars_format::fixed, k); ec == std::errc()) return int(p - buf);
+#endif
+ return std::snprintf(buf, cap, "%.*f", k, x);
+}
+inline int format_fixed(char* buf, std::size_t cap, long double x, int k) {
+ // to_chars の long double は処理系によって無いので、いつも %Lf に落とす。
+ return std::snprintf(buf, cap, "%.*Lf", k, x);
+}
+// void write(std::string&) const を持つ型 (1 トークンの形を書く型)。
+template <class T> constexpr bool has_token_write_v= requires(const T& x, std::string& s) { x.write(s); };
+// out に << で書く void write(Out&) const を持つ型 (幾何の型)。Out は Printer か ostream。
+template <class T, class Out> constexpr bool has_out_write_v= requires(const T& x, Out& out) { x.write(out); };
 // static mod() と val() を持ち、write を持たない型 (ZMod など)。
 template <class T, class= void> struct is_modular: std::false_type {};
 template <class T> struct is_modular<T, std::void_t<decltype(T::mod()), decltype(std::declval<const T&>().val())>>: std::true_type {};
-template <class T> constexpr bool is_modular_v= is_modular<T>::value && !has_write_v<T>;
+template <class T> constexpr bool is_modular_v= is_modular<T>::value && !has_token_write_v<T>;
 template <class T> constexpr bool always_false_v= false;
 #ifdef __SIZEOF_INT128__
 template <class T> constexpr bool is_signed_int_v= std::is_signed_v<T> || std::is_same_v<T, __int128>;
@@ -104,9 +142,20 @@ class Printer {
    if (!buf_.empty()) std::fwrite(buf_.data(), 1, buf_.size(), stdout), buf_.clear();
    std::fflush(stdout);
   }
+  // 以後の浮動小数点数を、小数 k 桁の固定の形で書く (k が負なら 0 にする)。
+  Printer& fixed(int k) {
+   fixed_digits_= k > 0 ? k : 0;
+   return *this;
+  }
+  // 以後の浮動小数点数を、読み直すと同じ値に戻る最短の形で書く (既定)。
+  Printer& shortest() {
+   fixed_digits_= -1;
+   return *this;
+  }
  private:
   static constexpr std::size_t FLUSH_SIZE= std::size_t(1) << 16;
   std::string buf_;
+  int fixed_digits_= -1;  // -1 なら最短の形、0 以上なら小数の桁数
   template <class T> void put(const T& x) {
    if (buf_.size() >= FLUSH_SIZE) flush();
    using U= std::remove_cvref_t<T>;
@@ -122,8 +171,10 @@ class Printer {
     put_integer(x);
    } else if constexpr (std::is_floating_point_v<U>) {
     put_floating(x);
-   } else if constexpr (printer_internal::has_write_v<U>) {
+   } else if constexpr (printer_internal::has_token_write_v<U>) {
     x.write(buf_);
+   } else if constexpr (printer_internal::has_out_write_v<U, Printer>) {
+    x.write(*this);
    } else if constexpr (printer_internal::is_modular_v<U>) {
     put_integer(x.val());
    } else {
@@ -159,8 +210,21 @@ class Printer {
    }
   }
   template <class T> void put_floating(T x) {
-   char tmp[48];
-   const int n= printer_internal::format_floating(tmp, x);
+   char tmp[64];
+   if (fixed_digits_ >= 0) {
+    const int n= printer_internal::format_fixed(tmp, sizeof tmp, x, fixed_digits_);
+    if (n < int(sizeof tmp)) {
+     buf_.append(tmp, std::size_t(n));
+     return;
+    }
+    // 大きい数に大きい桁数を指定すると 64 byte に収まらない。要る長さを測ってから書く。
+    std::string big(std::size_t(n) + 1, '\0');
+    printer_internal::format_fixed(big.data(), big.size(), x, fixed_digits_);
+    buf_.append(big.data(), std::size_t(n));
+    return;
+   }
+   const int n= printer_internal::format_shortest(tmp, x);
    buf_.append(tmp, std::size_t(n));
   }
 };
+#undef NEO_PRINTER_TO_CHARS

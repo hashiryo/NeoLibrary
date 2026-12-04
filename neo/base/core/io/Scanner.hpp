@@ -3,7 +3,9 @@
 // 入力を最初に全部読む形ではないので、対話の問題でも、届いた分だけで読める。
 // 長いトークンは領域を倍々に広げて受け、その領域を指す std::string_view として型の read に渡す (写さない)。
 // 読める型は、符号つきと符号なしの整数 (64 bit までと __int128)、char (空白でない次の 1 文字)、std::string (トークン)、
-// 浮動小数点数、static T read(std::string_view) を持つ型、法を持つ整数の型 (static mod() と val() を持ち、read を持たない型。ZMod がこれに当たる)。
+// 浮動小数点数、static T read(std::string_view) を持つ型 (BigInt、ZMod、GF2p64 など)、
+// in から >> で読む static T read(In&) を持つ型 (幾何の型)、法を持つ整数の型 (static mod() と val() を持ち、read を持たない型)。
+// 型の側の read を先に見て、無いときだけ整数や法を持つ整数の決まりに落ちる。ZMod は read を持つので、法を持つ整数の決まりではなく read で読む。
 // 入力の終わりを過ぎて読もうとしたときと、整数か浮動小数点数のトークンが読めないときは、stderr に 1 行出して exit(1) する。
 // scanf や std::cin と混ぜてはいけない (Scanner は fd 0 から直接読むので、stdio のバッファと食い違う)。同じ fd に 2 つ以上の Scanner を作ってもいけない。
 // read(2) の所だけ #ifdef で切り替える (Windows は _read)。Windows では確かめていない。
@@ -46,6 +48,8 @@ template <class T> struct is_vector<std::vector<T>>: std::true_type {};
 template <class T> constexpr bool is_vector_v= is_vector<T>::value;
 // static T read(std::string_view) を持つ型。
 template <class T> constexpr bool has_read_v= requires(std::string_view s) { T::read(s); };
+// in から >> で読む static T read(In&) を持つ型 (幾何の型)。In は Scanner か istream。
+template <class T, class In> constexpr bool has_in_read_v= requires(In& in) { T::read(in); };
 // static mod() と val() を持ち、read を持たない型 (ZMod など)。
 template <class T, class= void> struct is_modular: std::false_type {};
 template <class T>
@@ -93,6 +97,7 @@ class Scanner {
   }
   template <class T> T read_one() {
    if constexpr (scanner_internal::has_read_v<T>) return T::read(next_token());
+   else if constexpr (scanner_internal::has_in_read_v<T, Scanner>) return T::read(*this);
    else if constexpr (std::is_same_v<T, char>) return read_char();
    else if constexpr (std::is_same_v<T, std::string>) return std::string(next_token());
    else if constexpr (std::is_same_v<T, bool>) return read_integer<unsigned>() != 0;

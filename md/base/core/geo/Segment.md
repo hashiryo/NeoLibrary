@@ -11,6 +11,8 @@ template <class K> struct Segment {
   bool on(const Point<K>& r) const;
   Point<K> closest_point(const Point<K>& r) const;
   long double length() const;
+  template <class In> static Segment read(In& in);   // p、q の 2 点を >>
+  template <class Out> void write(Out& out) const;   // p、q の 2 点を "px py qx qy" で <<
 };
 template <class K> std::vector<Point<K>> cross_points(const Segment<K>& s, const Line<K>& l);
 template <class K> std::vector<Point<K>> cross_points(const Segment<K>& s, const Segment<K>& t);
@@ -22,5 +24,7 @@ template <class K> long double dist(const Segment<K>& s, const Segment<K>& t);
 ```
 
 `on` は点が線分の上 (両端を含む) かどうかです。`closest_point` は線分上の最も近い点を返します。`cross_points` は 1 点で交わるならその点、交わらないなら空、同じ直線上で重なるなら重なりの端点を返します。
+
+文字の形は、`p` と `q` の 2 点を `px py qx qy` の順に並べた形です。`read` と `write` は `In` と `Out` をテンプレートに取るので、`istream` と `ostream` にも `Scanner` と `Printer` にも使えます。`operator>>` と `operator<<` はこの 2 つを呼ぶ包みです。前の `p---q` の見やすい形はやめました。
 
 `intersection` は 2 つの線分の位置関係を `crossing`、`touching`、`disjoint`、`overlap` の 4 つに分けます。`dist2` と `dist` は、点・直線・線分との距離です。

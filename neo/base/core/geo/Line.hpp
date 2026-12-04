@@ -22,7 +22,22 @@ template <class K> struct Line {
  int where(const P& q) const { return sgn(cross(d, q - p)); }
  P project(const P& q) const { return p + dot(q - p, d) / norm2(d) * d; }
  std::tuple<K, K, K> coef() const { return {-d.y, d.x, cross(p, d)}; }
- friend std::ostream& operator<<(std::ostream& os, const Line& l) { return os << l.p << " + t" << l.d; }
+ // in から直線が通る 2 点を >> で読み、その 2 点を通る直線にする (line_through と同じ)。
+ template <class In> requires(geo_internal::has_extract_v<In, K>) static Line read(In& in) {
+  P a, b;
+  in >> a >> b;
+  return Line(a, b - a);
+ }
+ // out に直線が通る 2 点 (p と p + d) を "x1 y1 x2 y2" の形で << で書く。
+ template <class Out> requires(geo_internal::has_insert_v<Out, K>) void write(Out& out) const { out << p << ' ' << p + d; }
+ friend std::istream& operator>>(std::istream& is, Line& l) {
+  l= read(is);
+  return is;
+ }
+ friend std::ostream& operator<<(std::ostream& os, const Line& l) {
+  l.write(os);
+  return os;
+ }
 };
 template <class K> Line<K> line_through(const Point<K>& p, const Point<K>& q) { return Line<K>(p, q - p); }
 template <class K> bool is_parallel(const Line<K>& l, const Line<K>& m) { return !sgn(cross(l.d, m.d)); }

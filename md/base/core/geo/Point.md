@@ -12,6 +12,8 @@ template <class K> struct Point {
   // +, -, 単項 -, スカラー倍, +=, -=, *=, /=, !(90 度回す)
   bool operator<(const Point& p) const;   // 座標の辞書式
   bool operator==(const Point& p) const;  // 座標が同じ
+  template <class In> static Point read(In& in);   // in から x、y の順に >>
+  template <class Out> void write(Out& out) const; // out に "x y" の形で <<
 };
 template <class K> using wide_t = typename geo_internal::wide<K>::type;
 template <class K> constexpr int sgn(K x);
@@ -27,6 +29,12 @@ template <class K> Ccw ccw(const Point<K>& p0, const Point<K>& p1, const Point<K
 ```
 
 `dot` と `cross` は、`K` より 1 段広い型 `wide_t<K>` で計算します。`int` なら `long long`、`long long` なら `__int128`、`float` なら `double`、`double` なら `long double` です。座標が 32 bit に収まる整数なら、外積は 64 bit で足ります。64 bit の座標でも、外積と三角形の面積の符号は `__int128` で exact に決まります。
+
+## 文字との変換
+
+点の文字の形は `x y` で、提出の入力と同じ形です。`read` は `in` から `>>` で座標を読み、`write` は `out` に `<<` で書きます。`In` と `Out` はテンプレートなので、幾何のヘッダは `Scanner` と `Printer` のヘッダを読まずに済み、`istream` と `ostream` にも `Scanner` と `Printer` にも使えます。`operator>>` と `operator<<` はこの 2 つを呼ぶ包みです。`Scanner` と `Printer` は、トークン 1 つの `read(std::string_view)` と `write(std::string&)` を先に見て、無ければこの形を使います。
+
+前の `operator<<` の `(x, y)` の見やすい形はやめました。提出の書式を入力と同じ形にそろえるためです。見やすい形が要るときは、デバッグの道具を別に置く方針です。
 
 `sgn(x)` は、整数なら `x` の符号をそのまま返し、浮動小数なら絶対値が `1e-9` 以下を 0 とみなします。位置の判定は `sgn(cross(b - a, c - a))` のように `sgn` を通して書いてください。
 

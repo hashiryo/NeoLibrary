@@ -5,6 +5,8 @@
 #endif
 #include <tuple>
 #include <iostream>
+#include <string>
+#include <string_view>
 #include <cassert>
 namespace gf2p64_internal {
 using u64= unsigned long long;
@@ -441,8 +443,35 @@ public:
  u64 to_nimber() const { return TO_NIM(x); }
  explicit operator u64() const { return x; }
  explicit operator bool() const { return x != 0; }
- friend std::ostream& operator<<(std::ostream& os, const GF2p64_& r) { return os << r.x; }
- friend std::istream& operator>>(std::istream& is, GF2p64_& r) { return is >> r.x; }
+ // 10 進のトークンを、中の 64 bit の値として読む。符号は受け、64 bit を超えた分は 2^64 で折り返す。
+ // 文字の形は stream の入出力と同じで、Scanner と Printer もこれを呼ぶ。
+ static GF2p64_ read(std::string_view s) {
+  std::size_t i= 0;
+  bool neg= false;
+  for(; i < s.size() && (s[i] == '-' || s[i] == '+'); ++i) neg^= s[i] == '-';
+  u64 v= 0;
+  for(; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) v= v * 10 + u64(s[i] - '0');
+  return GF2p64_(neg ? 0ull - v : v);
+ }
+ // 中の 64 bit の値を 10 進で out の後ろに書き足す。
+ void write(std::string& out) const {
+  char buf[24];
+  u64 v= x;
+  int n= 0;
+  while(v >= 10) buf[n++]= char('0' + v % 10), v/= 10;
+  buf[n++]= char('0' + v);
+  while(n) out.push_back(buf[--n]);
+ }
+ friend std::ostream& operator<<(std::ostream& os, const GF2p64_& r) {
+  std::string s;
+  r.write(s);
+  return os << s;
+ }
+ friend std::istream& operator>>(std::istream& is, GF2p64_& r) {
+  std::string s;
+  if(is >> s) r= read(s);
+  return is;
+ }
 };
 #undef VP
 }

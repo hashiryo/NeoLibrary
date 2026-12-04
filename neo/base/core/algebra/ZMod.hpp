@@ -1,6 +1,8 @@
 #pragma once
 #include <cassert>
 #include <iostream>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 // Z/MZ の元。法 M は 1 <= M < 2^30 で、偶奇も素数かどうかも問わない。ZMod<0> は、法を実行時に set_mod で決める型になる。
@@ -206,10 +208,34 @@ public:
  }
  friend constexpr ZMod operator*(Fixed f, ZMod a) { return a * f; }
  friend constexpr ZMod& operator*=(ZMod& a, Fixed f) { return a= a * f; }
- friend std::ostream& operator<<(std::ostream& os, ZMod r) { return os << r.val(); }
+ // 10 進のトークンを読み、符号と桁を桁ごとに法で畳む。10 万桁の数もそのまま読める。
+ // ZMod<0> は読んだときの法を使う。文字の形は stream の入出力と同じ 10 進で、Scanner と Printer もこれを呼ぶ。
+ static ZMod read(std::string_view s) {
+  std::size_t i= 0;
+  bool neg= false;
+  for(; i < s.size() && (s[i] == '-' || s[i] == '+'); ++i) neg^= s[i] == '-';
+  const u32 m= mod();
+  u32 r= 0;
+  for(; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) r= u32((u64(r) * 10 + u32(s[i] - '0')) % m);
+  return raw(neg && r ? m - r : r);
+ }
+ // val() を 10 進で out の後ろに書き足す。
+ void write(std::string& out) const {
+  char buf[16];
+  u32 x= val();
+  int n= 0;
+  while(x >= 10) buf[n++]= char('0' + x % 10), x/= 10;
+  buf[n++]= char('0' + x);
+  while(n) out.push_back(buf[--n]);
+ }
+ friend std::ostream& operator<<(std::ostream& os, ZMod r) {
+  std::string s;
+  r.write(s);
+  return os << s;
+ }
  friend std::istream& operator>>(std::istream& is, ZMod& r) {
-  i64 n;
-  is >> n, r= ZMod(n);
+  std::string s;
+  if(is >> s) r= read(s);
   return is;
  }
 };
