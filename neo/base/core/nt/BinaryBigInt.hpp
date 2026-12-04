@@ -9,7 +9,8 @@
 // min(n, m) (2^32 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、2^32 進法では
 // min(n, m) が 2^25 桁 (16 進で 2^28 文字) まで覆うので、実際の大きさでは気にしなくてよい。
 // 割り算は、除数か商が短いときは Knuth の D。長いときは除数の逆数の近似を倍々に詰めて作り、
-// 商を P 桁ずつの塊に分けて求める。P は掛け算の長さの見積もりで選ぶ。
+// 商を P 桁ずつの塊に分けて求める。塊ごとの商は割られる数の上の桁だけを逆数に掛けて求め、余りを見て直す。
+// P は掛け算の長さの見積もりで選ぶ (逆数は倍々の段の積を足して見る)。
 // 丸めは C++ と同じ切り捨てで、余りの符号は割られる数に合わせる。
 // シフトは 32 の倍数の桁の移動と、32 bit 未満のずらしで行う。負の数の >> は床 (算術シフト) にする。
 // & と | と ^ は 0 以上の値どうしだけを受ける (負の数は assert で止める)。
@@ -309,17 +310,30 @@ inline void divmod_pos(const std::vector<u32>& a, const std::vector<u32>& b, std
   return;
  }
  // 商を P 桁ずつの塊に分ける。塊の数は、掛け算の長さの見積もりで選ぶ。
- // NTT の長さは 2 の冪に切り上げ、1 回ごとの決まった手間 (確保と Garner) も足す。
- const auto ntt_cost= [](u64 sz) {
+ // 手間の単位は、長さ l (2 の冪) の積 1 回の主な項 l log l に合わせる。積 1 回は l log l + 30000。
+ // 逆数は倍々の段 (b の上の桁 x と E x の 2 回) と最後の詰め (b x I と E x I) の積を足し、
+ // p が小さい段は素朴な積に落ちる分を 0.7 倍で見る。
+ // 塊ごとの I の積は cur の上の桁だけを掛けるので 2P + 3 桁、B の積は m + P + 1 桁で足りる。
+ const auto len_cost= [](u64 sz) {
   u64 l= 1;
   int lg= 0;
   while (l < sz) l<<= 1, ++lg;
-  return l * u64(lg) + 60000;
+  return l * u64(lg);
+ };
+ const auto mul_cost= [&](u64 sz) { return len_cost(sz) + 30000; };
+ const auto recip_cost= [&](u64 mm, u64 P) {
+  u64 c= 0;
+  for (u64 p= 1; p < P + 2; p*= 2) {
+   const u64 h= std::min<u64>(mm, 2 * p + 2);
+   c+= mul_cost(h + p) + mul_cost(h + 2 * p + 1);
+  }
+  c+= mul_cost(mm + P + 1) + mul_cost(mm + 2 * P + 2);
+  return c * 7 / 10;
  };
  u64 nb= 1, best= ~u64(0);
  for (u64 t= 1; t <= 24 && u64(K) >= 24 * t; ++t) {
   const u64 P= (u64(K) + t - 1) / t;
-  const u64 c= t * (ntt_cost(u64(m) + 2 * P + 1) + ntt_cost(u64(m) + P)) + 3 * ntt_cost(u64(m) + P) + ntt_cost(u64(m) + 3 * P / 2);
+  const u64 c= recip_cost(u64(m), P) + t * (mul_cost(2 * P + 3) + mul_cost(u64(m) + P + 1));
   if (c < best) best= c, nb= t;
  }
  const int P= int((u64(K) + nb - 1) / nb);
@@ -343,8 +357,17 @@ inline void divmod_pos(const std::vector<u32>& a, const std::vector<u32>& b, std
    hi-= s;
   }
   // cur / B の商 (s 桁) を cur x I の上で求め、余りを見て直す。
-  std::vector<u32> qi= mul(cur, I);
-  qi.erase(qi.begin(), qi.begin() + std::min<int>(m + P, int(qi.size())));
+  // cur の下 (m - 2) 桁は積の下 (off - 1) 桁にしか効かないので、上の桁 (m - 2 桁目から) だけを I に掛ける。
+  // 積の y[P] と y[P+1] から off の桁への繰り上げを作る (下の桁の寄与は 1 未満)。
+  const int st= std::min(m - 2, int(cur.size()));
+  const std::vector<u32> y= mul(std::vector<u32>(cur.begin() + st, cur.end()), I);
+  auto yat= [&](int j) { return 0 <= j && j < int(y.size()) ? y[j] : 0u; };
+  u128 carry= (u128(yat(P + 1)) * BASE + yat(P)) >> 64;
+  std::vector<u32> qi(s + 1);
+  for (int i= 0; i < s + 1; ++i) {
+   const u128 t= yat(P + 2 + i) + carry;
+   qi[i]= u32(t), carry= t >> 32;
+  }
   trim(qi);
   std::vector<u32> qb= mul(qi, B);
   while (cmp_abs(cur, qb) < 0) sub_abs_inplace(qi, one), sub_abs_inplace(qb, B);
