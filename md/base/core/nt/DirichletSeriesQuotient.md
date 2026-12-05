@@ -21,6 +21,8 @@ template <class T> struct DirichletSeriesQuotient {
 
 **畳み込みは $O(N^{2/3})$。** $F$、$G$ から $f$、$g$ の $i \le K$ の値を差分で戻し、$ij \le K$ の組は約数の上で畳みます。$ij > K$ の組は $d = \lfloor N/(ij)\rfloor$ ごとの桶に配ります ($x = \lfloor N/d\rfloor$ の答えは下から $d$ までの桶の和になります)。$i \le \sqrt[3]{N}$ で $j \le \sqrt{N/i}$ の組は桶に入れずに残し、商の列を大きいほうから双曲線の方法 ($i \le \sqrt x$ の和と $j \le \sqrt x$ の和から $\sqrt x$ の重なりを引く) で数えます。桶に入れた組と双曲線の重なりは、端の補正で引きます。
 
+**積の和は $2^{63}$ まで溜めてから還元します。** $T$ が `ZMod` のときは、積を `val()` で `unsigned long long` に取り出して足し込み、$2^{63}$ に達するたびに法で還元します。法 $M < 2^{30}$ なので 2 つの積の和は $2^{61}$ 未満に収まり、還元は数項に 1 回で済みます。$T$ が `long long` などのときは $T$ のまま和を取り、口は変わりません。
+
 **逆元も同じ形。** $g(i) = -\frac{1}{f(1)}\sum_{j \ge 2} f(j) g(i/j)$ を $i \le K$ の昇順に (約数を倍数へ配って) 求め、$x = \lfloor N/d\rfloor$ では $g(x) = -\frac{1}{f(1)}(\sum_{ij \le x} f(i)g(j) + f(1)g(x))$ を同じ双曲線の方法で解きます。
 
 procon-judge の yosupo-dirichlet-convolution-and-prefix-sums と yosupo-dirichlet-inverse-and-prefix-sums ($T \le 10^4$、$N \le 10^{12}$) の提出が使っています。この形の型はほかにも `DirichletCumSum`、`CumSumDirichletSeries`、`DirichletQuotient` の名前が考えられます。
