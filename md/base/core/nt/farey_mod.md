@@ -1,0 +1,36 @@
+---
+title: Farey 分解による O(1) の逆元と冪
+documentation_of: ../../neo/base/core/nt/farey_mod.hpp
+---
+
+素数 $p$ ($< 2^{30}$) を固定して、前計算のあと逆元と冪を $O(1)$ で返す maspy の方法の部品です。`ZMod` の `inv` と `pow` の口は変えず、前計算を持つ別の型として置いています。
+
+```cpp
+class FareyInverse {
+ explicit FareyInverse(unsigned p);  // 前計算
+ unsigned inv(unsigned x) const;     // 1 <= x < p
+};
+class FareyPow {
+ explicit FareyPow(unsigned p);  // 前計算
+ unsigned pow(unsigned a, unsigned long long e) const;  // 0 <= a < p、e は 64 bit
+};
+```
+
+$2 \le p < 2^{30}$ の素数 `p` を受けます。`p` が素数であることは確かめません。$p = 2$ も受ける。$x = 0$ の逆元はありません (assert で止まります)。
+
+逆元は、$x \equiv num / den \pmod p$ で $|num| \le L$、$den < 2^{16}$ となる分数を、$x / p$ を $10^6$ 個に区切った Farey の表から $O(1)$ で引き、$x^{-1} = den \cdot num^{-1}$ とします。$|num| \le L$ の逆元は先に線形の漸化式で作っておきます。$L$ は $\max(1.3 \cdot 10^6,\ 0.0013 p)$ で、$p = 998244353$ では $1.3 \cdot 10^6$、$p$ が $2^{30}$ に近いと $1.4 \cdot 10^6$ です。
+
+冪は、原始根 $g$ を求め、$g^x \equiv a \pmod p$ となる $x$ の表 ($1 \le a \le L$) を作って $a^e = g^{e \log a}$ とします。log の表は、最初の 10 個の素数を Pohlig–Hellman と BSGS で、$\sqrt p$ までの残りの素数を Farey の表を使った歩み ($q \cdot c^{-t}$ の分子と分母の log が分かるまで $t$ を進める) で、$\sqrt p$ までの合成数を最小の素因数から、$\sqrt p$ より大きい $i$ を $p = q i + r$ ($r = p \bmod i$、$q = \lfloor p / i \rfloor$) の関係で埋めます。$e \log a$ は法 $p - 1$ で取り、$g^x$ は $2^{15}$ ずつの 2 段の表で引きます。
+
+前計算の時間と記憶 ($p = 998244353$、手元の Apple M2 Max で 1 本ずつ測った値):
+
+- `FareyInverse`: 構築 7.3 ms、$10^6$ 問 5.9 ms。表は 4 MB の Farey と 5.2 MB の逆元。
+- `FareyPow`: 構築 7.5 ms、$10^6$ 問 20.8 ms。表は 4 MB の Farey、5.2 MB の log、256 KB の冪の表。
+
+$p$ が $2 \cdot 10^6$ 未満のときは、$g$ の冪をたどって全部の log と逆元を表にします (前計算 $O(p)$)。
+
+log の表の作り方は `neo/algo/compute/nt/DiscreteLogTable.hpp` と同じ方法です。base から algo は読めないので、この部品の中に写しました (Farey の区画の引き方、Pohlig–Hellman、smooth な数の広げ方、$p = qi + r$ の埋め方は同じ)。
+
+procon-judge の self-mod-inv-prime と self-modpow-test-runtime-30 に lib-neo-o1 を足して、同じ問題の maspy の方法の写し (maspy_o1_plantard_tight、maspy_o1_index_calculus) と比べられるようにしました。`ZMod<0>` に法を入れて使う `ZMod` の `inv` と `pow` とは、小さい法は全部の値、大きい法は乱択で一致することを手元で確かめました (法 2 から 300 までの素数、1000003、2000003、998244353、$2^{30}$ に近い素数、乱択の 30 bit 素数。ASan と UBSan の回を含む)。
+
+前計算を払うので、数問だけのときは `ZMod` の `inv` と `pow` より遅いです。1 つの法に多くの問があるときに使います。

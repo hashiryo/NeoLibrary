@@ -32,3 +32,5 @@ using Crt= crt_engine<Ntt>;
 #include "neo/base/core/convolve/crt.hpp"
 std::vector<ZMod<0>> c= convolve<Crt>(a, b);  // 法は ZMod<0>::set_mod で決めたもの
 ```
+
+この核の `garner` は畳み込みの復元用で、合同式の組 $x \equiv r_i \pmod{m_i}$ を解く関数ではありません。法が互いに素でない組も解く関数は `neo/base/core/nt/chinese_remainder.hpp` にあります。
