@@ -84,6 +84,7 @@ procon-judge で、作り方と問い合わせの持ち方を書き比べまし�
 | [RootedTreeIsomorphism](../../../algo/compute/tree/RootedTreeIsomorphism.md) | 各部分木を同型で分類する |
 | [AuxiliaryTree](AuxiliaryTree.md) | 頂点の集合の補助木 (集合と LCA を足した木) を $O(k \log k)$ か $O(k)$ で組む |
 | [LongPathDecomposition](LongPathDecomposition.md) | 長さ優先の分解 (高さ、長い子、道の頭、道ごとの DP の区間) を $O(N)$ で出す |
+| [LevelAncestor](LevelAncestor.md) | k 番目の祖先を $O(1)$ で答える |
 
 [Rerooting](../../engine/tree/Rerooting.md)、[StaticTopTree](../../engine/tree/StaticTopTree.md)、[StaticTopTreeReroot](../../engine/tree/StaticTopTreeReroot.md)、[CentroidDecomposition](CentroidDecomposition.md)、[ContourSum](ContourSum.md)、[ContourAdd](ContourAdd.md) は、骨格 Tree を受ける構築子を持ちます。[MoOnTree](../../engine/query/MoOnTree.md) も骨格 Tree を受ける構築子を持ち、今の構築子 (頂点の数と add_edge) も残っています。
 
