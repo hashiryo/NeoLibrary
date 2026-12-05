@@ -42,7 +42,7 @@ long long s = cs.sum(0, 2, 7);  // 頂点 0 から距離 2 以上 7 未満の頂
 
 頂点ごとの記録は、重心の番号、距離、g の添字を詰めた 12 byte の固定幅の配列にします。その重心の Fenwick 木の先頭と長さも記録に直接持つので、重心の番号から引く表を 1 回経由する分の演算が省けます。記録と Fenwick 木はそれぞれ 1 MB 以上なら 2 MB 境界に置き、Linux では huge page を頼んで触る前に用意させます ([alloc](../../core/util/alloc.md) の `AllocPopulate` で、`MADV_POPULATE_WRITE`)。記録には頂点ごとの枠のうち使わない所があり、触った所だけでは 2 MB のまとまりに畳めないためです。Fenwick 木は、まず普通の列に組んでから、使う大きさちょうどで確保し直して写します。reserve の枠を抱えたままだと、使わない所まで用意することになります。構築は $O(N \log N)$、加算と和は $O(\log^2 N)$、メモリは $O(N \log N)$ です。
 
-重心分解の部分は、近傍の出し方 (辺の列から組んだ CSR と、骨格の親と子の 2 通り) と、成分ごとに回って重心と距離を出す `CentroidWalk` にまとめてあります。`ContourAdd` も同じものを持っていて、あとで `CentroidDecomposition` という別の部品に切り出す予定です。切り出すときは、`CentroidWalk` の visit (重心と、処理した成分の頂点・距離) を受ける口にします。
+重心分解は [CentroidDecomposition](CentroidDecomposition.md) に任せ、その `visit` の中で f と g の Fenwick 木の枠と記録を詰めます。辺の並びを受ける構築子は隣接の CSR を組んで渡し、骨格 Tree を受ける構築子は骨格の親と子を借ります。
 
 procon-judge の yosupo-vertex-add-range-contour-sum-on-tree ($N, Q \le 2 \times 10^5$) で、この形を提出 (`cs_dist_idx`) として参照解と比べました。x64-gcc (Xeon 6975P-C) の algo の最大と合計 (ms) です (run 47165121106)。
 
