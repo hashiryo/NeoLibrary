@@ -128,7 +128,7 @@ bool equal(const PackedSequence& o) const;            // 版どうし (根の積
 int lcp(int a, int b) const;                          // 接尾辞どうし (区間の積の二分探索、O(log^2 n))
 int lcp(int l1, int r1, int l2, int r2) const;
 int lcp(const PackedSequence& o) const;
-int lcp_descent(int l1, int r1, int l2, int r2) const;  // 区間を切り出して 2 本の木を同時に降りる (永続のときだけ)
+int lcp_descent(int l1, int r1, int l2, int r2) const;  // 同じ木の 2 つの区間を直接降りる (永続のときだけ)
 template <class Lt = std::less<E>> int compare(int l1, int r1, int l2, int r2, Lt lt = {}) const;
 template <class Lt = std::less<E>> int compare(const PackedSequence& o, Lt lt = {}) const;
 ```
