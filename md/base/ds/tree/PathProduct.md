@@ -7,27 +7,27 @@ documentation_of: ../../neo/base/ds/tree/PathProduct.hpp
 
 ```cpp
 template <class M> class PathProduct;
-PathProduct(const HeavyLightDecomposition& hld, const std::vector<T>& a);  // a は頂点ごとの値
-explicit PathProduct(const HeavyLightDecomposition& hld);                   // 値はすべて ti()
+PathProduct(const Tree& t, const std::vector<T>& a);  // a は頂点ごとの値
+explicit PathProduct(const Tree& t);                   // 値はすべて ti()
 int size() const;
 T get(int v) const;
 void set(int v, T x);
 T prod(int u, int v) const;  // op(a[u], ..., a[v]) (u から v への道の順)
 ```
 
-構造体 M は SegmentTree と同じモノイド (`using T`、`static T ti()`、`static T op(T a, T b)`) です。木は [HeavyLightDecomposition](HeavyLightDecomposition.md) で渡します。中身は写すので、作ったあとに捨ててかまいません。`prod` は同じ木の 2 頂点で使います。
+構造体 M は SegmentTree と同じモノイド (`using T`、`static T ti()`、`static T op(T a, T b)`) です。木は [Tree](Tree.md) で渡します。中身は写すので、作ったあとに捨ててかまいません。`prod` は同じ木の 2 頂点で使います。別の木の 2 頂点を渡したときのために、木ごとの根の位置を持ち、`prod` の先頭で `assert` で確かめます。
 
 ```cpp
 // 1 次関数の合成 (vertex_set_path_composite)
 using M = monoid::Composite<ZMod<998244353>>;
-PathProduct<M> pp(HeavyLightDecomposition(n, edges), f);
+PathProduct<M> pp(Tree(n, edges), f);
 pp.set(p, {c, d});
 auto g = pp.prod(u, v);  // u を先に当てる
 ```
 
 ## 中身
 
-HLD の鎖ごとに二分木を組みます。中国の競プロで全局平衡二叉树と呼ばれる形で、Library Checker の vertex_set_path_composite の首位 (chaihf) と同じ組み方です。HLD とセグメント木で書くと、道は $O(\log N)$ 本の鎖に分かれ、鎖ごとに $O(\log N)$ かかるので、合わせて $O(\log^2 N)$ です。
+Tree の鎖ごとに二分木を組みます。中国の競プロで全局平衡二叉树と呼ばれる形で、Library Checker の vertex_set_path_composite の首位 (chaihf) と同じ組み方です。Tree とセグメント木で書くと、道は $O(\log N)$ 本の鎖に分かれ、鎖ごとに $O(\log N)$ かかるので、合わせて $O(\log^2 N)$ です。
 
 組み方は次のとおりです。
 

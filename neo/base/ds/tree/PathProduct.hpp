@@ -1,11 +1,13 @@
 #pragma once
 #include <cassert>
 #include <vector>
+#include "neo/base/ds/tree/Tree.hpp"
+// 今の提出が HeavyLightDecomposition と書いても組めるように、旧い名前の別名も見せる。
 #include "neo/base/ds/tree/HeavyLightDecomposition.hpp"
 // 木の頂点に値を置き、1 点の代入と、u から v への道の積 (道の順の op、可換でなくてよい) を O(log N) で答える。構造体 M は
-// SegmentTree と同じモノイド (using T、static T ti()、static T op(T a, T b))。木は HeavyLightDecomposition で渡す (中身は写すので、
-// 作ったあとに HLD を捨ててよい)。
-// HLD の鎖ごとに二分木を組む (中国の競プロで全局平衡二叉树と呼ばれる形で、Library Checker の vertex_set_path_composite の首位
+// SegmentTree と同じモノイド (using T、static T ti()、static T op(T a, T b))。木は Tree で渡す (中身は写すので、
+// 作ったあとに Tree を捨ててよい)。
+// Tree の鎖ごとに二分木を組む (中国の競プロで全局平衡二叉树と呼ばれる形で、Library Checker の vertex_set_path_composite の首位
 // chaihf の 270199 と同じ組み方)。軽い子を先に配る行きがけ順の位置 vp を作ると、鎖の隣どうしの vp の差は、上の頂点と軽い子の
 // 部分木の大きさの和になる。鎖の頂点の優先度を「vp と鎖の次の頂点の vp の xor の最上位 bit」として、優先度の大きい方を根にした
 // 位置の順の二分木を組むと、ぶら下がる部分木の大きい頂点ほど根に近くなる。軽い辺で上の鎖へ移ると、入った頂点の重みは下の鎖の
@@ -24,8 +26,9 @@ template <class M> class PathProduct {
  int n= 0;
  std::vector<Node> nd;           // 位置 + 1 → 節。nd[0] は番兵で、f と b は ti()
  std::vector<unsigned char> pr;  // 位置 + 1 → 優先度
- std::vector<u64> ch;            // 位置 → 鎖の先頭の位置と先頭の親の位置 (HLD と同じ)
+ std::vector<u64> ch;            // 位置 → 鎖の先頭の位置と先頭の親の位置 (Tree と同じ)
  std::vector<int> pos;           // 頂点 → 位置
+ std::vector<int> rt;            // 位置 → その位置の頂点が属する木の根の位置 (同じ木かの検査だけに使う)
  [[gnu::always_inline]] void maintain(int u) {
   Node& z= nd[u];
   z.tf= M::op(nd[z.l].f, z.v), z.f= M::op(z.tf, nd[z.r].f);
@@ -74,10 +77,10 @@ template <class M> class PathProduct {
   }
   return M::op(M::op(al, nd[u].v), ar);
  }
- template <class F> void build(const HeavyLightDecomposition& h, const F& init) {
+ template <class F> void build(const Tree& h, const F& init) {
   n= h.n;
   nd.assign(n + 1, Node{M::ti(), M::ti(), M::ti(), M::ti(), M::ti(), 0, 0, 0});
-  pr.assign(n + 1, 0), ch.assign(h.ch_, h.ch_ + n), pos.resize(n);
+  pr.assign(n + 1, 0), ch.assign(h.ch_, h.ch_ + n), pos.resize(n), rt.resize(n);
   std::vector<int> sz(n), vp(n), nxt(n);
   for(int v= 0; v < n; ++v) pos[v]= h.pe_[2 * v];
   for(int i= 0; i < n; ++i) {
@@ -87,6 +90,7 @@ template <class M> class PathProduct {
   // 軽い子を先に配る位置 vp (1 始まり) を、HLD の位置の小さい順 (親が子より前) に決める。HLD の位置では重い子は親のすぐ後ろ。
   for(int i= 0; i < n; ++i) {
    const int hp= hld_internal::head_of(ch[i]), up= hld_internal::up_of(ch[i]);
+   rt[i]= hp != i ? rt[i - 1] : up < 0 ? i : rt[up];
    if(hp != i) vp[i]= vp[i - 1] + sz[i - 1] - sz[i];  // 重い子は親の部分木の最後
    else if(up < 0) vp[i]= i + 1;                       // 根は HLD と同じ位置
    else vp[i]= nxt[up], nxt[up]+= sz[i];               // 軽い子は親の次から順に
@@ -113,12 +117,12 @@ template <class M> class PathProduct {
 public:
  PathProduct()= default;
  // a は頂点ごとの値。
- PathProduct(const HeavyLightDecomposition& h, const std::vector<T>& a) {
+ PathProduct(const Tree& h, const std::vector<T>& a) {
   assert(a.size() == h.size());
   build(h, [&](int v) { return a[v]; });
  }
  // 値をすべて ti() にする。
- explicit PathProduct(const HeavyLightDecomposition& h) {
+ explicit PathProduct(const Tree& h) {
   build(h, [](int) { return M::ti(); });
  }
  int size() const { return n; }
@@ -130,6 +134,7 @@ public:
  }
  // op(a[u], ..., a[v]) (u から v への道の順)。
  T prod(int u, int v) const {
+  assert(rt[pos[u]] == rt[pos[v]]);
   int x= pos[u], y= pos[v];
   u64 a= ch[x], b= ch[y];
   T up= M::ti(), dn= M::ti();
