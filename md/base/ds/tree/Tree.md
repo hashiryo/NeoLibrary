@@ -80,6 +80,8 @@ procon-judge で、作り方と問い合わせの持ち方を書き比べまし�
 | --- | --- |
 | [LCA](LCA.md) | lca を $O(1)$ で答える |
 | [PathProduct](PathProduct.md) | 1 点の代入と道の積を $O(\log N)$ で答える |
+| [TreeDiameter](../../../algo/compute/tree/TreeDiameter.md) | 直径の長さ、両端、道、中心を $O(N)$ で求める |
+| [RootedTreeIsomorphism](../../../algo/compute/tree/RootedTreeIsomorphism.md) | 各部分木を同型で分類する |
 
 [Rerooting](../../engine/tree/Rerooting.md)、[StaticTopTree](../../engine/tree/StaticTopTree.md)、[StaticTopTreeReroot](../../engine/tree/StaticTopTreeReroot.md)、[CentroidDecomposition](CentroidDecomposition.md)、[ContourSum](ContourSum.md)、[ContourAdd](ContourAdd.md) は、骨格 Tree を受ける構築子を持ちます。[MoOnTree](../../engine/query/MoOnTree.md) も骨格 Tree を受ける構築子を持ち、今の構築子 (頂点の数と add_edge) も残っています。
 
