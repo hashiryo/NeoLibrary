@@ -1,4 +1,5 @@
 #pragma once
+#include <bit>
 #include <cassert>
 #include <iostream>
 #include <string>
@@ -11,6 +12,9 @@
 // 速さが要る所では法ごとの部品 (ZMod、Montgomery、Barrett) を使う。
 // RuntimeMod64 は ZMod<0> の 64 bit 版で、使う側の形 (演算子、pow、inv、val、mod、read、write) を ZMod にそろえてある。
 // 逆元は法と互いに素のときだけ求まり (inv_gcd の拡張ユークリッド)、そうでなければ assert で止まる。
+// 速く回す所には、法を固定して前計算を持つ還元の道具 Montgomery64 (奇数の法 < 2^62) と Div2By164 (2^64 未満の任意の法) を使う。
+// 値は u64 のまま持ち、to で表現に移り、from で戻す。どちらも今の Library の MP_Mo64 と MP_D2B1 と同じ式で、
+// procon-judge の self/modulo-test の記録で速かった形のまま写したもの。64 bit 級の法は値の型 (ZMod のようなもの) にはしない。
 namespace mod64_internal {
 using u64= unsigned long long;
 using u128= unsigned __int128;
@@ -124,5 +128,91 @@ class RuntimeMod64 {
   long long n;
   is >> n, r= RuntimeMod64(n);
   return is;
+ }
+};
+// 1 <= M < 2^62 の奇数 M の Montgomery。値は 0 以上 2M 未満で持つ。
+// 今の Library の MP_Mo64 と同じ式で、mul の結果も 2M 未満、to は任意の u64 を受ける。
+// 2M - 2 < 2^63 なので、plus と diff は 2M を法にして 1 回直すだけでよい。
+class Montgomery64 {
+ using u64= mod64_internal::u64;
+ using u128= mod64_internal::u128;
+ u64 m_, iv_, r2_;
+ // 法の約束を、割り算の前に確かめる。
+ static constexpr u64 r2_of(u64 m) {
+  assert(1 <= m && m < (u64(1) << 62) && (m & 1));
+  return u64(-u128(m) % m);
+ }
+ public:
+ constexpr Montgomery64(u64 m): m_(m), iv_(inv_gcd_internal::inv64(m)), r2_(r2_of(m)) {}
+ constexpr u64 mod() const { return m_; }
+ // n を Montgomery の表現 (0 以上 2M 未満) に移す。
+ [[gnu::always_inline]] constexpr u64 to(u64 n) const { return reduce(u128(n) * r2_); }
+ // 表現の a (2M 未満) を 0 以上 M 未満の値に戻す。
+ [[gnu::always_inline]] constexpr u64 from(u64 a) const { const u64 r= reduce(a); return r >= m_ ? r - m_ : r; }
+ // 表現の値どうしの積。l と r は 2M 未満で、結果も 2M 未満。
+ [[gnu::always_inline]] constexpr u64 mul(u64 l, u64 r) const { return reduce(u128(l) * r); }
+ // 2M 未満の値どうしの和と差。結果も 2M 未満。
+ [[gnu::always_inline]] constexpr u64 plus(u64 l, u64 r) const { const u64 s= l + r; return s < (m_ << 1) ? s : s - (m_ << 1); }
+ [[gnu::always_inline]] constexpr u64 diff(u64 l, u64 r) const { const u64 s= l - r; return s >> 63 ? s + (m_ << 1) : s; }
+ // 2M 未満の n を M 未満に直す。
+ [[gnu::always_inline]] constexpr u64 norm(u64 n) const { return n >= m_ ? n - m_ : n; }
+ // 表現の a の e 乗。結果も表現のまま。
+ constexpr u64 pow(u64 a, u64 e) const {
+  u64 r= to(1), b= a;
+  for(; e; e>>= 1, b= mul(b, b))
+   if(e & 1) r= mul(r, b);
+  return r;
+ }
+ private:
+ // 0 <= w < M 2^64 の w の還元。結果は 2M 未満。
+ [[gnu::always_inline]] constexpr u64 reduce(u128 w) const { return u64(w >> 64) + m_ - u64((u128(u64(w) * iv_) * m_) >> 64); }
+};
+// 1 <= M < 2^64 の任意の法 (偶数も合成数もよい) M の div2by1 (Granlund–Montgomery)。値は 0 以上 M 未満で持つ。
+// 法を M 2^s (最上位の bit を立てたもの) に直し、v = floor((2^128 - 1) / (M 2^s)) の下 64 bit を使う。
+// 今の Library の MP_D2B1_2 と違って、法が 2^63 以上でもそのまま使える。
+class Div2By164 {
+ using u64= mod64_internal::u64;
+ using u128= mod64_internal::u128;
+ u64 m_, d_, v_;
+ int s_;
+ // 法の約束を、シフトと割り算の前に確かめる。
+ static constexpr u64 normalized(u64 m) {
+  assert(1 <= m);
+  return m << std::countl_zero(m);
+ }
+ public:
+ constexpr Div2By164(u64 m): m_(m), d_(normalized(m)), v_(u64(u128(-1) / d_)), s_(std::countl_zero(m)) {}
+ constexpr u64 mod() const { return m_; }
+ // n を 0 以上 M 未満に直す。値はそのままの数で持つので、from は恒等にある。
+ [[gnu::always_inline]] constexpr u64 to(u64 n) const { return n % m_; }
+ [[gnu::always_inline]] constexpr u64 from(u64 a) const { return a; }
+ // M 未満の値どうしの積。l と r は M 未満で、結果も M 未満。
+ [[gnu::always_inline]] constexpr u64 mul(u64 l, u64 r) const { return rem(u128(l) * r); }
+ // M 未満の値どうしの和と差。結果も M 未満。M が 2^63 以上だと和が u64 からあふれるので、あふれたら先に M を引く。
+ [[gnu::always_inline]] constexpr u64 plus(u64 l, u64 r) const {
+  u64 s= l + r;
+  if(s < l) s-= m_;
+  if(s >= m_) s-= m_;
+  return s;
+ }
+ [[gnu::always_inline]] constexpr u64 diff(u64 l, u64 r) const { return plus(l, m_ - r); }
+ // 2M 未満の n を M 未満に直す。
+ [[gnu::always_inline]] constexpr u64 norm(u64 n) const { return n >= m_ ? n - m_ : n; }
+ constexpr u64 pow(u64 a, u64 e) const {
+  u64 r= to(1), b= a;
+  for(; e; e>>= 1, b= mul(b, b))
+   if(e & 1) r= mul(r, b);
+  return r;
+ }
+ private:
+ // 0 <= n < M 2^64 の n の還元。結果は M 未満。
+ [[gnu::always_inline]] constexpr u64 rem(u128 n) const {
+  n<<= s_;
+  const u128 q= u128(v_) * u64(n >> 64) + n;
+  const u64 q1= u64(q >> 64) + 1;
+  u64 r= u64(n) - q1 * d_;
+  if(r > u64(q)) r+= d_;
+  if(r >= d_) r-= d_;
+  return r >> s_;
  }
 };

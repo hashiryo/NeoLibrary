@@ -1,13 +1,27 @@
 ---
-title: 64 bit の法の掛け算と実行時の法の型
+title: 64 bit の法の掛け算と、還元の道具、実行時の法の型
 documentation_of: ../../neo/base/core/nt/mod64.hpp
 ---
 
-$1 \le M < 2^{63}$ の任意の法 (偶数も合成数もよい) の掛け算 `mul_mod` と累乗 `pow_mod`、と実行時に法を決める薄い型 `RuntimeMod64` です。法の上限 $2^{63}$ は、値どうしの和 $2M - 2$ が u64 に収まり、値が i64 にも収まることから来ます。
+$1 \le M < 2^{63}$ の任意の法 (偶数も合成数もよい) の掛け算 `mul_mod` と累乗 `pow_mod`、実行時に法を決める薄い型 `RuntimeMod64`、法を固定して速く回す還元の道具 `Montgomery64` と `Div2By164` です。`mul_mod` と `RuntimeMod64` はどの法でも動くことを優先し、速さの要る所は道具の側を使います。法の上限 $2^{63}$ は、値どうしの和 $2M - 2$ が u64 に収まり、値が i64 にも収まることから来ます。
 
 ```cpp
 constexpr unsigned long long mul_mod(unsigned long long a, unsigned long long b, unsigned long long m);
 constexpr unsigned long long pow_mod(unsigned long long a, unsigned long long e, unsigned long long m);
+
+class Montgomery64;  // 1 <= M < 2^62 の奇数
+constexpr Montgomery64(unsigned long long m);
+constexpr unsigned long long mod() const;
+constexpr unsigned long long to(unsigned long long n) const;
+constexpr unsigned long long from(unsigned long long a) const;
+constexpr unsigned long long mul(unsigned long long l, unsigned long long r) const;
+constexpr unsigned long long plus(unsigned long long l, unsigned long long r) const;
+constexpr unsigned long long diff(unsigned long long l, unsigned long long r) const;
+constexpr unsigned long long norm(unsigned long long n) const;
+constexpr unsigned long long pow(unsigned long long a, unsigned long long e) const;
+
+class Div2By164;  // 1 <= M < 2^64 (偶数も合成数もよい)
+// Montgomery64 と同じ口 (mod、to、from、mul、plus、diff、norm、pow)
 
 class RuntimeMod64;
 static void set_mod(unsigned long long m);  // 1 <= m < 2^63
@@ -27,7 +41,19 @@ void write(std::string& out) const;
 
 `pow_mod(a, e, m)` は $a^e \bmod m$ を二分累乗で返します。$0^0 = 1$ で、$m = 1$ ならいつも 0 です。
 
-どちらも速さはほぼ効かない場面向けです。法を固定した速い部品が要るときは `ZMod`、Montgomery、Barrett の側を使います。中国剰余定理で合成するときのように法が手続きの途中で変わる所や、行列の累乗、乱択のように回数が少ない所で使います。ハッシュのように回数が多くて法が $2^{61} - 1$ の所は、`GF2p61m1` を使います。
+どちらも速さはほぼ効かない場面向けです。法を固定した速い部品が要るときは `ZMod`、`Montgomery64`、`Div2By164` の側を使います。中国剰余定理で合成するときのように法が手続きの途中で変わる所や、行列の累乗、乱択のように回数が少ない所で使います。ハッシュのように回数が多くて法が $2^{61} - 1$ の所は、`GF2p61m1` を使います。
+
+## 還元の道具
+
+法を固定して何度も掛ける所では、前計算を持った還元の道具を使います。どちらの道具も値は u64 のまま持ち、`to` で道具の表現に移り、`from` で 0 以上 `mod()` 未満の値に戻します。`mul`、`plus`、`diff`、`norm`、`pow` は表現のまま受け取って表現のまま返すので、途中で値の型を作りません。64 bit 級の法は `ZMod` のような値の型にはしません (algo-notes の `modint_design` で合意した方向です)。
+
+`Montgomery64` は $1 \le M < 2^{62}$ の奇数の法の Montgomery です。値は 0 以上 $2M$ 未満で持つので、足し算と引き算は $2M$ を法にして 1 回直すだけで済みます。$M < 2^{62}$ は、$2M < 2^{63}$ にして引き算の符号を 1 回のシフトで見るためです。`to(n)` は任意の u64 の $n$ を受け、$nR \bmod M$ ($R = 2^{64}$) を $2M$ 未満で返します。掛け算は積の下位 64 bit に $M^{-1} \bmod 2^{64}$ を掛けて $M$ 倍し、その上位を積の上位から引きます。
+
+`Div2By164` は $1 \le M < 2^{64}$ の任意の法 (偶数も合成数もよい) の div2by1 (Granlund–Montgomery) です。値は 0 以上 $M$ 未満に正規化して持つので、`from` は恒等です。法を上位の bit が立つまで左にずらした $D = M \cdot 2^s$ と、$v = \lfloor (2^{128} - 1) / D \rfloor$ の下 64 bit を前計算し、積を 2 回の掛け算と 2 回の補正で還元します。`Montgomery64` と違って法が $2^{63}$ 以上でも使えますが、掛け算は遅いので、奇数の法が $2^{62}$ 未満なら `Montgomery64` のほうを選びます。`to(n)` は $n \bmod M$ なので、$M$ が実行時の値だと 1 回の割り算が入ります。値が $M$ 未満と分かっている所では `from` との間でそのまま持ち回ってください。
+
+法が定数のときは、`constexpr` のコンストラクタに定数を渡すと前計算がコンパイル時に畳まれます。`const Montgomery64 md(998244353);` のような書き方です。x86_64 の clang (`-O2 -march=x86-64-v3`) の `-S` では、`static-2pow40-1` の鎖の内側のループが、今の Library の `MP_Mo64` を使ったループと命令の列まで一致しました。
+
+`pow(a, e)` は表現の $a$ の $e$ 乗を表現のまま返します。生の値 $a$ の累乗が要るときは `from(pow(to(a), e))` と書きます。`to(1)` から始める二分累乗で、$e$ は 64 bit までです。
 
 ## `RuntimeMod64`
 
@@ -45,9 +71,20 @@ void write(std::string& out) const;
 
 ## `ZMod` との違い
 
-- 法は $2^{63}$ 未満で、偶数でも合成数でもかまいません。`ZMod` は $2^{30}$ 未満です。
-- 速さより、どの法でも動くことを優先しています。掛け算は 128 bit の割り算で、`ZMod` の Barrett よりずっと遅いです。
-- `fixed()` のような前計算はありません。
-- `inv()` は法と互いに素のときだけです。
+- `ZMod` は法が $2^{30}$ 未満の値の型で、演算子で書けます。`RuntimeMod64` は法が $2^{63}$ 未満の値の型で、形は `ZMod<0>` にそろえてありますが、掛け算は 128 bit の割り算なので遅いです。
+- `Montgomery64` と `Div2By164` は値の型ではありません。値は u64 のままで、`to`、`from`、`mul`、`plus` を通して扱います。法の範囲は `Montgomery64` が $2^{62}$ 未満の奇数、`Div2By164` が $2^{64}$ 未満のすべてです。
+- `ZMod` は $2M$ 未満の冗長な表現と `fixed()` の前計算を持ちます。`Montgomery64` は冗長な表現だけを持ち、`Div2By164` は正規化した値だけを持ちます。どちらにも `fixed()` はありません。
+- `RuntimeMod64` の `inv()` と違い、道具には逆元がありません。逆元は法と互いに素のときに `pow_mod(a, M - 2, M)` (素数の法) か `inv_gcd` で求めます。
 
-今の Library の `ModInt<1234567891>` のように $2^{30}$ 以上 $2^{63}$ 未満の法の型で書いた提出は、`RuntimeMod64::set_mod(M)` を 1 回呼び、型の名前を `RuntimeMod64` に替えるだけで移せます。`ModInt_Runtime<MP_Na>` の置き換えにもなります。
+## 今の Library からの移し方
+
+今の Library の還元 (`mylib/internal/Remainder.hpp`) は、型の名前を替えて `set` と `get` を `to` と `from` に読み替えるだけで移せます。`plus`、`diff`、`norm`、`mul` は名前も引数も同じです。
+
+- `MP_Mo64` (奇数の法 $< 2^{62}$ の Montgomery) は `Montgomery64` に移します。値の持ち方 ($2M$ 未満) も式も同じです。
+- `MP_D2B1_1` (法 $< 2^{63}$) と `MP_D2B1_2` (法 $< 2^{64}$) は、どちらも `Div2By164` に移します。1 つの型で両方の範囲をまかないます。
+- `MP_Mo32` と `MP_Na` (法 $< 2^{32}$) は、同じ形の道具をこのヘッダには置いていません。$2^{30}$ 未満の法は `ZMod`、それより大きい法は `Montgomery64` (値は 64 bit) か `RuntimeMod64` を使います。
+- `pow(x, k, md)` は `md.pow(x, k)` にします。値は表現のままなので、生の値から始めるときは `to` で移ってから呼びます。
+
+`procon-judge` のハーネスが呼ぶ口 (`set`、`get`、`mul`、`plus`、`pow`) に合わせるには、提出の中で薄い `struct MP` を書いて `set` を `to` に、`get` を `from` に繋ぎます。`self/modulo-test` の `runtime-62` と `static-2pow40-1` の `lib-neo.hpp` がその例です。
+
+$2^{61} - 1$ の法は `GF2p61m1` を使います。$2^{61} \equiv 1$ なので、積を 61 bit で 1 回折るだけで還元でき、掛け算 1 回で還元が終わります。`Montgomery64` の還元は掛け算 2 回なので、依存の鎖がその分短くなります。$2^{64} - 1$ の法は `Div2By164` で扱います。法が定数なので、前計算がコンパイル時に畳まれます。
