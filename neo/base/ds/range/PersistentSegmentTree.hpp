@@ -250,6 +250,33 @@ public:
   }
   return l;
  }
+ // T が整数 (数え上げ) のとき、N 本の版の符号つきの和 (sign[i] が 1 なら足し、-1 なら引く) の k 番目 (0 始まり) の位置。
+ // 木の道の上なら、道 v-w の値の個数は seg_v + seg_w - seg_lca - seg_parent(lca) なので、版と符号をこの順に渡して
+ // 1 回の降下で引ける。版はどれも同じ大きさで、和の全体が k + 1 個以上あること (assert で確かめる)。
+ template <std::size_t N> static int kth(const std::array<PersistentSegmentTree, N>& vs, const std::array<int, N>& sign, int k) {
+  static_assert(std::is_integral_v<T>, "kth は T が整数のときだけ");
+  static_assert(N > 0, "版は 1 本以上");
+  for(std::size_t i= 1; i < N; ++i) assert(vs[i].sz_ == vs[0].sz_);
+  std::array<int, N> p;
+  long long total= 0;
+  for(std::size_t i= 0; i < N; ++i) p[i]= vs[i].root_, total+= (long long)sign[i] * pool_[p[i]].v;
+  assert(0 <= k && k < total);
+  int l= 0, r= vs[0].sz_;
+  while(r - l > 1) {
+   const int m= (l + r) >> 1;
+   long long cl= 0;
+   for(std::size_t i= 0; i < N; ++i) cl+= (long long)sign[i] * pool_[pool_[p[i]].l].v;
+   if(k < cl) {
+    for(std::size_t i= 0; i < N; ++i) p[i]= pool_[p[i]].l;
+    r= m;
+   } else {
+    k-= int(cl);
+    for(std::size_t i= 0; i < N; ++i) p[i]= pool_[p[i]].r;
+    l= m;
+   }
+  }
+  return l;
+ }
  // check(prod(l, r)) が真になる最大の r (SegmentTree の max_right と同じ。check(ti()) は真、r について単調)。
  template <class C> int max_right(int l, const C& check) const {
   assert(0 <= l && l <= n_ && check(M::ti()));

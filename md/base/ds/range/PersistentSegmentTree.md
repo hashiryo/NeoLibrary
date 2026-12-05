@@ -17,6 +17,8 @@ template <class C> int max_right(int l, const C& check) const;
 template <class C> int min_left(int r, const C& check) const;
 template <std::size_t N, class C> static int max_right(const std::array<PersistentSegmentTree, N>& vs, int l, const C& check);
 template <std::size_t N, class C> static int min_left(const std::array<PersistentSegmentTree, N>& vs, int r, const C& check);
+static int kth(const PersistentSegmentTree& a, const PersistentSegmentTree& b, int k);
+template <std::size_t N> static int kth(const std::array<PersistentSegmentTree, N>& vs, const std::array<int, N>& sign, int k);
 PersistentSegmentTree set(int i, T x) const;  // 新しい版
 PersistentSegmentTree mul(int i, T x) const;  // a[i] = op(a[i], x)
 static void reserve(std::size_t n);
@@ -52,6 +54,15 @@ int v = PST::kth(seg[l], seg[r], k);  // a[l..r) の k 番目 (0 始まり) に�
 - `kth(a, b, k)`: 版 b と版 a の差の k 番目 (0 始まり) の位置。
 - `max_xor(a, b, x)`: 版 b と版 a の差の値のうち、x との xor が最大になるものの xor。
 
+`kth` は符号つきの複数の版でも引けます。`sign[i]` が 1 なら足し、-1 なら引いた和を 1 本の木とみなして、k 番目 (0 始まり) の位置を 1 回の降下で返します。版はどれも同じ大きさで、和の全体が k + 1 個以上あることが前提です。
+
+```cpp
+// seg_v は頂点 v までの値の個数の版。道 v-w の上の個数は seg_v + seg_w - seg_lca - seg_parent(lca)。
+std::array<PST, 4> vs{seg_v, seg_w, seg_lca, seg_lcap};
+std::array<int, 4> sign{1, 1, -1, -1};
+int pos = PST::kth(vs, sign, k - 1);  // 道の上の k 番目 (1 始まり) の値の位置
+```
+
 `prod_diff(a, b, l, r, sub)` は、版 b と版 a の `[l, r)` の差を、覆う節ごとに `sub(版 b の値, 版 a の値)` で求めて `op` でまとめます。`sub` は呼ぶ側が渡します。和なら `[](T b, T a) { return b - a; }`、 (個数, 和) なら両方の引き算です。
 
 ## 二分探索
@@ -67,7 +78,7 @@ int r = v.max_right(0, [k](i64 s) { return s <= k; });  // prod(0, r) <= k を�
 
 複数の版を渡す形は、N 本の版を 1 回の降下で扱います。`check` は各版の `prod(l, r)` の並び `std::array<T, N>` を受けます。版はどれも同じ大きさ (同じ大きさの木から作った版) で、違えば `assert` で止まります。前提は 1 本のときと同じで、`check(全部の ti())` が真で、並びの各成分が区間の伸びに対して単調なことです。
 
-木の道の上の k 番目 (1 始まり) は、根からの値の個数を持つ 4 本の版の差を、この形で 1 回の降下で引けます。差の各成分が非負で単調なときに使えます。
+木の道の上の k 番目 (1 始まり) は、根からの値の個数を持つ 4 本の版の差を、この形で 1 回の降下で引けます。差の各成分が非負で単調なときに使えます。同じ k 番目は「2 版の差」の符号つきの `kth` でも引けます。こちらは check を呼ばずに左の子の個数だけで降りるので、k 番目を引くだけなら `kth` のほうが速いです。
 
 ```cpp
 // seg_v は頂点 v までの値の個数の版。道 v-w の上の個数は seg_v + seg_w - seg_lca - seg_parent(lca)。
