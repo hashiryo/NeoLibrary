@@ -56,10 +56,13 @@ static T rake(const T& x, const T& y) { return {1, 0, x[2] + y[2], x[3] + y[3]};
 辺に値がある問題は、辺を頂点にして木を分割します。元の頂点 v の値は `(1, 0, A[v], 1)`、辺 e の値は `(B[e], C[e], 0, 0)` です。辺の頂点を両端の元の頂点につなぐと、`prod_all(R)` の和の側が Σ_v P(R, v) になります。
 
 ```cpp
-TopTree<M> tt(2 * n - 1);
-for (int i = 0; i < n - 1; ++i) {
- tt.link(n + i, u[i]);
- tt.link(n + i, v[i]);
+std::vector<M::T> a(2 * n - 1);
+for (int v = 0; v < n; ++v) a[v] = {1, 0, A[v], 1};
+for (int e = 0; e < n - 1; ++e) a[n + e] = {B[e], C[e], 0, 0};
+TopTree<M> tt(a);
+for (int e = 0; e < n - 1; ++e) {
+ tt.link(n + e, u[e]);
+ tt.link(n + e, v[e]);
 }
 tt.set(n + e, {b, c, 0, 0});        // 辺の関数の変更
 auto s = tt.prod_all(r)[2];         // 根を r にした全体の和

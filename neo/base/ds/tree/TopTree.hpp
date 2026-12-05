@@ -344,7 +344,7 @@ class TopTree {
  }
  // v を根としたときの木全体の積 (v の値を含む)。可換でない道のためだけに足した仮の口。
  // 可換のときは expose した v の左の道と rake を足す形になり、作用の遅延が残っているときに
- // 古い値をつかむ (今の可換の道でも prod_subtree(v, v) が同じ値を返すことを確かめた。既存の不具合)。
+ // 古い値をつかむ (prod_subtree(v, v) でも同じ値になることを確かめた)。
  T prod_all(int v) {
   static_assert(!CMT, "prod_all is only for a non-commutative monoid");
   Node *t = &buf[v];
