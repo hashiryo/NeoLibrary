@@ -104,6 +104,8 @@ public:
   build([&](int i) { return u64(s[i]) % rolling_hash_internal::M; });
  }
  int size() const { return n; }
+ // 基数 B。プロセスごとに乱択した値で、すべてのインスタンスで同じ。
+ static std::uint64_t base() { return rolling_hash_internal::base(); }
  // s[l, r) のハッシュ。0 <= l <= r <= n。
  [[gnu::always_inline]] u64 get(int l, int r) const {
   using namespace rolling_hash_internal;

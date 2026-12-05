@@ -6,7 +6,8 @@ documentation_of: ../../../neo/base/ds/range/segtree/PolyHash61.hpp
 連結した列の多項式ハッシュのモノイド `monoid::PolyHash61` です。値は前向きのハッシュ $h$、後ろ向きのハッシュ $h_r$、基数の長さ乗 $p$ を持ちます。法は $2^{61} - 1$ で、基数は [RollingHash](../../string/RollingHash) と同じプロセスごとの乱択の値です。[SegmentTree](../SegmentTree) に載せると、1 文字を書き換えながら部分列のハッシュと回文を $O(\log n)$ で見られます。
 
 ```cpp
-struct T { std::uint64_t h, hr, p; };  // 前向き、後ろ向き、基数の長さ乗
+struct T { std::uint64_t h, hr, p; };  // 前向き、後ろ向き、基数の長さ乗 (== を持つ)
+static constexpr std::uint64_t MOD;    // 2^61 - 1
 static T ti();                         // {0, 0, 1}
 static T op(T a, T b);                 // (h1 p2 + h2, hr2 p1 + hr1, p1 p2)
 static T single(std::uint64_t v);      // 1 項 (v を 2^61 - 1 で割った余り)
@@ -22,9 +23,10 @@ v.p;   // 基数の r - l 乗
 
 `prod(l, r)` の `h` は、同じ列を `RollingHash` に渡した `get(l, r)` の値と一致します。`hr` は区間を逆順にした列のハッシュで、`RollingHash::hash` に逆順の列を渡した値と一致します。基数がすべてのインスタンスで同じなので、木の値と、別に作った `RollingHash` の値や `hash(t)` を比べられます。
 
-- `op` は掛け算 3 回です。`h1 p2 + h2`、`hr2 p1 + hr1`、`p1 p2` を、法 $2^{61} - 1$ の掛け算と足し算で計算します。
+- `op` は掛け算 3 回です。`h1 p2 + h2`、`hr2 p1 + hr1`、`p1 p2` を、法 $2^{61} - 1$ の掛け算と足し算で計算します。法の計算 (`MOD`、`mul`、`add`) はこのヘッダに持ち、基数だけ `RollingHash::base()` から借ります。
 - 1 点の書き換えと `prod` は $O(\log n)$ です。値が 24 byte なので、SegmentTree は二分木の汎用の形で受けます。
 - 部分列が等しいかは、同じ長さの区間の `h` と `p` を比べます。`p` が同じなら長さも同じです。
+- 値の型 `T` は `==` を持つので、[PackedSequence](../../seq/PackedSequence.md) の `equal`、`compare` にそのまま載せられます。
 - 区間 `s[l, r)` が回文かは、長さを $\ell = r - l$、$k = \lfloor \ell / 2 \rfloor$ として、`s[l, l + k)` の `h` と `s[r - k, r)` の `hr` を比べます。$O(\log n)$ です。
 
 ```cpp
@@ -34,6 +36,27 @@ bool palindrome = seg.prod(l, l + k).h == seg.prod(r - k, r).hr;
 ```
 
 `RollingHash` と同じく、値が 0 の項が先頭にあってもハッシュは変わりません。長さの違う列を比べるときは長さ (`p`) も比べてください。
+
+## 葉に文字を詰める列の木に載せる (`PolyHash61Char`)
+
+[PackedSequence](../../seq/PackedSequence.md) は、`M` が型 `E` を持つと葉に `E` を、節に `T` を置きます。値の型 `T` を要素の型にすると 1 文字 24 byte になりますが、`PolyHash61Char` を載せると葉は文字 (1 byte) で済みます。
+
+```cpp
+struct PolyHash61Char {
+ using T = PolyHash61::T;  // 節と葉が持つ積
+ using E = char;           // 葉の要素
+ static constexpr T ti();
+ static T op(T a, T b);
+ static T from_char(char c);
+ static T from_range(const char* p, int n);  // 葉の要素の並びから積を作る
+};
+
+using P = PackedSequence<monoid::PolyHash61Char, true, 8>;  // 葉に 8 文字まで
+P s(str.begin(), str.end());
+s.lcp(a, b, c, d);
+```
+
+`from_range` は要素の並び 1 つぶんの積を 1 回で作ります。`h` は前から、`hr` は後ろから (添字の小さい方ほど基数の大きい乗)、`p` は基数の長さ乗です。`D` を大きくすると置き場は小さくなりますが、区間の積が葉に当たったときに要素を `D` 個畳むので、lcp が遅くなります (procon-judge の self/string/rope-compare で、D = 8 が 2897 ms、D = 32 が 3533 ms)。
 
 ## 前向きと後ろ向きを 1 つの型にした理由
 

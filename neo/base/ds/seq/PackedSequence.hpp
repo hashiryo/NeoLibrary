@@ -14,6 +14,8 @@
 // 均衡は AVL でとる (左右の部分木の高さの差を 1 以下に保つ)。永続のときはどの操作も道の上の節を写して新しい根を作るので、木の値を写せば版の写しになる。
 // 葉を詰めると節の数が要素数の D 分の 1 ほどになり、永続で写す節が減る。AVL は回転以外で節を写さない (赤黒木は色の付け替えでも写す)。
 // 構造体 M の決まりは WeightBalancedTree と同じで、モノイドは T、ti、op。M の代わりに int などの型を渡すと値を並べるだけの列になる。
+// M が型 E を持つと、葉の要素の型は E、節と葉の積の型は T になる (葉に文字、節にハッシュを置く形)。そのときは M に
+// static T from_range(const E*, int) (要素の並びから積を作る関数) も要る。E を持たなければ要素の型は T になる。
 // 葉と節を別の配列に置き、節は子の番号 (負なら葉) と要る欄だけを持つ。
 // - 同じ型の木は節と葉の置き場を共有するので、別の木どうしで切り貼りできる。置き場は伸びる配列で、1 MB 以上は 2 MB 境界に置いて huge page を
 //   頼む (Linux のみ)。永続では操作のたびに節と葉を新しく作るので、全体の大きさが分かれば reserve で先に取ると、配列を作り直して写す分を省ける。
@@ -22,11 +24,24 @@
 //   次までの伸びを 4 倍に広げる。永続しないときは、split で外れた節と葉を使い回すので gc は要らない (pool_empty() は偽を返す)。
 // - merge は、境目の葉がどちらも D 個以上なら join でつなぐ。短いときは高い方の背を下りて境目まで行き、2 つの葉を 1 つにまとめるか
 //   半分ずつに分け直す。まとめても D 個に届かないときは、両端の葉を外して隣の葉ともまとめ直す。split は葉で割って道を join で組み直す。
+//   truncate は先頭の k 個だけを組む (切った側は組まない) ので、split で片側を捨てるより速い。
 // - ハッシュのモノイド (monoid::PolyHash61 など) を載せると、区間の積が部分列のハッシュになる。equal、lcp、compare はその積を比べる口で、
 //   2 つの区間の equal と lcp は区間の積の二分探索、lcp_descent は区間を切り出して 2 本の木を同時に降りる (永続のときだけ)。
 namespace packed_sequence_internal {
 // モノイドの判定は neo/base/core/algebra/concepts.hpp (Monoid)。
 // 値の型は ValueOf から取る。
+// 葉の要素の型。M が型 E を持てばその E、持たなければ値の型 (M 自身か T) になる。
+template <class M, class= void> struct element_of {
+ using type= typename ValueOf<M>::type;
+};
+template <class M>
+struct element_of<M, std::void_t<typename M::E>> {
+ using type= typename M::E;
+};
+// 要素の型が値の型と違うとき、葉の積を作る関数 M::from_range(const E*, int) があるか。
+template <class M, class E, class= void> struct has_from_range: std::false_type {};
+template <class M, class E>
+struct has_from_range<M, E, std::void_t<decltype(M::from_range(std::declval<const E*>(), std::declval<int>()))>>: std::true_type {};
 // ハッシュの値の型 T が同じハッシュを表すかの判定。M が static bool same(T, T) を持てばそれを使い、
 // 持たなければ T の == を使う (ハッシュのモノイドの値は == を持たないことがあるため)。
 template <class M, class T, class= void> struct same_hash {
@@ -41,8 +56,12 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  using T= typename ValueOf<M>::type;
  static constexpr bool MO= Monoid<M>;
  using S= std::conditional_t<MO, T, char>;
+ static constexpr bool SPLIT_ELEM= MO && !std::is_same_v<typename packed_sequence_internal::element_of<M>::type, T>;
+ using E= typename packed_sequence_internal::element_of<M>::type;
+ static_assert(!SPLIT_ELEM || packed_sequence_internal::has_from_range<M, E>::value,
+               "葉の要素の型 E が値の型 T と違うときは、モノイドに static T from_range(const E*, int) が要る");
  // DD は葉の長さの下限 (両端を除く)、CAP は葉の容量。D = 0 なら葉が 64 byte ほどになるように決める。
- static constexpr int DD= D > 0 ? D : std::clamp<int>(64 / int(sizeof(T)), 1, 32);
+ static constexpr int DD= D > 0 ? D : std::clamp<int>(64 / int(sizeof(E)), 1, 32);
  static constexpr int CAP= 2 * DD;
  using L8= std::conditional_t<(CAP < 256), unsigned char, unsigned short>;
  static_assert(D >= 0, "葉の大きさ D は 0 (自動) か正");
@@ -56,7 +75,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   S sum;            // 部分木の積
  };
  struct Leaf {
-  T a[CAP];      // 要素
+  E a[CAP];      // 要素
   L8 len;        // 入っている要素数
   S sum;         // 葉の積
  };
@@ -75,10 +94,20 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  }
  [[gnu::always_inline]] static unsigned ifr(int i) { return i > 0 ? nd[i].fr : (i < 0 ? lf[-i].len : 0); }
  [[gnu::always_inline]] static unsigned ibk(int i) { return i > 0 ? nd[i].bk : (i < 0 ? lf[-i].len : 0); }
- static T fold_arr(const T* p, int n) {
-  T s= M::ti();
-  for(int i= 0; i < n; ++i) s= M::op(s, p[i]);
-  return s;
+ // 葉の要素の並びから積を作る。要素の型が値の型と違うときは M::from_range を使う。
+ [[gnu::always_inline]] static T fold_arr(const E* p, int n) {
+  if constexpr(!MO) return T();
+  else if constexpr(SPLIT_ELEM) return M::from_range(p, n);
+  else {
+   T s= M::ti();
+   for(int i= 0; i < n; ++i) s= M::op(s, p[i]);
+   return s;
+  }
+ }
+ // 葉の要素 a と b が同じか。要素の型が値の型と同じハッシュのときは、ハッシュの比べ方にそろえる。
+ [[gnu::always_inline]] static bool same_elem(const E& a, const E& b) {
+  if constexpr(SPLIT_ELEM) return a == b;
+  else return packed_sequence_internal::same_hash<M, T>::call(a, b);
  }
  static int new_leaf() {
   if constexpr(!PERSIST)
@@ -116,8 +145,15 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
    else if(c < 0) free_lf.push_back(-c);
   }
  }
+ // 部分木 i の節と葉を使い回せるように戻す。永続しないときだけ意味がある。
+ static void free_tree(int i) {
+  if constexpr(!PERSIST) {
+   if(i > 0) free_tree(nd[i].ch[0]), free_tree(nd[i].ch[1]), free_nd.push_back(i);
+   else if(i < 0) free_lf.push_back(-i);
+  }
+ }
  // 要素の列 p[0, len) から葉を作る。len は 1 以上 CAP 以下。
- static int make_leaf(const T* p, int len) {
+ static int make_leaf(const E* p, int len) {
   const int i= new_leaf();
   Leaf& x= lf[i];
   std::copy(p, p + len, x.a);
@@ -125,11 +161,11 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   if constexpr(MO) x.sum= fold_arr(x.a, len);
   return -i;
  }
- static int make_leaf1(const T& v) {
+ static int make_leaf1(const E& v) {
   const int i= new_leaf();
   Leaf& x= lf[i];
   x.a[0]= v, x.len= 1;
-  if constexpr(MO) x.sum= M::op(M::ti(), v);
+  if constexpr(MO) x.sum= fold_arr(x.a, 1);
   return -i;
  }
  [[gnu::always_inline]] static void update(int i) {
@@ -339,7 +375,34 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   release(i);
   return {l, r};
  }
- [[gnu::always_inline]] static T get_(int i, unsigned k) {
+ // i の先頭 k 個の木 (0 < k < size(i))。切って捨てる側は組まない。
+ static int take_(int i, unsigned k) {
+  if(i < 0) {
+   const int xi= -i;
+   const int ai= new_leaf();
+   Leaf& A= lf[ai];
+   for(int t= 0; t < (int)k; ++t) A.a[t]= lf[xi].a[t];
+   A.len= (L8)k;
+   if constexpr(MO) A.sum= fold_arr(A.a, k);
+   release(i);
+   return -ai;
+  }
+  const int l= nd[i].ch[0], r= nd[i].ch[1];
+  const unsigned ls= isz(l);
+  if(k < ls) {
+   release(i);
+   free_tree(r);
+   return take_(l, k);
+  }
+  if(k == ls) {
+   release(i);
+   free_tree(r);
+   return l;
+  }
+  release(i);
+  return join(l, take_(r, k - ls));
+ }
+ [[gnu::always_inline]] static E get_(int i, unsigned k) {
   while(i > 0) {
    const int l= nd[i].ch[0];
    const unsigned ls= isz(l);
@@ -351,7 +414,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   }
   return lf[-i].a[k];
  }
- static int set_(int i, unsigned k, const T& v) {
+ static int set_(int i, unsigned k, const E& v) {
   if(i < 0) {
    int xi= -i;
    if constexpr(PERSIST) {
@@ -414,13 +477,12 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  }
  // 2 本の木の最長共通接頭辞。形がそろっている所は節ごとに飛ばし、そろわない所は先頭の積の二分探索で求める。
  static int lcp_pair(int i, int j) {
-  using packed_sequence_internal::same_hash;
   if(i == j) return int(std::min(isz(i), isz(j)));
   if(!i || !j) return 0;
   if(i < 0 && j < 0) {
    const int xi= -i, yj= -j, m= int(std::min(lf[xi].len, lf[yj].len));
    int k= 0;
-   while(k < m && same_hash<M, T>::call(lf[xi].a[k], lf[yj].a[k])) ++k;
+   while(k < m && same_elem(lf[xi].a[k], lf[yj].a[k])) ++k;
    return k;
   }
   if(i > 0 && j > 0) {
@@ -433,7 +495,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
    }
   }
   const int lim= int(std::min(isz(i), isz(j)));
-  auto eq= [&](int m) { return same_hash<M, T>::call(prefix_(i, (unsigned)m), prefix_(j, (unsigned)m)); };
+  auto eq= [&](int m) { return packed_sequence_internal::same_hash<M, T>::call(prefix_(i, (unsigned)m), prefix_(j, (unsigned)m)); };
   int ok= 0, ng= lim + 1;
   for(long long m= 1; m <= lim; m*= 2)
    if(!eq((int)m)) {
@@ -470,7 +532,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   nd[i].ch[0]= a, nd[i].ch[1]= b, update(i);
   return i;
  }
- static void dump_(int i, std::vector<T>& out) {
+ static void dump_(int i, std::vector<E>& out) {
   if(i < 0) {
    const int xi= -i;
    out.insert(out.end(), lf[xi].a, lf[xi].a + lf[xi].len);
@@ -521,14 +583,14 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  }
 public:
  PackedSequence()= default;
- explicit PackedSequence(int n, const T& v= T()) {
+ explicit PackedSequence(int n, const E& v= E()) {
   if(n > 0) root= build_leaves([&](int) { return v; }, n);
  }
- PackedSequence(const std::vector<T>& v) {
+ PackedSequence(const std::vector<E>& v) {
   if(!v.empty()) root= build_leaves([&](int i) { return v[i]; }, (int)v.size());
  }
  template <class It, std::enable_if_t<!std::is_integral_v<It>, int> = 0> PackedSequence(It bg, It ed) {
-  const std::vector<T> v(bg, ed);
+  const std::vector<E> v(bg, ed);
   if(!v.empty()) root= build_leaves([&](int i) { return v[i]; }, (int)v.size());
  }
  // 節と葉の置き場を先に取る (配列を作り直して写す分を省く)。
@@ -547,31 +609,41 @@ public:
   const auto [l, c]= tmp.split(a);
   return {l, c, r};
  }
+ // 先頭の k 個だけ残す (k が今の大きさ以上なら何もしない)。切って捨てる側は組まない。
+ void truncate(int k) {
+  if(k <= 0) {
+   root= 0;
+   return;
+  }
+  if(k >= size()) return;
+  root= take_(root, (unsigned)k);
+ }
  PackedSequence& operator+=(const PackedSequence& rhs) { return root= merge(root, rhs.root), *this; }
  PackedSequence operator+(const PackedSequence& rhs) const { return of(merge(root, rhs.root)); }
- void insert(int k, const T& v) {
+ void insert(int k, const E& v) {
   const auto [l, r]= split(k);
   root= merge(merge(l.root, make_leaf1(v)), r.root);
  }
- void push_back(const T& v) { root= merge(root, make_leaf1(v)); }
- void push_front(const T& v) { root= merge(make_leaf1(v), root); }
- T erase(int k) {
+ void push_back(const E& v) { root= merge(root, make_leaf1(v)); }
+ void push_front(const E& v) { root= merge(make_leaf1(v), root); }
+ E erase(int k) {
   const auto [l, tmp]= split(k);
   const auto [t, r]= tmp.split(1);
-  const T v= get_(t.root, 0);
+  const E v= get_(t.root, 0);
   release(t.root);
   root= merge(l.root, r.root);
   return v;
  }
- T pop_back() { return erase(size() - 1); }
- T pop_front() { return erase(0); }
- T get(int k) const { return get_(root, (unsigned)k); }
- T operator[](int k) const { return get_(root, (unsigned)k); }
- void set(int k, const T& v) { root= set_(root, (unsigned)k, v); }
- // k 番目を op(今の値, v) にする。
+ E pop_back() { return erase(size() - 1); }
+ E pop_front() { return erase(0); }
+ E get(int k) const { return get_(root, (unsigned)k); }
+ E operator[](int k) const { return get_(root, (unsigned)k); }
+ void set(int k, const E& v) { root= set_(root, (unsigned)k, v); }
+ // k 番目を op(今の値, v) にする。葉の要素の型がモノイドの値の型と同じときだけ。
  void mul(int k, const T& v) {
   static_assert(MO, "mul はモノイドがあるときだけ");
-  root= mul_(root, (unsigned)k, [&](const T& x) { return M::op(x, v); });
+  static_assert(!SPLIT_ELEM, "mul は葉の要素の型がモノイドの値の型と同じときだけ");
+  root= mul_(root, (unsigned)k, [&](const E& x) { return M::op(x, v); });
  }
  T prod(int l, int r) const {
   static_assert(MO, "prod はモノイドがあるときだけ");
@@ -582,8 +654,8 @@ public:
   static_assert(MO, "all_prod はモノイドがあるときだけ");
   return root ? isum(root) : M::ti();
  }
- std::vector<T> dump() const {
-  std::vector<T> out;
+ std::vector<E> dump() const {
+  std::vector<E> out;
   out.reserve(size());
   if(root) dump_(root, out);
   return out;
@@ -607,8 +679,7 @@ public:
  bool equal(int a, int b, int len) const {
   static_assert(MO, "equal はモノイドがあるときだけ");
   if(len == 0) return true;
-  using packed_sequence_internal::same_hash;
-  return same_hash<M, T>::call(prod(a, a + len), prod(b, b + len));
+  return packed_sequence_internal::same_hash<M, T>::call(prod(a, a + len), prod(b, b + len));
  }
  // s[l1, r1) と s[l2, r2) が等しいか。
  bool equal(int l1, int r1, int l2, int r2) const {
@@ -617,8 +688,7 @@ public:
  // 2 つの木 (版) が等しいか。根の積を比べるので O(1)。
  bool equal(const PackedSequence& o) const {
   static_assert(MO, "equal はモノイドがあるときだけ");
-  using packed_sequence_internal::same_hash;
-  return root == o.root || (size() == o.size() && same_hash<M, T>::call(all_prod(), o.all_prod()));
+  return root == o.root || (size() == o.size() && packed_sequence_internal::same_hash<M, T>::call(all_prod(), o.all_prod()));
  }
  // s[a, n) と s[b, n) の最長共通接頭辞の長さ。長さを倍にして範囲を絞ってから二分探索する (O(log^2 n))。
  int lcp(int a, int b) const { return lcp(a, size(), b, size()); }
@@ -628,8 +698,7 @@ public:
   const int lim= std::min(r1 - l1, r2 - l2);
   if(lim <= 0) return 0;
   if(l1 == l2) return lim;
-  using packed_sequence_internal::same_hash;
-  auto eq= [&](int m) { return same_hash<M, T>::call(prod(l1, l1 + m), prod(l2, l2 + m)); };
+  auto eq= [&](int m) { return packed_sequence_internal::same_hash<M, T>::call(prod(l1, l1 + m), prod(l2, l2 + m)); };
   int ok= 0, ng= lim + 1;
   for(long long m= 1; m <= lim; m*= 2) {
    if(!eq((int)m)) {
@@ -658,14 +727,14 @@ public:
  // 2 つの木 (版) の最長共通接頭辞の長さ。
  int lcp(const PackedSequence& o) const { return lcp(0, size(), 0, o.size()); }
  // s[l1, r1) と s[l2, r2) の辞書順の大小。前が小さければ負、等しければ 0、大きければ正。
- // lt は 1 要素の値の大小で、既定は std::less<T>。ハッシュのモノイドでは h を比べる関数を渡す。
- template <class Lt= std::less<T>> int compare(int l1, int r1, int l2, int r2, Lt lt= {}) const {
+ // lt は 1 要素の値の大小で、既定は std::less<E>。ハッシュのモノイドでは h を比べる関数を渡す。
+ template <class Lt= std::less<E>> int compare(int l1, int r1, int l2, int r2, Lt lt= {}) const {
   const int n1= r1 - l1, n2= r2 - l2, m= std::min(n1, n2);
   const int k= lcp(l1, r1, l2, r2);
   if(k == m) return (n1 > n2) - (n1 < n2);
   return lt(get_(root, (unsigned)(l1 + k)), get_(root, (unsigned)(l2 + k))) ? -1 : 1;
  }
- template <class Lt= std::less<T>> int compare(const PackedSequence& o, Lt lt= {}) const {
+ template <class Lt= std::less<E>> int compare(const PackedSequence& o, Lt lt= {}) const {
   return compare(0, size(), 0, o.size(), lt);
  }
 };
