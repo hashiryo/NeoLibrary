@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cassert>
+#include <type_traits>
 #include <utility>
 // 素数 p を法として X^2 ≡ y となる X を 1 つ求める。p の剰余で道を分ける。
 //
@@ -28,40 +29,40 @@ struct Mont32 {
  using S= int;
  static constexpr bool LAZY= true;
  u32 p, pinv, r1;  // pinv = p^{-1} mod 2^32、r1 = 2^32 mod p
- explicit Mont32(u64 p_): p((u32)p_) {
+ constexpr explicit Mont32(u64 p_): p((u32)p_) {
   u32 x= (3 * p) ^ 2;  // 下位 5 ビットが正しい
   for(int i= 0; i < 3; ++i) x*= 2 - p * x;
   pinv= x, r1= (0u - p) % p;
  }
- u32 mul(u32 a, u32 b) const {
+ constexpr u32 mul(u32 a, u32 b) const {
   const u64 t= (u64)a * b;
   return (u32)(t >> 32) + p - (u32)((u64)((u32)t * pinv) * p >> 32);
  }
  // a b R^{-1} - c (c < 2p) を [0, 2p) に。上位の項に p - c を先に足し、和は (-2p, 2p) に入るので負なら 2p を足す
- u32 mulsub(u32 a, u32 b, u32 c) const {
+ constexpr u32 mulsub(u32 a, u32 b, u32 c) const {
   const u64 t= (u64)a * b;
   const u32 r= (u32)(t >> 32) + (p - c) - (u32)((u64)((u32)t * pinv) * p >> 32);
   return r + (2 * p & (u32)((int)r >> 31));
  }
- u32 to(u64 a) const { return (u32)((a << 32) % p); }
+ constexpr u32 to(u64 a) const { return (u32)((a << 32) % p); }
 };
 template <bool L> struct Mont64 {
  using T= u64;
  using S= long long;
  static constexpr bool LAZY= L;
  u64 p, pinv, r1, r2;  // pinv = p^{-1} mod 2^64、r1 = 2^64 mod p、r2 = 2^128 mod p
- explicit Mont64(u64 p_): p(p_) {
+ constexpr explicit Mont64(u64 p_): p(p_) {
   u64 x= (3 * p) ^ 2;
   for(int i= 0; i < 4; ++i) x*= 2 - p * x;
   pinv= x, r1= (u64)(((u128)1 << 64) % p), r2= (u64)((u128)r1 * r1 % p);
  }
- u64 mul(u64 a, u64 b) const {
+ constexpr u64 mul(u64 a, u64 b) const {
   const u128 t= (u128)a * b;
   const u64 hi= (u64)(t >> 64), m= (u64)((u128)((u64)t * pinv) * p >> 64);
   if constexpr(L) return hi + p - m;
   else return hi >= m ? hi - m : hi - m + p;
  }
- u64 mulsub(u64 a, u64 b, u64 c) const {
+ constexpr u64 mulsub(u64 a, u64 b, u64 c) const {
   if constexpr(L) {
    const u128 t= (u128)a * b;
    const u64 r= (u64)(t >> 64) + (p - c) - (u64)((u128)((u64)t * pinv) * p >> 64);
@@ -71,33 +72,33 @@ template <bool L> struct Mont64 {
    return x - c + (p & (0ull - (u64)(x < c)));
   }
  }
- u64 to(u64 a) const { return mul(a, r2); }
+ constexpr u64 to(u64 a) const { return mul(a, r2); }
 };
 template <class M> struct Ops: M {
  using T= typename M::T;
  using M::M, M::mul, M::p, M::r1;
  static constexpr T W= M::LAZY ? 2 : 1;  // 値は [0, W p)
- T norm(T a) const {
+ constexpr T norm(T a) const {
   if constexpr(M::LAZY) return a >= p ? a - p : a;
   else return a;
  }
- u64 from(T a) const { return norm(mul(a, 1)); }
- bool eq(T a, T b) const { return norm(a) == norm(b); }
+ constexpr u64 from(T a) const { return norm(mul(a, 1)); }
+ constexpr bool eq(T a, T b) const { return norm(a) == norm(b); }
  // 和と差と半分。補正はマスクで足す
- T add(T a, T b) const {
+ constexpr T add(T a, T b) const {
   const T t= a + b - W * p;
   return t + (W * p & (T)((typename M::S)t >> (8 * sizeof(T) - 1)));
  }
- T sub(T a, T b) const { return a - b + (W * p & (T(0) - (T)(a < b))); }
- T half(T a) const { return (a + (p & (T(0) - (a & 1)))) >> 1; }
- T sel(T b, u64 bit) const { return r1 ^ ((r1 ^ b) & (T(0) - (T)(bit & 1))); }
- T pow(T b, u64 e) const {
+ constexpr T sub(T a, T b) const { return a - b + (W * p & (T(0) - (T)(a < b))); }
+ constexpr T half(T a) const { return (a + (p & (T(0) - (a & 1)))) >> 1; }
+ constexpr T sel(T b, u64 bit) const { return r1 ^ ((r1 ^ b) & (T(0) - (T)(bit & 1))); }
+ constexpr T pow(T b, u64 e) const {
   T r= r1;
   for(; e; e>>= 1, b= mul(b, b)) r= mul(r, sel(b, e));
   return r;
  }
  // (b^e1, b^e2, c^e1)、e2 ≤ e1
- std::array<T, 3> pow3(T b, T c, u64 e1, u64 e2) const {
+ constexpr std::array<T, 3> pow3(T b, T c, u64 e1, u64 e2) const {
   T x= r1, y= r1, w= r1;
   for(; e1; e1>>= 1, e2>>= 1, b= mul(b, b), c= mul(c, c)) x= mul(x, sel(b, e1)), y= mul(y, sel(b, e2)), w= mul(w, sel(c, e1));
   return {x, y, w};
@@ -106,14 +107,19 @@ template <class M> struct Ops: M {
 // 二進の Jacobi 記号の 1 段。a と n は奇数で a ≠ n。sg のビット 0 が符号。
 // (a / n) は、a > n なら (a - n / n)、a < n なら相互法則で (n - a / a) に符号 (a ≡ n ≡ 3 (mod 4) なら反転) を掛けたもの。
 // |a - n| の 2 の冪を外すと、z が奇数で新しい n が ≡ 3, 5 (mod 8) のとき反転する。
-inline void jacobi_step(u64& a, u64& n, u64& sg) {
+inline constexpr void jacobi_step(u64& a, u64& n, u64& sg) {
  u64 d= a - n;
  const u64 z= __builtin_ctzll(d);
  sg^= (u64)(a < n) & (a & n) >> 1;
  u64 nn= n;
 #if defined(__x86_64__)
- const u64 e= n - a;
- asm("cmp %[n], %[a]\n\tcmovb %[e], %[d]\n\tcmovb %[a], %[nn]" : [d] "+&r"(d), [nn] "+&r"(nn) : [a] "r"(a), [n] "r"(n), [e] "r"(e) : "cc");
+ if(!std::is_constant_evaluated()) {
+  const u64 e= n - a;
+  asm("cmp %[n], %[a]\n\tcmovb %[e], %[d]\n\tcmovb %[a], %[nn]" : [d] "+&r"(d), [nn] "+&r"(nn) : [a] "r"(a), [n] "r"(n), [e] "r"(e) : "cc");
+ } else {
+  const u64 m= 0ull - (u64)(a < n);
+  nn^= (a ^ n) & m, d= (d ^ m) - m;
+ }
 #else
  const u64 m= 0ull - (u64)(a < n);
  nn^= (a ^ n) & m, d= (d ^ m) - m;
@@ -121,22 +127,22 @@ inline void jacobi_step(u64& a, u64& n, u64& sg) {
  sg^= z & ((nn >> 1) ^ (nn >> 2));
  a= d >> z, n= nn;
 }
-inline int jacobi_sign(u64 n, u64 sg) { return n == 1 ? 1 - 2 * (int)(sg & 1) : 0; }
+inline constexpr int jacobi_sign(u64 n, u64 sg) { return n == 1 ? 1 - 2 * (int)(sg & 1) : 0; }
 // a の 2 の冪を外す (a は 0 でない)
-inline u64 jacobi_init(u64& a, u64 n) {
+inline constexpr u64 jacobi_init(u64& a, u64 n) {
  const u64 z= __builtin_ctzll(a);
  a>>= z;
  return z & ((n >> 1) ^ (n >> 2));
 }
 // Jacobi 記号 (a / n)、n は奇数、a < n
-inline int jacobi(u64 a, u64 n) {
+inline constexpr int jacobi(u64 a, u64 n) {
  if(!a) return n == 1;
  u64 sg= jacobi_init(a, n);
  while(a != n) jacobi_step(a, n, sg);
  return jacobi_sign(n, sg);
 }
 // (a1 / n) と (a2 / n) を 2 本並べて求める
-inline std::pair<int, int> jacobi2(u64 a1, u64 a2, u64 n) {
+inline constexpr std::pair<int, int> jacobi2(u64 a1, u64 a2, u64 n) {
  if(!a1 || !a2) return {jacobi(a1, n), jacobi(a2, n)};
  u64 n1= n, n2= n, s1= jacobi_init(a1, n), s2= jacobi_init(a2, n);
  while(a1 != n1 && a2 != n2) jacobi_step(a1, n1, s1), jacobi_step(a2, n2, s2);
@@ -163,7 +169,7 @@ inline constexpr auto QRT= [] {
  return t;
 }();
 // P' = 2、Q' = q の Lucas 列の V_e (e は 3 以上の奇数)
-template <class O> typename O::T lucas_v(const O& M, typename O::T q, u64 e) {
+template <class O> constexpr typename O::T lucas_v(const O& M, typename O::T q, u64 e) {
  using T= typename O::T;
  const T two= M.add(M.r1, M.r1);
  T v0= two, v1= M.sub(M.add(two, two), M.add(q, q)), q0= q, q1= M.mul(q, q);  // k = 1
@@ -175,7 +181,7 @@ template <class O> typename O::T lucas_v(const O& M, typename O::T q, u64 e) {
  return M.mulsub(v0, v1, M.add(q0, q0));  // e の最下位ビットは 1
 }
 // a を 1 から順に探す Cipolla の方法 (y は平方剰余)
-template <class O> u64 cipolla(const O& M, typename O::T y, u64 p) {
+template <class O> constexpr u64 cipolla(const O& M, typename O::T y, u64 p) {
  using T= typename O::T;
  T a= M.r1, w;
  for(;; a= M.add(a, M.r1))
@@ -191,7 +197,7 @@ template <class O> u64 cipolla(const O& M, typename O::T y, u64 p) {
  return M.from(x0);
 }
 // 0 < Y < P、P は奇素数。無ければ ~0
-template <class O> u64 solve(u64 Y, u64 P) {
+template <class O> constexpr u64 solve(u64 Y, u64 P) {
  using T= typename O::T;
  const O M(P);
  const T y= M.to(Y);
@@ -253,7 +259,7 @@ template <class O> u64 solve(u64 Y, u64 P) {
 }
 // 素数 p を法として X^2 ≡ y となる 0 ≤ X < p を 1 つ返す (2 つの根のどちらを返すかは決めない)。無ければ -1。
 // 2 ≤ p < 2^63 で、p が素数であることは確かめない。
-inline long long sqrt_mod(unsigned long long y, unsigned long long p) {
+inline constexpr long long sqrt_mod(unsigned long long y, unsigned long long p) {
  using namespace sqrt_mod_internal;
  assert(2 <= p && p < (1ull << 63));
  if(y >= p) y%= p;
