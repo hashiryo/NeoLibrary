@@ -8,7 +8,7 @@
 #include "neo/base/ds/graph/adjacency.hpp"
 #include "neo/base/engine/query/Mo.hpp"
 #include "neo/base/engine/query/MoWithUpdates.hpp"
-// 木のパスの Mo's algorithm (树上莫队)。木を括弧列 (Euler tour で各頂点を 2 回並べた長さ 2N の列) に落とし、
+// 木のパスの Mo's algorithm。木を括弧列 (Euler tour で各頂点を 2 回並べた長さ 2N の列) に落とし、
 // パス u-v をその区間に対応させる。区間の端点を 1 つ動かすと、その位置の頂点が「入る」と「出る」を交互に
 // 繰り返すので、add と erase ではなく toggle(v, entering) を渡す。entering が真なら v が区間に入り、偽なら出る。
 //   MoOnTree mo(n);
@@ -125,7 +125,7 @@ struct MoOnTree {
  }
 };
 
-// 木のパスに時間軸を足した Mo's algorithm (带修改树上莫队)。クエリ (u, v, t) を集める。t は適用済みの更新の数。
+// 木のパスに時間軸を足した Mo's algorithm。クエリ (u, v, t) を集める。t は適用済みの更新の数。
 // apply(t, on) と undo(t, on) の on は、そのときどの頂点が区間に入っているか (on[v] が真なら入っている)。
 // 更新の頂点が on なら答えも直す。
 struct MoOnTreeWithUpdates {

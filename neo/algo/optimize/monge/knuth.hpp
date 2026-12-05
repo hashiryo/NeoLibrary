@@ -7,7 +7,7 @@
 // Knuth の最適化で O(n^2) で解く。最適な k を opt[l][r] とすると、費用 w が
 //   quadrangle inequality: w(a, c) + w(b, d) <= w(a, d) + w(b, c)  (a <= b <= c <= d)
 //   単調性: a <= b <= c <= d なら w(b, c) <= w(a, d)
-// を満たすとき opt[l][r-1] <= opt[l][r] <= opt[l+1][r] が成り立つので、各区间の k を
+// を満たすとき opt[l][r-1] <= opt[l][r] <= opt[l+1][r] が成り立つので、各区間の k を
 // その範囲に絞れる。返すのは dp[0][n-1]。w(l, r) の呼び出しは O(n^2) 回。
 // dp は三角配列 (n(n+1)/2 個) に置き、opt は直前の長さの層だけ持つ。
 // 記録は algo-notes の notes/dp-optimization.md にある。

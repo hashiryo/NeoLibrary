@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numeric>
 #include <vector>
-// 時間軸つきの Mo's algorithm (带修莫队)。クエリ (l, r, t) を集める。t は適用済みの更新の数で、状態は更新
+// 時間軸つきの Mo's algorithm。クエリ (l, r, t) を集める。t は適用済みの更新の数で、状態は更新
 // 0..t-1 を適用したあとの列の区間 [l, r)。add と erase は区間の端点、apply(t, l, r) と undo(t, l, r) は
 // 時刻の移動で、l と r はそのときの区間 (更新の位置が区間に入るかを渡す側で判定する)。
 //   MoWithUpdates mo;

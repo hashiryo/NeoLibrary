@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numeric>
 #include <vector>
-// 二次元の Mo's algorithm (二次元莫队)。部分行列 [xl, xr) x [yl, yr) のクエリを集め、4 つの端点を動かす。
+// 二次元の Mo's algorithm。部分行列 [xl, xr) x [yl, yr) のクエリを集め、4 つの端点を動かす。
 //   Mo2D mo;
 //   mo.query(xl, xr, yl, yr);
 //   mo.run(add_x, erase_x, add_y, erase_y, out);

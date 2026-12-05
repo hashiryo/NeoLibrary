@@ -1,5 +1,5 @@
 ---
-title: 回滚する Mo's algorithm
+title: 巻き戻しつきの Mo's algorithm
 documentation_of: ../../neo/base/engine/query/RollbackMo.hpp
 ---
 
