@@ -1,7 +1,11 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstddef>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 #include "neo/base/ds/string/suffix_array.hpp"
 #include "neo/base/ds/tree/CartesianTree.hpp"
@@ -15,8 +19,15 @@
 //   st[i]: (l, r, h, hh)
 //   st.edges: 木の辺の並び (EdgeRange。親から子へ)
 //   st.tree: 辺から作った HL 分解 (節の番号がそのまま頂点の番号)
+//   st.occurrences(v): r - l (部分文字列の出現回数)
+//   st.sa_range(v): 接尾辞配列の区間 [l, r)
+//   st.depth_range(v): 深さの範囲 (h, hh]
+//   st.parent(v): 親の節 (根は -1)
+//   st.children(v): 辞書順の子の列 (子の先頭の文字の順。初めて呼んだときに組む)
 //   st.substr(l): 接尾辞 s[l, n) の葉の節
 //   st.substr(l, n): 部分文字列 s[l, l + n) に当たる節 (h < n <= hh の節。n は接尾辞の長さ以下)
+// 節の番号は、辞書順の深さ優先の行きがけ順 (接尾辞配列の区間の左端の順、左の子が先) に振る。番号の順に回ると、異なる
+// 部分文字列が辞書順に出る。骨格 tree の位置は重い子が先の行きがけ順なので、節の番号とは別の並びになる。
 // 作り方は今の Library の string/SuffixTree.hpp と同じで、LCP 配列の最小の Cartesian 木を深さ優先でたどり、節を左の子から順に作る
 // (LCP 配列の区間が接尾辞配列の区間に当たる)。たどる順は作業の配列に積んで回す (深い木でも呼び出しの段が増えない)。
 struct SuffixTree {
@@ -24,6 +35,8 @@ struct SuffixTree {
  HeavyLightDecomposition tree;           // 辺から作った HL 分解
  std::vector<std::array<int, 4>> node;    // 節 i: (接尾辞配列の区間 l, r, 深さの範囲 h, hh)
  std::vector<int> suf;                   // 接尾辞 s[l, n) の葉の節
+ // 辞書順の子の CSR (cc が size() + 1 個、cs が size() 個)。初めて children を呼んだときに組む。空ならまだ組んでいない。
+ mutable std::vector<int> cbuf;
  SuffixTree()= default;
  explicit SuffixTree(const std::string& s) {
   const std::vector<int> sa= suffix_array(s);
@@ -34,6 +47,16 @@ struct SuffixTree {
  [[gnu::always_inline]] const std::array<int, 4>& operator[](int i) const { return node[i]; }
  auto begin() const { return node.begin(); }
  auto end() const { return node.end(); }
+ [[gnu::always_inline]] int occurrences(int v) const { return node[v][1] - node[v][0]; }
+ [[gnu::always_inline]] std::pair<int, int> sa_range(int v) const { return {node[v][0], node[v][1]}; }
+ [[gnu::always_inline]] std::pair<int, int> depth_range(int v) const { return {node[v][2], node[v][3]}; }
+ [[gnu::always_inline]] int parent(int v) const { return tree.parent(v); }
+ std::span<const int> children(int v) const {
+  build_children();
+  if(node.empty()) return {};
+  const int m= int(node.size());
+  return {cbuf.data() + (m + 1 + cbuf[v]), std::size_t(cbuf[v + 1] - cbuf[v])};
+ }
  [[gnu::always_inline]] int substr(int l) const { return suf[l]; }
  // 部分文字列 s[l, l + n) に当たる節。葉から、親の深さが n 未満になるまで鎖を上がり、その鎖の中で深さが初めて n 以上になる節を二分探索で選ぶ。
  int substr(int l, int n) const {
@@ -49,10 +72,28 @@ struct SuffixTree {
    }
  }
 private:
+ // 辞書順の子の列を組む。節の番号が辞書順の行きがけ順なので、番号の小さい順に親へ配れば、子が先頭の文字の順に並ぶ。
+ void build_children() const {
+  if(!cbuf.empty() || node.empty()) return;
+  const int m= int(node.size());
+  cbuf.assign(2 * std::size_t(m) + 1, 0);
+  int* cc= cbuf.data(), *cs= cc + m + 1;
+  for(int v= 0; v < m; ++v) {
+   const int p= tree.parent(v);
+   if(p >= 0) ++cc[p + 1];
+  }
+  for(int v= 0; v < m; ++v) cc[v + 1]+= cc[v];
+  for(int v= 0; v < m; ++v) {
+   const int p= tree.parent(v);
+   if(p >= 0) cs[cc[p]++]= v;
+  }
+  for(int v= m; v--;) cc[v + 1]= cc[v];
+  cc[0]= 0;
+ }
  void build(const std::vector<int>& sa, const std::vector<int>& lcp) {
   const int n= int(sa.size());
   assert(n <= 1 || int(lcp.size()) == n - 1);
-  node.clear(), edges.clear(), suf.assign(n, 0);
+  node.clear(), edges.clear(), suf.assign(n, 0), cbuf.clear();
   node.push_back({0, n, 0, 0});
   if(n <= 1) {
    if(n == 1) edges.push_back({0, 1}), node.push_back({0, 1, 0, 1}), suf[0]= 1;
