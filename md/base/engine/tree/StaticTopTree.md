@@ -1,0 +1,94 @@
+---
+title: 静的な top tree
+documentation_of: ../../neo/base/engine/tree/StaticTopTree.hpp
+---
+
+根を固定した木の、形が変わらないあいだ何度も頂点や辺の値を書き換えて木全体の DP を聞くための道具です。木を HLD の重い道と軽い辺で分解し、重い道を compress、同じ頂点にぶら下がる軽い子の部分木を rake でまとめて、深さ $O(\log N)$ の二分木に組み直します。各節はクラスタ (木の連結な一部分) の要約を持ち、頂点の値や辺の値を書き換えたあと `update(v)` で根までの節を作り直すと、木全体の DP が $O(\log N)$ で取り直せます。関数の受け方は [全方位木 DP](Rerooting.md) と同じく構築子に渡します。
+
+```cpp
+template <class Path, class Point, class VF, class CF, class RF, class EF, class AF>
+class StaticTopTree;
+
+// 型は Path と Point を明示し、関数の型は引数から決める
+auto stt = make_static_top_tree<Path, Point>(n, edges, root, vertex, compress, rake, add_edge, add_vertex, tip);
+void update(int v);          // v の頂点クラスタから根までを作り直す
+const Path& root() const;    // 木全体の道のクラスタ
+std::size_t size() const;
+```
+
+木は辺の列で渡します ([EdgeRange](../../ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。辺は $N - 1$ 本の木に限ります (森は受けません。森は Rerooting の側です)。渡す関数は次の 5 つと、`rake` の単位元 `tip` です。
+
+| 関数 | 中身 |
+| --- | --- |
+| `vertex(v) -> Path` | 子を持たない頂点 v だけの道のクラスタ |
+| `add_vertex(p, v) -> Path` | 軽い子の点クラスタ p と頂点 v の道のクラスタ。v が子を持てば必ず呼ばれ、軽い子が無いときの p は `tip` |
+| `compress(up, down) -> Path` | 上下に連なる 2 つの道のクラスタ (up が根の側) |
+| `rake(l, r) -> Point` | 同じ頂点にぶら下がる 2 つの点クラスタ。可換なことにします |
+| `add_edge(p, v) -> Point` | 軽い子 v の道のクラスタ p を、親から見た点クラスタにする。辺 v の関数は p に入れておきます |
+
+`vertex` が呼ばれるのは子を持たない頂点だけなので、葉だけ値の形が違う問題 (ABC351 G の $f(v) = A_v$) は、ここに葉の値を書けます。子を持つ頂点は `add_vertex` で、軽い子が無くても呼ばれます。
+
+## 例: ABC351 G (Hash on Tree)
+
+$f(v) = A_v + \prod_{c \in C(v)} f(c)$ (葉は $f(v) = A_v$) を、重い道に沿った 1 次関数の合成にします。
+
+```cpp
+struct Path { Z a, b; };   // 上端の値 = a x + b。x は道の下端の重い子から入る値
+using Point = Z;           // 軽い子の f の積
+
+auto vertex = [&](int v) { return Path{Z(0), A[v]}; };           // 葉は下の値を使わない
+auto add_vertex = [&](const Point& p, int v) { return Path{p, A[v]}; };
+auto compress = [](const Path& up, const Path& down) { return Path{up.a * down.a, up.a * down.b + up.b}; };
+auto rake = [](const Point& l, const Point& r) { return l * r; };
+auto add_edge = [](const Path& p, int) { return p.a + p.b; };     // 道の下端は x = 1 で評す
+auto stt = make_static_top_tree<Path, Point>(n, edges, 0, vertex, compress, rake, add_edge, add_vertex, Point(1));
+
+A[v] = x, stt.update(v);
+Z ans = stt.root().a + stt.root().b;
+```
+
+道の下端は、重い子が無いときの空の積 $x = 1$ で評すと、その道の上端の $f$ になります。軽い子は `add_edge` で $x = 1$ を入れた値 (その部分木の $f$) にしてから `rake` で積にします。1 問 $O((N + Q) \log N)$ です。
+
+## ほかの問題の載せ方
+
+Library Checker の point_set_tree_path_composite_sum_fixed_root では、道のクラスタの要約を 4 つの値 $(a, b, sp, sq)$ で持ちます。
+
+- 上端の親から入る 1 次関数を $(p, q)$ とすると、下端の 1 次関数は $(a p, b p + q)$ になる。
+- クラスタの内側の和は $p\,sp + q\,sq$ になる。
+- 頂点クラスタは親への辺を自分の値に含める。軽い子の点クラスタは和の係数だけを持つ。
+- 木全体の和は、根のクラスタの $sp$ になる。
+
+## 中身
+
+1. 隣接の CSR を組み、根から反復で親と行きがけ順を決め、部分木の大きさと重い子を求める。
+2. 行きがけ順の逆に回り、頂点ごとに軽い子の道のクラスタを `add_edge` で点にして `rake` でまとめ、`add_vertex` で頂点を足す (`vertex` は葉だけ)。道の上端では、その道の頂点クラスタを `compress` でまとめる。
+3. どちらのまとめも、部分木の大きさを重みにした平衡二分木にする (累積の重みが半分を超える所で 2 つに分ける)。クラスタの二分木の深さは $O(\log N)$ になる。
+4. `update(v)` は v の頂点クラスタから親をたどって根まで、節の種類に応じて子から作り直す。
+
+構築も update も再帰で深くしません。道の形の $N = 5 \times 10^5$ で構築と 10 万回の update を通し、クラスタの木の深さは 20 でした。
+
+## 形を公開する口
+
+自分で DP のループを書きたいときのために、クラスタの二分木も公開しています。
+
+```cpp
+enum class NodeType { vertex, add_vertex, compress, rake, add_edge };
+int node_count() const;
+int root_node() const;
+NodeType node_type(int k) const;
+int left(int k) const;    // 子。無ければ -1
+int right(int k) const;
+int parent(int k) const;  // 根は -1
+int node_vertex(int k) const;   // vertex / add_vertex は頂点、add_edge は軽い子の頂点、ほかは -1
+int vertex_node(int v) const;   // 頂点 v の頂点クラスタ
+const Path& path_value(int k) const;
+const Point& point_value(int k) const;
+const Point& tip() const;
+```
+
+節は子より先に作られるので、番号の小さい順に `path_value` と `point_value` を読むと下から初期化できます。
+
+## 全方位木 DP と自己調整 top tree との違い
+
+- [Rerooting](Rerooting.md) は、木を 1 回だけ読んで全頂点を根にしたときの値をまとめて求めます。値の書き換えは扱いません。StaticTopTree は形の決まった木を持ち、書き換えのたびに木全体の DP を $O(\log N)$ で取り直します。
+- [TopTree](../../ds/tree/TopTree.md) は辺の切り貼りもできる自己調整の top tree です。形が変わらないなら、こちら (静的) のほうが構築が速く、1 回の更新も軽くなります。yosupo/point-set-tree-path-composite-sum では、自己調整の TopTree を使った提出より静的な top tree の写しが手元で 2〜4 倍速かったので、根が問いごとに変わる版を別に用意する予定です。
