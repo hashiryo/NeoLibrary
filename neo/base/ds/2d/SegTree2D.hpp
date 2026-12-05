@@ -8,13 +8,13 @@
 //
 // 節の並びは、全点を y の順に並べた 1 本の列を節ごとに切り出したものとして持つ。
 // 点の番号からは、各節の並びの位置を ypos で直接引く。根の y の並びは検索用に int で別に持ち、
-// 点ごとの (y, 番号) を全段に写した列は持たない。
+// 点ごとの (y, 番号) を全段に写した列は持たない。構築では、点の x の順位と y の順の並びを、
+// (座標, 番号) を詰めた 64 bit を 2 回 std::sort して作る。
 //
 // 範囲 [l, r) x [d, u) の値は O(log^2 N)、1 点の更新も O(log^2 N)、構築は O(N log N)。
 // モノイド M は M::T、M::op、M::ti を持ち、op は可換とする。
 #include <algorithm>
 #include <vector>
-#include "neo/base/core/util/sort_unique.hpp"
 
 template <class M, class T = typename M::T> class SegTree2D {
  public:
@@ -22,21 +22,31 @@ template <class M, class T = typename M::T> class SegTree2D {
   SegTree2D(const std::vector<int> &x, const std::vector<int> &y, const std::vector<T> &v) {
     const int n = (int)x.size();
     cur_ = v;
-    xs_ = x;
-    sort_unique(xs_);
+    // x の順位を (x, 番号) を並べて 1 回で振り、座標の一覧 xs_ も同時に作る。
+    {
+      std::vector<long long> xo(n);
+      for (int i = 0; i < n; ++i) xo[i] = ((long long)x[i] << 32) | (unsigned)i;
+      std::sort(xo.begin(), xo.end());
+      xs_.clear();
+      xs_.reserve(n);
+      leaf_.resize(n);
+      for (int r = 0; r < n; ++r) {
+        const int xv = (int)(xo[r] >> 32);
+        if (r == 0 || xv != xs_.back()) xs_.push_back(xv);
+        leaf_[(int)(xo[r] & 0xffffffff)] = (int)xs_.size() - 1;
+      }
+    }
     nx_ = (int)xs_.size();
     sz_ = 1;
     while (sz_ < nx_) sz_ <<= 1;
     nodes_ = 2 * sz_;
     levels_ = 0;
     for (int q = sz_; q; q >>= 1) ++levels_;
-    // 各節の並びの長さ (その x の範囲の点の数) を数え、先頭の位置の累積和を取る。
+    // 各節の並びの長さ (その x の範囲の点の数) を葉から数え、先頭の位置の累積和を取る。
     std::vector<int> cnt(nodes_, 0);
-    leaf_.resize(n);
-    for (int i = 0; i < n; ++i) {
-      leaf_[i] = (int)(std::lower_bound(xs_.begin(), xs_.end(), x[i]) - xs_.begin()) + sz_;
-      for (int p = leaf_[i]; p; p >>= 1) ++cnt[p];
-    }
+    for (int i = 0; i < n; ++i) ++cnt[leaf_[i] + sz_];
+    for (int p = sz_ - 1; p >= 1; --p) cnt[p] = cnt[2 * p] + cnt[2 * p + 1];
+    for (int i = 0; i < n; ++i) leaf_[i] += sz_;
     off_.assign(nodes_ + 1, 0);
     for (int p = 1; p < nodes_; ++p) off_[p + 1] = off_[p] + cnt[p];
     const int total = off_[nodes_];
