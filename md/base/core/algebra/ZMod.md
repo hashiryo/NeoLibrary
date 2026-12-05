@@ -3,7 +3,7 @@ title: 剰余環 Z/MZ
 documentation_of: ../../neo/base/core/algebra/ZMod.hpp
 ---
 
-法 $M$ で割った余りの環 $\mathbb{Z}/M\mathbb{Z}$ の元です。$1 \le M < 2^{30}$ で、$M$ の偶奇も素数かどうかも問いません。`ZMod<0>` は、法を実行時に `set_mod` で決める型になります。
+法 $M$ で割った余りの環 $\mathbb{Z}/M\mathbb{Z}$ の元です。$1 \le M < 2^{30}$ で、$M$ の偶奇も素数かどうかも問いません。`ZMod<0>` は、法を実行時に `set_mod` で決める型になります。$2^{30}$ 以上の法は `ZMod` では受けられません。64 bit までの法には [mod64](../nt/mod64.md) の `RuntimeMod64` ($M < 2^{63}$) か、`Montgomery64`、`Div2By1Mod64` を使います。
 
 ```cpp
 template <unsigned M> class ZMod;

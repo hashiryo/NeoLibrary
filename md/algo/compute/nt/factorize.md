@@ -3,7 +3,7 @@ title: 素因数分解
 documentation_of: ../../neo/algo/compute/nt/factorize.hpp
 ---
 
-64 bit の符号なし整数を素因数分解します。
+64 bit の符号なし整数を素因数分解します。定数評価や小さい数の分解には、constexpr の [Factors](../../../base/core/nt/factors.md) のほうが軽いです。大きい数の実行時の分解はこちらが速いです。
 
 ```cpp
 constexpr std::vector<unsigned long long> factorize(unsigned long long n);

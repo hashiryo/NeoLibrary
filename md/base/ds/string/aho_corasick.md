@@ -5,6 +5,8 @@ documentation_of: ../../neo/base/ds/string/aho_corasick.hpp
 
 文字列の列のトライと、各頂点の suffix link を求めます。
 
+同じ Aho–Corasick の口に [AhoCorasickAutomaton](AhoCorasickAutomaton.md) があります。こちらはトライの親と suffix link の配列を返すので、状態の上に自分で DP や倍増を書きたいときに向きます。文字列を流して一致したパターンを引くだけなら AhoCorasickAutomaton を使います。
+
 ```cpp
 struct AhoCorasick {
   std::vector<int> par, link, word;

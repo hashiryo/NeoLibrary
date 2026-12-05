@@ -5,6 +5,8 @@ documentation_of: ../../neo/base/ds/string/AhoCorasickAutomaton.hpp
 
 パターンの列から Aho–Corasick のオートマトンを作り、列を 1 記号ずつ読んで、読んだ位置で終わるパターンを引けるようにします。
 
+トライの親と suffix link の配列だけが要るときは、関数の [AhoCorasick](aho_corasick.md) もあります。こちらは遷移の表を返さないので、返すデータは小さくなります。
+
 ```cpp
 template <class symbol_t> class AhoCorasickAutomaton;
 template <class Seq> explicit AhoCorasickAutomaton(const std::vector<Seq>& ps);

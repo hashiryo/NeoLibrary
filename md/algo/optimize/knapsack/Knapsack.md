@@ -3,7 +3,7 @@ title: ナップサック (Knapsack)
 documentation_of: ../../../neo/algo/optimize/knapsack/Knapsack.hpp
 ---
 
-品物の (価値, 重さ) を全部渡してから表を作り、重さの合計が上限以下になる価値の最大値を返すナップサックです。半分全列挙 (meet in the middle) で、n 個の品物を前半と後半に分け、それぞれの部分集合の和を重さで整列して持ちます。
+品物の (価値, 重さ) を全部渡してから表を作り、重さの合計が上限以下になる価値の最大値を返すナップサックです。半分全列挙 (meet in the middle) で、n 個の品物を前半と後半に分け、それぞれの部分集合の和を重さで整列して持ちます。個数制限つきのナップサック (品物ごとに個数の上限がある形) を解く DP ではありません。
 
 ```cpp
 template <class Value, class Weight> class Knapsack {
