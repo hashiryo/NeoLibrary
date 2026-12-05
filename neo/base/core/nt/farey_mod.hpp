@@ -35,8 +35,9 @@ constexpr u32 WK= 0x2545F491u;  // 2 段目の歩みの指数
 constexpr u32 POW_BITS= 15;  // g^x の表の 1 段の幅
 constexpr u32 POW_MASK= (1u << POW_BITS) - 1;
 
-// log と逆元の表の上限。Farey の区画 NB に対して p / (2 sqrt(NB)) より大きく、p の 0.13% ほど。
-inline u32 log_limit(u32 p) { return std::max<u32>(1300000, u32((u64)p * 13 / 10000 + 1)); }
+// log と逆元の表の上限。Farey の区画 NB に対して p / (2 sqrt(NB)) の 2 倍ほど。埋めたあとに空きの
+// 区画が無いかを確かめ、空きがあれば 1.5 倍して埋め直す。
+inline u32 log_limit(u32 p) { return std::max<u32>(32768, p / 1000 + 1); }
 
 // R = 2^32 の Montgomery。値は [0, 2p) のまま持つ (p < 2^30)。
 struct Mont {
@@ -350,7 +351,10 @@ public:
 class FareyPow {
  using u32= farey_mod_internal::u32;
  using i32= farey_mod_internal::i32;
+ using u64= farey_mod_internal::u64;
+ using u128= farey_mod_internal::u128;
  u32 p= 0, pm1= 0, halfp= 0, lim= 0;
+ u64 recip= 0;  // floor(2^64 / (p - 1))
  bool direct= false;
  farey_mod_internal::Mont M;
  farey_mod_internal::FareyTable ft;
@@ -367,6 +371,12 @@ class FareyPow {
   if(r >= pm1) r-= pm1;
   return r;
  }
+ // x < 2^60 を法 p - 1 に落とす。割り算の代わりに floor(2^64 / (p - 1)) を掛けて上位を取る
+ // (誤差は 1 未満なので、q は floor(x / (p - 1)) かその 1 つ下で、1 回引けば収まる)。
+ [[gnu::always_inline]] u32 reduce_mod_pm1(u64 x) const {
+  const u64 r= x - u64((u128)x * recip >> 64) * pm1;
+  return u32(r >= pm1 ? r - pm1 : r);
+ }
 public:
  explicit FareyPow(unsigned p_): p(p_), pm1(p_ - 1), halfp(p_ / 2), direct(p_ < farey_mod_internal::DIRECT) {
   using namespace farey_mod_internal;
@@ -376,6 +386,7 @@ public:
    direct= true, dl.assign(2, 0), pow0[0]= pow1[0]= 1;
    return;
   }
+  recip= u64(((u128)1 << 64) / pm1);
   M= Mont(p_);
   const u32 g= primitive_root(p_);
   if(direct) {
@@ -387,12 +398,13 @@ public:
    dl.assign(lim + 1, 0);
    build_log(p, g, lim, M, ft, dl.data());
   }
+  // pow0 は Montgomery 形 (g^i R)、pow1 は普通の形 (g^{j 2^15})。積は M.mul 1 回で普通の形になる。
   const u32 gm= M.to(g);
   pow0[0]= M.r1;
   for(u32 i= 1; i < (1u << POW_BITS); ++i) pow0[i]= M.mul(pow0[i - 1], gm);
   const u32 g15= M.mul(pow0[(1u << POW_BITS) - 1], gm);  // g^{2^15} (Montgomery 形)
-  pow1[0]= M.r1;
-  for(u32 j= 1; j < (1u << POW_BITS); ++j) pow1[j]= M.mul(pow1[j - 1], g15);
+  u32 cur= M.r1;
+  for(u32 j= 0; j < (1u << POW_BITS); ++j) pow1[j]= M.from(cur), cur= M.mul(cur, g15);
  }
  // a^e mod p (0 <= a < p、e は 64 bit の任意の値)
  [[gnu::always_inline]] u32 pow(u32 a, unsigned long long e) const {
@@ -401,8 +413,14 @@ public:
   if(a == 0) return e ? 0 : 1;
   if(a == 1) return 1;
   if(e == 0) return 1;
-  if(e >= pm1) e%= pm1;
-  const u32 x= u32(u64(e) * log_of(a) % pm1);
-  return M.from(M.mul(pow0[x & POW_MASK], pow1[x >> POW_BITS]));
+  if(e >= pm1) {
+   if(e >> 32) e%= pm1;
+   else {
+    const u64 r= u64(e) - u64((u128)e * recip >> 64) * pm1;
+    e= r >= pm1 ? r - pm1 : r;
+   }
+  }
+  const u32 x= reduce_mod_pm1(u64(e) * log_of(a));
+  return M.norm(M.mul(pow0[x & POW_MASK], pow1[x >> POW_BITS]));
  }
 };
