@@ -21,6 +21,7 @@
 //   stt.root(): 木全体の道のクラスタ。
 // 木は辺の列か骨格 Tree で渡す。Tree を受ける形の根は骨格の根 (位置 0) なので、別の根にしたいときは Tree を作り直す。
 // 親、行きがけ順、部分木の大きさ、重い子、子の列は骨格から借りる。木だけを受け、森は assert で止める (森は Rerooting の側)。
+// 節の数は 2n - 1 + 軽い子の数 - 軽い子を持つ頂点の数で、先に数えて節の配列を 1 回で確保する (倍々で伸ばさない)。
 // 辺の列を受ける形は、中で骨格を組んで同じ組み立てを使い、クラスタの木を組み終えたら値の配列を確保する前に骨格を手放す。
 // 値の決め方は、クラスタの要約を「上端の親から入る値を (p, q) としたときの、下端の値と内側の和」とする形が基本。
 // 例は AtCoder の ABC351 G と Library Checker の point_set_tree_path_composite_sum_fixed_root で確かめた。
@@ -80,6 +81,16 @@ void build(Structure& st, const Tree& t) {
  }
  // 位置は重い子を先にした行きがけ順なので、逆に回ると子が先に確定する。
  std::vector<int> path_node(std::size_t(n), -1), nds, ws;
+ // 節の数は n (vertex か add_vertex) + 軽い子の数 (add_edge) + (軽い子の数 - 軽い子を持つ頂点の数) (rake)
+ // + 重い道の compress の数 (n - 1 - 軽い子の数) で、2n - 1 + 軽い子の数 - 軽い子を持つ頂点の数になる。
+ // 先に数えて、配列を伸ばさずに 1 回で確保する (倍々で伸ばす途中の写しが、構築のメモリの山になるため)。
+ std::size_t total= 2 * std::size_t(n) - 1, light_sum= 0, light_vtx= 0;
+ for(int v= 0; v < n; ++v) {
+  const int light= int(t.children(v).size()) - (t.heavy_child(v) >= 0);
+  if(light > 0) light_sum+= std::size_t(light), ++light_vtx;
+ }
+ total+= light_sum - light_vtx;
+ st.par.reserve(total), st.left.reserve(total), st.right.reserve(total), st.vtx.reserve(total), st.type.reserve(total);
  nds.reserve(std::size_t(n)), ws.reserve(std::size_t(n));
  for(int i= n; i--;) {
   const int v= t.to_vertex(i), hv= t.heavy_child(v);
@@ -105,9 +116,8 @@ void build(Structure& st, const Tree& t) {
   path_node[v]= merge_weighted(st, nds.data(), ws.data(), 0, int(nds.size()), NodeType::compress);
  }
  st.root= path_node[root];
- // 節の数は n (vertex と add_vertex) + 軽い辺の数 (add_edge) + 重い辺の数 (compress) + (軽い子の数 - 軽い子を持つ頂点の数)
- // で、星でも 3n を超えない。
- assert(st.count() <= 3 * n);
+ // 先に数えた節の数と、実際に作った節の数が一致する (式は上に書いた)。
+ assert(st.count() == int(total));
 }
 }  // namespace static_top_tree_internal
 // 根を固定した版。値の型 Path と Point は Rerooting の T と U と同じく、既定の構築とコピーができる型にする。
