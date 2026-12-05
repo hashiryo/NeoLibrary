@@ -26,9 +26,11 @@
 // G(x) = (1 - Σ_{i≥2} f(i) G(⌊x/i⌋)) / f(1) を、同じ双曲線の方法と桶の補正で解く。
 namespace dsq_internal {
 using u64= unsigned long long;
-// 積の和を溜める入れ物。T が ZMod (法つきの整数) のときは、val() を u64 に取り出して 2^63 まで足し込み、
-// そこに達するたびに法で還元する (法 M < 2^30 なので、2 つの積の和は 2^61 未満)。ZMod 以外の T は
-// T のまま和を取る。どちらでも口 (DirichletSeriesQuotient<T>) は同じ。
+// 積の和を溜める入れ物。T が ZMod (法つきの整数) のときは、あらかじめ val() を u32 に取り出した
+// 配列の値を受けて、unsigned __int128 に足し込み、get() で 1 回だけ還元する (法 M < 2^30 なので
+// 2 つの積の和は 2^61 未満で、N が u64 なら項数は 2^43 ほどなので桁あふれしない)。項ごとに val() を
+// 呼ぶと和のループの重みが増えるので、写してから回す。ZMod 以外の T は T のまま和を取る。
+// どちらでも口 (DirichletSeriesQuotient<T>) は同じ。
 template <class T, bool = is_zmod_v<T>> struct Acc {
  T s= T();
  [[gnu::always_inline]] void add(T a, T b) { s+= a * b; }
@@ -36,16 +38,12 @@ template <class T, bool = is_zmod_v<T>> struct Acc {
  [[gnu::always_inline]] T get() const { return s; }
 };
 template <class T> struct Acc<T, true> {
- u64 s= 0;
- [[gnu::always_inline]] void add(T a, T b) {
-  s+= (u64)a.val() * (u64)b.val();
-  if(s >= (u64(1) << 63)) s%= T::mod();
+ unsigned __int128 s= 0;  // 128 bit に溜めると、項ごとの還元とチェックが要らない
+ [[gnu::always_inline]] void add(unsigned a, unsigned b) { s+= (unsigned __int128)a * b; }
+ [[gnu::always_inline]] void add(unsigned a, unsigned b, unsigned c, unsigned d) {
+  s+= (unsigned __int128)a * b + (unsigned __int128)c * d;
  }
- [[gnu::always_inline]] void add(T a, T b, T c, T d) {
-  s+= (u64)a.val() * (u64)b.val() + (u64)c.val() * (u64)d.val();
-  if(s >= (u64(1) << 63)) s%= T::mod();
- }
- [[gnu::always_inline]] T get() const { return T(s); }
+ [[gnu::always_inline]] T get() const { return T((u64)(s % T::mod())); }
 };
 }
 template <class T> struct DirichletSeriesQuotient {
@@ -77,16 +75,25 @@ template <class T> struct DirichletSeriesQuotient {
   // f(i)、g(i) (i ≤ K) と、ij ≤ K の組を約数の上で畳んだ H(1..K)
   std::vector<T> fv(K + 1), gv(K + 1);
   for(std::size_t i= 1; i <= K; ++i) fv[i]= F[i] - F[i - 1], gv[i]= G[i] - G[i - 1];
-  std::vector<dsq_internal::Acc<T>> hv(K + 1);
+  // 和のループで val() を項ごとに呼ばないよう、ZMod のときは値を u32 に写しておく。
+  std::vector<unsigned> fvu, gvu, Fu, Gu;
+  if constexpr(is_zmod_v<T>) {
+   fvu.resize(K + 1), gvu.resize(K + 1);
+   for(std::size_t i= 1; i <= K; ++i) fvu[i]= fv[i].val(), gvu[i]= gv[i].val();
+   Fu.resize(F.size()), Gu.resize(G.size());
+   for(std::size_t i= 0; i < F.size(); ++i) Fu[i]= F[i].val();
+   for(std::size_t i= 0; i < G.size(); ++i) Gu[i]= G[i].val();
+  }
+  std::vector<T> hv(K + 1);
   for(std::size_t d= 1; d <= K; ++d) {
    if(fv[d] == T()) continue;
-   for(std::size_t m= 1; d * m <= K; ++m) hv[d * m].add(fv[d], gv[m]);
+   for(std::size_t m= 1; d * m <= K; ++m) hv[d * m]+= fv[d] * gv[m];
   }
   T s= T();
-  for(std::size_t v= 1; v <= K; ++v) s+= hv[v].get(), X[v]= s;
+  for(std::size_t v= 1; v <= K; ++v) s+= hv[v], X[v]= s;
   if(!L) return ret;
   const T f1= fv[1], g1= gv[1];
-  std::vector<dsq_internal::Acc<T>> chg(L + 1);  // chg[d]: d = ⌊N/(ij)⌋ になる組の寄与
+  std::vector<T> chg(L + 1);  // chg[d]: d = ⌊N/(ij)⌋ になる組の寄与
   // 桶に配る組 (i ≤ j、K < ij、j ≤ √(N/i)) と、端の補正
   for(std::size_t i= 2; i <= K; ++i) {
    const u64 m= n / i, split= isqrt(m);
@@ -94,12 +101,12 @@ template <class T> struct DirichletSeriesQuotient {
    const T fi= fv[i], gi= gv[i];
    if(i > K / i) {
     const u64 d= m / i;
-    if(1 <= d && d <= L) chg[d].add(fi, gi);
+    if(1 <= d && d <= L) chg[d]+= fi * gi;
    }
    const u64 start= std::max<std::size_t>(i, K / i) + 1;
    for(u64 j= start; j <= split; ++j) {
     const u64 d= m / j;
-    if(1 <= d && d <= L) chg[d].add(fi, gv[j], fv[j], gi);
+    if(1 <= d && d <= L) chg[d]+= fi * gv[j] + fv[j] * gi;
    }
    const u64 row= m / (split + 1);
    if(1 <= row && row <= L) X[K + row]-= fi * (G[split] - G[i - 1]) + (F[split] - F[i]) * gi;
@@ -108,16 +115,18 @@ template <class T> struct DirichletSeriesQuotient {
   T running= X[K] - (f1 * G[K] + F[K] * g1) + f1 * g1;
   for(std::size_t d= L; d; --d) {
    const u64 q= n / d, end= std::min(isqrt(q), q / (d + 1)), upper= std::min<std::size_t>(L / d, end);
-   running+= chg[d].get();
+   running+= chg[d];
    running+= X[K + d];
    dsq_internal::Acc<T> sum;
    for(u64 i= 2; i <= upper; ++i) {
     const std::size_t j= K + d * i;
-    sum.add(fv[i], G[j], F[j], gv[i]);
+    if constexpr(is_zmod_v<T>) sum.add(fvu[i], Gu[j], Fu[j], gvu[i]);
+    else sum.add(fv[i], G[j], F[j], gv[i]);
    }
    for(u64 i= upper + 1; i <= end; ++i) {
     const std::size_t j= q / i;
-    sum.add(fv[i], G[j], F[j], gv[i]);
+    if constexpr(is_zmod_v<T>) sum.add(fvu[i], Gu[j], Fu[j], gvu[i]);
+    else sum.add(fv[i], G[j], F[j], gv[i]);
    }
    T value= running - F[end] * G[end] + sum.get() + F[K + d] * g1;
    X[K + d]= value + f1 * G[K + d];
@@ -148,19 +157,29 @@ template <class T> struct DirichletSeriesQuotient {
   for(std::size_t v= 1; v <= K; ++v) s+= gv[v], X[v]= s;
   if(!L) return ret;
   const T g1= gv[1];
-  std::vector<dsq_internal::Acc<T>> chg(L + 1);
+  // 和のループで val() を項ごとに呼ばないよう、ZMod のときは値を u32 に写しておく。
+  // X[K + d] は段ごとに 1 つずつ書くので、写しも同じ所で書き換える。
+  std::vector<unsigned> fvu, gvu, Fu, Xu;
+  if constexpr(is_zmod_v<T>) {
+   fvu.resize(K + 1), gvu.resize(K + 1);
+   for(std::size_t i= 1; i <= K; ++i) fvu[i]= fv[i].val(), gvu[i]= gv[i].val();
+   Fu.resize(F.size()), Xu.resize(X.size());
+   for(std::size_t i= 0; i < F.size(); ++i) Fu[i]= F[i].val();
+   for(std::size_t i= 0; i < X.size(); ++i) Xu[i]= X[i].val();
+  }
+  std::vector<T> chg(L + 1);
   for(std::size_t i= 2; i <= K; ++i) {
    const u64 m= n / i, split= isqrt(m);
    if(i > split) break;
    const T fi= fv[i], gi= gv[i];
    if(i > K / i) {
     const u64 d= m / i;
-    if(1 <= d && d <= L) chg[d].add(fi, gi);
+    if(1 <= d && d <= L) chg[d]+= fi * gi;
    }
    const u64 start= std::max<std::size_t>(i, K / i) + 1;
    for(u64 j= start; j <= split; ++j) {
     const u64 d= m / j;
-    if(1 <= d && d <= L) chg[d].add(fi, gv[j], fv[j], gi);
+    if(1 <= d && d <= L) chg[d]+= fi * gv[j] + fv[j] * gi;
    }
    const u64 row= m / (split + 1);
    if(1 <= row && row <= L) X[K + row]-= fi * (X[split] - X[i - 1]) + (F[split] - F[i]) * gi;
@@ -168,19 +187,22 @@ template <class T> struct DirichletSeriesQuotient {
   T running= -(f1 * X[K] + F[K] * g1) + f1 * g1;
   for(std::size_t d= L; d; --d) {
    const u64 q= n / d, end= std::min(isqrt(q), q / (d + 1)), upper= std::min<std::size_t>(L / d, end);
-   running+= chg[d].get();
+   running+= chg[d];
    running+= X[K + d];
    dsq_internal::Acc<T> sum;
    for(u64 i= 2; i <= upper; ++i) {
     const std::size_t j= K + d * i;
-    sum.add(fv[i], X[j], F[j], gv[i]);
+    if constexpr(is_zmod_v<T>) sum.add(fvu[i], Xu[j], Fu[j], gvu[i]);
+    else sum.add(fv[i], X[j], F[j], gv[i]);
    }
    for(u64 i= upper + 1; i <= end; ++i) {
     const std::size_t j= q / i;
-    sum.add(fv[i], X[j], F[j], gv[i]);
+    if constexpr(is_zmod_v<T>) sum.add(fvu[i], Xu[j], Fu[j], gvu[i]);
+    else sum.add(fv[i], X[j], F[j], gv[i]);
    }
    T value= running - F[end] * X[end] + sum.get() + F[K + d] * g1;
    X[K + d]= f1inv * -value;
+   if constexpr(is_zmod_v<T>) Xu[K + d]= X[K + d].val();
   }
   return ret;
  }
