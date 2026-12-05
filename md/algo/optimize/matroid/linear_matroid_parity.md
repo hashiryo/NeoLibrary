@@ -10,9 +10,11 @@ template <class Z> int linear_matroid_parity_size(int r, const std::vector<Z>& a
 template <class Z> int linear_matroid_parity_size(int r, const std::vector<int>& offset, const std::vector<int>& pos, const std::vector<Z>& val, std::uint64_t seed = 0);
 template <class Z> std::vector<int> linear_matroid_parity_set(int r, const std::vector<Z>& a, std::uint64_t seed = 0);
 template <class Z> std::vector<int> linear_matroid_parity_set(int r, const std::vector<int>& offset, const std::vector<int>& pos, const std::vector<Z>& val, std::uint64_t seed = 0);
+template <class Z> std::vector<int> linear_matroid_parity_prefix_sizes(int r, const std::vector<Z>& a, std::uint64_t seed = 0);
+template <class Z> std::vector<int> linear_matroid_parity_prefix_sizes(int r, const std::vector<int>& offset, const std::vector<int>& pos, const std::vector<Z>& val, std::uint64_t seed = 0);
 ```
 
-`Z` は [ZMod](../../../base/core/algebra/ZMod.md) で、法は奇素数にします。`linear_matroid_parity_size` は最大の組の数を返し、`linear_matroid_parity_set` は大きさが最大の組の番号を昇順に返します。
+`Z` は [ZMod](../../../base/core/algebra/ZMod.md) で、法は奇素数にします。`linear_matroid_parity_size` は最大の組の数を返し、`linear_matroid_parity_set` は大きさが最大の組の番号を昇順に返します。`linear_matroid_parity_prefix_sizes` は、組を先頭から 1 つずつ足したときの最大の組の数 (長さ $m$。$i$ 番目は組 $0$ から組 $i$ までの答え) を返します。
 
 ベクトルの渡し方は 2 通りあります。
 
@@ -34,6 +36,14 @@ $$ M = \sum_i x_i (\boldsymbol{a}_i \boldsymbol{b}_i^T - \boldsymbol{b}_i \bolds
 行列は $r \times r$ の 1 本の配列で、交代行列を作ってから行を掃き出して rank を求めます。計算量は $O(m \cdot \mathrm{nnz}(\boldsymbol a_i) \cdot \mathrm{nnz}(\boldsymbol b_i) + r^3)$ で、メモリは $r^2$ 個です。$r = 500$ で密に近い行列なら、手元 (Apple M2 Max) で 35 ms ほどでした。
 
 `neo/base/core/linalg/` の Matrix には ZMod の行列の rank が無いので、掃き出しはこのヘッダに持っています。ほかの算法でも rank が要るときは、この中身を移すか、linalg に足すかは決めていません。
+
+## 前置きごとの答え
+
+`linear_matroid_parity_prefix_sizes` は、$M$ を明示的に持ち、組を 1 つ足すたびに rank を更新します。$B$ を $M[B,B]$ が正則な添字の集合、$W = M[B,B]^{-1}$ とすると、$v$ が行空間に入るのは $v_O = -C^T W v_B$ のときです ($C = M[B,O]$、$O$ は $B$ の外)。そこで射影のずれ $\rho(v) = v_O + C^T W v_B$ を作ると、新しい組の 2 本の $\rho$ が独立なときだけ rank が 2 増えます (Schur 補の計算)。増えないときも $M$ は変わるので、$W$ は Woodbury の式で直します。増えるときは、$B$ に足す 2 つの添字を $M'$ の $B$ に関する Schur 補の非零から選び、ブロックの逆行列の式で $W$ を作り直します。
+
+1 組あたり $O((\mathrm{nnz}(a) + \mathrm{nnz}(b)) |B| + |B| \cdot |O| + |B|^2)$ で、全体は $O(m r^2)$ です。メモリは $M$ と $W$ で $2 r^2$ 個です。`linear_matroid_parity_size` を前置きごとに $m$ 回呼ぶと $O(m r^3)$ になるので、前置きが要るときはこちらを使ってください。yukicoder 1774 の公式の 95 ケース (頂点 500、大三角 1000) が手元で 0.56 s でした。
+
+前置きの答えは、小さい乱択 4000 件で、前置きごとに `linear_matroid_parity_size` を呼んだ値と、同じ種で前置きごとに $M$ の rank を求め直した値の両方と一致しました。ASan と UBSan を付けた回も一致しています。
 
 ## 使い方
 
