@@ -996,6 +996,107 @@ template <unsigned P> void rec(u32* fa, u32* fb, int nv, int m, int B, bool squa
  stage4v<P>(fa, nv, m, nv, true);
 }
 
+// 以下、変換した値 (NttTransform) を作り置きする口。段の順と並びは rec と同じで、
+// 葉の積 (mod x^8 - w) を外から取れるように、順変換・葉の積・逆変換を 3 つに分ける。
+// 値はふつうの表現で持つ (rec の葉の積と同じ)。
+
+// タイル (nv ベクトル、全体では m ベクトル) の下の段の順変換だけ。
+template <unsigned P> void tile_fwd(u32* d, int m, int nv) {
+ switch (nv) {
+  case 16: tile_seq<P, 16, 16>::fwd(d, m); break;
+  case 32: tile_seq<P, 32, 32>::fwd(d, m); break;
+  case 64: tile_seq<P, 64, 64>::fwd(d, m); break;
+  case 128: tile_seq<P, 128, 128>::fwd(d, m); break;
+  case 256: tile_seq<P, 256, 256>::fwd(d, m); break;
+  default: std::abort();
+ }
+}
+// タイルの下の段の逆変換だけ。
+template <unsigned P> void tile_inv(u32* d, int m, int nv) {
+ switch (nv) {
+  case 16: tile_seq<P, 16, 16>::inv(d, m); break;
+  case 32: tile_seq<P, 32, 32>::inv(d, m); break;
+  case 64: tile_seq<P, 64, 64>::inv(d, m); break;
+  case 128: tile_seq<P, 128, 128>::inv(d, m); break;
+  case 256: tile_seq<P, 256, 256>::inv(d, m); break;
+  default: std::abort();
+ }
+}
+// 全体の順変換。rec の順変換の側だけを回す (葉の積と逆変換はしない)。
+template <unsigned P> void fwd_full(u32* d, int nv, int m) {
+ if (nv <= tile_vec) {
+  tile_fwd<P>(d, m, nv);
+  return;
+ }
+ const int h= nv >> 2;
+ stage4v<P>(d, nv, m, nv, false);
+ for (int t= 0; t < 4; ++t) fwd_full<P>(d + 8 * t * h, h, m);
+}
+// 全体の逆変換。rec の逆変換の側だけを回す。段ごとの 1/4 は掛けない (呼ぶ側が 8/l を掛ける)。
+template <unsigned P> void inv_full(u32* d, int nv, int m) {
+ if (nv <= tile_vec) {
+  tile_inv<P>(d, m, nv);
+  return;
+ }
+ const int h= nv >> 2;
+ for (int t= 0; t < 4; ++t) inv_full<P>(d + 8 * t * h, h, m);
+ stage4v<P>(d, nv, m, nv, true);
+}
+
+// 葉ごとの積 (mod x^8 - w)。dst = a * b。a、b、dst は同じ長さ (m ベクトル = 8m 個) で、dst は a や b と同じでもよい。
+// 葉の MAC は R^{-1} を 1 回付けるので、R を掛けて「積の変換」(ふつうの表現) にそろえる。
+template <unsigned P> void leaf_mul(u32* dst, const u32* a, const u32* b, int m) {
+ const u32* lw= leaf_table<P>(m);
+ const u32* lq= lw + m;
+ alignas(32) u32 buf[2][16], cb[2][8];
+ auto build= [&](int i, int slot) {
+  const V ya= vcanon<P>(vload<P>(a + 8 * i));
+  const V yb= vcanon<P>(vload<P>(b + 8 * i));
+  leaf_build<P>(buf[slot], cb[slot], ya, yb, vsplat<P>(lw[i]), vsplat<P>(lq[i]));
+ };
+ build(0, 0);
+ const V rv= vsplat<P>(mc<P>::r), rq= vsplat<P>(shoup_q<P>(mc<P>::r));
+ for (int i= 0; i < m; ++i) {
+  if (i + 1 < m) build(i + 1, (i + 1) & 1);
+  const V c= leaf_mac<P>(buf[i & 1], cb[i & 1]);
+  vstore<P>(dst + 8 * i, vlow<P>(vshoups<P>(c, rv, rq)));
+ }
+}
+// dst += a * b。dst は a や b と同じでもよい。
+template <unsigned P> void leaf_mul_add(u32* dst, const u32* a, const u32* b, int m) {
+ const u32* lw= leaf_table<P>(m);
+ const u32* lq= lw + m;
+ alignas(32) u32 buf[2][16], cb[2][8];
+ auto build= [&](int i, int slot) {
+  const V ya= vcanon<P>(vload<P>(a + 8 * i));
+  const V yb= vcanon<P>(vload<P>(b + 8 * i));
+  leaf_build<P>(buf[slot], cb[slot], ya, yb, vsplat<P>(lw[i]), vsplat<P>(lq[i]));
+ };
+ build(0, 0);
+ const V rv= vsplat<P>(mc<P>::r), rq= vsplat<P>(shoup_q<P>(mc<P>::r));
+ for (int i= 0; i < m; ++i) {
+  if (i + 1 < m) build(i + 1, (i + 1) & 1);
+  const V c= leaf_mac<P>(buf[i & 1], cb[i & 1]);
+  const V p= vlow<P>(vshoups<P>(c, rv, rq));
+  vstore<P>(dst + 8 * i, vlow<P>(vplus<P>(vload<P>(dst + 8 * i), p)));
+ }
+}
+// dst += a (葉ごと)。
+template <unsigned P> void leaf_add(u32* dst, const u32* a, int m) {
+ for (int i= 0; i < m; ++i) vstore<P>(dst + 8 * i, vlow<P>(vplus<P>(vload<P>(dst + 8 * i), vload<P>(a + 8 * i))));
+}
+// ふつうの値に c (ふつうの値) を掛ける (Shoup)。逆変換の 8/l に使う。
+template <unsigned P> u32 shoup_mul(u32 x, u32 w) {
+ const u32 q= u32((u64(x) * shoup_q<P>(w)) >> 32);
+ return u32(u64(x) * w - u64(q) * P);
+}
+template <unsigned P> void scale_shoup(u32* d, int n, u32 c) {
+ const V cv= vsplat<P>(c), cq= vsplat<P>(shoup_q<P>(c));
+ int i= 0;
+ for (; i + 8 <= n; i+= 8) vstore<P>(d + i, vshoups<P>(vload<P>(d + i), cv, cq));
+ for (; i < n; ++i) d[i]= shoup_mul<P>(d[i], c);
+}
+
 // 作業の配列。長さごとに残す (小さい畳み込みを何度も呼ぶ道具のため)。
 template <unsigned P> struct conv_work {
  static inline thread_local abuf<64> fa, fb;
@@ -1070,6 +1171,47 @@ template <unsigned P> void dft_doubling_impl(ZMod<P>* a, int n) {
 // 畳み込み。Ntt::convolve_range が、最小の長さと法の条件を確かめてから呼ぶ。
 template <unsigned P> void conv_kernel(const ZMod<P>* a, int n, const ZMod<P>* b, int m, int lo, int hi, ZMod<P>* out) {
  neo_ntt_avx2_internal::convolve_entry<P>(a, n, b, m, lo, hi, out);
+}
+
+// 変換した値 (NttTransform) を作る・掛ける・足す・戻す口。段の順と並びは rec と同じで、値をふつうの表現のまま持つ。
+template <unsigned P> void forward_impl(const ZMod<P>* a, int n, int l, NttTransform<ZMod<P>>& t) {
+ assert(128 <= l && (l & (l - 1)) == 0 && (P - 1) % unsigned(l) == 0 && 1 <= n && n <= l);
+ if (int(t.data.size()) < l) t.data.resize(l);
+ u32* d= reinterpret_cast<u32*>(t.data.data());
+ const u32* src= reinterpret_cast<const u32*>(a);
+ std::copy(src, src + n, d);
+ std::fill(d + n, d + l, 0);
+ t.len= l;
+ neo_ntt_avx2_internal::fwd_full<P>(d, l >> 3, l >> 3);
+}
+
+template <unsigned P> void pointwise_mul_impl(NttTransform<ZMod<P>>& dst, const NttTransform<ZMod<P>>& a, const NttTransform<ZMod<P>>& b) {
+ assert(a.len == b.len && a.len >= 128);
+ const int l= a.len;
+ if (int(dst.data.size()) < l) dst.data.resize(l);
+ u32* dd= reinterpret_cast<u32*>(dst.data.data());
+ neo_ntt_avx2_internal::leaf_mul<P>(dd, reinterpret_cast<const u32*>(a.data.data()), reinterpret_cast<const u32*>(b.data.data()), l >> 3);
+ dst.len= l;
+}
+
+template <unsigned P> void pointwise_mul_add_impl(NttTransform<ZMod<P>>& dst, const NttTransform<ZMod<P>>& a, const NttTransform<ZMod<P>>& b) {
+ assert(dst.len == a.len && a.len == b.len && dst.len >= 128);
+ neo_ntt_avx2_internal::leaf_mul_add<P>(reinterpret_cast<u32*>(dst.data.data()), reinterpret_cast<const u32*>(a.data.data()), reinterpret_cast<const u32*>(b.data.data()), a.len >> 3);
+}
+
+template <unsigned P> void pointwise_add_impl(NttTransform<ZMod<P>>& dst, const NttTransform<ZMod<P>>& a) {
+ assert(dst.len == a.len && dst.len >= 128);
+ neo_ntt_avx2_internal::leaf_add<P>(reinterpret_cast<u32*>(dst.data.data()), reinterpret_cast<const u32*>(a.data.data()), a.len >> 3);
+}
+
+template <unsigned P> void inverse_impl(const NttTransform<ZMod<P>>& t, ZMod<P>* out) {
+ assert(t.len >= 128);
+ const int l= t.len, m= l >> 3;
+ std::copy(t.data.begin(), t.data.begin() + l, out);
+ u32* d= reinterpret_cast<u32*>(out);
+ neo_ntt_avx2_internal::inv_full<P>(d, m, m);
+ // 逆変換の段は 8/l 倍の係数を残すので、1/m (l = 8m) を掛けて積の変換を係数に戻す。
+ neo_ntt_avx2_internal::scale_shoup<P>(d, l, neo_ntt_avx2_internal::inv_n_scalar<P>(m));
 }
 }  // namespace ntt_internal
 

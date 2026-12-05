@@ -148,4 +148,39 @@ template <unsigned P> void conv_kernel(const ZMod<P>* a, int n, const ZMod<P>* b
  idft_impl<P>(fa.data(), l);
  for (int k= lo; k < hi; ++k) out[k - lo]= fa[k];
 }
+
+// 変換した値 (NttTransform) を作る・掛ける・足す・戻す口。並びは dft と同じで、値はふつうの表現のまま持つ
+// (段の中で Montgomery に直すのは dft の入口と同じで、変換の値としては外に出さない)。
+template <unsigned P> void forward_impl(const ZMod<P>* a, int n, int l, NttTransform<ZMod<P>>& t) {
+ assert(128 <= l && (l & (l - 1)) == 0 && (P - 1) % unsigned(l) == 0 && 1 <= n && n <= l);
+ if (int(t.data.size()) < l) t.data.resize(l);
+ std::copy(a, a + n, t.data.begin());
+ std::fill(t.data.begin() + n, t.data.begin() + l, ZMod<P>());
+ t.len= l;
+ dft_impl<P>(t.data.data(), l);
+}
+
+template <unsigned P> void pointwise_mul_impl(NttTransform<ZMod<P>>& dst, const NttTransform<ZMod<P>>& a, const NttTransform<ZMod<P>>& b) {
+ assert(a.len == b.len && a.len >= 1);
+ const int l= a.len;
+ if (int(dst.data.size()) < l) dst.data.resize(l);
+ for (int i= 0; i < l; ++i) dst.data[i]= a.data[i] * b.data[i];
+ dst.len= l;
+}
+
+template <unsigned P> void pointwise_mul_add_impl(NttTransform<ZMod<P>>& dst, const NttTransform<ZMod<P>>& a, const NttTransform<ZMod<P>>& b) {
+ assert(dst.len == a.len && a.len == b.len);
+ for (int i= 0; i < dst.len; ++i) dst.data[i]+= a.data[i] * b.data[i];
+}
+
+template <unsigned P> void pointwise_add_impl(NttTransform<ZMod<P>>& dst, const NttTransform<ZMod<P>>& a) {
+ assert(dst.len == a.len);
+ for (int i= 0; i < a.len; ++i) dst.data[i]+= a.data[i];
+}
+
+template <unsigned P> void inverse_impl(const NttTransform<ZMod<P>>& t, ZMod<P>* out) {
+ assert(t.len >= 128);
+ std::copy(t.data.begin(), t.data.begin() + t.len, out);
+ idft_impl<P>(out, t.len);
+}
 }  // namespace ntt_internal

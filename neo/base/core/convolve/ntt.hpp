@@ -5,6 +5,9 @@
 // index の 4 進の桁を逆にした順に評価値を置く (2 の指数が奇数のときは最後に基数 2 の段を 1 つ)。
 // idft は DIT でその逆。dft と idft の入出力はどちらもふつうの表現 (ZMod の値)。
 // 口は convolve_range<K>(a, n, b, m, lo, hi, out)、dft<P>、idft<P>、dft_doubling<P>、even_dft<P>、odd_dft<P>。
+// 変換した値を作り置きして使い回す口 (forward、pointwise_mul、pointwise_mul_add、pointwise_add、inverse) も持つ。
+// forward が返す NttTransform は、核の内部の表現のまま値を持ち、同じ長さの変換どうしを掛けたり足したりできる。
+// pointwise_mul が返すのは「積の変換」なので、inverse を通すと 2 つの元の列の巡回畳み込みになる。
 // 小さい積と、NTT に使えない係数の型 (ntt_friendly でない素数、実行時の法 ZMod<0>、ZMod 以外) は Naive に回す。
 #include <algorithm>
 #include <cassert>
@@ -114,6 +117,15 @@ template <class K> struct static_ntt_mod: std::false_type {
 template <unsigned P> struct static_ntt_mod<ZMod<P>>: std::bool_constant<ntt_friendly<P>> {
  static constexpr unsigned mod= P;
 };
+
+// 変換した値。長さ l の変換を核の内部の表現のまま持ち、data[i] (i < len) に i 番目の評価点の値が入る。
+// 並びと値の表現は実装が決め、外からは読まない (forward が作り、pointwise_* と inverse が受ける)。
+// len は変換の長さで、pointwise_* は len の等しいものだけを受ける。
+template <class K> struct NttTransform;
+template <unsigned P> struct NttTransform<ZMod<P>> {
+ std::vector<ZMod<P>> data;
+ int len= 0;
+};
 }  // namespace ntt_internal
 
 // 実装。AVX2 の実装は intrinsics でも SIMDe でも同じソースで通り、arm では SIMDe が使われる。
@@ -125,6 +137,8 @@ template <unsigned P> struct static_ntt_mod<ZMod<P>>: std::bool_constant<ntt_fri
 #endif
 
 struct Ntt {
+ // 変換した値の型。核が transform の口を持つかを、使う側 (relaxed など) が判定するのに使う。
+ template <class K> using Transform= ntt_internal::NttTransform<K>;
  // out[k - lo] = Σ_{i+j=k} a[i] b[j] (lo <= k < hi)。n >= 1、m >= 1、0 <= lo < hi <= n + m - 1。
  template <class K> static void convolve_range(const K* a, int n, const K* b, int m, int lo, int hi, K* out) {
   if constexpr (ntt_internal::static_ntt_mod<K>::value) {
@@ -146,6 +160,18 @@ struct Ntt {
  template <unsigned P> requires ntt_internal::ntt_friendly<P> static void dft_doubling(ZMod<P>* a, int n) { ntt_internal::dft_doubling_impl<P>(a, n); }
  template <unsigned P> requires ntt_internal::ntt_friendly<P> static void even_dft(ZMod<P>* a, int n) { ntt_internal::even_dft_impl<P>(a, n); }
  template <unsigned P> requires ntt_internal::ntt_friendly<P> static void odd_dft(ZMod<P>* a, int n) { ntt_internal::odd_dft_impl<P>(a, n); }
+
+ // 長さ l の変換を t に作る。a[0..n) を 0 で l まで埋めて変換する。1 <= n <= l、l は 2 の冪で 128 <= l <= 2^20、
+ // l は P - 1 を割ること。t の作業の配列は、足りなければ伸ばして使い回す (同じ長さなら確保しない)。
+ template <unsigned P> requires ntt_internal::ntt_friendly<P> static void forward(const ZMod<P>* a, int n, int l, ntt_internal::NttTransform<ZMod<P>>& t) { ntt_internal::forward_impl<P>(a, n, l, t); }
+ // dst = a * b。評価点ごとの積で、dst は a や b と同じものでもよい。3 つとも同じ長さであること。
+ template <unsigned P> requires ntt_internal::ntt_friendly<P> static void pointwise_mul(ntt_internal::NttTransform<ZMod<P>>& dst, const ntt_internal::NttTransform<ZMod<P>>& a, const ntt_internal::NttTransform<ZMod<P>>& b) { ntt_internal::pointwise_mul_impl<P>(dst, a, b); }
+ // dst += a * b。dst は a や b と同じものでもよい。
+ template <unsigned P> requires ntt_internal::ntt_friendly<P> static void pointwise_mul_add(ntt_internal::NttTransform<ZMod<P>>& dst, const ntt_internal::NttTransform<ZMod<P>>& a, const ntt_internal::NttTransform<ZMod<P>>& b) { ntt_internal::pointwise_mul_add_impl<P>(dst, a, b); }
+ // dst += a。長さは同じであること。
+ template <unsigned P> requires ntt_internal::ntt_friendly<P> static void pointwise_add(ntt_internal::NttTransform<ZMod<P>>& dst, const ntt_internal::NttTransform<ZMod<P>>& a) { ntt_internal::pointwise_add_impl<P>(dst, a); }
+ // t を係数に戻して out[0..len) に書く。out は t と重ならないこと。
+ template <unsigned P> requires ntt_internal::ntt_friendly<P> static void inverse(const ntt_internal::NttTransform<ZMod<P>>& t, ZMod<P>* out) { ntt_internal::inverse_impl<P>(t, out); }
 };
 
 // 既定の核。ntt_friendly な素数だけを受け持つ (この宣言が無いと、核を include し忘れたときに黙って Naive で動く)。
