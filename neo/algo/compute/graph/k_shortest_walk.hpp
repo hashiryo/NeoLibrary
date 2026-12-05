@@ -123,13 +123,14 @@ std::vector<std::ranges::range_value_t<Ws>> k_shortest_walks(int n, int s, int t
  // 節は、横道 1 本につき 1 つと、meld が写す分だけ増える。いちばん多い dense の入力では辺の数の 8.9 倍に
  // なった。予約が足りないと倍々に伸び、そのたびに全部を写して遅くなるので、余裕を見て 20 倍を予約する。
  heap.reserve((size_t)m * 20 + 16);
- std::vector<int> root(n, 0), tracks;
+ std::vector<int> root(n, 0);
+ std::vector<std::pair<W, int>> tracks;
  for(const int v: order) {
   int cur= (v == t) ? 0 : root[tchild[v]];
   tracks.clear();
-  for(int e= ehead[v]; e != -1; e= enxt[e]) tracks.push_back(e);
-  std::sort(tracks.begin(), tracks.end(), [&](int x, int y) { return w[x] + d[eb[x]] - d[ea[x]] < w[y] + d[eb[y]] - d[ea[y]]; });
-  for(const int e: tracks) cur= heap.meld(cur, heap.make(w[e] + d[eb[e]] - d[ea[e]], e));
+  for(int e= ehead[v]; e != -1; e= enxt[e]) tracks.emplace_back(w[e] + d[eb[e]] - d[ea[e]], e);
+  std::sort(tracks.begin(), tracks.end());
+  for(const auto& [delta, e]: tracks) cur= heap.meld(cur, heap.make(delta, e));
   root[v]= cur;
  }
  std::vector<W> ans;
