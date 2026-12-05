@@ -17,7 +17,7 @@ template <class T = int> std::vector<T> mobius_table(int N);
 template <class T = int> std::vector<T> totient_table(int N);
 ```
 
-`LeastPrimeFactorTable` は $1 \le n \le N$ の最小素因数の表です。`operator[](n)` は $n$ の最小素因数を返し、$n = 1$ では 1 を返します (今の Library の `least_prime_factor(1)` は、表の初期値の 0 を返していました)。範囲の外の $n$ では assert で止まります。`factorize(n)` は $(素数, 指数)$ を素数の昇順に返します。
+`LeastPrimeFactorTable` は $1 \le n \le N$ の最小素因数の表です。`operator[](n)` は $n$ の最小素因数を返し、$n = 1$ では 1 を返します (今の Library の `least_prime_factor(1)` は、表の初期値の 0 を返していました)。範囲の外の $n$ では assert で止まります。`factorize(n)` は $(\text{素数}, \text{指数})$ を素数の昇順に返します。
 
 表を作る 4 つの関数は、添字 0 を使わず、$1 \le n \le N$ の値 `ret[n]` を返します。`ret[0]` は `T()` で、今の Library と同じです。$N = 0$ では大きさ 1 の表を返します (今の Library は範囲の外に書いていました)。
 

@@ -3,7 +3,7 @@ title: 素因数分解 (constexpr)
 documentation_of: ../../neo/base/core/nt/factors.hpp
 ---
 
-$n < 2^{64}$ の素因数分解を、$(素数, 指数)$ の組で素数の昇順に固定長の配列へ入れる constexpr の型です。
+$n < 2^{64}$ の素因数分解を、$(\text{素数}, \text{指数})$ の組で素数の昇順に固定長の配列へ入れる constexpr の型です。
 
 ```cpp
 struct Factors {

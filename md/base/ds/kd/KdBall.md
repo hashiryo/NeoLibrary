@@ -14,7 +14,7 @@ template <class F> void search(const std::array<pos_t, K>& c, long long r2, F f)
 long long nearest2(const std::array<pos_t, K>& c) const;  // 一番近い点までの距離の 2 乗。点が無ければ -1
 ```
 
-距離は各軸の差の 2 乗の和で、64 bit の整数で持ちます。座標が $10^9$ までなら距離の 2 乗は $2 \times 10^{18}$ に収まります。数え上げは $O(\sqrt N)$、列挙は $O(\sqrt N + 出る点の数)$、最近傍は平均 $O(\log N)$ です。
+距離は各軸の差の 2 乗の和で、64 bit の整数で持ちます。座標が $10^9$ までなら距離の 2 乗は $2 \times 10^{18}$ に収まります。数え上げは $O(\sqrt N)$、列挙は $O(\sqrt N + \text{出る点の数})$、最近傍は平均 $O(\log N)$ です。
 
 ## 中身
 
