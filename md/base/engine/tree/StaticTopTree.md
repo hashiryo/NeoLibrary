@@ -11,12 +11,18 @@ class StaticTopTree;
 
 // 型は Path と Point を明示し、関数の型は引数から決める
 auto stt = make_static_top_tree<Path, Point>(n, edges, root, vertex, compress, rake, add_edge, add_vertex, tip);
+auto stt = make_static_top_tree<Path, Point>(t, vertex, compress, rake, add_edge, add_vertex, tip);  // 骨格 Tree から
 void update(int v);          // v の頂点クラスタから根までを作り直す
 const Path& root() const;    // 木全体の道のクラスタ
 std::size_t size() const;
 ```
 
-木は辺の列で渡します ([EdgeRange](../../ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。辺は $N - 1$ 本の木に限ります (森は受けません。森は Rerooting の側です)。渡す関数は次の 5 つと、`rake` の単位元 `tip` です。
+木は辺の列か骨格 [Tree](../../ds/tree/Tree.md) で渡します。辺の列は [EdgeRange](../../ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` などです。木は $N - 1$ 本の辺を持つ 1 本の木に限ります。森は受けず、構築子の `assert` で止まります (森は [Rerooting](Rerooting.md) の側です)。
+
+- 辺の列を渡す形は、(n, edges, root) を受け、根を `root` にします。
+- Tree を渡す形は、根を骨格の根 (位置 0) にします。別の根にしたいときは、その根で骨格を作り直してください。親、行きがけ順、部分木の大きさ、重い子、子の列は骨格から借ります。辺の列を渡す形も、中で骨格を組んで同じ組み立てを使います。
+
+渡す関数は次の 5 つと、`rake` の単位元 `tip` です。
 
 | 関数 | 中身 |
 | --- | --- |
@@ -60,8 +66,8 @@ Library Checker の point_set_tree_path_composite_sum_fixed_root では、道の
 
 ## 中身
 
-1. 隣接の CSR を組み、根から反復で親と行きがけ順を決め、部分木の大きさと重い子を求める。
-2. 行きがけ順の逆に回り、頂点ごとに軽い子の道のクラスタを `add_edge` で点にして `rake` でまとめ、`add_vertex` で頂点を足す (`vertex` は葉だけ)。道の上端では、その道の頂点クラスタを `compress` でまとめる。
+1. 骨格 `Tree` から親、行きがけ順の位置、部分木の大きさ、重い子、子の列を借り、根は骨格の根にする。辺の列を渡したときは、中で `Tree` を組んでから同じ組み立てに入る。
+2. 位置の逆順に回り、頂点ごとに軽い子の道のクラスタを `add_edge` で点にして `rake` でまとめ、`add_vertex` で頂点を足す (`vertex` は葉だけ)。道の上端では、その道の頂点クラスタを `compress` でまとめる。
 3. どちらのまとめも、部分木の大きさを重みにした平衡二分木にする (累積の重みが半分を超える所で 2 つに分ける)。クラスタの二分木の深さは $O(\log N)$ になる。
 4. `update(v)` は v の頂点クラスタから親をたどって根まで、節の種類に応じて子から作り直す。
 
@@ -90,42 +96,9 @@ const Point& tip() const;
 
 ## 根を問いごとに変える版
 
-形は同じで、根を問いごとに選ぶ版が `StaticTopTreeReroot` です。各節が両向きの要約を持ち、`root_at(v)` が「v を根にした木全体の DP」を $O(\log N)$ で作ります。更新は同じ `update(v)` です。
-
-```cpp
-template <class Path, class Point, class RootedPath, class RootedPoint, ...>
-class StaticTopTreeReroot;
-
-auto stt = make_static_top_tree_reroot<Path, Point, RootedPath, RootedPoint>(
-    n, edges, root,
-    vertex, compress, rake, add_edge, add_vertex,            // 段 1 と同じ 5 つ。両向きを埋める
-    rooted_vertex, add_vertex_rooted, compress_rooted, rake_rooted, add_edge_rooted, tip);
-RootedPath all = stt.root_at(v);
-```
-
-段 1 の 5 つの関数は、上から入る分 (up) と下から入る分 (down) の両方を埋めるように書きます。道のクラスタの 1 次関数の合成は、向きで順序が変わるので 2 組持ちます (上から順の合成と下から順の合成)。和の係数も 2 組です。点クラスタの和はどちらの向きでも同じ関数です。
-
-残りの 5 つは、根がクラスタの内側にあるときの要約 (内向きの要約) を作る関数です。内向きの要約は、外向きの境界の 1 次関数と、内側の和を持ちます。道は境界が 2 つ (上端の親と下端) あるので `RootedPath` は 4 つの係数と和、点は 1 つなので `RootedPoint` は 2 つの係数と和です。
-
-| 関数 | 中身 |
-| --- | --- |
-| `rooted_vertex(light, v) -> RootedPath` | 頂点 v の頂点クラスタを、v を根にして見た要約 |
-| `add_vertex_rooted(p, v) -> RootedPath` | 内側が根のとき、軽い子の点 p に頂点 v を足す |
-| `compress_rooted(acc, sib, acc_is_up) -> RootedPath` | acc が根を含む子のとき、兄弟 sib を足す。acc が上か下かを第 3 引数で受ける |
-| `rake_rooted(acc, sib) -> RootedPoint` | 点クラスタ acc に兄弟 sib を足す |
-| `add_edge_rooted(acc, v) -> RootedPoint` | 軽い子 v の道クラスタ acc を、親から見た点にする |
-
-`root_at(v)` は、v の頂点クラスタから親をたどり、compress では兄弟の外向きの要約 (acc が上なら兄弟の up、下なら down) を、rake では兄弟の点の和を、add_vertex では頂点の値を足します。どの節でも外向きの要約を読むだけなので、木を書き換えずに $O(\log N)$ で終わります。
-
-Library Checker の point_set_tree_path_composite_sum では、道のクラスタに 8 つの値を持たせます。
-
-- 上から順の合成を $(a_u, b_u)$ とし、下から順の合成を $(a_d, b_d)$ とする。
-- 上端の親から入る 1 次関数は $(p, q)$ です。そのとき、下端の位置は $(p\,a_u, p\,b_u + q)$ になります。
-- 和の係数は、上から入る分が $(sp_u, sq_u)$ で、下から入る分が $(sp_d, sq_d)$ です。
-
-内向きの要約は 3 つの値を持ちます。上端の親の位置の 1 次関数 $(at, bt)$ と、下端の位置の 1 次関数 $(ab, bb)$ と、内側の和です。`compress_rooted` は、acc が上なら兄弟の up の係数で下端の位置を進め、acc が下なら兄弟の down の係数で上端の親の位置を進めます。根を問いごとに変える版の提出は、この問題の 26 ケースを手元で AC にしました。
+根を問いごとに選ぶ版は [StaticTopTreeReroot](StaticTopTreeReroot.md) に分けています。根を固定した版だけを使う提出は、あちらの変更で測り直されません。
 
 ## 全方位木 DP と自己調整 top tree との違い
 
 - [Rerooting](Rerooting.md) は、木を 1 回だけ読んで全頂点を根にしたときの値をまとめて求めます。値の書き換えは扱いません。StaticTopTree は形の決まった木を持ち、書き換えのたびに木全体の DP を $O(\log N)$ で取り直します。
-- [TopTree](../../ds/tree/TopTree.md) は辺の切り貼りもできる自己調整の top tree です。形が変わらないなら、こちら (静的) のほうが構築が速く、1 回の更新も軽くなります。yosupo/point-set-tree-path-composite-sum では、自己調整の TopTree を使った提出より静的な top tree の写しが手元で 2〜4 倍速かったので、根が問いごとに変わる版 (StaticTopTreeReroot) を同じヘッダに用意しました。
+- [TopTree](../../ds/tree/TopTree.md) は辺の切り貼りもできる自己調整の top tree です。形が変わらないなら、こちら (静的) のほうが構築が速く、1 回の更新も軽くなります。yosupo/point-set-tree-path-composite-sum では、自己調整の TopTree を使った提出より静的な top tree の写しが手元で 2〜4 倍速かったので、根が問いごとに変わる版 (StaticTopTreeReroot) を用意しました。
