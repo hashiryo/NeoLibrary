@@ -11,6 +11,7 @@ template <int W, class Cnt = int> class BinaryTrie;
 BinaryTrie();                               // 空の多重集合
 explicit BinaryTrie(std::size_t max_size);  // 高々 max_size 個を見込んで節の置き場を先に確保する
 void insert(U x, Cnt c = 1);                // x を c 個入れる
+bool insert_if_absent(U x);                 // x が無ければ 1 個入れて true、あれば何もせず false
 Cnt erase(U x, Cnt c = 1);                  // x を c 個除く。実際に除いた個数を返す
 Cnt count(U x) const;                       // x の個数
 Cnt size() const;                           // 全体の個数
@@ -23,7 +24,7 @@ void apply_xor(U x);                        // 全体に xor を掛ける。集�
 U xor_tag() const;                          // 掛けた xor
 ```
 
-入れる、除く、個数、`xor_min`、`xor_max`、`kth` は $O(W)$ です。`xor_min`、`xor_max`、`kth` は要素 y を返すので、xor した値が要るときは `xor_min(x) ^ x` とします。空のときの `xor_min` と `xor_max`、$k \ge \mathrm{size}()$ の `kth` は呼んではいけません (assert で止まります)。
+入れる、除く、個数、`xor_min`、`xor_max`、`kth`、`insert_if_absent` は $O(W)$ です。`insert_if_absent` は、葉まで節が続けば何もせずに false を返し、途中で節が切れていればそこから下を作って true を返します。`count` で確かめてから `insert` する形より、既にある値のときの下りが 1 回で済みます。`xor_min`、`xor_max`、`kth` は要素 y を返すので、xor した値が要るときは `xor_min(x) ^ x` とします。空のときの `xor_min` と `xor_max`、$k \ge \mathrm{size}()$ の `kth` は呼んではいけません (assert で止まります)。
 
 xor を掛ける操作は、掛ける値 tag を 1 つ持つだけで済ませます (遅延)。集合に入っている値を z とすると、外から見た値は z xor tag なので、どの操作も引数に tag を xor してから節をたどり、返す値に tag を xor して戻します。
 
@@ -35,4 +36,4 @@ xor を掛ける操作は、掛ける値 tag を 1 つ持つだけで済ませ�
 
 値が散らばっているときのメモリは、値の数に比例します。[FastSet](FastSet.md) は値の範囲 n を前もって決める 64 分木で、n = $2^{30}$ なら葉の段だけで 128 MB を使います。速さは FastSet のほうが上です。1 回の操作で、FastSet は 64 分木の 4 段ほどをたどるだけなのに対して、二分トライは段ごとに別の節を読む 30 段をたどるためです。
 
-procon-judge の yosupo-set-xor-min ($Q \le 5 \times 10^5$、値は $2^{30}$ 未満) では、手元 (Apple M2 Max、Apple clang) の 12 ケースで algo 時間の最大が 213.5 ms、合計が 1026 ms でした。同じマシンで測った bit64.hpp が 14.9 ms、[FastSet](FastSet.md) を使う lib-neo.hpp が 28.2 ms、ライブラリを使わない手書きの二分トライ trie.hpp が 198.6 ms です。値が $2^{30}$ 未満に収まるなら、値の範囲をすべて持つ 64 分木のほうが速いです。二分トライは、値が 64 bit の全域に散らばるときや、xor を掛けた最大と k 番目、全体に xor を掛ける遅延が要るときに使います。この問題の集合は、既にある値を入れても何もせず、無い値を除いても何もしないので、提出は count で確かめてから入れています。
+procon-judge の yosupo-set-xor-min ($Q \le 5 \times 10^5$、値は $2^{30}$ 未満) では、手元 (Apple M2 Max、Apple clang) の 12 ケースで algo 時間の最大が 213.5 ms、合計が 1026 ms でした。同じマシンで測った bit64.hpp が 14.9 ms、[FastSet](FastSet.md) を使う lib-neo.hpp が 28.2 ms、ライブラリを使わない手書きの二分トライ trie.hpp が 198.6 ms です。値が $2^{30}$ 未満に収まるなら、値の範囲をすべて持つ 64 分木のほうが速いです。二分トライは、値が 64 bit の全域に散らばるときや、xor を掛けた最大と k 番目、全体に xor を掛ける遅延が要るときに使います。この問題の集合は、既にある値を入れても何もせず、無い値を除いても何もしないので、提出は `insert_if_absent` で入れるか、`count` で確かめてから `insert` で入れています。

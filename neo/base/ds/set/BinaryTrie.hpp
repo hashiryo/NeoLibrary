@@ -209,4 +209,29 @@ public:
   }
   return z ^ tag_;
  }
+ // x が無ければ 1 個入れて true を返す。あれば何もせず false を返す。集合として使うとき用。
+ [[gnu::always_inline]] bool insert_if_absent(U x) {
+  assert(x <= limit());
+  const U z= x ^ tag_;
+  std::uint32_t path[W + 1];
+  path[0]= 0;
+  int d= 0, k= W - 1;
+  for(; k >= 0; --k, ++d) {
+   const std::uint32_t nx= at(path[d]).ch[(z >> k) & 1];
+   if(!nx) break;
+   path[d + 1]= nx;
+  }
+  if(k < 0) return false;  // 葉まで節がある。空になった節は回収するので、値は必ず入っている
+  // 見た節 (根と path[1..d]) の個数を +1 し、切れた所から下を作る。
+  at(0).cnt+= Cnt(1);
+  for(int i= 1; i <= d; ++i) at(path[i]).cnt+= Cnt(1);
+  std::uint32_t cur= path[d];
+  for(; k >= 0; --k) {
+   const std::uint32_t nx= make_node();
+   at(cur).ch[(z >> k) & 1]= nx;
+   cur= nx;
+   at(cur).cnt= Cnt(1);
+  }
+  return true;
+ }
 };
