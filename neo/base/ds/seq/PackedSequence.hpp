@@ -551,6 +551,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   return true;
  }
  // 2 本の木の最長共通接頭辞。形がそろっている所は節ごとに飛ばし、そろわない所は先頭の積の二分探索で求める。
+ // 左の部分木の大きさが同じときは、まず積 (ハッシュ) を比べて、一致すれば左を丸ごと飛ばす。
  static int lcp_pair(int i, int j) {
   if(i == j) return int(std::min(isz(i), isz(j)));
   if(!i || !j) return 0;
@@ -564,6 +565,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
    const int li= nd[i].ch[0], lj= nd[j].ch[0];
    const int si= isz(li), sj= isz(lj);
    if(si == sj) {
+    if(packed_sequence_internal::same_hash<M, T>::call(isum(li), isum(lj))) return si + lcp_pair(nd[i].ch[1], nd[j].ch[1]);
     const int k= lcp_pair(li, lj);
     if(k < si) return k;
     return si + lcp_pair(nd[i].ch[1], nd[j].ch[1]);
@@ -571,6 +573,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   }
   const int lim= int(std::min(isz(i), isz(j)));
   auto eq= [&](int m) { return packed_sequence_internal::same_hash<M, T>::call(prefix_(i, (unsigned)m), prefix_(j, (unsigned)m)); };
+  if(eq(lim)) return lim;
   int ok= 0, ng= lim + 1;
   for(long long m= 1; m <= lim; m*= 2)
    if(!eq((int)m)) {
@@ -806,8 +809,16 @@ public:
   const auto [pb, b, qb]= split3(l2, r2);
   return std::min(lcp_pair(a.root, b.root), lim);
  }
- // 2 つの木 (版) の最長共通接頭辞の長さ。
- int lcp(const PackedSequence& o) const { return lcp(0, size(), 0, o.size()); }
+ // 2 つの木 (版) の最長共通接頭辞の長さ。2 本の根を同時に降り、共有している節は一度に飛ばす。
+ // 先に短い方の長さまでが一致するかを 1 回の積で見る (長い一致をすぐ返す)。
+ int lcp(const PackedSequence& o) const {
+  static_assert(MO, "lcp はモノイドがあるときだけ");
+  if(root == o.root) return size();
+  const int lim= std::min(size(), o.size());
+  if(lim <= 0) return 0;
+  if(packed_sequence_internal::same_hash<M, T>::call(prod(0, lim), o.prod(0, lim))) return lim;
+  return lcp_pair(root, o.root);
+ }
  // s[l1, r1) と s[l2, r2) の辞書順の大小。前が小さければ負、等しければ 0、大きければ正。
  // lt は 1 要素の値の大小で、既定は std::less<E>。ハッシュのモノイドでは h を比べる関数を渡す。
  template <class Lt= std::less<E>> int compare(int l1, int r1, int l2, int r2, Lt lt= {}) const {
@@ -816,7 +827,11 @@ public:
   if(k == m) return (n1 > n2) - (n1 < n2);
   return lt(get_(root, (unsigned)(l1 + k)), get_(root, (unsigned)(l2 + k))) ? -1 : 1;
  }
+ // 2 つの木 (版) の辞書順の大小。lcp のあとの 1 要素は、それぞれの木から取る。
  template <class Lt= std::less<E>> int compare(const PackedSequence& o, Lt lt= {}) const {
-  return compare(0, size(), 0, o.size(), lt);
+  const int n1= size(), n2= o.size(), m= std::min(n1, n2);
+  const int k= lcp(o);
+  if(k == m) return (n1 > n2) - (n1 < n2);
+  return lt(get_(root, (unsigned)k), get_(o.root, (unsigned)k)) ? -1 : 1;
  }
 };
