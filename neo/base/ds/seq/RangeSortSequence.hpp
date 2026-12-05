@@ -208,7 +208,8 @@ template <class M, class K= long long> class RangeSortSequence {
   lg_= u_ ? int(std::bit_width(unsigned(u_ - 1))) : 0;
   root_.assign(n_, 0), rev_.assign(n_, 0);
   pool_.clear();
-  pool_.reserve((std::size_t(u_) + std::size_t(n_)) * (std::size_t(lg_) + 2) + 16);
+  // 1 点の置き換えは両端の 2 か所で塊を割り、割るたびに木の深さの分だけ節が増えるので、予約は u + n ではなく 2u + n を見る。
+  pool_.reserve((std::size_t(2) * std::size_t(u_) + std::size_t(n_)) * (std::size_t(lg_) + 2) + 16);
   pool_.push_back(make_node());  // 0 番は番兵
   starts_.clear();
   for(int i= 0; i < n_; ++i) {
