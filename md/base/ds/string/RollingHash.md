@@ -11,7 +11,10 @@ template <class T> explicit RollingHash(const std::vector<T>& s);
 int size() const;
 std::uint64_t get(int l, int r) const;    // s[l, r) のハッシュ
 bool equal(int a, int b, int len) const;  // s[a, a + len) と s[b, b + len) が等しいか
+bool equal(int l1, int r1, int l2, int r2) const;  // s[l1, r1) と s[l2, r2) が等しいか
 int lcp(int a, int b) const;              // s[a, n) と s[b, n) の最長共通接頭辞の長さ
+int lcp(int l1, int r1, int l2, int r2) const;     // s[l1, r1) と s[l2, r2) の最長共通接頭辞の長さ
+int compare(int l1, int r1, int l2, int r2) const; // s[l1, r1) と s[l2, r2) の辞書順 (負、0、正)
 static std::uint64_t hash(const std::string& t);
 template <class T> static std::uint64_t hash(const std::vector<T>& t);
 static std::uint64_t concat(std::uint64_t x, std::uint64_t y, std::size_t len_y);
@@ -34,6 +37,9 @@ int lcp(const Sub& a, const Sub& b);       // 最長共通接頭辞の長さ
 - 構築は $O(n)$ です。
 - `get` と `equal` は $O(1)$ で、`equal` の掛け算は 1 回です。
 - `lcp` は、長さを 1、2、4、... と倍にして範囲を絞ってから二分探索します。LCP が $L$ なら $O(\log L)$ です。
+- `equal(l1, r1, l2, r2)` は長さが違えば偽、同じならハッシュを 1 回比べます。$O(1)$ です。`equal(a, b, len)` は始まりと長さを受ける形で、こちらは今の提出との互換のために残してあります。
+- `lcp(l1, r1, l2, r2)` は `lcp(a, b)` と同じ倍と二分探索を、`r1` と `r2` で打ち切って行います。$O(\log L)$ です。
+- `compare(l1, r1, l2, r2)` は `lcp` の次の 1 文字を比べます。$O(\log L)$ です。値は $2^{61} - 1$ で割った余りで比べるので、char と unsigned char の列では元の値の順と同じです。
 - `concat(x, y, len_y)` は、ハッシュ `x` の列の後ろに、ハッシュ `y` で長さ `len_y` の列をつないだもののハッシュを返します。$O(\log \mathit{len}_y)$ です。
 
 $h_i$ を `s[0, i)` のハッシュ、$p_i$ を基数の $i$ 乗として持ちます。`s[l, r)` のハッシュは $h_r - h_l p_{r - l}$ です。2 つの部分列が等しいかは、$h_{a + \mathit{len}} - h_{b + \mathit{len}} = (h_a - h_b) p_{\mathit{len}}$ で見ます。表は 2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼みます。$h$ は 512 個ごとに 1 つずらして置きます。2 MB 境界から置いた $h$ と $p$ の同じ添字の項や、2 の冪おきの項が、キャッシュの同じ組へ集まるのを防ぐためです。
@@ -46,6 +52,23 @@ $h_i$ を `s[0, i)` のハッシュ、$p_i$ を基数の $i$ 乗として持ち�
 - `<` は、2 つの参照の最長共通接頭辞を $k$ として、$k$ が短い方の長さに等しければ短い方が小さく、そうでなければ最初に違う項 `get(k, k + 1)` の大小で決めます。$O(\log L)$ です。値は $2^{61} - 1$ で割った余りで比べるので、char と unsigned char の列では元の値の順と同じです。
 - `lcp(a, b)` は 2 つの参照の最長共通接頭辞の長さです。同じインスタンスの部分列どうしでも、別のインスタンスでも使えます。$O(\log L)$ です。
 - `Sub::sub(l, r)` は参照の内側の参照を返します。
+
+## SuffixLCP とそろえた口
+
+`size()`、`lcp(i, j)`、`equal(l1, r1, l2, r2)`、`compare(l1, r1, l2, r2)` は、[SuffixLCP](SuffixLCP.md) と同じ名前と同じ意味です。部分列を比べるコードを型についてテンプレートにしておけば、`RollingHash` と `SuffixLCP` を型を替えるだけで切り替えられます。`lcp(i, j)` はどちらも接尾辞 `s[i, n)` と `s[j, n)` の最長共通接頭辞、4 引数の `lcp` は `r1` と `r2` で打ち切った部分列どうしの最長共通接頭辞です。
+
+どちらの型も、作ったあとに文字列を変えることはできません。1 文字を書き換えながら部分列を比べるときは、[monoid::PolyHash61](../range/segtree/PolyHash61.md) を [SegmentTree](../range/SegmentTree.md) に載せます。
+
+## 2 つの型の選び方
+
+| 見たいこと | RollingHash | SuffixLCP |
+| --- | --- | --- |
+| 等しいか | $O(1)$、確率的 | $O(1)$、決定的 |
+| 最長共通接頭辞と大小 | $O(\log L)$ | $O(1)$ |
+| 構築 | $O(n)$ | $O(n)$ (接尾辞配列と区間最小で重め) |
+| あとから来る文字列との比較 | できる (基数がすべてのインスタンスで同じ) | できない (最初の文字列の中だけ) |
+| 1 文字の書き換え | できない (作り直す) | できない |
+| 向く場面 | 何とでも比べる汎用の形、比較が少ない | 文字列が最初にそろっていて、比較が多い |
 
 ## 今の Library の RollingHash との対応
 

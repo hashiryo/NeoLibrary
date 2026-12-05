@@ -3,16 +3,20 @@ title: 接尾辞の LCP と部分文字列の比べ
 documentation_of: ../../neo/base/ds/string/SuffixLCP.hpp
 ---
 
-文字列の 2 つの接尾辞の最長共通接頭辞 (LCP) の長さと、2 つの部分文字列の辞書順の大小を答えます。
+文字列の 2 つの接尾辞の最長共通接頭辞 (LCP) の長さと、2 つの部分文字列の等しさ、辞書順の大小を答えます。
 
 ```cpp
 explicit SuffixLCP(const std::string& s);
 int size() const;
 int lcp(int i, int j) const;                      // s[i, n) と s[j, n) の LCP の長さ
+int lcp(int l1, int r1, int l2, int r2) const;      // s[l1, r1) と s[l2, r2) の LCP の長さ
+bool equal(int l1, int r1, int l2, int r2) const;   // s[l1, r1) と s[l2, r2) が等しいか
 int compare(int l1, int r1, int l2, int r2) const;  // s[l1, r1) と s[l2, r2) の大小
 ```
 
 `lcp(i, j)` は $0 \le i, j \le n$ で使い、$i = n$ か $j = n$ なら 0 を返します。`compare` は、前の部分文字列が小さければ負、等しければ 0、大きければ正を返します。構築は $O(n)$、どちらのクエリも $O(1)$ です。文字は unsigned char として比べます。
+
+部分列どうしの `lcp(l1, r1, l2, r2)` は、接尾辞の LCP を `r1 - l1` と `r2 - l2` で打ち切った値です。`equal(l1, r1, l2, r2)` は、長さが等しく LCP がその長さ以上かで見ます。どちらも $O(1)$ です。`size()`、`lcp(i, j)`、`equal`、`compare` は [RollingHash](RollingHash.md) と同じ名前と同じ意味なので、部分列を比べるコードは型を替えるだけで切り替えられます。どちらの型も、作ったあとに文字列を変えることはできません。書き換えながら比べるときは、[monoid::PolyHash61](../range/segtree/PolyHash61.md) を [SegmentTree](../range/SegmentTree.md) に載せます。選び方は [RollingHash](RollingHash.md) の「2 つの型の選び方」にあります。
 
 [接尾辞配列](suffix_array.md)と LCP 配列を作り、LCP 配列に区間最小 (RangeMin) を載せます。`lcp(i, j)` は、2 つの接尾辞の接尾辞配列での順位の間の、LCP 配列の最小です。1 つのクエリで、順位の表を 2 回と区間最小の表を引きます。`compare` は LCP の次の 1 文字を比べます。
 

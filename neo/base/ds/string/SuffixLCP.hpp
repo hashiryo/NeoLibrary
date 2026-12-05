@@ -28,6 +28,14 @@ public:
   if(l > r) std::swap(l, r);
   return int(rm.min(l, r));
  }
+ // s[l1, r1) と s[l2, r2) の最長共通接頭辞の長さ。0 <= l1 <= r1 <= n、0 <= l2 <= r2 <= n。
+ // lcp(i, j) と違い、r1 と r2 で打ち切る。RollingHash と同じ名前と意味の口。
+ [[gnu::always_inline]] int lcp(int l1, int r1, int l2, int r2) const { return std::min({lcp(l1, l2), r1 - l1, r2 - l2}); }
+ // s[l1, r1) と s[l2, r2) が等しいか。RollingHash と同じ名前と意味の口。
+ [[gnu::always_inline]] bool equal(int l1, int r1, int l2, int r2) const {
+  const int len= r1 - l1;
+  return len == r2 - l2 && len <= lcp(l1, l2);
+ }
  // s[l1, r1) と s[l2, r2) の辞書順の大小。前が小さければ負、等しければ 0、大きければ正。
  int compare(int l1, int r1, int l2, int r2) const {
   const int a= r1 - l1, b= r2 - l2, m= std::min(a, b), h= std::min(lcp(l1, l2), m);

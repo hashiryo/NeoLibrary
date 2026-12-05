@@ -114,6 +114,12 @@ public:
   using namespace rolling_hash_internal;
   return rolling_hash_internal::sub(h[at(a + len)], h[at(b + len)]) == mul(rolling_hash_internal::sub(h[at(a)], h[at(b)]), pw[len]);
  }
+ // s[l1, r1) と s[l2, r2) が等しいか。0 <= l1 <= r1 <= n、0 <= l2 <= r2 <= n。SuffixLCP と同じ名前と意味の口。
+ [[gnu::always_inline]] bool equal(int l1, int r1, int l2, int r2) const {
+  using namespace rolling_hash_internal;
+  const int len= r1 - l1;
+  return len == r2 - l2 && rolling_hash_internal::sub(h[at(r1)], h[at(r2)]) == mul(rolling_hash_internal::sub(h[at(l1)], h[at(l2)]), pw[len]);
+ }
  // 部分列の参照。元のインスタンスより長く生きられない。基数はすべてのインスタンスで同じなので、別のインスタンスの部分列どうしも
  // 比べられる。== は長さも比べる (値が 0 の項が先頭にあってもハッシュが変わらないため)。< は、最初に違う項の値を 2^61 - 1 で
  // 割った余りで比べる (char と unsigned char の列では元の値の順と同じ)。
@@ -192,6 +198,35 @@ public:
    (eq(m) ? ok : ng)= m;
   }
   return ok;
+ }
+ // s[l1, r1) と s[l2, r2) の最長共通接頭辞の長さ。0 <= l1 <= r1 <= n、0 <= l2 <= r2 <= n。
+ // lcp(i, j) と違い、r1 と r2 で打ち切る。SuffixLCP と同じ名前と意味の口。
+ int lcp(int l1, int r1, int l2, int r2) const {
+  using namespace rolling_hash_internal;
+  const int lim= std::min(r1 - l1, r2 - l2);
+  if(l1 == l2) return lim;
+  const u64 d= rolling_hash_internal::sub(h[at(l1)], h[at(l2)]);
+  auto eq= [&](int m) { return rolling_hash_internal::sub(h[at(l1 + m)], h[at(l2 + m)]) == mul(d, pw[m]); };
+  int ok= 0, ng= lim + 1;
+  for(int m= 1; m <= lim; m*= 2) {
+   if(!eq(m)) {
+    ng= m;
+    break;
+   }
+   ok= m;
+  }
+  while(ng - ok > 1) {
+   const int m= (ok + ng) / 2;
+   (eq(m) ? ok : ng)= m;
+  }
+  return ok;
+ }
+ // s[l1, r1) と s[l2, r2) の辞書順の大小。前が小さければ負、等しければ 0、大きければ正。SuffixLCP と同じ名前と意味の口。
+ // 最初に違う項の値を 2^61 - 1 で割った余りで比べる (char と unsigned char の列では元の値の順と同じ)。
+ int compare(int l1, int r1, int l2, int r2) const {
+  const int a= r1 - l1, b= r2 - l2, m= std::min(a, b), k= lcp(l1, r1, l2, r2);
+  if(k == m) return (a > b) - (a < b);
+  return get(l1 + k, l1 + k + 1) < get(l2 + k, l2 + k + 1) ? -1 : 1;
  }
  // 文字列 t のハッシュ (get と同じ基数)。
  static u64 hash(const std::string& t) {
