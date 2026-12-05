@@ -168,8 +168,10 @@ class Montgomery64 {
  [[gnu::always_inline]] constexpr u64 reduce(u128 w) const { return u64(w >> 64) + m_ - u64((u128(u64(w) * iv_) * m_) >> 64); }
 };
 // 1 <= M < 2^64 の任意の法 (偶数も合成数もよい) M の div2by1 (Granlund–Montgomery)。値は 0 以上 M 未満で持つ。
-// 法を M 2^s (最上位の bit を立てたもの) に直し、v = floor((2^128 - 1) / (M 2^s)) の下 64 bit を使う。
-// 今の Library の MP_D2B1_2 と違って、法が 2^63 以上でもそのまま使える。
+// 法を D = M 2^s (最上位の bit を立てたもの) に直し、v = floor((2^128 - 1) / D) の下 64 bit を使う。
+// 法が 2^63 以上なら s = 0 で、積をそのまま還元できる (今の首位の div2by164 と同じ式)。2^63 未満のときだけ積を
+// s だけずらしてから還元する。mul は s = 0 かどうかで 1 回分岐するが、法が定数のときはコンパイラが畳む。
+// 今の Library の MP_D2B1_1 と MP_D2B1_2 の 2 つを、この 1 つでまかなう。
 class Div2By164 {
  using u64= mod64_internal::u64;
  using u128= mod64_internal::u128;
@@ -187,7 +189,10 @@ class Div2By164 {
  [[gnu::always_inline]] constexpr u64 to(u64 n) const { return n % m_; }
  [[gnu::always_inline]] constexpr u64 from(u64 a) const { return a; }
  // M 未満の値どうしの積。l と r は M 未満で、結果も M 未満。
- [[gnu::always_inline]] constexpr u64 mul(u64 l, u64 r) const { return rem(u128(l) * r); }
+ [[gnu::always_inline]] constexpr u64 mul(u64 l, u64 r) const {
+  const u128 n= u128(l) * r;
+  return s_ ? rem_shift(n) : rem_top(n);
+ }
  // M 未満の値どうしの和と差。結果も M 未満。M が 2^63 以上だと和が u64 からあふれるので、あふれたら先に M を引く。
  [[gnu::always_inline]] constexpr u64 plus(u64 l, u64 r) const {
   u64 s= l + r;
@@ -205,8 +210,17 @@ class Div2By164 {
   return r;
  }
  private:
- // 0 <= n < M 2^64 の n の還元。結果は M 未満。
- [[gnu::always_inline]] constexpr u64 rem(u128 n) const {
+ // 0 <= n < D 2^64 の n の剰余 (D 未満)。s = 0 のとき (法が 2^63 以上)。
+ [[gnu::always_inline]] constexpr u64 rem_top(u128 n) const {
+  const u128 q= u128(v_) * u64(n >> 64) + n;
+  const u64 q1= u64(q >> 64) + 1;
+  u64 r= u64(n) - q1 * d_;
+  if(r > u64(q)) r+= d_;
+  if(r >= d_) r-= d_;
+  return r;
+ }
+ // 一般の s。n を s だけずらしてから同じ還元をし、戻す。0 <= n < M 2^64。
+ [[gnu::always_inline]] constexpr u64 rem_shift(u128 n) const {
   n<<= s_;
   const u128 q= u128(v_) * u64(n >> 64) + n;
   const u64 q1= u64(q >> 64) + 1;
