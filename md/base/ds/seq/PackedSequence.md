@@ -58,7 +58,7 @@ static void gc(PackedSequence& v, ...);
 
 節に両端の葉の長さ (`L8` 2 つ) を持たせる分だけ節が大きくなりますが、`char` のときは 16 byte、値が 24 byte のハッシュのときは 40 byte で、持たせないときと同じ大きさです (詰め物の範囲)。手元の測定では、両端の葉の長さを節に持たせずに降りて求める形にすると、Copy & Paste の `merge` が 8% ほど遅くなりました。
 
-JOI 春合宿 2012 の「コピー＆ペースト」(procon-judge の joisc-2012-sp-day4-2、26 ケース) の手元 (Apple M2 Max、nice -n 19、交互に 3 回ずつの最小) は、`D = 32` で `truncate(M)` を使うと 88.8 s、最大 RSS 157 MB でした。`split(M).first` で切り捨てると 91.1 s です。`WeightBalancedTree` (lib-neo.cpp) は 72.6 s、198 MB なので、1.22 倍の時間で記憶が 0.79 倍です。1e6 操作のケース (10-04) の内訳 (ms) は、`split(M).first` が split3 530、split 503、merge 1018、切り捨て 491、gc 194 で、`truncate(M)` が split3 525、split 500、merge 1020、切り捨て 345、gc 180 です。
+JOI 春合宿 2012 の「コピー＆ペースト」(procon-judge の joisc-2012-sp-day4-2、26 ケース) の手元 (Apple M2 Max、nice -n 19、ケースごとに交互に 3 回ずつの最小の CPU 時間) は、`D = 32` で `truncate(M)` を使う提出 (lib-neo-packed2) が 88.2 s、最大 RSS 158 MB、`split(M).first` で切り捨てる提出 (lib-neo-packed) が 90.0 s、158 MB です。`WeightBalancedTree` (lib-neo.cpp) は 72.6 s、198 MB なので、1.2 倍の時間で記憶が 0.8 倍です (この値は前の回の測定です)。split3 で作ってすぐ捨てる 2 片を組まない提出 (lib-neo-packed3) は 88.0 s、147 MB です。split3 を省いたぶん、S[a, b) を取り出す split と truncate が 1 回増えるので、手元では差がほとんど出ません。1e6 操作のケース (10-04) の内訳 (ms) は、`split(M).first` が split3 530、split 503、merge 1018、切り捨て 491、gc 194 で、`truncate(M)` が split3 525、split 500、merge 1020、切り捨て 345、gc 180 です (前の回の測定)。
 
 ## 永続にする
 
@@ -81,11 +81,13 @@ if (P::pool_empty()) P::gc(ver);
 ```cpp
 using P = PackedSequence<monoid::PolyHash61, true, 4>;  // PolyHash61::T は == を持つ
 P a = /* 文字を PolyHash61::from_char で並べた列 */, b = ...;
-int k = a.lcp(b);                          // 区間の積の二分探索 (O(log^2 n))
-int k2 = a.lcp_descent(0, a.size(), 0, b.size());  // 区間を切り出して 2 本の木を同時に降りる
-bool same = a.equal(0, 10, 0, 10);         // a[0, 10) と b[0, 10) が等しいか
+int k = a.lcp(b);                                   // 2 つの木 (版) の最長共通接頭辞
+int k2 = a.lcp(0, 4, 4, 8);                         // 同じ木の 2 つの区間
+int k3 = a.lcp_descent(0, 4, 4, 8);                 // 同じ木の 2 つの区間を直接降りる
+bool same = a.equal(0, 10, 10, 20);                 // 同じ木の 2 つの区間が等しいか
 auto lt = [](const monoid::PolyHash61::T& x, const monoid::PolyHash61::T& y) { return x.h < y.h; };
-int cmp = a.compare(0, a.size(), 0, b.size(), lt);  // 辞書順
+int cmp = a.compare(0, 4, 4, 8, lt);                // 同じ木の 2 つの区間の辞書順
+int cmp2 = a.compare(b, lt);                        // 2 つの木 (版) の辞書順
 ```
 
 値の型が 24 byte なので、要素の型を値の型にすると 1 文字 24 byte になります。葉に文字を詰めたいときは、次の `PolyHash61Char` を載せます。
@@ -117,7 +119,7 @@ struct HashChar {
 
 置き場の大きさは、要素の型がハッシュの値 (24 byte) のとき 1 要素 33 byte ほど (葉 224 byte に 8 要素、節 40 byte に 8 要素)、葉に文字を詰めると 1 文字 11 byte ほど (D = 8、葉の表なし) か 4.25 byte ほど (D = 32、葉の表なし) です。`PolyHash61Char` は葉の表を持つので、D = 8 で 17 byte ほど、D = 32 で 8.75 byte ほどになります (下の「葉の表で一部の積を速くする」)。
 
-procon-judge の self/string/rope-compare (12 ケース、手元の Apple M2 Max、algo の合計と最大) の 2026-12-05 の記録は、`monoid::PolyHash61` を要素にした提出 (D = 4) が 2959 ms と 934 ms、`monoid::PolyHash61Char` を D = 8 で載せた提出が 2897 ms と 954 ms、D = 32 が 3533 ms と 1522 ms でした。このときは区間の積が葉に当たるときに要素を D 個畳むので、D を大きくすると lcp が遅くなりました。葉の表と、lcp の全体一致の判定を入れたあとは、D = 32 の提出 (lib-neo-char-table) が 2611 ms と 402 ms、D = 8 の提出が 2471 ms と 373 ms です (同じ手元の 1 回ずつ)。
+procon-judge の self/string/rope-compare (12 ケース、手元の Apple M2 Max、ケースごとに交互に 3 回ずつの最小、algo の合計と最大) では、`monoid::PolyHash61Char` を D = 8 で載せて `lcp_descent` で比べる提出 (lib-neo-char-descent) が 2528 ms と 385 ms、D = 8 で区間の積の二分探索の提出 (lib-neo-char) が 2535 ms と 367 ms、D = 32 で `lcp_descent` の提出 (lib-neo-char-descent32) が 2600 ms と 391 ms、D = 32 で二分探索の提出 (lib-neo-char-table) が 2614 ms と 396 ms です。最大 RSS は D = 8 が 135 MB、D = 32 が 126 MB です。D = 8 のほうが 3% ほど速く、D = 32 は最大 RSS が 7% ほど少ないです。
 
 ```cpp
 bool equal(int a, int b, int len) const;              // s[a, a+len) と s[b, b+len)
@@ -135,6 +137,10 @@ template <class Lt = std::less<E>> int compare(const PackedSequence& o, Lt lt = 
 
 `lcp` と `lcp_descent` は、まず両方の区間が最後まで一致するかを 1 回の積で見ます (長い一致をすぐ返します)。そのあとの `lcp` の二分探索は、長さが葉の容量 `2D` 以下なら積を作らずに要素を直接比べます (`E` が `char` なら `memcmp`)。
 
+2 つの木 (版) の `lcp` と `compare` は、2 本の根を同時に降ります。左右の部分木の大きさがそろった所は、部分木の積 (ハッシュ) を比べて一致すれば丸ごと飛ばすので、版どうしのように節を共有している木では速いです。`compare` の最後の 1 要素は、それぞれの木から取ります。同じ根なら、`lcp` は大きさをそのまま返し、`compare` は 0 を返します。
+
+`lcp_descent` も `lcp` と同じ意味の口ですが、区間を切り出す (`split3`) 代わりに、同じ木の 2 つの区間を左から順に降ります。区間の切れ端を節と葉の切れ端に分けるカーソルを 2 本持ち、先頭がそろった節は積 (ハッシュ) ごとに飛ばし、食い違うまで進みます。節を写さないので、切り出す形より速いです。`l1 == l2` のときは、大きさの小さい方をそのまま返します。
+
 ## 葉の表で一部の積を速くする
 
 `M` が次の口を持つと、葉にモノイドごとの表を置き、葉の一部の積を要素を畳まずに作れます。持たない `M` は今までどおり畳みます。
@@ -147,6 +153,12 @@ template <int CAP> static T build_leaf(const E* p, int n, LeafAux<CAP>& aux);
 template <int CAP> static T leaf_prod(const E* p, const LeafAux<CAP>& aux, int n, int l, int r);
 // 任意: 2 つの葉 a (長さ na) と b (長さ nb) をつないだ葉の表と積を作る (merge の境目が速い)
 template <int CAP> static T glue_leaf(const E* a, int na, const LeafAux<CAP>& aa, const E* b, int nb, const LeafAux<CAP>& ab, LeafAux<CAP>& out);
+// 任意: 葉 p (長さ n、表 from) を先頭 k 個と残りに割った 2 つの葉の表と積を作る (split が速い)
+template <int CAP> static std::pair<T, T> split_leaf(const E* p, int n, const LeafAux<CAP>& from, int k, LeafAux<CAP>& lo, LeafAux<CAP>& hi);
+// 任意: 葉の先頭 k 個だけの表と積を作る (truncate が速い)
+template <int CAP> static T take_leaf(const E* p, int n, const LeafAux<CAP>& from, int k, LeafAux<CAP>& out);
 ```
 
 [PolyHash61](../range/segtree/PolyHash61.md) の `PolyHash61Char` がこの口を持ちます。葉に 8 文字ごとのハッシュの表を置くので、D = 32 でも葉の一部の積が軽く、比べる口が遅くなりません。`LeafAux` を持つと葉がその分大きくなるので、置き場と相談して `D` を選びます (D = 32 で 1 文字 8.75 byte)。
+
+`split_leaf` と `take_leaf` があると、葉を割るときに親の表を区切りごとに写せます。`PolyHash61Char` は、左の葉の先頭からの表と右の葉の末尾からの表を親から写し、残りの 2 つだけ畳むので、表を作り直すときの掛け算が半分で済みます。持たない `M` は、割った 2 つの葉の表を作り直します。

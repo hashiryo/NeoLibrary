@@ -55,6 +55,8 @@ struct PolyHash61Char {
  template <int CAP> static T build_leaf(const char* p, int n, LeafAux<CAP>& aux);
  template <int CAP> static T leaf_prod(const char* p, const LeafAux<CAP>& aux, int n, int l, int r);
  template <int CAP> static T glue_leaf(const char* a, int na, const LeafAux<CAP>& aa, const char* b, int nb, const LeafAux<CAP>& ab, LeafAux<CAP>& out);
+ template <int CAP> static std::pair<T, T> split_leaf(const char* p, int n, const LeafAux<CAP>& from, int k, LeafAux<CAP>& lo, LeafAux<CAP>& hi);
+ template <int CAP> static T take_leaf(const char* p, int n, const LeafAux<CAP>& from, int k, LeafAux<CAP>& out);
 };
 
 using P = PackedSequence<monoid::PolyHash61Char, true, 32>;  // 葉に 32 文字まで
@@ -71,7 +73,9 @@ s.lcp(a, b, c, d);
 
 で作ります。`hf` と `hb` は一番近い区切りから端数だけ畳めばよいので、葉の一部の積が O(8) で済みます。表を作るときは `hf` と `hb` の 2 本の列を 1 つのループで交互に伸ばし、2 つの葉をつなぐときは区切りごとに掛け算 1 回で作り直します。
 
-表があるぶん葉は大きくなり、1 文字あたりの置き場は D = 8 で 17 byte ほど、D = 32 で 8.75 byte ほどです (表が無ければ 11 byte と 4.25 byte)。それでも D = 32 なら、表の無い D = 8 より記憶が少なく、比べる口も遅くなりません。procon-judge の self/string/rope-compare (12 ケース、手元、algo の合計と最大) では、D = 32 と表の提出 (lib-neo-char-table) が 2611 ms と 402 ms で、表を入れる前の D = 8 (2897 ms と 954 ms)、D = 32 (3533 ms と 1522 ms) より速いです。
+葉を 2 つに割るとき (`split_leaf`) と、先頭の k 個だけを残すとき (`take_leaf`) は、親の表を写せる所は写します。左の葉の `hf` は親の `hf` がそのまま使え、右の葉の `hb` も親の `hb` がそのまま使えます。残りの `hb` (左) と `hf` (右) だけを畳むので、`build_leaf` を 2 回呼ぶときの掛け算が半分で済みます。
+
+表があるぶん葉は大きくなり、1 文字あたりの置き場は D = 8 で 17 byte ほど、D = 32 で 8.75 byte ほどです (表が無ければ 11 byte と 4.25 byte)。それでも D = 32 なら、表の無い D = 8 より記憶が少なくなります。procon-judge の self/string/rope-compare (12 ケース、手元の Apple M2 Max、ケースごとに交互に 3 回ずつの最小、algo の合計と最大) では、D = 32 と表の提出 (lib-neo-char-table) が 2614 ms と 396 ms (最大 RSS 126 MB)、D = 8 の提出が 2535 ms と 367 ms (135 MB) です。速さは D = 8 がわずかに上で、記憶は D = 32 が少ないです。
 
 ## 前向きと後ろ向きを 1 つの型にした理由
 

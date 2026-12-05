@@ -117,6 +117,42 @@ struct PolyHash61Char {
   if(n % LEAF_K == 0) a.hf[j]= hf, a.hb[j]= hb;
   return {hf, hb, poly_hash61_internal::leaf_pow(n)};
  }
+ // 葉の先頭 k 個の表 (先頭からの表は親から写し、末尾からの表だけ畳む) と、末尾からの積。
+ template <int CAP> static std::uint64_t build_left(const char* p, const LeafAux<CAP>& a, int k, LeafAux<CAP>& out) {
+  const std::uint64_t B= RollingHash::base();
+  const int jl= k / LEAF_K;
+  for(int j= 0; j <= jl; ++j) out.hf[j]= a.hf[j];
+  std::uint64_t hb= 0;
+  int j= 0;
+  for(int i= 0; i < k; ++i) {
+   if((i & (LEAF_K - 1)) == 0) out.hb[j]= hb, ++j;
+   hb= PolyHash61::add(PolyHash61::mul(hb, B), std::uint64_t((unsigned char)p[k - 1 - i]));
+  }
+  if(k % LEAF_K == 0) out.hb[j]= hb;
+  return hb;
+ }
+ // 葉を先頭 k 個と残りに割った 2 つの葉の表と積。左の先頭からの表と右の末尾からの表は親から写し、
+ // 左の末尾からの表と右の先頭からの表だけ畳む (build_leaf を 2 回呼ぶと掛け算が 2 倍になる)。
+ template <int CAP> static std::pair<T, T> split_leaf(const char* p, int n, const LeafAux<CAP>& a, int k, LeafAux<CAP>& al, LeafAux<CAP>& ar) {
+  const std::uint64_t B= RollingHash::base();
+  const std::uint64_t hbl= build_left(p, a, k, al);
+  const int m= n - k;
+  const int jr= m / LEAF_K;
+  for(int j= 0; j <= jr; ++j) ar.hb[j]= a.hb[j];
+  std::uint64_t hf= 0;
+  int j= 0;
+  for(int i= 0; i < m; ++i) {
+   if((i & (LEAF_K - 1)) == 0) ar.hf[j]= hf, ++j;
+   hf= PolyHash61::add(PolyHash61::mul(hf, B), std::uint64_t((unsigned char)p[k + i]));
+  }
+  if(m % LEAF_K == 0) ar.hf[j]= hf;
+  return {{hf_at(p, a.hf, k, B), hbl, poly_hash61_internal::leaf_pow(k)}, {hf, hb_at(p, a.hb, n, m, B), poly_hash61_internal::leaf_pow(m)}};
+ }
+ // 葉の先頭 k 個だけの表と積 (truncate 用。n は split_leaf と形をそろえるためで、使わない)。右の半分を作らない。
+ template <int CAP> static T take_leaf(const char* p, int, const LeafAux<CAP>& a, int k, LeafAux<CAP>& out) {
+  const std::uint64_t hb= build_left(p, a, k, out);
+  return {hf_at(p, a.hf, k, RollingHash::base()), hb, poly_hash61_internal::leaf_pow(k)};
+ }
  // 葉 pa (長さ la) と葉 pb (長さ lb) をつないだ葉の表と積を作る。区切りごとに掛け算 1 回で済む。
  template <int CAP> static T glue_leaf(const char* pa, int la, const LeafAux<CAP>& aa, const char* pb, int lb, const LeafAux<CAP>& ab, LeafAux<CAP>& out) {
   const std::uint64_t B= RollingHash::base();
