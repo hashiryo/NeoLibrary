@@ -32,12 +32,11 @@ class AuxiliaryTree {
  // 補助木の頂点。build では位置の順、build_presorted では作った順に並ぶ。
  // par_ は添字どうしの親、term_ は入力の添字 (LCA で足した頂点は -1)。
  std::vector<int> av_, par_, term_;
- std::vector<int> st_;  // build: 位置の順に見るときの祖先のスタック / build_presorted: 作る途中の道
- // build_presorted の作業。子の CSR (子は位置の順) と、行きがけ順を作る DFS のスタック。
- std::vector<int> cnt_, kids_, dfs_;
- // 作った順の添字 → 出力の添字の対応 (perm_) と、その逆 (rank_ に使い回す)。
- std::vector<int> perm_, rank_;
- // 出力 (位置の順)。build は av_ などをそのまま返すので使わない。
+ std::vector<int> st_;  // build: 位置の順に見るときの祖先のスタック / build_presorted: 作る途中の道と、行きがけ順の DFS のスタック
+ // build_presorted の作業。子のつながりは、最後の子 (last_) から前の兄弟 (prev_) を逆向きにたどる形にする。
+ // rank_ は作った順の添字 → 出力の添字。
+ std::vector<int> last_, prev_, rank_;
+ // 出力 (位置の順)。build と、作った順がそのまま位置の順になる build_presorted は av_ などをそのまま返すので使わない。
  std::vector<int> ov_, op_, ot_;
  static std::span<const int> span_of(const std::vector<int>& v, std::size_t n) { return {v.data(), n}; }
 public:
@@ -105,22 +104,27 @@ public:
   assert(t_ != nullptr && lca_ != nullptr);
   const Tree& t= *t_;
   const int n= int(t.size()), k= int(vs.size());
-  for(const int v: vs) assert(0 <= v && v < n);
   av_.clear(), par_.clear(), term_.clear(), st_.clear();
-  int prev= -1;
+  bool ordered= true;  // 作った順が位置の昇順か (集合が LCA で閉じていればそうなる)
+  int prev= -1, last_seq= -1;
   for(int idx= 0; idx < k; ++idx) {
-   const int v= vs[std::size_t(idx)], pv= t.to_seq(v);
+   const int v= vs[std::size_t(idx)];
+   assert(0 <= v && v < n);
+   const int pv= t.to_seq(v);
    assert(prev <= pv);  // 位置の昇順 (同じ頂点の重複だけを許す)
    if(pv == prev) continue;
    prev= pv;
    if(av_.empty()) {
     av_.push_back(v), par_.push_back(-1), term_.push_back(idx), st_.push_back(0);
+    last_seq= pv;
     continue;
    }
    const int top= st_.back(), l= (*lca_)(av_[std::size_t(top)], v);
    if(l == av_[std::size_t(top)]) {  // v は top の子孫
     st_.push_back(int(av_.size()));
     av_.push_back(v), par_.push_back(top), term_.push_back(idx);
+    if(pv <= last_seq) ordered= false;
+    last_seq= pv;
     continue;
    }
    // l より深いスタックの頂点は、部分木がここで閉じる。親を決めて落とす。
@@ -130,8 +134,10 @@ public:
     st_.pop_back();
    }
    if(av_[std::size_t(st_.back())] != l) {  // l を足して、top の親にする
-    const int li= int(av_.size());
+    const int li= int(av_.size()), ls= t.to_seq(l);
     av_.push_back(l), par_.push_back(-1), term_.push_back(-1);
+    if(last_seq >= ls) ordered= false;
+    last_seq= ls;
     par_[std::size_t(st_.back())]= li;
     st_.pop_back();
     st_.push_back(li);
@@ -139,37 +145,33 @@ public:
    const int p= st_.back();
    st_.push_back(int(av_.size()));
    av_.push_back(v), par_.push_back(p), term_.push_back(idx);
+   if(pv <= last_seq) ordered= false;
+   last_seq= pv;
   }
-  while(st_.size() >= 2) par_[std::size_t(st_.back())]= st_[st_.size() - 2], st_.pop_back();
   const int total= int(av_.size());
   if(total == 0) return Result{span_of(ov_, 0), span_of(op_, 0), span_of(ot_, 0)};
-  // 子の CSR。頂点は作った順に並んでいて、同じ親の子は作った順がそのまま位置の順になる。
-  cnt_.assign(std::size_t(total) + 1, 0);
-  for(int x= 0; x < total; ++x)
-   if(par_[std::size_t(x)] >= 0) ++cnt_[std::size_t(par_[std::size_t(x)]) + 1];
-  for(int x= 0; x < total; ++x) cnt_[std::size_t(x) + 1]+= cnt_[std::size_t(x)];
-  kids_.resize(std::size_t(total - 1));
-  rank_.resize(std::size_t(total));
-  for(int x= 0; x < total; ++x) rank_[std::size_t(x)]= cnt_[std::size_t(x)];
+  // LCA を足していなければ、作った順がそのまま位置の順。親も、積んだときのまま変わらない。
+  if(ordered) return Result{span_of(av_, std::size_t(total)), span_of(par_, std::size_t(total)), span_of(term_, std::size_t(total))};
+  while(st_.size() >= 2) par_[std::size_t(st_.back())]= st_[st_.size() - 2], st_.pop_back();
+  // 子は作った順がそのまま位置の順なので、作った順に 1 回なぞると、最後の子と前の兄弟の逆向きのつながりができる。
+  // 行きがけ順の DFS では、最後の子から前の兄弟をたどって積むと、子が位置の順に降りる。
+  last_.assign(std::size_t(total), -1), prev_.resize(std::size_t(total));
   for(int x= 0; x < total; ++x) {
    const int p= par_[std::size_t(x)];
-   if(p >= 0) kids_[std::size_t(rank_[std::size_t(p)]++)]= x;
+   if(p >= 0) prev_[std::size_t(x)]= last_[std::size_t(p)], last_[std::size_t(p)]= x;
   }
-  // 補助木の行きがけ順を作る。子は位置の順に積むので、出る順がそのまま骨格の位置の順になる。
-  int root= 0;
-  while(par_[std::size_t(root)] >= 0) ++root;
-  perm_.clear(), dfs_.clear(), dfs_.push_back(root);
-  while(!dfs_.empty()) {
-   const int x= dfs_.back();
-   dfs_.pop_back(), perm_.push_back(x);
-   for(int j= cnt_[std::size_t(x) + 1] - 1; j >= cnt_[std::size_t(x)]; --j) dfs_.push_back(kids_[std::size_t(j)]);
-  }
-  for(int r= 0; r < total; ++r) rank_[std::size_t(perm_[std::size_t(r)])]= r;
-  ov_.resize(std::size_t(total)), op_.resize(std::size_t(total)), ot_.resize(std::size_t(total));
+  // 出力は、親が先に来るので、親の添字を読んでから自分のを書ける。
+  rank_.resize(std::size_t(total)), ov_.resize(std::size_t(total)), op_.resize(std::size_t(total)), ot_.resize(std::size_t(total));
+  const int root= st_.back();
+  st_.clear(), st_.push_back(root);
   for(int r= 0; r < total; ++r) {
-   const int x= perm_[std::size_t(r)], p= par_[std::size_t(x)];
+   const int x= st_.back();
+   st_.pop_back();
+   const int p= par_[std::size_t(x)];
    ov_[std::size_t(r)]= av_[std::size_t(x)], ot_[std::size_t(r)]= term_[std::size_t(x)];
    op_[std::size_t(r)]= p < 0 ? -1 : rank_[std::size_t(p)];
+   rank_[std::size_t(x)]= r;
+   for(int c= last_[std::size_t(x)]; c >= 0; c= prev_[std::size_t(c)]) st_.push_back(c);
   }
   return Result{span_of(ov_, std::size_t(total)), span_of(op_, std::size_t(total)), span_of(ot_, std::size_t(total))};
  }
