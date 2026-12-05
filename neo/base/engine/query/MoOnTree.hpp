@@ -1,11 +1,9 @@
 #pragma once
-#include <algorithm>
 #include <cassert>
-#include <bit>
 #include <cstddef>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/ds/tree/Tree.hpp"
 #include "neo/base/engine/query/Mo.hpp"
 #include "neo/base/engine/query/MoWithUpdates.hpp"
 // 木のパスの Mo's algorithm。木を括弧列 (Euler tour で各頂点を 2 回並べた長さ 2N の列) に落とし、
@@ -16,18 +14,28 @@
 //   mo.query(u, v);
 //   mo.build(root);             // 辺とクエリを足したあとに 1 回
 //   mo.run(toggle, out);
-// パスに LCA が入らない形の区間では、答えるときだけ LCA を足して外す。LCA は二分探索 (前計算 O(N log N))。
-// 計算量は O((N + Q) sqrt(N) T log N) 程度で、T は toggle 1 回の計算量。木が連結であることを前提にする。
+// 骨格 Tree を先に作ってあるときは、そちらを渡せる (木を 2 回作らない)。木は build まで生きていること。
+//   MoOnTree mo(tree);
+//   mo.query(u, v);
+//   mo.build(root);             // 骨格の根を渡す
+//   mo.run(toggle, out);
+// パスに LCA が入らない形の区間では、答えるときだけ LCA を足して外す。LCA は骨格 Tree の lca を使う。
+// 辺の列から作ったときも、中で骨格を組んで同じ道を通す。括弧列は、骨格の位置 i の頂点の入る位置を
+// 2i - 深さ、出る位置を 2(i + 部分木の大きさ) - 深さ - 1 として作る。
+// 計算量は O((N + Q) sqrt(N) T) 程度で、T は toggle 1 回の計算量。木が連結であることを前提にする (森は assert で止める)。
 struct MoOnTree {
  int n_= 0;
  std::vector<std::pair<int, int>> edges_;
  std::vector<int> qu_, qv_;
- std::vector<int> tour_, in_, out_, dep_, par_, up_;
- int lg_= 0;
+ std::vector<int> tour_, in_, out_;
+ // 骨格から作ったときの骨格。build まで生きていること (build のあとは使わない)。
+ const Tree* tree_= nullptr;
  std::vector<int> ql_, qr_, extra_;
  std::vector<char> on_;
  MoOnTree()= default;
  explicit MoOnTree(int n): n_(n) {}
+ explicit MoOnTree(const Tree& tree): n_((int)tree.size()), tree_(&tree) {}
+ MoOnTree(const Tree&&)= delete;  // build まで骨格を持つので、一時オブジェクトは受けない
  int size() const { return n_; }
  void add_edge(int u, int v) {
   edges_.emplace_back(u, v);
@@ -39,52 +47,39 @@ struct MoOnTree {
   if(n_ <= u) n_= u + 1;
   if(n_ <= v) n_= v + 1;
  }
- int lca(int u, int v) const {
-  if(dep_[u] < dep_[v]) std::swap(u, v);
-  int d= dep_[u] - dep_[v];
-  for(int k= 0; d; ++k, d>>= 1)
-   if(d & 1) u= up_[k * n_ + u];
-  if(u == v) return u;
-  for(int k= lg_ - 1; k >= 0; --k)
-   if(up_[k * n_ + u] != up_[k * n_ + v]) u= up_[k * n_ + u], v= up_[k * n_ + v];
-  return up_[u];
- }
- // 括弧列と LCA を作り、クエリを区間 [ql, qr) と、足す LCA (extra、不要なら -1) に直す。
- void build(int root= 0) {
-  if(n_ == 0) return;
-  std::vector<int> start(n_ + 1), adj(2 * edges_.size());
-  build_csr<Dir::both, int>(n_, edges_, [](std::size_t, int, int to) { return to; }, start.data(), adj.data());
-  in_.resize(n_), out_.resize(n_), dep_.resize(n_), par_.resize(n_);
-  tour_.clear(), tour_.reserve(2 * n_);
-  std::vector<int> st, it(n_);
-  par_[root]= root, dep_[root]= 0, in_[root]= 0, tour_.push_back(root), st.push_back(root);
-  for(int i= 0; i < n_; ++i) it[i]= start[i];
-  while(!st.empty()) {
-   const int v= st.back();
-   if(it[v] < start[v + 1]) {
-    const int u= adj[it[v]++];
-    if(u == par_[v]) continue;
-    par_[u]= v, dep_[u]= dep_[v] + 1, in_[u]= (int)tour_.size(), tour_.push_back(u);
-    st.push_back(u);
-   } else {
-    out_[v]= (int)tour_.size(), tour_.push_back(v);
-    st.pop_back();
-   }
+ // 骨格 t から、括弧列とクエリの区間 [ql, qr) と足す LCA (extra、不要なら -1) を作る。
+ // t の根を root にした 1 本の木だけを受ける。
+ void build_from(const Tree& t, int root) {
+  assert(t.subtree_size(root) == n_);  // 森は受けない
+  in_.resize(n_), out_.resize(n_), tour_.resize(2 * std::size_t(n_));
+  for(int v= 0; v < n_; ++v) {
+   const int i= t.to_seq(v), d= t.depth(v);
+   in_[v]= 2 * i - d, out_[v]= 2 * (i + t.subtree_size(v)) - d - 1;
+   tour_[in_[v]]= v, tour_[out_[v]]= v;
   }
-  lg_= (int)std::bit_width((unsigned)std::max(n_, 1));
-  up_.assign((std::size_t)lg_ * n_, root);
-  for(int v= 0; v < n_; ++v) up_[v]= par_[v];
-  for(int k= 1; k < lg_; ++k)
-   for(int v= 0; v < n_; ++v) up_[(std::size_t)k * n_ + v]= up_[(std::size_t)(k - 1) * n_ + up_[(std::size_t)(k - 1) * n_ + v]];
   const int q= (int)qu_.size();
   ql_.resize(q), qr_.resize(q), extra_.resize(q);
   for(int i= 0; i < q; ++i) {
    int u= qu_[i], v= qv_[i];
    if(in_[u] > in_[v]) std::swap(u, v);
-   const int w= lca(u, v);
+   const int w= t.lca(u, v);
    if(w == u) ql_[i]= in_[u], qr_[i]= in_[v] + 1, extra_[i]= -1;
    else ql_[i]= out_[u], qr_[i]= in_[v] + 1, extra_[i]= w;
   }
+ }
+ // 辺の列から骨格を組んで、同じ道を通す。
+ void build_edges(int root) {
+  Tree t(n_, edges_, root);
+  build_from(t, root);
+ }
+ // 骨格を組み (骨格を渡したときはそれをそのまま使い)、クエリを区間 [ql, qr) と、足す LCA (extra、不要なら -1) に直す。
+ void build(int root= 0) {
+  if(n_ == 0) return;
+  if(tree_ != nullptr) {
+   assert(edges_.empty());
+   assert(tree_->size() == std::size_t(n_));
+   build_from(*tree_, root);
+  } else build_edges(root);
  }
  bool is_on(int v) const { return on_[v]; }
  template <class Toggle, class Out>
@@ -133,6 +128,8 @@ struct MoOnTreeWithUpdates {
  std::vector<int> qt_;
  MoOnTreeWithUpdates()= default;
  explicit MoOnTreeWithUpdates(int n): tree_(n) {}
+ explicit MoOnTreeWithUpdates(const Tree& tree): tree_(tree) {}
+ MoOnTreeWithUpdates(const Tree&&)= delete;  // 中の MoOnTree と同じ理由
  int size() const { return tree_.n_; }
  void add_edge(int u, int v) { tree_.add_edge(u, v); }
  void query(int u, int v, int t) {

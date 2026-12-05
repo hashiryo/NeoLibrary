@@ -81,6 +81,6 @@ procon-judge で、作り方と問い合わせの持ち方を書き比べまし�
 | [LCA](LCA.md) | lca を $O(1)$ で答える |
 | [PathProduct](PathProduct.md) | 1 点の代入と道の積を $O(\log N)$ で答える |
 
-[Rerooting](../../engine/tree/Rerooting.md)、[StaticTopTree](../../engine/tree/StaticTopTree.md)、[StaticTopTreeReroot](../../engine/tree/StaticTopTreeReroot.md)、[CentroidDecomposition](CentroidDecomposition.md)、[ContourSum](ContourSum.md)、[ContourAdd](ContourAdd.md) は、骨格 Tree を受ける構築子を持ちます。[MoOnTree](../../engine/query/MoOnTree.md) はまだ木を自分で作っています。
+[Rerooting](../../engine/tree/Rerooting.md)、[StaticTopTree](../../engine/tree/StaticTopTree.md)、[StaticTopTreeReroot](../../engine/tree/StaticTopTreeReroot.md)、[CentroidDecomposition](CentroidDecomposition.md)、[ContourSum](ContourSum.md)、[ContourAdd](ContourAdd.md) は、骨格 Tree を受ける構築子を持ちます。[MoOnTree](../../engine/query/MoOnTree.md) も骨格 Tree を受ける構築子を持ち、今の構築子 (頂点の数と add_edge) も残っています。
 
 旧い名前の `HeavyLightDecomposition` は `Tree` の別名です ([HeavyLightDecomposition](HeavyLightDecomposition.md))。今の提出はそのまま組めます。

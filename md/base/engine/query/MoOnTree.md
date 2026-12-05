@@ -8,9 +8,10 @@ documentation_of: ../../neo/base/engine/query/MoOnTree.hpp
 ```cpp
 struct MoOnTree {
   explicit MoOnTree(int n);
+  explicit MoOnTree(const Tree& tree);   // 骨格から。木は build まで生きていること
   void add_edge(int u, int v);
   void query(int u, int v);
-  void build(int root = 0);                   // 辺とクエリを足したあとに 1 回
+  void build(int root = 0);              // 辺とクエリを足したあとに 1 回
 
   bool is_on(int v) const;
   template <class Toggle, class Out>
@@ -20,7 +21,7 @@ struct MoOnTree {
 };
 ```
 
-`toggle(v, entering)` は、`entering` が真なら頂点 `v` が区間に入るとき、偽なら出るときです。`out(id)` はクエリの答えを出すときに呼びます。パスに LCA が入らない形の区間では、`out` の直前に LCA を足して外すので、渡す側は LCA を気にしなくてかまいません。`build` は LCA の前計算（$O(N\log N)$）とクエリの区間への変換をします。木が連結であることを前提にします。
+`toggle(v, entering)` は、`entering` が真なら頂点 `v` が区間に入るとき、偽なら出るときです。`out(id)` はクエリの答えを出すときに呼びます。パスに LCA が入らない形の区間では、`out` の直前に LCA を足して外すので、渡す側は LCA を気にしなくてかまいません。`build` は骨格を組み（骨格を渡したときはそれをそのまま使い）、クエリを区間に変換します。木が連結であることを前提にし、森を渡すと `assert` で止まります。
 
 ```cpp
 // 木のパスの異なる色の個数
@@ -49,4 +50,20 @@ auto out = [&](int id) { ans[id] = distinct; };
 mo.run(toggle, out);
 ```
 
-$N$ を頂点数、$Q$ をクエリ数、$T$ を `toggle` 1 回の計算量とすると、$O((N + Q)\sqrt{N}\,T + N\log N)$ です。LCA は二分探索で 1 クエリ $O(\log N)$ です。`MoOnTreeWithUpdates` は同じ木の上に時間軸を足したもので、`query(u, v, t)` と `run(toggle, apply, undo, out)` を使います。`apply(t, on)` と `undo(t, on)` の `on` は、そのときどの頂点が区間に入っているかです。
+骨格 [Tree](../ds/tree/Tree.md) を先に作ってあるときは、その構築子に渡せます。木を 2 回作らずに済みます。親、深さ、LCA、部分木の大きさは骨格から借り、括弧列は骨格の位置から作ります。位置 $i$（深さ $d$、部分木の大きさ $s$）の頂点は、括弧列の $2i - d$ 番目に入り、$2(i + s) - d - 1$ 番目に出ます。`build(root)` の `root` には骨格の根（`tree.root(v)`）を渡してください。
+
+```cpp
+Tree tree(n, es, 0);
+MoOnTree mo(tree);
+for (int i = 0; i < q; ++i) {
+  int u, v;
+  std::cin >> u >> v;
+  mo.query(u, v);
+}
+mo.build(0);
+mo.run(toggle, out);
+```
+
+辺の列から作ったときも、中で骨格を組んで同じ道を通ります。
+
+$N$ を頂点数、$Q$ をクエリ数、$T$ を `toggle` 1 回の計算量とすると、$O((N + Q)\sqrt{N}\,T)$ です。骨格の構築は $O(N)$ で、LCA は骨格の `lca` から 1 クエリ $O(\log N)$ です。`MoOnTreeWithUpdates` は同じ木の上に時間軸を足したもので、`query(u, v, t)` と `run(toggle, apply, undo, out)` を使います。`apply(t, on)` と `undo(t, on)` の `on` は、そのときどの頂点が区間に入っているかです。`MoOnTreeWithUpdates` も骨格を受ける構築子を持ちます。
