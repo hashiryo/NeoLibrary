@@ -12,6 +12,8 @@
 // 商を P 桁ずつの塊に分けて求める。塊ごとの商は割られる数の上の桁だけを逆数に掛けて求め、余りを見て直す。
 // 逆数の段の積も、上の桁への繰り上げに要る分だけを掛ける。
 // P は掛け算の長さの見積もりで選ぶ (逆数は倍々の段の積を足して見る)。
+// 塊ごとの 2 つの積は、逆数と除数の変換を 1 回だけ作って使い回す (核の forward と pointwise_mul と inverse)。
+// 塊が 1 つだけのときは作り置きの分が浮かないので作らない。
 // 丸めは C++ と同じ切り捨てで、余りの符号は割られる数に合わせる。
 // シフトは 32 の倍数の桁の移動と、32 bit 未満のずらしで行う。負の数の >> は床 (算術シフト) にする。
 // & と | と ^ は 0 以上の値どうしだけを受ける (負の数は assert で止める)。
@@ -312,6 +314,46 @@ inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b
  return r;
 }
 
+// 素数 P の下で、片方 (b) の変換を作り置きして、いくつもの a との積を求める。
+// 割り算の塊ごとの積のように、同じ b を何度も掛ける所で変換の作り直しを省く。
+// 積の長さは、作るときに決めた l (nmax + m - 1 以上の 2 冪) で一定にする。
+template <unsigned P> struct cached_mul {
+ using Z= ZMod<P>;
+ ntt_internal::NttTransform<Z> tb;  // b の変換
+ int blen= 0, len= 0;
+ // b (m 桁) の変換を、a が nmax 桁まで来る長さで作る。法がその長さの変換を持たなければ false。
+ bool build(const u32* b, int m, int nmax, std::vector<u32>& wa) {
+  int l= 1;
+  while (l < nmax + m - 1) l<<= 1;
+  if (l < 128) l= 128;
+  if ((P - 1) % unsigned(l)) return false;
+  blen= m, len= l;
+  if (int(wa.size()) < l) wa.resize(l);
+  for (int i= 0; i < m; ++i) wa[i]= b[i] % P;
+  Ntt::forward(reinterpret_cast<const Z*>(wa.data()), m, l, tb);
+  return true;
+ }
+ // a (n 桁) との積にこの変換を使うと得か。mul が素朴な積に落ちず、同じ長さの変換を使うときだけ。
+ bool worth(int n) const {
+  if (std::min(n, blen) <= 64) return false;
+  int l= 1;
+  while (l < n + blen - 1) l<<= 1;
+  return l == len;
+ }
+ // a (n 桁) との積の係数 (素数 P の下での値) を res[0..n+blen-1) に書く。
+ // wa は長さ n 以上の作業場所で、scratch と out は呼ぶ側が素数どうしで使い回してよい。
+ void apply(const u32* a, int n, std::vector<u32>& wa, ntt_internal::NttTransform<Z>& scratch, std::vector<Z>& out, u32* res) const {
+  if (int(wa.size()) < n) wa.resize(n);
+  for (int i= 0; i < n; ++i) wa[i]= a[i] % P;
+  Ntt::forward(reinterpret_cast<const Z*>(wa.data()), n, len, scratch);
+  Ntt::pointwise_mul(scratch, scratch, tb);
+  if (int(out.size()) < len) out.resize(len);
+  Ntt::inverse(scratch, out.data());
+  const int top= n + blen - 1;
+  for (int k= 0; k < top; ++k) res[k]= out[k].val();
+ }
+};
+
 // a / b の商と余り (どちらも非負)。a >= b >= 1 で、b の末尾は 0 でない。
 // 除数が短いか商が短いときは Knuth の D。それ以外は正規化したうえで逆数の近似を作り、
 // 商を P 桁ずつの塊に分けて求める。塊ごとの商は cur x I の上 P 桁で、余りを見て直す。
@@ -356,7 +398,9 @@ inline void divmod_pos(const std::vector<u32>& a, const std::vector<u32>& b, std
  u64 nb= 1, best= ~u64(0);
  for (u64 t= 1; t <= 24 && u64(K) >= 24 * t; ++t) {
   const u64 P= (u64(K) + t - 1) / t;
-  const u64 c= recip_cost(u64(m), P) + t * (mul_cost(2 * P + 3) + mul_cost(u64(m) + P + 1));
+  // 塊ごとの 2 つの積は、I と B の変換を作り置きすると 1 回あたり 3/4 になる。作り置きが 1/4 かかる。
+  const u64 blk= mul_cost(2 * P + 3) + mul_cost(u64(m) + P + 1);
+  const u64 c= recip_cost(u64(m), P) + (3 * t + 1) * blk / 4;
   if (c < best) best= c, nb= t;
  }
  const int P= int((u64(K) + nb - 1) / nb);
@@ -364,6 +408,24 @@ inline void divmod_pos(const std::vector<u32>& a, const std::vector<u32>& b, std
  q.assign(K, 0);
  const std::vector<u32> one(1, 1);
  std::vector<u32> rem;  // 直前までの余り (< B)
+ // 塊ごとの 2 つの積 (cur x I と qi x B) で、I と B の変換を 1 回だけ作って使い回す。
+ // 塊が 1 つだけなら作り置きの分が浮かないので作らない。
+ bool cache_on= nb >= 2;
+ std::vector<u32> wa;
+ cached_mul<Q0> ci0, cb0;
+ cached_mul<Q1> ci1, cb1;
+ cached_mul<Q2> ci2, cb2;
+ ntt_internal::NttTransform<ZMod<Q0>> sc0;
+ ntt_internal::NttTransform<ZMod<Q1>> sc1;
+ ntt_internal::NttTransform<ZMod<Q2>> sc2;
+ std::vector<ZMod<Q0>> ou0;
+ std::vector<ZMod<Q1>> ou1;
+ std::vector<ZMod<Q2>> ou2;
+ if (cache_on) {
+  cache_on= ci0.build(I.data(), int(I.size()), P + 2, wa) && ci1.build(I.data(), int(I.size()), P + 2, wa) && ci2.build(I.data(), int(I.size()), P + 2, wa);
+  cache_on= cache_on && cb0.build(B.data(), m, P + 1, wa) && cb1.build(B.data(), m, P + 1, wa) && cb2.build(B.data(), m, P + 1, wa);
+ }
+ std::vector<u32> rs, rs2;  // 3 素数分の係数 (積ごとに [0, top) を 3 本)
  int hi= n, left= K, pos= K;
  for (bool first= true; left > 0; first= false) {
   const int s= std::min(P, left);
@@ -381,18 +443,51 @@ inline void divmod_pos(const std::vector<u32>& a, const std::vector<u32>& b, std
   }
   // cur / B の商 (s 桁) を cur x I の上で求め、余りを見て直す。
   // cur の下 (m - 2) 桁は積の下 (off - 1) 桁にしか効かないので、上の桁 (m - 2 桁目から) だけを I に掛ける。
-  // 積の y[P] と y[P+1] から off の桁への繰り上げを作る (下の桁の寄与は 1 未満)。
   const int st= std::min(m - 2, int(cur.size()));
-  const std::vector<u32> y= mul(std::vector<u32>(cur.begin() + st, cur.end()), I);
-  auto yat= [&](int j) { return 0 <= j && j < int(y.size()) ? y[j] : 0u; };
-  u128 carry= (u128(yat(P + 1)) * BASE + yat(P)) >> 64;
+  const int ncur= int(cur.size()) - st;
   std::vector<u32> qi(s + 1);
-  for (int i= 0; i < s + 1; ++i) {
-   const u128 t= yat(P + 2 + i) + carry;
-   qi[i]= u32(t), carry= t >> 32;
+  if (cache_on && ci0.worth(ncur)) {
+   // 積の係数 [0, ncur + len(I) - 1) を 3 素数で求め、桁の繰り上げを回して y[P+2 .. P+s+2] を取る。
+   const int top= ncur + int(I.size()) - 1;
+   rs.resize(std::size_t(3) * top);
+   ci0.apply(cur.data() + st, ncur, wa, sc0, ou0, rs.data());
+   ci1.apply(cur.data() + st, ncur, wa, sc1, ou1, rs.data() + top);
+   ci2.apply(cur.data() + st, ncur, wa, sc2, ou2, rs.data() + 2 * top);
+   u128 carry= 0;
+   for (int k= 0; k < P + s + 3; ++k) {
+    const u128 t= k < top ? garner3(rs[k], rs[top + k], rs[2 * top + k]) + carry : carry;
+    carry= t >> 32;
+    if (k >= P + 2) qi[k - P - 2]= u32(t);
+   }
+  } else {
+   // mul の y はすでに桁に直した値なので、そのまま商の桁になる。
+   const std::vector<u32> y= mul(std::vector<u32>(cur.begin() + st, cur.end()), I);
+   for (int i= 0; i < s + 1; ++i) {
+    const int j= P + 2 + i;
+    qi[i]= j < int(y.size()) ? y[j] : 0u;
+   }
   }
   trim(qi);
-  std::vector<u32> qb= mul(qi, B);
+  std::vector<u32> qb;
+  const int nqi= int(qi.size());
+  if (cache_on && cb0.worth(nqi)) {
+   const int ql= nqi + m;  // 積の桁数 (繰り上げの分を 1 桁足す)
+   const int top= ql - 1;  // 積の係数の数
+   rs2.resize(std::size_t(3) * top);
+   cb0.apply(qi.data(), nqi, wa, sc0, ou0, rs2.data());
+   cb1.apply(qi.data(), nqi, wa, sc1, ou1, rs2.data() + top);
+   cb2.apply(qi.data(), nqi, wa, sc2, ou2, rs2.data() + 2 * top);
+   qb.assign(ql, 0);
+   u128 c= 0;
+   for (int k= 0; k < ql; ++k) {
+    const u128 t= k < top ? garner3(rs2[k], rs2[top + k], rs2[2 * top + k]) + c : c;
+    qb[k]= u32(t), c= t >> 32;
+   }
+   assert(c == 0);
+   trim(qb);
+  } else {
+   qb= mul(qi, B);
+  }
   while (cmp_abs(cur, qb) < 0) sub_abs_inplace(qi, one), sub_abs_inplace(qb, B);
   rem= cur;
   sub_abs_inplace(rem, qb);
