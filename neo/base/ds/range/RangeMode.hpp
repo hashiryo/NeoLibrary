@@ -55,7 +55,7 @@ enum class Strategy: unsigned char { empty, constant, distinct, binary, dense, l
 // 道の選択の境目。手元の測定 (n = 10^5、問い 10^5) で決めた値。
 inline constexpr int dense_capacity= 1024;  // 種類数がこれ以下なら、頻度表の道を考える (1 回の問いが k/8 に比例する)
 inline constexpr int layer_capacity= 256;   // 頻度がこれより大きい値を重い値として分ける。層の表は N × 255 × 2 byte まで
-inline constexpr int heavy_capacity= 128;   // 重い値がこれ以下なら、重い値の頻度表も作る (N × 128 × 4 byte まで)
+inline constexpr int heavy_capacity= 128;   // 重い値がこれ以下なら、重い値の頻度表も作る (N × 128 × 2 byte まで。頻度が 65536 回以上の値は 32 bit で別に持つ)
 inline constexpr int dense_block= 16;       // 頻度表の 1 行の長さ (2 の冪)
 // last[i] - first[i] (回数) の最大の番号と回数を返す。Store なら回数を作業用の領域に書く。
 // 8 個ずつ回せる環境 (x86 の AVX2 と、SIMDe を渡した ARM など) では 8 個ずつ、ほかは 1 個ずつ回す。
@@ -86,6 +86,43 @@ template <bool Store> [[gnu::always_inline]] inline Best difference(const u32* f
  for(; i < m; ++i) {
   const u32 d= last[i] - first[i];
   if constexpr(Store) scratch[i]= d;
+  if(int(d) > res.count) res= {u32(i), int(d)};
+ }
+ return res;
+}
+// 16 bit の列の差の最大と番号。値は 65536 で巻き戻るので、差も 16 bit で巻き戻してから広げる
+// (回数が 65536 未満なら正しい)。8 個ずつ回せる環境では 16 lane ずつ、ほかは 1 個ずつ回す。
+[[gnu::always_inline]] inline Best difference16(const std::uint16_t* first, const std::uint16_t* last, int m) { Best res;
+ int i= 0;
+#if defined(NEO_RANGE_MODE_SIMD)
+ if(m >= 16) {
+  __m256i vmax= _mm256_setzero_si256(), vid= _mm256_setzero_si256();
+  __m256i lane= _mm256_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+  for(; i + 16 <= m; i+= 16) {
+   const __m256i d= _mm256_sub_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(last + i)), _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first + i)));
+   const __m256i up= _mm256_cmpeq_epi16(_mm256_max_epu16(vmax, d), d);
+   const __m256i gt= _mm256_andnot_si256(_mm256_cmpeq_epi16(_mm256_max_epu16(vmax, d), vmax), up);
+   vmax= _mm256_max_epu16(vmax, d);
+   vid= _mm256_blendv_epi8(vid, lane, gt);
+   lane= _mm256_add_epi16(lane, _mm256_set1_epi16(16));
+  }
+  // 16 lane の最大を 1 つに畳み、最大になった最初のレーンの番号を引く。
+  __m128i r= _mm_max_epu16(_mm256_castsi256_si128(vmax), _mm256_extracti128_si256(vmax, 1));
+  r= _mm_max_epu16(r, _mm_shuffle_epi32(r, 0x4e));
+  r= _mm_max_epu16(r, _mm_shuffle_epi32(r, 0xb1));
+  r= _mm_max_epu16(r, _mm_shufflelo_epi16(r, 0x4e));
+  r= _mm_max_epu16(r, _mm_shufflelo_epi16(r, 0xb1));
+  const int mx= _mm_extract_epi16(r, 0);
+  const unsigned mask= (unsigned)_mm256_movemask_epi8(_mm256_cmpeq_epi16(vmax, _mm256_set1_epi16((short)mx)));
+  alignas(32) std::uint16_t idx[16];
+  _mm256_store_si256(reinterpret_cast<__m256i*>(idx), vid);
+  int lane_idx= 0;
+  while(!((mask >> (2 * lane_idx)) & 3)) ++lane_idx;
+  res= {u32(idx[lane_idx]), mx};
+ }
+#endif
+ for(; i < m; ++i) {
+  const u32 d= u32(std::uint16_t(last[i] - first[i]));
   if(int(d) > res.count) res= {u32(i), int(d)};
  }
  return res;
@@ -127,9 +164,13 @@ template <class T> class RangeMode {
  range_mode_internal::VecNoInit<std::uint8_t> layer_cut_;
  int layer_stride_= 0, layer_levels_= 1, light_max_= 0;
  // 層の道で重い値を分けたときの、重い値の頻度の行 (位置の接頭辞)。行はすべて書く (0 行目だけ 0 にする)。
- range_mode_internal::VecNoInit<u32> heavy_prefix_;
+ // 頻度が 65536 未満の値は 16 bit で持ち、差は 16 bit で巻き戻して取る。65536 回以上の値は数が
+ // 少ないので、その値だけ 32 bit の行を持つ (heavy_big_prefix_)。
+ range_mode_internal::VecNoInit<std::uint16_t> heavy_prefix_;
  std::vector<u32> heavy_ids_;
- int heavy_stride_= 0;
+ range_mode_internal::VecNoInit<u32> heavy_big_prefix_;
+ std::vector<u32> heavy_big_ids_;
+ int heavy_stride_= 0, heavy_big_stride_= 0;
  // ブロックの組の表の道。
  std::vector<Best> block_mode_;
  std::vector<u32> block_row_;
@@ -297,17 +338,28 @@ template <class T> class RangeMode {
   strategy_= split ? Strategy::heavy : Strategy::layers;
   build_occurrences(cnt);
   if(split) {
-   heavy_ids_= std::move(heavy_ids);
+   // 頻度が 65536 未満の重い値は接頭辞の下位 16 bit だけを持ち、差は 16 bit で巻き戻して取る。
+   // 65536 回以上の値は数が少ないので、その値だけ 32 bit の接頭辞を持つ。
+   std::vector<int> lane_of(heavy_ids.size(), -1), blane_of(heavy_ids.size(), -1);
+   for(int h= 0; h < (int)heavy_ids.size(); ++h) {
+    if(cnt[heavy_ids[h]] < 0x10000) lane_of[h]= (int)heavy_ids_.size(), heavy_ids_.push_back(heavy_ids[h]);
+    else blane_of[h]= (int)heavy_big_ids_.size(), heavy_big_ids_.push_back(heavy_ids[h]);
+   }
    heavy_stride_= (int)heavy_ids_.size();
-   if(heavy_stride_ > 2) heavy_stride_= (heavy_stride_ + 7) & ~7;
+   if(heavy_stride_ > 2) heavy_stride_= (heavy_stride_ + 15) & ~15;
+   heavy_big_stride_= (int)heavy_big_ids_.size();
    // 行 1 以降はまるごと書き、行 0 だけ 0 にする。
    heavy_prefix_.resize(std::size_t(n_ + 1) * heavy_stride_);
    std::fill_n(heavy_prefix_.data(), heavy_stride_, 0);
-   std::array<u32, range_mode_internal::heavy_capacity> hc{};
+   heavy_big_prefix_.resize(std::size_t(n_ + 1) * heavy_big_stride_);
+   std::fill_n(heavy_big_prefix_.data(), heavy_big_stride_, 0);
+   std::array<u32, range_mode_internal::heavy_capacity> hl{}, hb{};
    for(int i= 0; i < n_; ++i) {
     const int h= heavy_of[ids_[i]];
-    if(h >= 0) ++hc[h];
-    std::copy_n(hc.data(), heavy_stride_, heavy_prefix_.data() + std::size_t(i + 1) * heavy_stride_);
+    if(h >= 0) (lane_of[h] >= 0 ? hl[lane_of[h]] : hb[blane_of[h]])+= 1;
+    std::uint16_t* lo= heavy_prefix_.data() + std::size_t(i + 1) * heavy_stride_;
+    for(int j= 0; j < heavy_stride_; ++j) lo[j]= std::uint16_t(hl[j]);
+    if(heavy_big_stride_) std::copy_n(hb.data(), heavy_big_stride_, heavy_big_prefix_.data() + std::size_t(i + 1) * heavy_big_stride_);
    }
   }
   layer_stride_= light_max_ > 1 ? light_max_ - 1 : 0;
@@ -424,10 +476,18 @@ template <class T> class RangeMode {
  [[gnu::always_inline]] Best mode_layers(int l, int r) const {
   Best ans{ids_[l], 1};
   if(strategy_ == Strategy::heavy) {
-   const u32* f= heavy_prefix_.data() + std::size_t(l) * heavy_stride_;
-   const u32* g= heavy_prefix_.data() + std::size_t(r) * heavy_stride_;
-   const Best h= range_mode_internal::difference<false>(f, g, nullptr, heavy_stride_);
-   if(h.count > ans.count) ans= {heavy_ids_[h.id], h.count};
+   if(heavy_stride_) {
+    const std::uint16_t* f= heavy_prefix_.data() + std::size_t(l) * heavy_stride_;
+    const std::uint16_t* g= heavy_prefix_.data() + std::size_t(r) * heavy_stride_;
+    const Best h= range_mode_internal::difference16(f, g, heavy_stride_);
+    if(h.count > ans.count) ans= {heavy_ids_[h.id], h.count};
+   }
+   if(heavy_big_stride_) {
+    const u32* f= heavy_big_prefix_.data() + std::size_t(l) * heavy_big_stride_;
+    const u32* g= heavy_big_prefix_.data() + std::size_t(r) * heavy_big_stride_;
+    const Best h= range_mode_internal::difference<false>(f, g, nullptr, heavy_big_stride_);
+    if(h.count > ans.count) ans= {heavy_big_ids_[h.id], h.count};
+   }
   }
   if(ans.count >= light_max_) return ans;
   // 軽い値の最頻値の回数は、層の右端が r より手前になる最大の f。
