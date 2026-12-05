@@ -15,6 +15,8 @@ int size() const;
 T get(int i);                   // operator[] も同じ
 void set(int i, T x);
 void mul(int i, T x);           // a[i] = op(a[i], x)
+void unsafe_set(int i, T x);    // 葉に書くだけで上を作り直さない
+void build();                   // unsafe_set で書いた葉から上を一度に作る
 T prod(int l, int r);           // op(a[l], ..., a[r - 1])
 T all_prod();
 void apply(int l, int r, E x);  // 作用があるときだけ
@@ -34,7 +36,15 @@ template <class C> int min_left(int r, const C& check);
 
 `mp` が bool を返す形は Segment Tree Beats です。偽を返すと子へ下りて作り直します (葉では必ず真を返すこと)。`max_right` と `min_left` は ACL と同じで、`check(ti())` が真、条件が区間の伸びに対して単調であることを前提にします。
 
-今の Library の `SegmentTree` にある `unsafe_set` と引数なしの `build` に当たる口はありません。初期値をまとめて入れるときは、関数を渡す構築子 `SegmentTree(n, [](int i) { return ...; })` で作ってください。木の大きさは 2 の冪に丸めるので、`mp` が bool を返す Beats では、詰め物の葉の分だけ余計に子へ下りることがあります (答えは変わりません)。
+今の Library と同じく、葉に値を書くだけで根までの節を作り直さない `unsafe_set(i, x)` と、葉を書き終えたあとに上を一度に作る引数なしの `build()` があります。初期値をまとめて入れるときは、`build()` を省ける関数を渡す構築子 `SegmentTree(n, [](int i) { return ...; })` のほうが短く書けます。
+
+```cpp
+SegmentTree<M> seg(n);
+for (int i = 0; i < n; ++i) seg.unsafe_set(i, a[i]);
+seg.build();
+```
+
+2 つは二分木の形 (`BinarySegmentTree` と、1. と 2. の条件の外の `M`) にだけあります。`segtree/` の標準の構造体と 8 分の接頭辞積の木にはありません。作用つきの木では作用を押し下ろさず、葉の値にも当てないので、作った直後の書き込みにだけ使えます。木の大きさは 2 の冪に丸めるので、`mp` が bool を返す Beats では、詰め物の葉の分だけ余計に子へ下りることがあります (答えは変わりません)。
 
 中身は、次を順に見て選びます。口はどれも同じです。
 

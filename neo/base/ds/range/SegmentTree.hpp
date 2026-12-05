@@ -124,6 +124,17 @@ public:
   static_assert(MO, "mul はモノイドがあるときだけ");
   set(i, M::op(get(i), x));
  }
+ // 葉に値を書くだけで、根までの節を作り直さない (今の Library の unsafe_set と同じ)。葉を書き終えたら build() で
+ // 上を一度に作る。作用 (遅延) は押し下ろさず、葉の値にも当てないので、作用つきの木では make の直後だけ使う。
+ [[gnu::always_inline]] void unsafe_set(int i, T x) {
+  static_assert(MO, "unsafe_set はモノイドがあるときだけ");
+  d[sz + i]= x;
+ }
+ // 葉に unsafe_set で書いた値を、上へ一度に畳む (今の Library の引数なしの build と同じ)。O(sz)。
+ void build() {
+  static_assert(MO, "build はモノイドがあるときだけ");
+  for(int k= sz - 1; k >= 1; --k) update(k);
+ }
  T prod(int l, int r) {
   static_assert(MO, "prod はモノイドがあるときだけ");
   l+= sz, r+= sz;
