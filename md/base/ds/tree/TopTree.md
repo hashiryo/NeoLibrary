@@ -17,7 +17,7 @@ class TopTree {
   T prod_subtree(int v, int p);
   void apply_path(int u, int v, const E& e);
   T prod_path(int u, int v);
-  T prod_all(int v);   // v を根とした木全体の積 (可換でないときだけ)
+  T prod_all(int v);   // v を根とした木全体の積
   void set(int v, T x);
   T get(int v);
 };
@@ -51,7 +51,7 @@ static T rake(const T& x, const T& y) { return {1, 0, x[2] + y[2], x[3] + y[3]};
 
 ## 使い方
 
-部分木の 2 引数形は、辺 (v, p) を親子として見たときの v の側を扱います。`prod_all(v)` は v を根とした木全体の積です。根を変えながら全体の積を知りたいときに使います。可換のときは `prod_all` を使わず、辺 (v, p) の両側を `prod_subtree` で足してください。
+部分木の 2 引数形は、辺 (v, p) を親子として見たときの v の側を扱います。`prod_all(v)` は v を根とした木全体の積で、可換のときも可換でないときも使えます。根を変えながら全体の積を知りたいときに使います。
 
 辺に値がある問題は、辺を頂点にして木を分割します。元の頂点 v の値は `(1, 0, A[v], 1)`、辺 e の値は `(B[e], C[e], 0, 0)` です。辺の頂点を両端の元の頂点につなぐと、`prod_all(R)` の和の側が Σ_v P(R, v) になります。
 

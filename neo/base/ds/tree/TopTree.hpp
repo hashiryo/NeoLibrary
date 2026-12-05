@@ -291,8 +291,10 @@ class TopTree {
  void apply_subtree_(Node *x, const E &e) {
   expose_(x);
   M::mp(x->val, e, 1);
-  pull<false>(x);
+  // 部分木の側を先に足してから pull する。逆にすると pull が古い sub(x->h) を読んで、
+  // 根の節の sub が作用のぶんだけずれたまま残る。
   if (x->h) apply_sub(x->h, e);
+  pull<false>(x);
  }
  T fold_subtree_(Node *x) {
   expose_(x);
@@ -305,6 +307,12 @@ class TopTree {
  T fold_path_(Node *x) {
   expose_(x);
   return x->sum;
+ }
+ // 可換でないときの木全体の積。可換のときは rwhole が無いので、使う側で呼び分ける。
+ T prod_all_nc_(Node *x) {
+  // expose した x は道の右端になるので、後ろ向きの全体の積が x からの全体になる。
+  expose_(x);
+  return x->rwhole;
  }
 
  public:
@@ -342,15 +350,11 @@ class TopTree {
   evert_(&buf[u]);
   return fold_path_(&buf[v]);
  }
- // v を根としたときの木全体の積 (v の値を含む)。可換でない道のためだけに足した仮の口。
- // 可換のときは expose した v の左の道と rake を足す形になり、作用の遅延が残っているときに
- // 古い値をつかむ (prod_subtree(v, v) でも同じ値になることを確かめた)。
+ // v を根としたときの木全体の積 (v の値を含む)。
  T prod_all(int v) {
-  static_assert(!CMT, "prod_all is only for a non-commutative monoid");
-  Node *t = &buf[v];
-  // expose した v は道の右端になるので、後ろ向きの全体の積が v からの全体になる。
-  expose_(t);
-  return t->rwhole;
+  // 可換のときは、evert(v) してから v を expose すると、v と v の下の全部が 1 つの木になる。
+  if constexpr (CMT) return prod_subtree(v, v);
+  else return prod_all_nc_(&buf[v]);
  }
  void set(int v, T x) {
   Node *t = &buf[v];
