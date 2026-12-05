@@ -11,7 +11,7 @@
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
 // 葉に要素を詰めた列の木 (永続も選べる)。要素は葉にだけ入る。内側の節は左右の子、部分木の要素数、高さ、両端の葉の長さ、モノイドの積を持つ。
-// 葉は 2D 個まで入り、木が 2 つ以上の葉を持つとき、両端を除く葉は D 個以上を持つ。D はテンプレートの引数で選び、0 なら要素の大きさから決める。
+// 葉は 2D 個まで入り、隣り合う 2 枚の葉の長さの和は 2D 以上になる (葉が 1 枚だけの木は縛らない)。D はテンプレートの引数で選び、0 なら要素の大きさから決める。
 // 均衡は AVL でとる (左右の部分木の高さの差を 1 以下に保つ)。永続のときはどの操作も道の上の節を写して新しい根を作るので、木の値を写せば版の写しになる。
 // 葉を詰めると節の数が要素数の D 分の 1 ほどになり、永続で写す節が減る。AVL は回転以外で節を写さない (赤黒木は色の付け替えでも写す)。
 // 構造体 M の決まりは WeightBalancedTree と同じで、モノイドは T、ti、op。M の代わりに int などの型を渡すと値を並べるだけの列になる。
@@ -25,9 +25,12 @@
 // - 永続のときは、pool_empty() が置き場の伸び (前の gc で生きていた量の 2 倍、少なくとも 2^22 を 16 byte と数えた量) を知らせ、
 //   gc(版の列) が渡した版から届く節と葉に印を付けて置き場の前へ詰め、版の根を書き換える。詰める前の半分より多くが生き残ったときは、
 //   次までの伸びを 4 倍に広げる。永続しないときは、split で外れた節と葉を使い回すので gc は要らない (pool_empty() は偽を返す)。
-// - merge は、境目の葉がどちらも D 個以上なら join でつなぐ。短いときは高い方の背を下りて境目まで行き、2 つの葉を 1 つにまとめるか
-//   半分ずつに分け直す。まとめても D 個に届かないときは、両端の葉を外して隣の葉ともまとめ直す。split は葉で割って道を join で組み直す。
-//   truncate は先頭の k 個だけを組む (切った側は組まない) ので、split で片側を捨てるより速い。
+// - merge は、境目の 2 枚の葉の長さの和が 2D 以上なら join でつなぐ (片方が短くても、もう片方が長ければよい)。
+//   和が 2D に届かないときだけ、2 枚を外して 1 枚にまとめる。まとめた葉はどちらよりも長いので、隣との和は 2D 以上のまま。
+//   split は葉で割って道を join で組み直す。join のたびに境目の 2 枚の和が 2D に届くかを見て (節の 2 bit の旗で O(1))、
+//   届かなければ 1 枚にまとめる。割った葉のすぐ上で直すので、木の根から降り直すより小さい。
+//   truncate は先頭の k 個だけを組む (切った側は組まない) ので、split で片側を捨てるより速い。切った葉の手前の 2 枚が短ければ、
+//   そこも 1 枚にまとめる。
 // - ハッシュのモノイド (monoid::PolyHash61 など) を載せると、区間の積が部分列のハッシュになる。equal、lcp、compare はその積を比べる口で、
 //   2 つの区間の equal と lcp は区間の積の二分探索、lcp_descent は同じ木の 2 つの区間を直接降りる (永続のときだけ)。
 //   木 (版) どうしの lcp と compare は、2 本の根を同時に降り、共有している節をハッシュごとに飛ばす。
@@ -95,7 +98,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  using E= typename packed_sequence_internal::element_of<M>::type;
  static_assert(!SPLIT_ELEM || packed_sequence_internal::has_from_range<M, E>::value,
                "葉の要素の型 E が値の型 T と違うときは、モノイドに static T from_range(const E*, int) が要る");
- // DD は葉の長さの下限 (両端を除く)、CAP は葉の容量。D = 0 なら葉が 64 byte ほどになるように決める。
+ // DD は葉の長さの目安 (隣り合う 2 枚の葉の和の下限は 2DD)、CAP = 2DD は葉の容量。D = 0 なら葉が 64 byte ほどになるように決める。
  static constexpr int DD= D > 0 ? D : std::clamp<int>(64 / int(sizeof(E)), 1, 32);
  static constexpr int CAP= 2 * DD;
  using L8= std::conditional_t<(CAP < 256), unsigned char, unsigned short>;
@@ -110,6 +113,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   unsigned sz;      // 部分木の要素数
   L8 fr, bk;        // 部分木の左端と右端の葉の長さ
   unsigned char h;  // 高さ (葉は 0、空は -1)
+  unsigned char bad;  // 1: 先頭の 2 枚の葉の和が 2D 未満、2: 末尾の 2 枚の和が 2D 未満 (葉は 0)
   S sum;            // 部分木の積
   Node() {}  // 作るたびに要る欄を書くので、0 埋めをしない
  };
@@ -135,6 +139,9 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  }
  [[gnu::always_inline]] static unsigned ifr(int i) { return i > 0 ? nd[i].fr : (i < 0 ? lf[-i].len : 0); }
  [[gnu::always_inline]] static unsigned ibk(int i) { return i > 0 ? nd[i].bk : (i < 0 ? lf[-i].len : 0); }
+ // 先頭 (末尾) の 2 枚の葉の長さの和が 2D 未満か。葉が 1 枚だけの部分木では偽。
+ [[gnu::always_inline]] static bool ifr_bad(int i) { return i > 0 && (nd[i].bad & 1); }
+ [[gnu::always_inline]] static bool ibk_bad(int i) { return i > 0 && (nd[i].bad & 2); }
  // 葉の要素の並びから積を作る。要素の型が値の型と違うときは M::from_range を使う。
  [[gnu::always_inline]] static T fold_arr(const E* p, int n) {
   if constexpr(!MO) return T();
@@ -223,6 +230,10 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   nd[i].sz= isz(l) + isz(r);
   nd[i].h= (unsigned char)(1 + std::max(ih(l), ih(r)));
   nd[i].fr= (L8)ifr(l), nd[i].bk= (L8)ibk(r);
+  // 先頭の 2 枚が左の子の中にあるならその旗、左の子が葉なら (左の葉, 右の子の先頭) の和で決める。末尾も同じ。
+  const bool fb= l > 0 ? (nd[l].bad & 1) : ifr(l) + ifr(r) < CAP;
+  const bool bb= r > 0 ? (nd[r].bad & 2) : ibk(l) + ibk(r) < CAP;
+  nd[i].bad= (unsigned char)(fb | bb << 1);
   if constexpr(MO) nd[i].sum= M::op(isum(l), isum(r));
  }
  // i と右の子 r を左回転する (どちらも自分が持っている節)。r が新しい根になる。
@@ -309,6 +320,42 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   update(ni);
   return rebalance(ni);
  }
+ // 木 i の先頭の 2 枚の葉を 1 枚にまとめて返す (和が 2D 未満のとき呼ぶ)。i は 2 枚以上の葉を持つ。
+ static int glue_first2(int i) {
+  int ni= i;
+  if constexpr(PERSIST) ni= copy_node(i);
+  const int l= nd[ni].ch[0];
+  if(l < 0) {
+   int w;
+   const int nr= pop_first(nd[ni].ch[1], w);
+   const int z= glue(l, w);
+   if(!nr) {
+    release(ni);
+    return z;
+   }
+   nd[ni].ch[0]= z, nd[ni].ch[1]= nr;
+  } else nd[ni].ch[0]= glue_first2(l);
+  update(ni);
+  return rebalance(ni);
+ }
+ // 木 i の末尾の 2 枚の葉を 1 枚にまとめて返す。i は 2 枚以上の葉を持つ。
+ static int glue_last2(int i) {
+  int ni= i;
+  if constexpr(PERSIST) ni= copy_node(i);
+  const int r= nd[ni].ch[1];
+  if(r < 0) {
+   int w;
+   const int nl= pop_last(nd[ni].ch[0], w);
+   const int z= glue(w, r);
+   if(!nl) {
+    release(ni);
+    return z;
+   }
+   nd[ni].ch[0]= nl, nd[ni].ch[1]= z;
+  } else nd[ni].ch[1]= glue_last2(r);
+  update(ni);
+  return rebalance(ni);
+ }
  static int pop_first(int i, int& out) {
   if(i < 0) {
    out= i;
@@ -328,68 +375,34 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   update(ni);
   return rebalance(ni);
  }
- // 2 つの葉を 1 つにまとめるか、半分ずつに分け直す。返す木の葉はどれも D 個以上になる。
+ // 2 つの葉を 1 つにまとめる (和が CAP 以下であること)。
  static int glue(int x, int y) {
   const int xi= -x, yi= -y;
   const int lx= lf[xi].len, ly= lf[yi].len, tot= lx + ly;
-  if(tot <= CAP) {
-   const int z= new_leaf();
-   Leaf& Z= lf[z];
-   std::copy(lf[xi].a, lf[xi].a + lx, Z.a);
-   std::copy(lf[yi].a, lf[yi].a + ly, Z.a + lx);
-   Z.len= (L8)tot;
-   if constexpr(MO) {
-    if constexpr(AUX && packed_sequence_internal::has_glue_leaf<M, E, CAP>::value)
-     Z.sum= M::template glue_leaf<CAP>(lf[xi].a, lx, lf[xi].aux, lf[yi].a, ly, lf[yi].aux, Z.aux);
-    else if constexpr(AUX) Z.sum= leaf_build(Z, tot);
-    else Z.sum= M::op(isum(x), isum(y));
-   }
-   release(x), release(y);
-   return -z;
+  const int z= new_leaf();
+  Leaf& Z= lf[z];
+  std::copy(lf[xi].a, lf[xi].a + lx, Z.a);
+  std::copy(lf[yi].a, lf[yi].a + ly, Z.a + lx);
+  Z.len= (L8)tot;
+  if constexpr(MO) {
+   if constexpr(AUX && packed_sequence_internal::has_glue_leaf<M, E, CAP>::value)
+    Z.sum= M::template glue_leaf<CAP>(lf[xi].a, lx, lf[xi].aux, lf[yi].a, ly, lf[yi].aux, Z.aux);
+   else if constexpr(AUX) Z.sum= leaf_build(Z, tot);
+   else Z.sum= M::op(isum(x), isum(y));
   }
-  const int m= tot / 2;
-  const int z1= new_leaf(), z2= new_leaf();
-  Leaf& A= lf[z1];
-  Leaf& B= lf[z2];
-  const int am= std::min(m, lx);
-  std::copy_n(lf[xi].a, am, A.a);
-  std::copy_n(lf[yi].a, m - am, A.a + am);
-  const int bm= std::min(tot - m, std::max(0, lx - m));
-  std::copy_n(lf[xi].a + m, bm, B.a);
-  std::copy_n(lf[yi].a + std::max(0, m - lx), tot - m - bm, B.a + bm);
-  A.len= (L8)m, B.len= (L8)(tot - m);
-  if constexpr(MO) A.sum= leaf_build(A, m), B.sum= leaf_build(B, tot - m);
   release(x), release(y);
-  const int i= new_node();
-  nd[i].ch[0]= -z1, nd[i].ch[1]= -z2, update(i);
-  return i;
+  return -z;
  }
- // 2 つの木をつなぐ。境目の葉が短いときは、境目まで下りて葉どうしをまとめる。
+ // 2 つの木をつなぐ。境目の 2 枚の葉の長さの和が 2D 以上なら join だけでよい (片方が短くても、もう片方が長ければよい)。
+ // 和が 2D に届かないときは、高い方の背を下りて境目まで行き、2 枚を 1 枚にまとめる (和が 2D 未満なので必ず 1 枚に収まる)。
+ // まとめた葉は元の 2 枚より長いので、隣の葉との和も 2D 以上のまま。
  static int merge(int a, int b) {
   if(!a) return b;
   if(!b) return a;
-  if(ibk(a) >= DD && ifr(b) >= DD) return join(a, b);
-  if(ibk(a) + ifr(b) < DD) {  // まとめても D 個に届かないときは、両端の葉を外して隣の葉ともまとめ直す (まれ)
-   int x, y;
-   int a2= pop_last(a, x);
-   int b2= pop_first(b, y);
-   int z= glue(x, y);
-   if(z < 0 && lf[-z].len < DD) {
-    if(a2) {
-     int w;
-     a2= pop_last(a2, w);
-     z= glue(w, z);
-    } else if(b2) {
-     int w;
-     b2= pop_first(b2, w);
-     z= glue(z, w);
-    }
-   }
-   return join(join(a2, z), b2);
-  }
+  if(ibk(a) + ifr(b) >= CAP) return join(a, b);
   return merge_seam(a, b);
  }
- // 高い方の背を下りて境目の葉まで行き、葉どうしをまとめて戻りに直す。境目の 2 つの葉の合計が D 以上であること。
+ // 高い方の背を下りて境目の葉まで行き、葉どうしをまとめて戻りに直す。境目の 2 枚の和が 2D 未満であること。
  static int merge_seam(int a, int b) {
   if(a < 0 && b < 0) return glue(a, b);
   if(ih(a) >= ih(b)) {
@@ -428,13 +441,18 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   const unsigned ls= isz(l);
   if(k < ls) {
    release(i);
-   const auto [a, b]= split_(l, k);
-   return {a, join(b, r)};
+   auto [a, b]= split_(l, k);
+   int rb= join(b, r);
+   // 割った所の隣り合う 2 枚の和が 2D に届かなければ 1 枚にまとめる。左の結果の末尾は下で確かめてある。
+   if(ifr_bad(rb)) rb= glue_first2(rb);
+   return {a, rb};
   }
   if(k > ls) {
    release(i);
-   const auto [a, b]= split_(r, k - ls);
-   return {join(l, a), b};
+   auto [a, b]= split_(r, k - ls);
+   int la= join(l, a);
+   if(ibk_bad(la)) la= glue_last2(la);
+   return {la, b};
   }
   release(i);
   return {l, r};
@@ -467,7 +485,11 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
    return l;
   }
   release(i);
-  return join(l, take_(r, k - ls));
+  int t= take_(r, k - ls);
+  int res= join(l, t);
+  // 切った葉の手前の 2 枚の和が 2D に届かなければ 1 枚にまとめる。
+  if(ibk_bad(res)) res= glue_last2(res);
+  return res;
  }
  [[gnu::always_inline]] static E get_(int i, unsigned k) {
   while(i > 0) {
