@@ -24,7 +24,7 @@ void apply_xor(U x);                        // 全体に xor を掛ける。集�
 U xor_tag() const;                          // 掛けた xor
 ```
 
-入れる、除く、個数、`xor_min`、`xor_max`、`kth`、`insert_if_absent` は $O(W)$ です。`insert_if_absent` は、葉まで節が続けば何もせずに false を返し、途中で節が切れていればそこから下を作って true を返します。`count` で確かめてから `insert` する形より、既にある値のときの下りが 1 回で済みます。`xor_min`、`xor_max`、`kth` は要素 y を返すので、xor した値が要るときは `xor_min(x) ^ x` とします。空のときの `xor_min` と `xor_max`、$k \ge \mathrm{size}()$ の `kth` は呼んではいけません (assert で止まります)。
+入れる、除く、個数、`xor_min`、`xor_max`、`kth`、`insert_if_absent` は $O(W)$ です。`insert_if_absent` は、葉まで節が続けば何もせずに false を返し、途中で節が切れていればそこから下を作って true を返します。`count` で確かめてから `insert` する形は、無い値を入れるときに 2 回下ります。`insert_if_absent` は 1 回下り、見た節の個数を書き戻してから、切れた所から下を作ります。`xor_min`、`xor_max`、`kth` は要素 y を返すので、xor した値が要るときは `xor_min(x) ^ x` とします。空のときの `xor_min` と `xor_max`、$k \ge \mathrm{size}()$ の `kth` は呼んではいけません (assert で止まります)。
 
 xor を掛ける操作は、掛ける値 tag を 1 つ持つだけで済ませます (遅延)。集合に入っている値を z とすると、外から見た値は z xor tag なので、どの操作も引数に tag を xor してから節をたどり、返す値に tag を xor して戻します。
 
