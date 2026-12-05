@@ -1,0 +1,671 @@
+#pragma once
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <new>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
+#include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/core/util/alloc.hpp"
+// 葉に要素を詰めた列の木 (永続も選べる)。要素は葉にだけ入る。内側の節は左右の子、部分木の要素数、高さ、両端の葉の長さ、モノイドの積を持つ。
+// 葉は 2D 個まで入り、木が 2 つ以上の葉を持つとき、両端を除く葉は D 個以上を持つ。D はテンプレートの引数で選び、0 なら要素の大きさから決める。
+// 均衡は AVL でとる (左右の部分木の高さの差を 1 以下に保つ)。永続のときはどの操作も道の上の節を写して新しい根を作るので、木の値を写せば版の写しになる。
+// 葉を詰めると節の数が要素数の D 分の 1 ほどになり、永続で写す節が減る。AVL は回転以外で節を写さない (赤黒木は色の付け替えでも写す)。
+// 構造体 M の決まりは WeightBalancedTree と同じで、モノイドは T、ti、op。M の代わりに int などの型を渡すと値を並べるだけの列になる。
+// 葉と節を別の配列に置き、節は子の番号 (負なら葉) と要る欄だけを持つ。
+// - 同じ型の木は節と葉の置き場を共有するので、別の木どうしで切り貼りできる。置き場は伸びる配列で、1 MB 以上は 2 MB 境界に置いて huge page を
+//   頼む (Linux のみ)。永続では操作のたびに節と葉を新しく作るので、全体の大きさが分かれば reserve で先に取ると、配列を作り直して写す分を省ける。
+// - 永続のときは、pool_empty() が置き場の伸び (前の gc で生きていた量の 2 倍、少なくとも 2^22 を 16 byte と数えた量) を知らせ、
+//   gc(版の列) が渡した版から届く節と葉に印を付けて置き場の前へ詰め、版の根を書き換える。詰める前の半分より多くが生き残ったときは、
+//   次までの伸びを 4 倍に広げる。永続しないときは、split で外れた節と葉を使い回すので gc は要らない (pool_empty() は偽を返す)。
+// - merge は、境目の葉がどちらも D 個以上なら join でつなぐ。短いときは高い方の背を下りて境目まで行き、2 つの葉を 1 つにまとめるか
+//   半分ずつに分け直す。まとめても D 個に届かないときは、両端の葉を外して隣の葉ともまとめ直す。split は葉で割って道を join で組み直す。
+// - ハッシュのモノイド (monoid::PolyHash61 など) を載せると、区間の積が部分列のハッシュになる。equal、lcp、compare はその積を比べる口で、
+//   2 つの区間の equal と lcp は区間の積の二分探索、lcp_descent は区間を切り出して 2 本の木を同時に降りる (永続のときだけ)。
+namespace packed_sequence_internal {
+// モノイドの判定は neo/base/core/algebra/concepts.hpp (Monoid)。
+// 値の型は ValueOf から取る。
+// ハッシュの値の型 T が同じハッシュを表すかの判定。M が static bool same(T, T) を持てばそれを使い、
+// 持たなければ T の == を使う (ハッシュのモノイドの値は == を持たないことがあるため)。
+template <class M, class T, class= void> struct same_hash {
+ [[gnu::always_inline]] static bool call(const T& a, const T& b) { return a == b; }
+};
+template <class M, class T>
+struct same_hash<M, T, std::void_t<decltype(M::same(std::declval<T>(), std::declval<T>()))>> {
+ [[gnu::always_inline]] static bool call(const T& a, const T& b) { return M::same(a, b); }
+};
+}  // namespace packed_sequence_internal
+template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
+ using T= typename ValueOf<M>::type;
+ static constexpr bool MO= Monoid<M>;
+ using S= std::conditional_t<MO, T, char>;
+ // DD は葉の長さの下限 (両端を除く)、CAP は葉の容量。D = 0 なら葉が 64 byte ほどになるように決める。
+ static constexpr int DD= D > 0 ? D : std::clamp<int>(64 / int(sizeof(T)), 1, 32);
+ static constexpr int CAP= 2 * DD;
+ using L8= std::conditional_t<(CAP < 256), unsigned char, unsigned short>;
+ static_assert(D >= 0, "葉の大きさ D は 0 (自動) か正");
+ static_assert(CAP >= 2, "葉の容量は 2 以上");
+ static_assert(CAP <= 65535, "葉の長さは 16 bit に収める");
+ struct Node {
+  int ch[2];        // 正なら内側の節、負なら葉 (葉は -ch 番)
+  unsigned sz;      // 部分木の要素数
+  L8 fr, bk;        // 部分木の左端と右端の葉の長さ
+  unsigned char h;  // 高さ (葉は 0、空は -1)
+  S sum;            // 部分木の積
+ };
+ struct Leaf {
+  T a[CAP];      // 要素
+  L8 len;        // 入っている要素数
+  S sum;         // 葉の積
+ };
+ template <class U> using Vec= std::vector<U, alloc_internal::Alloc<U>>;
+ static inline Vec<Node> nd= Vec<Node>(1);  // 0 は空の木
+ static inline Vec<Leaf> lf= Vec<Leaf>(1);
+ static inline std::vector<int> free_nd, free_lf;
+ // 置き場の量を 16 byte を 1 として数える。葉は要素の配列を持つので、大きさの比で数える。
+ static constexpr std::size_t NODE_UNITS= (sizeof(Node) + 15) / 16, LEAF_UNITS= (sizeof(Leaf) + 15) / 16;
+ static inline std::size_t gc_at= std::size_t(1) << 22;
+ [[gnu::always_inline]] static unsigned isz(int i) { return i > 0 ? nd[i].sz : i < 0 ? lf[-i].len : 0; }
+ [[gnu::always_inline]] static int ih(int i) { return i > 0 ? nd[i].h : (i < 0 ? 0 : -1); }
+ [[gnu::always_inline]] static T isum(int i) {
+  if constexpr(MO) return i > 0 ? T(nd[i].sum) : T(lf[-i].sum);
+  else return T();
+ }
+ [[gnu::always_inline]] static unsigned ifr(int i) { return i > 0 ? nd[i].fr : (i < 0 ? lf[-i].len : 0); }
+ [[gnu::always_inline]] static unsigned ibk(int i) { return i > 0 ? nd[i].bk : (i < 0 ? lf[-i].len : 0); }
+ static T fold_arr(const T* p, int n) {
+  T s= M::ti();
+  for(int i= 0; i < n; ++i) s= M::op(s, p[i]);
+  return s;
+ }
+ static int new_leaf() {
+  if constexpr(!PERSIST)
+   if(!free_lf.empty()) {
+    const int i= free_lf.back();
+    free_lf.pop_back();
+    return i;
+   }
+  lf.emplace_back();
+  return int(lf.size() - 1);
+ }
+ static int new_node() {
+  if constexpr(!PERSIST)
+   if(!free_nd.empty()) {
+    const int i= free_nd.back();
+    free_nd.pop_back();
+    return i;
+   }
+  nd.emplace_back();
+  return int(nd.size() - 1);
+ }
+ static int copy_node(int i) {
+  const Node n= nd[i];
+  const int j= new_node();
+  nd[j]= n;
+  return j;
+ }
+ [[gnu::always_inline]] static int own(int i) {
+  if constexpr(PERSIST) return copy_node(i);
+  else return i;
+ }
+ static void release(int c) {
+  if constexpr(!PERSIST) {
+   if(c > 0) free_nd.push_back(c);
+   else if(c < 0) free_lf.push_back(-c);
+  }
+ }
+ // 要素の列 p[0, len) から葉を作る。len は 1 以上 CAP 以下。
+ static int make_leaf(const T* p, int len) {
+  const int i= new_leaf();
+  Leaf& x= lf[i];
+  std::copy(p, p + len, x.a);
+  x.len= (L8)len;
+  if constexpr(MO) x.sum= fold_arr(x.a, len);
+  return -i;
+ }
+ static int make_leaf1(const T& v) {
+  const int i= new_leaf();
+  Leaf& x= lf[i];
+  x.a[0]= v, x.len= 1;
+  if constexpr(MO) x.sum= M::op(M::ti(), v);
+  return -i;
+ }
+ [[gnu::always_inline]] static void update(int i) {
+  const int l= nd[i].ch[0], r= nd[i].ch[1];
+  nd[i].sz= isz(l) + isz(r);
+  nd[i].h= (unsigned char)(1 + std::max(ih(l), ih(r)));
+  nd[i].fr= (L8)ifr(l), nd[i].bk= (L8)ibk(r);
+  if constexpr(MO) nd[i].sum= M::op(isum(l), isum(r));
+ }
+ // i と右の子 r を左回転する (どちらも自分が持っている節)。r が新しい根になる。
+ [[gnu::always_inline]] static int rot_left(int i, int r) {
+  nd[i].ch[1]= nd[r].ch[0];
+  update(i);
+  nd[r].ch[0]= i;
+  update(r);
+  return r;
+ }
+ [[gnu::always_inline]] static int rot_right(int i, int l) {
+  nd[i].ch[0]= nd[l].ch[1];
+  update(i);
+  nd[l].ch[1]= i;
+  update(l);
+  return l;
+ }
+ // 高さの差が 2 になった節 i (自分が持っている) を回転で直す。子は写してから触る。
+ static int rebalance(int i) {
+  const int l= nd[i].ch[0], r= nd[i].ch[1];
+  const int hl= ih(l), hr= ih(r);
+  if(hl > hr + 1) {
+   int nl= own(l);
+   if(ih(nd[l].ch[0]) < ih(nd[l].ch[1])) {  // 左の子の右が高い: 二重回転
+    int nr= nd[l].ch[1];
+    if constexpr(PERSIST) nr= copy_node(nr);
+    nl= rot_left(nl, nr);
+    nd[i].ch[0]= nl, update(i);
+   }
+   return rot_right(i, nl);
+  }
+  if(hr > hl + 1) {
+   int nr= own(r);
+   if(ih(nd[r].ch[1]) < ih(nd[r].ch[0])) {  // 右の子の左が高い: 二重回転
+    int nl= nd[r].ch[0];
+    if constexpr(PERSIST) nl= copy_node(nl);
+    nr= rot_right(nr, nl);
+    nd[i].ch[1]= nr, update(i);
+   }
+   return rot_left(i, nr);
+  }
+  return i;
+ }
+ // 2 つの木を高さがそろうまで重い方の背を下りてつなぐ。どちらも空でないこと。
+ static int join(int a, int b) {
+  if(!a) return b;
+  if(!b) return a;
+  const int ha= ih(a), hb= ih(b);
+  if(ha > hb + 1) {
+   int na= a;
+   if constexpr(PERSIST) na= copy_node(a);
+   nd[na].ch[1]= join(nd[a].ch[1], b);
+   update(na);
+   return rebalance(na);
+  }
+  if(hb > ha + 1) {
+   int nb= b;
+   if constexpr(PERSIST) nb= copy_node(b);
+   nd[nb].ch[0]= join(a, nd[b].ch[0]);
+   update(nb);
+   return rebalance(nb);
+  }
+  const int i= new_node();
+  nd[i].ch[0]= a, nd[i].ch[1]= b, update(i);
+  return i;
+ }
+ // 木 i の末尾 (先頭) の葉を外して out に入れ、残りの木を返す。
+ static int pop_last(int i, int& out) {
+  if(i < 0) {
+   out= i;
+   return 0;
+  }
+  const int r= nd[i].ch[1];
+  if(r < 0) {
+   out= r;
+   const int l= nd[i].ch[0];
+   release(i);
+   return l;
+  }
+  const int nr= pop_last(r, out);
+  int ni= i;
+  if constexpr(PERSIST) ni= copy_node(i);
+  nd[ni].ch[1]= nr;
+  update(ni);
+  return rebalance(ni);
+ }
+ static int pop_first(int i, int& out) {
+  if(i < 0) {
+   out= i;
+   return 0;
+  }
+  const int l= nd[i].ch[0];
+  if(l < 0) {
+   out= l;
+   const int r= nd[i].ch[1];
+   release(i);
+   return r;
+  }
+  const int nl= pop_first(l, out);
+  int ni= i;
+  if constexpr(PERSIST) ni= copy_node(i);
+  nd[ni].ch[0]= nl;
+  update(ni);
+  return rebalance(ni);
+ }
+ // 2 つの葉を 1 つにまとめるか、半分ずつに分け直す。返す木の葉はどれも D 個以上になる。
+ static int glue(int x, int y) {
+  const int xi= -x, yi= -y;
+  const int lx= lf[xi].len, ly= lf[yi].len, tot= lx + ly;
+  if(tot <= CAP) {
+   const int z= new_leaf();
+   Leaf& Z= lf[z];
+   std::copy(lf[xi].a, lf[xi].a + lx, Z.a);
+   std::copy(lf[yi].a, lf[yi].a + ly, Z.a + lx);
+   Z.len= (L8)tot;
+   if constexpr(MO) Z.sum= M::op(isum(x), isum(y));
+   release(x), release(y);
+   return -z;
+  }
+  const int m= tot / 2;
+  const int z1= new_leaf(), z2= new_leaf();
+  Leaf& A= lf[z1];
+  Leaf& B= lf[z2];
+  for(int k= 0; k < m; ++k) A.a[k]= k < lx ? lf[xi].a[k] : lf[yi].a[k - lx];
+  for(int k= m; k < tot; ++k) B.a[k - m]= k < lx ? lf[xi].a[k] : lf[yi].a[k - lx];
+  A.len= (L8)m, B.len= (L8)(tot - m);
+  if constexpr(MO) A.sum= fold_arr(A.a, m), B.sum= fold_arr(B.a, tot - m);
+  release(x), release(y);
+  const int i= new_node();
+  nd[i].ch[0]= -z1, nd[i].ch[1]= -z2, update(i);
+  return i;
+ }
+ // 2 つの木をつなぐ。境目の葉が短いときは、境目まで下りて葉どうしをまとめる。
+ static int merge(int a, int b) {
+  if(!a) return b;
+  if(!b) return a;
+  if(ibk(a) >= DD && ifr(b) >= DD) return join(a, b);
+  if(ibk(a) + ifr(b) < DD) {  // まとめても D 個に届かないときは、両端の葉を外して隣の葉ともまとめ直す (まれ)
+   int x, y;
+   int a2= pop_last(a, x);
+   int b2= pop_first(b, y);
+   int z= glue(x, y);
+   if(z < 0 && lf[-z].len < DD) {
+    if(a2) {
+     int w;
+     a2= pop_last(a2, w);
+     z= glue(w, z);
+    } else if(b2) {
+     int w;
+     b2= pop_first(b2, w);
+     z= glue(z, w);
+    }
+   }
+   return join(join(a2, z), b2);
+  }
+  return merge_seam(a, b);
+ }
+ // 高い方の背を下りて境目の葉まで行き、葉どうしをまとめて戻りに直す。境目の 2 つの葉の合計が D 以上であること。
+ static int merge_seam(int a, int b) {
+  if(a < 0 && b < 0) return glue(a, b);
+  if(ih(a) >= ih(b)) {
+   int na= a;
+   if constexpr(PERSIST) na= copy_node(a);
+   nd[na].ch[1]= merge_seam(nd[a].ch[1], b);
+   update(na);
+   return rebalance(na);
+  }
+  int nb= b;
+  if constexpr(PERSIST) nb= copy_node(b);
+  nd[nb].ch[0]= merge_seam(a, nd[b].ch[0]);
+  update(nb);
+  return rebalance(nb);
+ }
+ // i を先頭から k 個で割る (0 < k < size(i))。0 番は左、1 番は右を返す。
+ static std::pair<int, int> split_(int i, unsigned k) {
+  if(i < 0) {
+   const int xi= -i, len= lf[xi].len;
+   const int ai= new_leaf(), bi= new_leaf();
+   Leaf& A= lf[ai];
+   Leaf& B= lf[bi];
+   for(int t= 0; t < (int)k; ++t) A.a[t]= lf[xi].a[t];
+   for(int t= (int)k; t < len; ++t) B.a[t - k]= lf[xi].a[t];
+   A.len= (L8)k, B.len= (L8)(len - k);
+   if constexpr(MO) A.sum= fold_arr(A.a, k), B.sum= fold_arr(B.a, len - k);
+   release(i);
+   return {-ai, -bi};
+  }
+  const int l= nd[i].ch[0], r= nd[i].ch[1];
+  const unsigned ls= isz(l);
+  if(k < ls) {
+   release(i);
+   const auto [a, b]= split_(l, k);
+   return {a, join(b, r)};
+  }
+  if(k > ls) {
+   release(i);
+   const auto [a, b]= split_(r, k - ls);
+   return {join(l, a), b};
+  }
+  release(i);
+  return {l, r};
+ }
+ [[gnu::always_inline]] static T get_(int i, unsigned k) {
+  while(i > 0) {
+   const int l= nd[i].ch[0];
+   const unsigned ls= isz(l);
+   if(k < ls) i= l;
+   else {
+    k-= ls;
+    i= nd[i].ch[1];
+   }
+  }
+  return lf[-i].a[k];
+ }
+ static int set_(int i, unsigned k, const T& v) {
+  if(i < 0) {
+   int xi= -i;
+   if constexpr(PERSIST) {
+    const int ni= new_leaf();
+    lf[ni]= lf[xi];
+    xi= ni;
+   }
+   lf[xi].a[k]= v;
+   if constexpr(MO) lf[xi].sum= fold_arr(lf[xi].a, lf[xi].len);
+   return -xi;
+  }
+  int ni= i;
+  if constexpr(PERSIST) ni= copy_node(i);
+  const int l= nd[ni].ch[0];
+  const unsigned ls= isz(l);
+  if(k < ls) nd[ni].ch[0]= set_(l, k, v);
+  else nd[ni].ch[1]= set_(nd[ni].ch[1], k - ls, v);
+  update(ni);
+  return ni;
+ }
+ template <class F> static int mul_(int i, unsigned k, const F& f) {
+  if(i < 0) {
+   int xi= -i;
+   if constexpr(PERSIST) {
+    const int ni= new_leaf();
+    lf[ni]= lf[xi];
+    xi= ni;
+   }
+   lf[xi].a[k]= f(lf[xi].a[k]);
+   if constexpr(MO) lf[xi].sum= fold_arr(lf[xi].a, lf[xi].len);
+   return -xi;
+  }
+  int ni= i;
+  if constexpr(PERSIST) ni= copy_node(i);
+  const int l= nd[ni].ch[0];
+  const unsigned ls= isz(l);
+  if(k < ls) nd[ni].ch[0]= mul_(l, k, f);
+  else nd[ni].ch[1]= mul_(nd[ni].ch[1], k - ls, f);
+  update(ni);
+  return ni;
+ }
+ static T prod_(int i, unsigned l, unsigned r) {
+  if(l >= r) return M::ti();
+  if(i < 0) return fold_arr(lf[-i].a + l, r - l);
+  const int a= nd[i].ch[0], b= nd[i].ch[1];
+  const unsigned asz= isz(a);
+  if(l == 0 && r == isz(i)) return isum(i);
+  if(r <= asz) return prod_(a, l, r);
+  if(asz <= l) return prod_(b, l - asz, r - asz);
+  return M::op(prod_(a, l, asz), prod_(b, 0, r - asz));
+ }
+ // 部分木 i の先頭 m 個の積。
+ static T prefix_(int i, unsigned m) {
+  if(m == 0) return M::ti();
+  if(i < 0) return fold_arr(lf[-i].a, m);
+  const int l= nd[i].ch[0];
+  const unsigned ls= isz(l);
+  if(m <= ls) return prefix_(l, m);
+  return M::op(isum(l), prefix_(nd[i].ch[1], m - ls));
+ }
+ // 2 本の木の最長共通接頭辞。形がそろっている所は節ごとに飛ばし、そろわない所は先頭の積の二分探索で求める。
+ static int lcp_pair(int i, int j) {
+  using packed_sequence_internal::same_hash;
+  if(i == j) return int(std::min(isz(i), isz(j)));
+  if(!i || !j) return 0;
+  if(i < 0 && j < 0) {
+   const int xi= -i, yj= -j, m= int(std::min(lf[xi].len, lf[yj].len));
+   int k= 0;
+   while(k < m && same_hash<M, T>::call(lf[xi].a[k], lf[yj].a[k])) ++k;
+   return k;
+  }
+  if(i > 0 && j > 0) {
+   const int li= nd[i].ch[0], lj= nd[j].ch[0];
+   const int si= isz(li), sj= isz(lj);
+   if(si == sj) {
+    const int k= lcp_pair(li, lj);
+    if(k < si) return k;
+    return si + lcp_pair(nd[i].ch[1], nd[j].ch[1]);
+   }
+  }
+  const int lim= int(std::min(isz(i), isz(j)));
+  auto eq= [&](int m) { return same_hash<M, T>::call(prefix_(i, (unsigned)m), prefix_(j, (unsigned)m)); };
+  int ok= 0, ng= lim + 1;
+  for(long long m= 1; m <= lim; m*= 2)
+   if(!eq((int)m)) {
+    ng= (int)m;
+    break;
+   } else ok= (int)m;
+  while(ng - ok > 1) {
+   const int m= (ok + ng) / 2;
+   (eq(m) ? ok : ng)= m;
+  }
+  return ok;
+ }
+ template <class F> static int build_leaves(const F& at, int n) {
+  const int nl= (n + CAP - 1) / CAP;
+  std::vector<int> st(nl + 1);
+  for(int j= 0; j <= nl; ++j) st[j]= std::min(j * CAP, n);
+  if(nl >= 2 && st[nl] - st[nl - 1] < DD) st[nl - 1]= n - DD;  // 末尾の葉が短いときは、前の葉を縮めて D 個にする
+  std::vector<int> ls(nl);
+  for(int j= 0; j < nl; ++j) {
+   const int li= new_leaf();
+   Leaf& x= lf[li];
+   for(int k= st[j]; k < st[j + 1]; ++k) x.a[k - st[j]]= at(k);
+   x.len= (L8)(st[j + 1] - st[j]);
+   if constexpr(MO) x.sum= fold_arr(x.a, st[j + 1] - st[j]);
+   ls[j]= -li;
+  }
+  return build_tree(ls, 0, nl);
+ }
+ static int build_tree(const std::vector<int>& ls, int l, int r) {
+  if(r - l == 1) return ls[l];
+  const int m= (l + r) / 2;
+  const int a= build_tree(ls, l, m), b= build_tree(ls, m, r);
+  const int i= new_node();
+  nd[i].ch[0]= a, nd[i].ch[1]= b, update(i);
+  return i;
+ }
+ static void dump_(int i, std::vector<T>& out) {
+  if(i < 0) {
+   const int xi= -i;
+   out.insert(out.end(), lf[xi].a, lf[xi].a + lf[xi].len);
+   return;
+  }
+  dump_(nd[i].ch[0], out), dump_(nd[i].ch[1], out);
+ }
+ // 渡した根から届く節と葉に印を付け、置き場の前へ詰める。根の番号は書き換える。
+ static void gc_roots(const std::vector<int*>& roots) {
+  const std::size_t before= nd.size() * NODE_UNITS + lf.size() * LEAF_UNITS;
+  std::vector<char> mi(nd.size()), ml(lf.size());
+  std::vector<int> st;
+  for(int* r: roots) st.push_back(*r);
+  while(!st.empty()) {
+   const int c= st.back();
+   st.pop_back();
+   if(c > 0) {
+    if(mi[c]) continue;
+    mi[c]= 1, st.push_back(nd[c].ch[0]), st.push_back(nd[c].ch[1]);
+   } else if(c < 0) ml[-c]= 1;
+  }
+  std::vector<int> ni(nd.size()), nj(lf.size());
+  int k= 1, kl= 1;
+  for(std::size_t i= 1; i < nd.size(); ++i)
+   if(mi[i]) ni[i]= k++;
+  for(std::size_t i= 1; i < lf.size(); ++i)
+   if(ml[i]) nj[i]= kl++;
+  auto remap= [&](int c) { return c > 0 ? ni[c] : c < 0 ? -nj[-c] : 0; };
+  for(std::size_t i= 1; i < nd.size(); ++i)
+   if(mi[i]) {
+    Node n= nd[i];
+    n.ch[0]= remap(n.ch[0]), n.ch[1]= remap(n.ch[1]);
+    nd[ni[i]]= n;
+   }
+  for(std::size_t i= 1; i < lf.size(); ++i)
+   if(ml[i]) lf[nj[i]]= lf[i];
+  nd.resize(k), lf.resize(kl);
+  free_nd.clear(), free_lf.clear();
+  for(int* r: roots) *r= remap(*r);
+  const std::size_t live= nd.size() * NODE_UNITS + lf.size() * LEAF_UNITS;
+  gc_at= std::max<std::size_t>(std::size_t(1) << 22, (2 * live > before ? 4 : 2) * live);
+ }
+ int root= 0;
+ static PackedSequence of(int rt) {
+  PackedSequence s;
+  s.root= rt;
+  return s;
+ }
+public:
+ PackedSequence()= default;
+ explicit PackedSequence(int n, const T& v= T()) {
+  if(n > 0) root= build_leaves([&](int) { return v; }, n);
+ }
+ PackedSequence(const std::vector<T>& v) {
+  if(!v.empty()) root= build_leaves([&](int i) { return v[i]; }, (int)v.size());
+ }
+ template <class It, std::enable_if_t<!std::is_integral_v<It>, int> = 0> PackedSequence(It bg, It ed) {
+  const std::vector<T> v(bg, ed);
+  if(!v.empty()) root= build_leaves([&](int i) { return v[i]; }, (int)v.size());
+ }
+ // 節と葉の置き場を先に取る (配列を作り直して写す分を省く)。
+ static void reserve(std::size_t nodes, std::size_t leaves) { nd.reserve(nodes), lf.reserve(leaves); }
+ int size() const { return int(isz(root)); }
+ bool empty() const { return !root; }
+ void clear() { root= 0; }
+ std::pair<PackedSequence, PackedSequence> split(int k) const {
+  if(k <= 0) return {PackedSequence(), of(root)};
+  if(k >= size()) return {of(root), PackedSequence()};
+  const auto [l, r]= split_(root, (unsigned)k);
+  return {of(l), of(r)};
+ }
+ std::tuple<PackedSequence, PackedSequence, PackedSequence> split3(int a, int b) const {
+  const auto [tmp, r]= split(b);
+  const auto [l, c]= tmp.split(a);
+  return {l, c, r};
+ }
+ PackedSequence& operator+=(const PackedSequence& rhs) { return root= merge(root, rhs.root), *this; }
+ PackedSequence operator+(const PackedSequence& rhs) const { return of(merge(root, rhs.root)); }
+ void insert(int k, const T& v) {
+  const auto [l, r]= split(k);
+  root= merge(merge(l.root, make_leaf1(v)), r.root);
+ }
+ void push_back(const T& v) { root= merge(root, make_leaf1(v)); }
+ void push_front(const T& v) { root= merge(make_leaf1(v), root); }
+ T erase(int k) {
+  const auto [l, tmp]= split(k);
+  const auto [t, r]= tmp.split(1);
+  const T v= get_(t.root, 0);
+  release(t.root);
+  root= merge(l.root, r.root);
+  return v;
+ }
+ T pop_back() { return erase(size() - 1); }
+ T pop_front() { return erase(0); }
+ T get(int k) const { return get_(root, (unsigned)k); }
+ T operator[](int k) const { return get_(root, (unsigned)k); }
+ void set(int k, const T& v) { root= set_(root, (unsigned)k, v); }
+ // k 番目を op(今の値, v) にする。
+ void mul(int k, const T& v) {
+  static_assert(MO, "mul はモノイドがあるときだけ");
+  root= mul_(root, (unsigned)k, [&](const T& x) { return M::op(x, v); });
+ }
+ T prod(int l, int r) const {
+  static_assert(MO, "prod はモノイドがあるときだけ");
+  if(l >= r) return M::ti();
+  return prod_(root, (unsigned)l, (unsigned)r);
+ }
+ T all_prod() const {
+  static_assert(MO, "all_prod はモノイドがあるときだけ");
+  return root ? isum(root) : M::ti();
+ }
+ std::vector<T> dump() const {
+  std::vector<T> out;
+  out.reserve(size());
+  if(root) dump_(root, out);
+  return out;
+ }
+ // 永続のとき、置き場が前の gc のあとに生きていた量の 2 倍 (半分より多くが生き残ったときは 4 倍、少なくとも 2^22 を 16 byte と
+ // 数えた量) まで伸びたら真。
+ static bool pool_empty() { return PERSIST && nd.size() * NODE_UNITS + lf.size() * LEAF_UNITS >= gc_at; }
+ // 渡した版から届く節と葉だけを残して置き場を詰める。渡さなかった木は使えなくなる。
+ static void gc(std::vector<PackedSequence>& vs) {
+  std::vector<int*> rs;
+  rs.reserve(vs.size());
+  for(auto& v: vs) rs.push_back(&v.root);
+  gc_roots(rs);
+ }
+ template <class... Ps> static void gc(PackedSequence& v, Ps&... vs) {
+  std::vector<int*> rs{&v.root, &vs.root...};
+  gc_roots(rs);
+ }
+ // ハッシュのモノイドを載せたときの比べる口。ハッシュの値が同じかを M::same(T, T) か T の == で見る。
+ // s[a, a + len) と s[b, b + len) が等しいか。
+ bool equal(int a, int b, int len) const {
+  static_assert(MO, "equal はモノイドがあるときだけ");
+  if(len == 0) return true;
+  using packed_sequence_internal::same_hash;
+  return same_hash<M, T>::call(prod(a, a + len), prod(b, b + len));
+ }
+ // s[l1, r1) と s[l2, r2) が等しいか。
+ bool equal(int l1, int r1, int l2, int r2) const {
+  return r1 - l1 == r2 - l2 && equal(l1, l2, r1 - l1);
+ }
+ // 2 つの木 (版) が等しいか。根の積を比べるので O(1)。
+ bool equal(const PackedSequence& o) const {
+  static_assert(MO, "equal はモノイドがあるときだけ");
+  using packed_sequence_internal::same_hash;
+  return root == o.root || (size() == o.size() && same_hash<M, T>::call(all_prod(), o.all_prod()));
+ }
+ // s[a, n) と s[b, n) の最長共通接頭辞の長さ。長さを倍にして範囲を絞ってから二分探索する (O(log^2 n))。
+ int lcp(int a, int b) const { return lcp(a, size(), b, size()); }
+ // s[l1, r1) と s[l2, r2) の最長共通接頭辞の長さ。O(log^2 n)。
+ int lcp(int l1, int r1, int l2, int r2) const {
+  static_assert(MO, "lcp はモノイドがあるときだけ");
+  const int lim= std::min(r1 - l1, r2 - l2);
+  if(lim <= 0) return 0;
+  if(l1 == l2) return lim;
+  using packed_sequence_internal::same_hash;
+  auto eq= [&](int m) { return same_hash<M, T>::call(prod(l1, l1 + m), prod(l2, l2 + m)); };
+  int ok= 0, ng= lim + 1;
+  for(long long m= 1; m <= lim; m*= 2) {
+   if(!eq((int)m)) {
+    ng= (int)m;
+    break;
+   }
+   ok= (int)m;
+  }
+  while(ng - ok > 1) {
+   const int m= (ok + ng) / 2;
+   (eq(m) ? ok : ng)= m;
+  }
+  return ok;
+ }
+ // s[l1, r1) と s[l2, r2) の最長共通接頭辞の長さを、2 つの区間を切り出して 2 本の木を同時に降りて求める。
+ // 共有している節は一度に飛ばすので、版どうしの比較では二分探索より速いことが多い。永続のときだけ。
+ int lcp_descent(int l1, int r1, int l2, int r2) const {
+  static_assert(MO, "lcp_descent はモノイドがあるときだけ");
+  static_assert(PERSIST, "lcp_descent は永続のときだけ");
+  const int lim= std::min(r1 - l1, r2 - l2);
+  if(lim <= 0 || l1 == l2) return std::max(lim, 0);
+  const auto [pa, a, qa]= split3(l1, r1);
+  const auto [pb, b, qb]= split3(l2, r2);
+  return std::min(lcp_pair(a.root, b.root), lim);
+ }
+ // 2 つの木 (版) の最長共通接頭辞の長さ。
+ int lcp(const PackedSequence& o) const { return lcp(0, size(), 0, o.size()); }
+ // s[l1, r1) と s[l2, r2) の辞書順の大小。前が小さければ負、等しければ 0、大きければ正。
+ // lt は 1 要素の値の大小で、既定は std::less<T>。ハッシュのモノイドでは h を比べる関数を渡す。
+ template <class Lt= std::less<T>> int compare(int l1, int r1, int l2, int r2, Lt lt= {}) const {
+  const int n1= r1 - l1, n2= r2 - l2, m= std::min(n1, n2);
+  const int k= lcp(l1, r1, l2, r2);
+  if(k == m) return (n1 > n2) - (n1 < n2);
+  return lt(get_(root, (unsigned)(l1 + k)), get_(root, (unsigned)(l2 + k))) ? -1 : 1;
+ }
+ template <class Lt= std::less<T>> int compare(const PackedSequence& o, Lt lt= {}) const {
+  return compare(0, size(), 0, o.size(), lt);
+ }
+};
