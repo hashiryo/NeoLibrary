@@ -69,14 +69,22 @@ public:
   static_top_tree_internal::build(st_, t);
   init();
  }
- // 辺の列から (n - 1 本の木)。中で骨格を組んで同じ組み立てを使う。
+ // 辺の列から (n - 1 本の木)。中で骨格を組んで同じ組み立てを使う。骨格は、値の配列を確保する前に手放す
+ // (構築のメモリの山を、Tree を受け取るときと同じにする)。
  template <EdgeRange Es>
  StaticTopTreeReroot(int n, const Es& edges, int root, const VF& vertex, const CF& compress, const RF& rake,
                      const EF& add_edge, const AF& add_vertex, const RVF& rooted_vertex,
                      const AVF& add_vertex_rooted, const CRF& compress_rooted, const RRF& rake_rooted,
                      const EARF& add_edge_rooted, const Point& tip)
-     : StaticTopTreeReroot(Tree(n, edges, root), vertex, compress, rake, add_edge, add_vertex, rooted_vertex,
-                           add_vertex_rooted, compress_rooted, rake_rooted, add_edge_rooted, tip) {}
+     : vertex_(vertex), compress_(compress), rake_(rake), add_edge_(add_edge), add_vertex_(add_vertex),
+       rooted_vertex_(rooted_vertex), add_vertex_rooted_(add_vertex_rooted), compress_rooted_(compress_rooted),
+       rake_rooted_(rake_rooted), add_edge_rooted_(add_edge_rooted), tip_(tip) {
+  {
+   const Tree t(n, edges, root);
+   static_top_tree_internal::build(st_, t);
+  }
+  init();
+ }
  std::size_t size() const { return std::size_t(st_.n); }
  void update(int v) {
   for(int k= st_.vnode[v]; k >= 0; k= st_.par[k]) recompute(k);

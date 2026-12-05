@@ -21,7 +21,7 @@
 //   stt.root(): 木全体の道のクラスタ。
 // 木は辺の列か骨格 Tree で渡す。Tree を受ける形の根は骨格の根 (位置 0) なので、別の根にしたいときは Tree を作り直す。
 // 親、行きがけ順、部分木の大きさ、重い子、子の列は骨格から借りる。木だけを受け、森は assert で止める (森は Rerooting の側)。
-// 辺の列を受ける形は、中で骨格を組んで同じ組み立てを使う。
+// 辺の列を受ける形は、中で骨格を組んで同じ組み立てを使い、クラスタの木を組み終えたら値の配列を確保する前に骨格を手放す。
 // 値の決め方は、クラスタの要約を「上端の親から入る値を (p, q) としたときの、下端の値と内側の和」とする形が基本。
 // 例は AtCoder の ABC351 G と Library Checker の point_set_tree_path_composite_sum_fixed_root で確かめた。
 // 記録は algo-notes の notes/tree-queries.md。
@@ -147,11 +147,18 @@ public:
   static_top_tree_internal::build(st_, t);
   init();
  }
- // 辺の列から (n - 1 本の木)。中で骨格を組んで同じ組み立てを使う。
+ // 辺の列から (n - 1 本の木)。中で骨格を組んで同じ組み立てを使う。骨格は、値の配列を確保する前に手放す
+ // (構築のメモリの山を、Tree を受け取るときと同じにする)。
  template <EdgeRange Es>
  StaticTopTree(int n, const Es& edges, int root, const VF& vertex, const CF& compress, const RF& rake, const EF& add_edge,
                const AF& add_vertex, const Point& tip)
-     : StaticTopTree(Tree(n, edges, root), vertex, compress, rake, add_edge, add_vertex, tip) {}
+     : vertex_(vertex), compress_(compress), rake_(rake), add_edge_(add_edge), add_vertex_(add_vertex), tip_(tip) {
+  {
+   const Tree t(n, edges, root);
+   static_top_tree_internal::build(st_, t);
+  }
+  init();
+ }
  std::size_t size() const { return std::size_t(st_.n); }
  // v の頂点クラスタから根までを作り直す。頂点 v の値や、v の親への辺を書き換えたあとに呼ぶ。
  void update(int v) {

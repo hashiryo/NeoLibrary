@@ -18,7 +18,7 @@ RootedPath all = stt.root_at(v);
 void update(int v);
 ```
 
-木は [静的な top tree](StaticTopTree.md) と同じく、辺の列か骨格 [Tree](../../ds/tree/Tree.md) で渡します。森は受けず、構築子の `assert` で止まります。Tree を渡す形の根は骨格の根 (位置 0) です。
+木は [静的な top tree](StaticTopTree.md) と同じく、辺の列か骨格 [Tree](../../ds/tree/Tree.md) で渡します。森は受けず、構築子の `assert` で止まります。Tree を渡す形の根は骨格の根 (位置 0) です。辺の列で渡したときの骨格は、値の配列を確保する前に手放します。
 
 ## 外向きの要約
 
