@@ -39,3 +39,4 @@ auto p= st.prod(l, r);  // A[l] * A[l + 1] * ... * A[r - 1]
 - 冪等な演算なら、塊の表が軽い [BlockSparseTable](BlockSparseTable.md) のほうが速いです。
 - 最小だけなら [RangeMin](RangeMin.md) のほうが速くて小さいです。
 - `op` が重い演算なら、1 回の問いの `op` が 1 回で済む [DisjointSparseTable](DisjointSparseTable.md) のほうが速いことがあります。
+- 前計算と記憶を軽くする形 (Sqrt Tree と、前計算 $O(N)$・問い $O(\alpha(N))$ の形) は、1 次関数の合成の self-range-product-affine ($N = Q = 5 \times 10^5$) で、前計算・記憶・問いのどれも BlockDisjointSparseTable に負けたので、置いていません。
