@@ -5,23 +5,48 @@
 // expose で x を根のクラスタにし、x->h が x の子の部分木 (rake) になる。
 // M は可換モノイド (using T、static T ti()、static T op(T, T)、using commute) で、作用は長さを受ける
 // mp(T&, E, int) と cp(E&, E) を持つ。作用の逆元は要らない (構造を変える前に遅延を降ろすため)。
+// 可換でないモノイドは commute を書かずに rake(T, T) を足す。道の向きは、節が前向きの積と後ろ向きの積を
+// 両方持つことで扱う (反転はその 2 つを入れ替えるだけ)。rake は同じ頂点にぶら下がる独立な 2 つの部分を
+// 合わせる演算で、和の側を足し、道の積の側は ti() の値にする。作用は可換のときだけ受ける。
 // 記録は algo-notes の notes/heavy-algorithms.md。
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <deque>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
 
+// 可換でない TopTree が受けるモノイド (Monoid に rake を足したもの)。
+template <class M>
+concept RakeMonoid= Monoid<M> && requires { &M::rake; };
+
 template <class M>
 class TopTree {
  using T = typename M::T;
- using E = typename M::E;
- static constexpr bool OK = Monoid<M> && Commutative<M> && ActionLen<M>;
- static_assert(OK, "TopTree requires a commutative monoid with a length action");
+ using E = typename ActionOf<M>::type;
+ static constexpr bool CMT= Commutative<M>;
+ static constexpr bool ACT= ActionLen<M>;
+ static_assert(Monoid<M>, "TopTree requires a monoid (using T, static T ti(), static T op(T, T))");
+ static_assert(CMT ? ACT : RakeMonoid<M>,
+               "TopTree requires commute and a length action, or rake for a non-commutative monoid");
+ static_assert(CMT || !ACT, "TopTree does not support actions for a non-commutative monoid");
 
- struct Node {
+ // 可換でないときだけ持つ値 (前向きと後ろ向きの道の積と、クラスタ全体の和)。可換のときは空にして、
+ // 節の大きさと並びを変えない (可換の道の機械語を変えないため)。
+ struct ExtraNone {
+  ExtraNone()= default;
+  explicit ExtraNone(const T &) {}
+ };
+ struct ExtraNoncommute {
+  T rsum= M::ti(), whole= M::ti(), rwhole= M::ti();
+  ExtraNoncommute()= default;
+  explicit ExtraNoncommute(const T &x): rsum(x), whole(x), rwhole(x) {}
+ };
+ using Extra= std::conditional_t<CMT, ExtraNone, ExtraNoncommute>;
+
+ struct Node: Extra {
   Node *l = nullptr, *r = nullptr, *h = nullptr, *p = nullptr;
   T val = M::ti(), sum = M::ti(), sub = M::ti();
   E lz{}, hzy{};
@@ -29,7 +54,7 @@ class TopTree {
   std::uint32_t len = 0, cap = 0;
   bool rev = false;
   Node() = default;
-  explicit Node(T x): val(x), sum(x), len(1) {}
+  explicit Node(T x): Extra(x), val(x), sum(x), len(1) {}
   bool is_root() const { return !p || (p->l != this && p->r != this); }
  };
 
@@ -41,6 +66,9 @@ class TopTree {
  static std::uint32_t cap_(const Node *x) { return x ? x->cap : 0; }
  static const T &sum_(const Node *x) { return x ? x->sum : ti_; }
  static const T &sub_(const Node *x) { return x ? x->sub : ti_; }
+ static const T &rs_(const Node *x) { return x ? x->rsum : ti_; }
+ static const T &wh_(const Node *x) { return x ? x->whole : ti_; }
+ static const T &rw_(const Node *x) { return x ? x->rwhole : ti_; }
  static inline T ti_ = M::ti();
 
  static void setl(Node *x, Node *y) {
@@ -59,11 +87,24 @@ class TopTree {
   if constexpr (!F) {
    x->len = len_(x->l) + 1 + len_(x->r);
    x->sum = M::op(M::op(sum_(x->l), x->val), sum_(x->r));
-   x->cap = cap_(x->l) + cap_(x->r) + cap_(x->h);
-   x->sub = M::op(M::op(sub_(x->l), sub_(x->r)), sub_(x->h));
+   if constexpr (CMT) {
+    x->cap = cap_(x->l) + cap_(x->r) + cap_(x->h);
+    x->sub = M::op(M::op(sub_(x->l), sub_(x->r)), sub_(x->h));
+   } else {
+    // 全体の和は、左のクラスタ、自分の値、自分の rake、右のクラスタの順に並べたもの。rake の値の積は
+    // ti() の値なので、op の掛ける側 (左の積) は道の積のままになる。
+    x->rsum = M::op(M::op(rs_(x->r), x->val), rs_(x->l));
+    x->whole = M::op(M::op(M::op(wh_(x->l), x->val), sub_(x->h)), wh_(x->r));
+    x->rwhole = M::op(M::op(M::op(rw_(x->r), x->val), sub_(x->h)), rw_(x->l));
+   }
   } else {
-   x->cap = cap_(x->l) + cap_(x->r) + cap_(x->h) + len_(x->h);
-   x->sub = M::op(M::op(sub_(x->l), sub_(x->r)), M::op(sub_(x->h), sum_(x->h)));
+   if constexpr (CMT) {
+    x->cap = cap_(x->l) + cap_(x->r) + cap_(x->h) + len_(x->h);
+    x->sub = M::op(M::op(sub_(x->l), sub_(x->r)), M::op(sub_(x->h), sum_(x->h)));
+   } else {
+    // rake の節の和は、左右の rake と、道の子 (左端がぶら下がる頂点の隣) の全体の和。
+    x->sub = M::rake(M::rake(sub_(x->l), sub_(x->r)), wh_(x->h));
+   }
   }
  }
  static void apply_at(Node *x, const E &e) {
@@ -79,6 +120,10 @@ class TopTree {
  }
  static void flip(Node *x) {
   std::swap(x->l, x->r);
+  if constexpr (!CMT) {
+   std::swap(x->sum, x->rsum);
+   std::swap(x->whole, x->rwhole);
+  }
   x->rev ^= true;
  }
  template <bool F>
@@ -90,26 +135,30 @@ class TopTree {
     if (x->r) flip(x->r);
     x->rev = false;
    }
-   if (x->lazf) {
-    if (x->l) apply_at(x->l, x->lz);
-    if (x->r) apply_at(x->r, x->lz);
-    x->lazf = false;
-   }
-   if (x->hzyf) {
-    if (x->l) apply_sub(x->l, x->hzy);
-    if (x->r) apply_sub(x->r, x->hzy);
-    if (x->h) apply_sub(x->h, x->hzy);
-    x->hzyf = false;
+   if constexpr (ACT) {
+    if (x->lazf) {
+     if (x->l) apply_at(x->l, x->lz);
+     if (x->r) apply_at(x->r, x->lz);
+     x->lazf = false;
+    }
+    if (x->hzyf) {
+     if (x->l) apply_sub(x->l, x->hzy);
+     if (x->r) apply_sub(x->r, x->hzy);
+     if (x->h) apply_sub(x->h, x->hzy);
+     x->hzyf = false;
+    }
    }
   } else {
-   if (x->hzyf) {
-    if (x->l) apply_sub(x->l, x->hzy);
-    if (x->r) apply_sub(x->r, x->hzy);
-    if (x->h) {
-     apply_sub(x->h, x->hzy);
-     apply_at(x->h, x->hzy);
+   if constexpr (ACT) {
+    if (x->hzyf) {
+     if (x->l) apply_sub(x->l, x->hzy);
+     if (x->r) apply_sub(x->r, x->hzy);
+     if (x->h) {
+      apply_sub(x->h, x->hzy);
+      apply_at(x->h, x->hzy);
+     }
+     x->hzyf = false;
     }
-    x->hzyf = false;
    }
   }
  }
@@ -273,6 +322,7 @@ class TopTree {
  void evert(int v) { evert_(&buf[v]); }
  // 辺 (v, p) について、p を親とした v の部分木に e を当てる。
  void apply_subtree(int v, int p, const E &e) {
+  static_assert(ACT, "apply_subtree requires a length action");
   evert_(&buf[p]);
   apply_subtree_(&buf[v], e);
  }
@@ -283,6 +333,7 @@ class TopTree {
  }
  // u から v への道に e を当てる。
  void apply_path(int u, int v, const E &e) {
+  static_assert(ACT, "apply_path requires a length action");
   evert_(&buf[u]);
   apply_path_(&buf[v], e);
  }
@@ -290,6 +341,16 @@ class TopTree {
  T prod_path(int u, int v) {
   evert_(&buf[u]);
   return fold_path_(&buf[v]);
+ }
+ // v を根としたときの木全体の積 (v の値を含む)。可換でない道のためだけに足した仮の口。
+ // 可換のときは expose した v の左の道と rake を足す形になり、作用の遅延が残っているときに
+ // 古い値をつかむ (今の可換の道でも prod_subtree(v, v) が同じ値を返すことを確かめた。既存の不具合)。
+ T prod_all(int v) {
+  static_assert(!CMT, "prod_all is only for a non-commutative monoid");
+  Node *t = &buf[v];
+  // expose した v は道の右端になるので、後ろ向きの全体の積が v からの全体になる。
+  expose_(t);
+  return t->rwhole;
  }
  void set(int v, T x) {
   Node *t = &buf[v];
