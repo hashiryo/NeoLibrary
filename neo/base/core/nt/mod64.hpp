@@ -12,7 +12,7 @@
 // 速さが要る所では法ごとの部品 (ZMod、Montgomery、Barrett) を使う。
 // RuntimeMod64 は ZMod<0> の 64 bit 版で、使う側の形 (演算子、pow、inv、val、mod、read、write) を ZMod にそろえてある。
 // 逆元は法と互いに素のときだけ求まり (inv_gcd の拡張ユークリッド)、そうでなければ assert で止まる。
-// 速く回す所には、法を固定して前計算を持つ還元の道具 Montgomery64 (奇数の法 < 2^62) と Div2By164 (2^64 未満の任意の法) を使う。
+// 速く回す所には、法を固定して前計算を持つ還元の道具 Montgomery64 (奇数の法 < 2^62) と Div2By1Mod64 (2^64 未満の任意の法) を使う。
 // 値は u64 のまま持ち、to で表現に移り、from で戻す。どちらも今の Library の MP_Mo64 と MP_D2B1 と同じ式で、
 // procon-judge の self/modulo-test の記録で速かった形のまま写したもの。64 bit 級の法は値の型 (ZMod のようなもの) にはしない。
 namespace mod64_internal {
@@ -172,7 +172,7 @@ class Montgomery64 {
 // 法が 2^63 以上なら s = 0 で、積をそのまま還元できる (今の首位の div2by164 と同じ式)。2^63 未満のときだけ積を
 // s だけずらしてから還元する。mul は s = 0 かどうかで 1 回分岐するが、法が定数のときはコンパイラが畳む。
 // 今の Library の MP_D2B1_1 と MP_D2B1_2 の 2 つを、この 1 つでまかなう。
-class Div2By164 {
+class Div2By1Mod64 {
  using u64= mod64_internal::u64;
  using u128= mod64_internal::u128;
  u64 m_, d_, v_;
@@ -183,7 +183,7 @@ class Div2By164 {
   return m << std::countl_zero(m);
  }
  public:
- constexpr Div2By164(u64 m): m_(m), d_(normalized(m)), v_(u64(u128(-1) / d_)), s_(std::countl_zero(m)) {}
+ constexpr Div2By1Mod64(u64 m): m_(m), d_(normalized(m)), v_(u64(u128(-1) / d_)), s_(std::countl_zero(m)) {}
  constexpr u64 mod() const { return m_; }
  // n を 0 以上 M 未満に直す。値はそのままの数で持つので、from は恒等にある。
  [[gnu::always_inline]] constexpr u64 to(u64 n) const { return n % m_; }
@@ -232,3 +232,5 @@ class Div2By164 {
   return r >> s_;
  }
 };
+// 旧い名前。置いたときからある提出が書き換えなしで組めるように別名で残す。
+using Div2By164= Div2By1Mod64;
