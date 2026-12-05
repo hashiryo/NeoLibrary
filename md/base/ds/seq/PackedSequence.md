@@ -115,7 +115,9 @@ struct HashChar {
 
 `E` と `T` が違うインスタンスでは、`mul` (1 点を `op` で書き換える口) は使えません。
 
-置き場の大きさは、要素の型がハッシュの値 (24 byte) のとき 1 要素 33 byte ほど (葉 224 byte に 8 要素、節 40 byte に 8 要素)、葉に文字を詰めると 1 文字 11 byte ほど (D = 8) か 4.25 byte ほど (D = 32) です。procon-judge の self/string/rope-compare (12 ケース、手元、2 回ずつの最小、algo の合計と最大) では、`monoid::PolyHash61` を要素にした提出 (D = 4) が 2959 ms と 934 ms、`monoid::PolyHash61Char` を D = 8 で載せた提出が 2897 ms と 954 ms、D = 32 が 3533 ms と 1522 ms でした。区間の積が葉に当たるときに要素を D 個畳むので、文字を詰めるときは D を小さくする方が lcp が速いです。最大 RSS は 173 MB と 145 MB (D = 8) で、置き場の伸びの上限で `gc` するので差は小さく出ます。
+置き場の大きさは、要素の型がハッシュの値 (24 byte) のとき 1 要素 33 byte ほど (葉 224 byte に 8 要素、節 40 byte に 8 要素)、葉に文字を詰めると 1 文字 11 byte ほど (D = 8、葉の表なし) か 4.25 byte ほど (D = 32、葉の表なし) です。`PolyHash61Char` は葉の表を持つので、D = 8 で 17 byte ほど、D = 32 で 8.75 byte ほどになります (下の「葉の表で一部の積を速くする」)。
+
+procon-judge の self/string/rope-compare (12 ケース、手元の Apple M2 Max、algo の合計と最大) の 2026-12-05 の記録は、`monoid::PolyHash61` を要素にした提出 (D = 4) が 2959 ms と 934 ms、`monoid::PolyHash61Char` を D = 8 で載せた提出が 2897 ms と 954 ms、D = 32 が 3533 ms と 1522 ms でした。このときは区間の積が葉に当たるときに要素を D 個畳むので、D を大きくすると lcp が遅くなりました。葉の表と、lcp の全体一致の判定を入れたあとは、D = 32 の提出 (lib-neo-char-table) が 2611 ms と 402 ms、D = 8 の提出が 2471 ms と 373 ms です (同じ手元の 1 回ずつ)。
 
 ```cpp
 bool equal(int a, int b, int len) const;              // s[a, a+len) と s[b, b+len)
@@ -130,3 +132,21 @@ template <class Lt = std::less<E>> int compare(const PackedSequence& o, Lt lt = 
 ```
 
 `compare` の `lt` は 1 要素の値の大小です。`std::less<E>` が使えないハッシュのモノイドでは、ハッシュの大小を返す関数を渡します。
+
+`lcp` と `lcp_descent` は、まず両方の区間が最後まで一致するかを 1 回の積で見ます (長い一致をすぐ返します)。そのあとの `lcp` の二分探索は、長さが葉の容量 `2D` 以下なら積を作らずに要素を直接比べます (`E` が `char` なら `memcmp`)。
+
+## 葉の表で一部の積を速くする
+
+`M` が次の口を持つと、葉にモノイドごとの表を置き、葉の一部の積を要素を畳まずに作れます。持たない `M` は今までどおり畳みます。
+
+```cpp
+template <int CAP> struct LeafAux { ... };  // 葉 (容量 CAP) に置く表
+// 葉の積と表を作る (葉を作るときに 1 回)
+template <int CAP> static T build_leaf(const E* p, int n, LeafAux<CAP>& aux);
+// 葉の [l, r) の積 (n は葉の長さ)
+template <int CAP> static T leaf_prod(const E* p, const LeafAux<CAP>& aux, int n, int l, int r);
+// 任意: 2 つの葉 a (長さ na) と b (長さ nb) をつないだ葉の表と積を作る (merge の境目が速い)
+template <int CAP> static T glue_leaf(const E* a, int na, const LeafAux<CAP>& aa, const E* b, int nb, const LeafAux<CAP>& ab, LeafAux<CAP>& out);
+```
+
+[PolyHash61](../range/segtree/PolyHash61.md) の `PolyHash61Char` がこの口を持ちます。葉に 8 文字ごとのハッシュの表を置くので、D = 32 でも葉の一部の積が軽く、比べる口が遅くなりません。`LeafAux` を持つと葉がその分大きくなるので、置き場と相談して `D` を選びます (D = 32 で 1 文字 8.75 byte)。

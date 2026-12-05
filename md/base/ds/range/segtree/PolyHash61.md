@@ -49,14 +49,29 @@ struct PolyHash61Char {
  static T op(T a, T b);
  static T from_char(char c);
  static T from_range(const char* p, int n);  // 葉の要素の並びから積を作る
+ // 葉の表 (LEAF_K = 8 文字ごとのハッシュ)
+ static constexpr int LEAF_K = 8;
+ template <int CAP> struct LeafAux;
+ template <int CAP> static T build_leaf(const char* p, int n, LeafAux<CAP>& aux);
+ template <int CAP> static T leaf_prod(const char* p, const LeafAux<CAP>& aux, int n, int l, int r);
+ template <int CAP> static T glue_leaf(const char* a, int na, const LeafAux<CAP>& aa, const char* b, int nb, const LeafAux<CAP>& ab, LeafAux<CAP>& out);
 };
 
-using P = PackedSequence<monoid::PolyHash61Char, true, 8>;  // 葉に 8 文字まで
+using P = PackedSequence<monoid::PolyHash61Char, true, 32>;  // 葉に 32 文字まで
 P s(str.begin(), str.end());
 s.lcp(a, b, c, d);
 ```
 
-`from_range` は要素の並び 1 つぶんの積を 1 回で作ります。`h` は前から、`hr` は後ろから (添字の小さい方ほど基数の大きい乗)、`p` は基数の長さ乗です。`D` を大きくすると置き場は小さくなりますが、区間の積が葉に当たったときに要素を `D` 個畳むので、lcp が遅くなります (procon-judge の self/string/rope-compare で、D = 8 が 2897 ms、D = 32 が 3533 ms)。
+`from_range` は要素の並び 1 つぶんの積を 1 回で作ります。`h` は前から、`hr` は後ろから (添字の小さい方ほど基数の大きい乗)、`p` は基数の長さ乗です。
+
+`PolyHash61Char` は葉の表も持ちます。葉に 8 文字 (LEAF_K) ごとの、先頭からのハッシュ `hf` と、末尾から読んだハッシュ `hb` を置き、葉の `[l, r)` の積を
+
+- `h(l, r) = hf(r) - hf(l) B^(r-l)`
+- `hr(l, r) = hb(n-l) - hb(n-r) B^(r-l)`
+
+で作ります。`hf` と `hb` は一番近い区切りから端数だけ畳めばよいので、葉の一部の積が O(8) で済みます。表を作るときは `hf` と `hb` の 2 本の列を 1 つのループで交互に伸ばし、2 つの葉をつなぐときは区切りごとに掛け算 1 回で作り直します。
+
+表があるぶん葉は大きくなり、1 文字あたりの置き場は D = 8 で 17 byte ほど、D = 32 で 8.75 byte ほどです (表が無ければ 11 byte と 4.25 byte)。それでも D = 32 なら、表の無い D = 8 より記憶が少なく、比べる口も遅くなりません。procon-judge の self/string/rope-compare (12 ケース、手元、algo の合計と最大) では、D = 32 と表の提出 (lib-neo-char-table) が 2611 ms と 402 ms で、表を入れる前の D = 8 (2897 ms と 954 ms)、D = 32 (3533 ms と 1522 ms) より速いです。
 
 ## 前向きと後ろ向きを 1 つの型にした理由
 

@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <functional>
 #include <new>
 #include <tuple>
@@ -16,6 +17,8 @@
 // 構造体 M の決まりは WeightBalancedTree と同じで、モノイドは T、ti、op。M の代わりに int などの型を渡すと値を並べるだけの列になる。
 // M が型 E を持つと、葉の要素の型は E、節と葉の積の型は T になる (葉に文字、節にハッシュを置く形)。そのときは M に
 // static T from_range(const E*, int) (要素の並びから積を作る関数) も要る。E を持たなければ要素の型は T になる。
+// M が葉の表 (template <int CAP> struct LeafAux) と、それを扱う build_leaf、leaf_prod (と任意で glue_leaf) を持つと、葉は表も持ち、
+// 葉の一部の積を要素を畳まずに作る。ハッシュのモノイド monoid::PolyHash61Char が使う。持たない M は今までどおり畳む。
 // 葉と節を別の配列に置き、節は子の番号 (負なら葉) と要る欄だけを持つ。
 // - 同じ型の木は節と葉の置き場を共有するので、別の木どうしで切り貼りできる。置き場は伸びる配列で、1 MB 以上は 2 MB 境界に置いて huge page を
 //   頼む (Linux のみ)。永続では操作のたびに節と葉を新しく作るので、全体の大きさが分かれば reserve で先に取ると、配列を作り直して写す分を省ける。
@@ -27,6 +30,8 @@
 //   truncate は先頭の k 個だけを組む (切った側は組まない) ので、split で片側を捨てるより速い。
 // - ハッシュのモノイド (monoid::PolyHash61 など) を載せると、区間の積が部分列のハッシュになる。equal、lcp、compare はその積を比べる口で、
 //   2 つの区間の equal と lcp は区間の積の二分探索、lcp_descent は区間を切り出して 2 本の木を同時に降りる (永続のときだけ)。
+//   lcp と lcp_descent は、まず両方の区間が最後まで一致するかを 1 回の積で見る (長い一致をすぐ返す)。lcp の二分探索は、短い長さ
+//   (葉の容量ほど) なら積を作らずに要素を直接比べる (E が char なら memcmp)。
 namespace packed_sequence_internal {
 // モノイドの判定は neo/base/core/algebra/concepts.hpp (Monoid)。
 // 値の型は ValueOf から取る。
@@ -51,6 +56,25 @@ template <class M, class T>
 struct same_hash<M, T, std::void_t<decltype(M::same(std::declval<T>(), std::declval<T>()))>> {
  [[gnu::always_inline]] static bool call(const T& a, const T& b) { return M::same(a, b); }
 };
+// 葉の表 (任意)。M が template <int CAP> struct LeafAux を持つと、葉にその表を置いて、葉の一部の積を
+// 要素を畳まずに作れる。そのときは次の 2 つの関数も要る。
+//   template <int CAP> static T build_leaf(const E* p, int n, LeafAux<CAP>& aux);                    // 葉の積も作る
+//   template <int CAP> static T leaf_prod(const E* p, const LeafAux<CAP>& aux, int n, int l, int r);  // 葉の [l, r) の積
+// 葉の表を持つ M は、2 つの葉をつないだ表を作る glue_leaf (任意) も持てる。持てば merge の境目の葉をまとめるのが速い。
+//   template <int CAP> static T glue_leaf(const E* a, int na, const LeafAux<CAP>& aa, const E* b, int nb, const LeafAux<CAP>& ab, LeafAux<CAP>& out);
+template <class M, int CAP, class= void> struct leaf_aux {
+ static constexpr bool has= false;
+ struct type {};
+};
+template <class M, int CAP>
+struct leaf_aux<M, CAP, std::void_t<typename M::template LeafAux<CAP>>> {
+ static constexpr bool has= true;
+ using type= typename M::template LeafAux<CAP>;
+};
+// 葉の表を持つ M が、2 つの葉をつないだ表を作る関数 glue_leaf も持つか (任意。あれば glue が速い)。
+template <class M, class E, int CAP, class= void> struct has_glue_leaf: std::false_type {};
+template <class M, class E, int CAP>
+struct has_glue_leaf<M, E, CAP, std::void_t<decltype(M::template glue_leaf<CAP>(std::declval<const E*>(), std::declval<int>(), std::declval<const typename M::template LeafAux<CAP>&>(), std::declval<const E*>(), std::declval<int>(), std::declval<const typename M::template LeafAux<CAP>&>(), std::declval<typename M::template LeafAux<CAP>&>()))>>: std::true_type {};
 }  // namespace packed_sequence_internal
 template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  using T= typename ValueOf<M>::type;
@@ -67,6 +91,9 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  static_assert(D >= 0, "葉の大きさ D は 0 (自動) か正");
  static_assert(CAP >= 2, "葉の容量は 2 以上");
  static_assert(CAP <= 65535, "葉の長さは 16 bit に収める");
+ // AUX は M が葉の表を持つか。持てば葉に表 (Aux) を置き、一部の積を表から作る。
+ static constexpr bool AUX= MO && packed_sequence_internal::leaf_aux<M, CAP>::has;
+ using Aux= typename packed_sequence_internal::leaf_aux<M, CAP>::type;
  struct Node {
   int ch[2];        // 正なら内側の節、負なら葉 (葉は -ch 番)
   unsigned sz;      // 部分木の要素数
@@ -77,6 +104,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  struct Leaf {
   E a[CAP];      // 要素
   L8 len;        // 入っている要素数
+  Aux aux;       // M の葉の表 (M が持たなければ空)
   S sum;         // 葉の積
  };
  template <class U> using Vec= std::vector<U, alloc_internal::Alloc<U>>;
@@ -103,6 +131,16 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
    for(int i= 0; i < n; ++i) s= M::op(s, p[i]);
    return s;
   }
+ }
+ // 葉 x の積を作る。M が葉の表を持てば、表も一緒に作る。
+ [[gnu::always_inline]] static T leaf_build(Leaf& x, int n) {
+  if constexpr(AUX) return M::template build_leaf<CAP>(x.a, n, x.aux);
+  else return fold_arr(x.a, n);
+ }
+ // 葉 i の [l, r) の積。
+ [[gnu::always_inline]] static T leaf_range(int i, int l, int r) {
+  if constexpr(AUX) return M::template leaf_prod<CAP>(lf[i].a, lf[i].aux, lf[i].len, l, r);
+  else return fold_arr(lf[i].a + l, r - l);
  }
  // 葉の要素 a と b が同じか。要素の型が値の型と同じハッシュのときは、ハッシュの比べ方にそろえる。
  [[gnu::always_inline]] static bool same_elem(const E& a, const E& b) {
@@ -158,14 +196,14 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   Leaf& x= lf[i];
   std::copy(p, p + len, x.a);
   x.len= (L8)len;
-  if constexpr(MO) x.sum= fold_arr(x.a, len);
+  if constexpr(MO) x.sum= leaf_build(x, len);
   return -i;
  }
  static int make_leaf1(const E& v) {
   const int i= new_leaf();
   Leaf& x= lf[i];
   x.a[0]= v, x.len= 1;
-  if constexpr(MO) x.sum= fold_arr(x.a, 1);
+  if constexpr(MO) x.sum= leaf_build(x, 1);
   return -i;
  }
  [[gnu::always_inline]] static void update(int i) {
@@ -288,7 +326,12 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
    std::copy(lf[xi].a, lf[xi].a + lx, Z.a);
    std::copy(lf[yi].a, lf[yi].a + ly, Z.a + lx);
    Z.len= (L8)tot;
-   if constexpr(MO) Z.sum= M::op(isum(x), isum(y));
+   if constexpr(MO) {
+    if constexpr(AUX && packed_sequence_internal::has_glue_leaf<M, E, CAP>::value)
+     Z.sum= M::template glue_leaf<CAP>(lf[xi].a, lx, lf[xi].aux, lf[yi].a, ly, lf[yi].aux, Z.aux);
+    else if constexpr(AUX) Z.sum= leaf_build(Z, tot);
+    else Z.sum= M::op(isum(x), isum(y));
+   }
    release(x), release(y);
    return -z;
   }
@@ -299,7 +342,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
   for(int k= 0; k < m; ++k) A.a[k]= k < lx ? lf[xi].a[k] : lf[yi].a[k - lx];
   for(int k= m; k < tot; ++k) B.a[k - m]= k < lx ? lf[xi].a[k] : lf[yi].a[k - lx];
   A.len= (L8)m, B.len= (L8)(tot - m);
-  if constexpr(MO) A.sum= fold_arr(A.a, m), B.sum= fold_arr(B.a, tot - m);
+  if constexpr(MO) A.sum= leaf_build(A, m), B.sum= leaf_build(B, tot - m);
   release(x), release(y);
   const int i= new_node();
   nd[i].ch[0]= -z1, nd[i].ch[1]= -z2, update(i);
@@ -356,7 +399,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
    for(int t= 0; t < (int)k; ++t) A.a[t]= lf[xi].a[t];
    for(int t= (int)k; t < len; ++t) B.a[t - k]= lf[xi].a[t];
    A.len= (L8)k, B.len= (L8)(len - k);
-   if constexpr(MO) A.sum= fold_arr(A.a, k), B.sum= fold_arr(B.a, len - k);
+   if constexpr(MO) A.sum= leaf_build(A, k), B.sum= leaf_build(B, len - k);
    release(i);
    return {-ai, -bi};
   }
@@ -383,7 +426,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
    Leaf& A= lf[ai];
    for(int t= 0; t < (int)k; ++t) A.a[t]= lf[xi].a[t];
    A.len= (L8)k;
-   if constexpr(MO) A.sum= fold_arr(A.a, k);
+   if constexpr(MO) A.sum= leaf_build(A, k);
    release(i);
    return -ai;
   }
@@ -423,7 +466,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
     xi= ni;
    }
    lf[xi].a[k]= v;
-   if constexpr(MO) lf[xi].sum= fold_arr(lf[xi].a, lf[xi].len);
+   if constexpr(MO) lf[xi].sum= leaf_build(lf[xi], lf[xi].len);
    return -xi;
   }
   int ni= i;
@@ -444,7 +487,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
     xi= ni;
    }
    lf[xi].a[k]= f(lf[xi].a[k]);
-   if constexpr(MO) lf[xi].sum= fold_arr(lf[xi].a, lf[xi].len);
+   if constexpr(MO) lf[xi].sum= leaf_build(lf[xi], lf[xi].len);
    return -xi;
   }
   int ni= i;
@@ -458,7 +501,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  }
  static T prod_(int i, unsigned l, unsigned r) {
   if(l >= r) return M::ti();
-  if(i < 0) return fold_arr(lf[-i].a + l, r - l);
+  if(i < 0) return leaf_range(-i, (int)l, (int)r);
   const int a= nd[i].ch[0], b= nd[i].ch[1];
   const unsigned asz= isz(a);
   if(l == 0 && r == isz(i)) return isum(i);
@@ -469,11 +512,43 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
  // 部分木 i の先頭 m 個の積。
  static T prefix_(int i, unsigned m) {
   if(m == 0) return M::ti();
-  if(i < 0) return fold_arr(lf[-i].a, m);
+  if(i < 0) return leaf_range(-i, 0, (int)m);
   const int l= nd[i].ch[0];
   const unsigned ls= isz(l);
   if(m <= ls) return prefix_(l, m);
   return M::op(isum(l), prefix_(nd[i].ch[1], m - ls));
+ }
+ // 同じ木の [a, a + m) と [b, b + m) が要素で等しいか。m が葉の大きさほど (小さい) とき用。
+ // 葉を 1 つずつ進めて、葉の中は要素で直接比べる (E が char なら memcmp)。
+ static bool eq_walk(int i, unsigned a, unsigned b, unsigned m) {
+  while(m > 0) {
+   if(a == b) return true;
+   int x= i, y= i;
+   unsigned px= a, py= b;
+   while(x > 0) {
+    const int l= nd[x].ch[0];
+    const unsigned ls= isz(l);
+    if(px < ls) x= l;
+    else px-= ls, x= nd[x].ch[1];
+   }
+   while(y > 0) {
+    const int l= nd[y].ch[0];
+    const unsigned ls= isz(l);
+    if(py < ls) y= l;
+    else py-= ls, y= nd[y].ch[1];
+   }
+   const Leaf& X= lf[-x];
+   const Leaf& Y= lf[-y];
+   const unsigned q= std::min<unsigned>(m, std::min<unsigned>((unsigned)X.len - px, (unsigned)Y.len - py));
+   if constexpr(SPLIT_ELEM && std::is_same_v<E, char>) {
+    if(std::memcmp(X.a + px, Y.a + py, q) != 0) return false;
+   } else {
+    for(unsigned t= 0; t < q; ++t)
+     if(!same_elem(X.a[px + t], Y.a[py + t])) return false;
+   }
+   a+= q, b+= q, m-= q;
+  }
+  return true;
  }
  // 2 本の木の最長共通接頭辞。形がそろっている所は節ごとに飛ばし、そろわない所は先頭の積の二分探索で求める。
  static int lcp_pair(int i, int j) {
@@ -519,7 +594,7 @@ template <class M, bool PERSIST= false, int D= 0> class PackedSequence {
    Leaf& x= lf[li];
    for(int k= st[j]; k < st[j + 1]; ++k) x.a[k - st[j]]= at(k);
    x.len= (L8)(st[j + 1] - st[j]);
-   if constexpr(MO) x.sum= fold_arr(x.a, st[j + 1] - st[j]);
+   if constexpr(MO) x.sum= leaf_build(x, st[j + 1] - st[j]);
    ls[j]= -li;
   }
   return build_tree(ls, 0, nl);
@@ -698,7 +773,13 @@ public:
   const int lim= std::min(r1 - l1, r2 - l2);
   if(lim <= 0) return 0;
   if(l1 == l2) return lim;
-  auto eq= [&](int m) { return packed_sequence_internal::same_hash<M, T>::call(prod(l1, l1 + m), prod(l2, l2 + m)); };
+  auto eq= [&](int m) {
+   if(m <= CAP) return eq_walk(root, (unsigned)l1, (unsigned)l2, (unsigned)m);
+   return packed_sequence_internal::same_hash<M, T>::call(prod(l1, l1 + m), prod(l2, l2 + m));
+  };
+  if(lim <= CAP ? eq_walk(root, (unsigned)l1, (unsigned)l2, (unsigned)lim)
+                : packed_sequence_internal::same_hash<M, T>::call(prod(l1, l1 + lim), prod(l2, l2 + lim)))
+   return lim;
   int ok= 0, ng= lim + 1;
   for(long long m= 1; m <= lim; m*= 2) {
    if(!eq((int)m)) {
@@ -720,6 +801,7 @@ public:
   static_assert(PERSIST, "lcp_descent は永続のときだけ");
   const int lim= std::min(r1 - l1, r2 - l2);
   if(lim <= 0 || l1 == l2) return std::max(lim, 0);
+  if(packed_sequence_internal::same_hash<M, T>::call(prod(l1, l1 + lim), prod(l2, l2 + lim))) return lim;
   const auto [pa, a, qa]= split3(l1, r1);
   const auto [pb, b, qb]= split3(l2, r2);
   return std::min(lcp_pair(a.root, b.root), lim);
