@@ -9,12 +9,16 @@ documentation_of: ../../neo/base/engine/tree/Rerooting.hpp
 template <class T> class Rerooting;
 template <EdgeRange Es, class U, class PE, class OP, class PV>
 Rerooting(int n, const Es& edges, const PE& put_edge, const OP& op, const U& ui, const PV& put_vertex);
+template <EdgeRange Es, class U, class PE, class OP, class PV>
+Rerooting(const Tree& tree, const Es& edges, const PE& put_edge, const OP& op, const U& ui, const PV& put_vertex);
 const T& operator[](int v) const;           // v を根にしたときの v の値
 const T* begin() const;                     // 頂点の順
 const T* end() const;
 const T& operator()(int root, int v) const;  // root を根にしたときの v の部分木の値
 std::size_t size() const;
 ```
+
+骨格 [Tree](../../ds/tree/Tree.md) をほかの道具と共有するときは、`Tree` を受ける 2 つ目の構築子を使います。辺の列は、`Tree` を作ったのと同じ森の辺を同じ並び順で渡します (辺の番号は `edges` の添字です)。この構築子は `Tree` から親と子の CSR を借りるので、隣接の CSR を組みません。`Tree` を HLD や LCA と共有すれば、木を 1 回作るだけで済みます。`Tree` を使わないときは 1 つ目の構築子でかまいません (どちらも同じ答えを返します)。兄弟が隣り合う BFS の順に並べ直す段は、`Tree` を受ける構築子でも自分で持ちます (`Tree` の `children` は位置の順で重い子が先であり、BFS ではありません)。
 
 渡す関数は次の 3 つと、`op` の単位元 `ui` です。`op` は可換で結合的なものに限ります。`T` と `U` は既定のコンストラクタで作れる型にします。
 
@@ -38,7 +42,7 @@ for(int x: dp) std::cout << x << '\n';
 
 ## 中身
 
-隣接の CSR を組み、根を全部先に置いて BFS した順に頂点を並べ直します。こうすると、どの頂点の子も隣り合う位置に並びます。
+1 つ目の構築子は隣接の CSR を組み、2 つ目の構築子は `Tree` から親と子の CSR を借ります。2 つ目は辺の列を 1 回走り、子の頂点に親への辺の番号を置く配列を作ります。どちらも、根を全部先に置いて BFS した順に頂点を並べ直します。こうすると、どの頂点の子も隣り合う位置に並びます。
 
 1. 下からの段は、位置の逆順に回ります。子の寄与を `put_edge` で作って `op` でまとめ、`put_vertex` で部分木の値を作ります。
 2. 上からの段は、位置の順に回ります。頂点ごとに、親の側の寄与と、子の寄与の後ろからの積と前からの積を合わせて、子から見た親の側の値を作ります。

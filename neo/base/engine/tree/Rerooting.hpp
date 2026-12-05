@@ -9,11 +9,13 @@
 #include <vector>
 #include "neo/base/ds/graph/EdgeRange.hpp"
 #include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/ds/tree/Tree.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
 // 全方位木 DP。木 (森でもよい) の頂点 v ごとに、v を根にしたときの v の値を O(N) で求める。関数の受け方は今の Library と同じ。
 //   Rerooting<T> dp(n, edges, put_edge, op, ui, put_vertex);
+//   Rerooting<T> dp(tree, edges, put_edge, op, ui, put_vertex);  // 骨格 Tree の親と子の CSR を借りる。Tree をほかの道具と共有するときはこちら
 //     put_edge(v, e, x) -> U: 辺 e の向こうの部分木の値 x (型 T) を、v から見た寄与にする
 //     op(l, r) -> U:          寄与をまとめる。可換で結合的、単位元は ui
 //     put_vertex(v, s) -> T:  v に集まった寄与 s から v の値を作る
@@ -129,6 +131,65 @@ public:
      assert(k < N);  // 閉路があると同じ頂点を何度も置く
      ppos[k]= i, vert[k]= adj[j].to, pe[k++]= adj[j].id;
     }
+  }
+  cst[N]= N;
+  for(int i= 0; i < N; ++i) pos_[vert[i]]= i;
+  rerooting_internal::Buf<U> g(N), sf(N);  // g[j] は位置 j の子から親への寄与、sf[j] は j より後ろの兄弟の寄与の積
+  T *dp1= dp1_.data(), *dp2= dp2_.data();
+  for(int i= N; i--;) {
+   const int v= vert[i];
+   U s= ui;
+   for(int j= cst[i], e= cst[i + 1]; j < e; ++j) {
+    U x= put_edge(v, pe[j], dp1[j]);
+    s= op(s, x), g[j]= std::move(x);
+   }
+   dp1[i]= put_vertex(v, s);
+  }
+  for(int i= 0; i < N; ++i) {
+   const int v= vert[i], l= cst[i], r= cst[i + 1];
+   U pre= pe[i] < 0 ? ui : put_edge(v, pe[i], dp2[i]);
+   U s= ui;
+   for(int j= r; j-- > l;) sf[j]= s, s= op(g[j], s);
+   for(int j= l; j < r; ++j) dp2[j]= put_vertex(v, op(pre, sf[j])), pre= op(pre, g[j]);
+   dp_[v]= put_vertex(v, pre);
+  }
+ }
+ // 骨格 Tree から親と子の CSR を借りる構築子。辺の列は、Tree を作ったのと同じ森の辺を、同じ並び順で渡す
+ // (辺の番号は edges の添字)。辺の列を 1 回走って子の頂点に親への辺の番号を置き、あとは今の構築子と同じく、
+ // 根を全部先に置いて children をたどった BFS の順 (兄弟が隣り合う) に並べ直してから 2 つの段を回す。
+ template <EdgeRange Es, class U, class PE, class OP, class PV> Rerooting(const Tree& t, const Es& edges, const PE& put_edge, const OP& op, const U& ui, const PV& put_vertex): n(int(t.size())) {
+  const int N= n;
+  if(N <= 0) return;
+  const int m= int(edges.size());
+  assert(m < N);  // 森の辺は N - (木の数) 本
+  dp_= rerooting_internal::Buf<T>(N), dp1_= rerooting_internal::Buf<T>(N), dp2_= rerooting_internal::Buf<T>(N);
+  pos_.resize(N), cst_.resize(N + 1), ppos_.resize(N);
+  rerooting_internal::Vec<int> tmp(3 * std::size_t(N));
+  int *vert= tmp.data(), *pe= vert + N, *pedge= pe + N;  // pedge[v] は v の親へ向かう辺の番号 (根は -1)
+  int *cst= cst_.data(), *ppos= ppos_.data();
+  for(int v= 0; v < N; ++v) pedge[v]= -1;
+  for(std::size_t i= 0; i < edges.size(); ++i) {
+   const auto& [a0, b0]= edges[i];
+   const int a= a0, b= b0;
+   if(t.parent(a) == b) pedge[a]= int(i);
+   else {
+    assert(t.parent(b) == a);  // どちらの端点も親でないなら、辺の列と Tree が別の森
+    pedge[b]= int(i);
+   }
+  }
+  int roots= 0;
+  for(int v= 0; v < N; ++v) roots+= t.parent(v) < 0;
+  assert(roots + m == N);  // 辺の列と Tree が同じ森でないと、根の数が合わない
+  int k= 0;
+  for(int v= 0; v < N; ++v)
+   if(t.parent(v) < 0) ppos[k]= -1, vert[k]= v, pe[k++]= -1;
+  for(int i= 0; i < N; ++i) {
+   const int v= vert[i];
+   cst[i]= k;
+   for(int u: t.children(v)) {
+    assert(k < N && pedge[u] >= 0);  // 辺の列に親へ向かう辺があるか (閉路があれば同じ頂点を何度も置く)
+    ppos[k]= i, vert[k]= u, pe[k++]= pedge[u];
+   }
   }
   cst[N]= N;
   for(int i= 0; i < N; ++i) pos_[vert[i]]= i;
