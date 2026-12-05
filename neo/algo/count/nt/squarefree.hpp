@@ -7,8 +7,10 @@
 // n 以下の無平方数の個数。Q(n) = Σ_{d=1}^{⌊√n⌋} μ(d) ⌊n / d^2⌋。0 ≤ n ≤ 10^18。
 //   unsigned long long squarefree_count(unsigned long long n);
 //
-// √n は 10^18 で 10^9 になり、μ をそこまで篩えない。D = min(√n, 2×10^7) で切り、d ≤ D の分は
-// ⌊n/d^2⌋ が同じになる d の区間 (d, ⌊√(n/v)⌋] をまとめて M の差で足す (区間の数は O(n^{1/3}))。
+// √n は 10^18 で 10^9 になり、μ をそこまで篩えない。D = min(√n, 2×10^7) で切り、d ≤ n^{1/3} の分は
+// μ(d) を 1 つずつ直に足し、n^{1/3} < d ≤ D の分は ⌊n/d^2⌋ が同じになる d の区間 (d, ⌊√(n/v)⌋] をまとめて
+// M の差で足す (区間の数は O(n^{1/3}))。d ≤ n^{1/3} では ⌊n/d^2⌋ が d ごとに変わるので、区間にまとめずに
+// 1 つずつ足したほうが速い。
 // d > D の分は v = ⌊n/d^2⌋ ごとにまとめると、部分和分で
 //   Σ_{d>D} μ(d) ⌊n/d^2⌋ = Σ_{v=1}^{V} (M(⌊√(n/v)⌋) - M(D))   (V = ⌊n/(D+1)^2⌋)
 // になる。M(y) は y ≤ D が篩の累積和、y > D は双曲線の方法で
@@ -29,6 +31,12 @@ inline u64 isqrt(u64 n) {
  while((u128)(r + 1) * (r + 1) <= n) ++r;
  return r;
 }
+inline u64 icbrt(u64 n) {
+ u64 r= (u64)std::cbrt((double)n);
+ while((u128)r * r * r > n) --r;
+ while((u128)(r + 1) * (r + 1) * (r + 1) <= n) ++r;
+ return r;
+}
 // μ の篩と、その累積和 M、y > D の M のメモ。
 struct Mertens {
  u64 D= 0;
@@ -37,7 +45,8 @@ struct Mertens {
  std::vector<double> rt;       // 1/i (i ≤ √D の範囲+α)
  std::vector<u64> key;         // y > D のメモ (開番地法。key 0 は空)
  std::vector<i64> val;
- // ⌊y/i⌋。y < 2^51、1 <= i <= 4×10^4 なら 1/i の 1 ulp 上げとの積の floor で正確。
+ // ⌊y/i⌋。y < 2^51 なら、(y + 0.5) * (1.0 / i) の丸め誤差は (y/i) 2^-51 より小さく、
+ // y/i の小数部分 (0 か 1/i 以上) を越えないので、floor で正確に ⌊y/i⌋ が出る。
  [[gnu::always_inline]] u64 fdiv(u64 y, u64 i) const { return (u64)(((double)y + 0.5) * rt[i]); }
  // D は篩の上限、ymax は query に渡しうる最大の y。
  void build(u64 D_, u64 ymax) {
@@ -91,8 +100,11 @@ inline unsigned long long squarefree_count(unsigned long long n) {
  squarefree_internal::Mertens mt;
  mt.build(D, R);
  i64 total= 0;
- // d ≤ D: ⌊n/d^2⌋ が同じ d の区間をまとめて足す
- for(u64 d= 1; d <= D;) {
+ // d ≤ D0: μ(d) を 1 つずつ直に足す
+ const u64 D0= std::min(D, icbrt(n));
+ for(u64 d= 1; d <= D0; ++d) total+= (i64)mt.mu[d] * (i64)(n / (d * d));
+ // D0 < d ≤ D: ⌊n/d^2⌋ が同じ d の区間をまとめて足す
+ for(u64 d= D0 + 1; d <= D;) {
   const u64 v= n / (d * d), d2= std::min(D, isqrt(n / v));
   total+= (i64)v * (mt.M[d2] - mt.M[d - 1]);
   d= d2 + 1;
