@@ -193,11 +193,13 @@ class Div2By164 {
   const u128 n= u128(l) * r;
   return s_ ? rem_shift(n) : rem_top(n);
  }
- // M 未満の値どうしの和と差。結果も M 未満。M が 2^63 以上だと和が u64 からあふれるので、あふれたら先に M を引く。
+ // M 未満の値どうしの和と差。結果も M 未満。和は u64 からあふれうるので、あふれたら先に M を引く。
+ // 繰り上がりの判定はマスクで書く。if にすると、法が定数のときに GCC が積のたびの分岐を残し、
+ // 一様な入力で当たり外れが半々になる (self/modulo-test/static-2pow64-1 の 1.49 倍の差はこれと見ている)。
  [[gnu::always_inline]] constexpr u64 plus(u64 l, u64 r) const {
   u64 s= l + r;
-  if(s < l) s-= m_;
-  if(s >= m_) s-= m_;
+  s-= m_ & (0 - u64(s < l));
+  s-= m_ & (0 - u64(s >= m_));
   return s;
  }
  [[gnu::always_inline]] constexpr u64 diff(u64 l, u64 r) const { return plus(l, m_ - r); }
