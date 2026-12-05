@@ -379,12 +379,12 @@ template <class T> class RangeMode {
     light_max_= std::max(light_max_, int(cnt[id]));
   }
   const bool split= !heavy_ids.empty() && (int)heavy_ids.size() <= range_mode_internal::heavy_capacity && (int)heavy_ids.size() * 4 <= k;
-  // 層の道を先に見る。頻度表の道は 1 回の問いが k に比例するので、F が層の上限以下なら、k が小さくても層が速い
-  // (n = 10^5、問い 10^5、k = 1024、F = 127 で層 10.8 ms 対 頻度表 103.5 ms)。
+  // 層の道を先に見る。頻度表の道は 1 回の問いが k/8 に比例するので、F が層の上限以下なら、k が小さくても層が速い
+  // (n = 10^5、問い 10^5、k = 1024、F = 127 で層 4.0 + 6.1 ms 対 頻度表 1.1 + 32 ms)。
   if(max_freq_ <= range_mode_internal::layer_capacity)
    build_layers(heavy_of, std::move(heavy_ids), cnt, false);
-  // 重い値の道は、種類数が少ないときは頻度表に負ける (k = 316、重い値 5 種類、重い値の合計が列の 1/4 未満で
-  // 頻度表 36.3 ms 対 重い値の道 51.6 ms)。重い値の合計が列の 1/4 以上なら、種類数が少なくても重い値の道にする。
+  // 重い値の道は、種類数が少ないときは頻度表に負ける (k = 316、重い値 5 種類では頻度表のほうが速い)。重い値の合計が
+  // 列の 1/4 以上なら、種類数が少なくても重い値の道にする。
   else if(split && !(k <= range_mode_internal::dense_capacity && heavy_mass < n_ / 4))
    build_layers(heavy_of, std::move(heavy_ids), cnt, true);
   else if(k <= range_mode_internal::dense_capacity)
@@ -496,3 +496,4 @@ public:
   return decode(strategy_ == Strategy::dense ? mode_dense(l, r) : mode_blocks(l, r));
  }
 };
+#undef NEO_RANGE_MODE_SIMD
