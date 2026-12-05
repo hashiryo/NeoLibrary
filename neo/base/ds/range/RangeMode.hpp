@@ -9,7 +9,10 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#if defined(__AVX2__)
+// 差を取る核は、AVX2 が使えるとき (x86) と、SIMDe で 8 個ずつ組める ARM などで回す。SIMDe を通すと
+// 1 個ずつ回すより 3 倍速い (手元の Apple M2 Max、n = 10^5、種類数 316、query 10^5 で 34.1 対 10.2 ms)。
+#if defined(__AVX2__) || defined(USE_SIMDE) || defined(SIMDE_ENABLE_NATIVE_ALIASES)
+#define NEO_RANGE_MODE_SIMD 1
 #if defined(USE_SIMDE) || defined(SIMDE_ENABLE_NATIVE_ALIASES)
 #include <simde/x86/avx2.h>
 #else
@@ -20,39 +23,45 @@
 #include "neo/base/core/util/compress.hpp"
 // 静的な列について、区間 [l, r) の最頻値とその出現回数を答える。値の型 T は < で比べられればよい (座標圧縮する)。
 // 返す最頻値が複数あるときは、どれを返してもよい。0 <= l < r <= N。
-// 作るときに値の種類数 k と、全体の最頻値の回数 F、頻度が 128 を超える値 (重い値) の分布を見て、次の道を 1 つ選ぶ。
+// 作るときに値の種類数 k と、全体の最頻値の回数 F、頻度が layer_capacity を超える値 (重い値) の分布を見て、次の道を 1 つ選ぶ。
 //   - k = 1、F = 1 (全部違う値)、k = 2: 専用の O(1) の道
-//   - k <= 1024: 32 個ごとの頻度表の差で数える道 (AVX2 のときは 8 個ずつ)
-//   - F <= 128、または重い値が 32 種類以下で全体の 1/4 以下: 頻度ごとの層 (値の出現位置の列の控え) と、
-//     重い値の頻度表 (重い値があるとき) の道
+//   - F <= 256: 頻度ごとの層 (値の出現位置の列の控え) の道
+//   - 重い値が 128 種類以下で 4 × (重い値の数) <= k のとき、k が 1024 を超えるか、重い値の合計が列の 1/4 以上なら、
+//     層と重い値の頻度表の道
+//   - k <= 1024: 16 個ごとの頻度表の差で数える道 (8 個ずつ)
 //   - それ以外: ブロックの組ごとの最頻値の表の道。端数は出現位置の列と、その中での番号で数える。
 // 頻度表とブロックの表の道では、全体の最頻値の値の出現が狭いとき、区間がそれを丸ごと含むかを O(1) で見る控え
 // (certificate) も作る。どの道も構築は列だけで決まり、query は const で、確保も変更もしない。
 // 方式は Library Checker の提出 403022 (nandhagk、https://judge.yosupo.jp/submission/403022) の range mode から
-// 借りて、NeoLibrary の書き方で書き直したもの。境目の値 (1024、128、32、頻度表の幅 32) はその提出の値のまま。
+// 借りて、NeoLibrary の書き方で書き直したもの。境目の値は、Library Checker のデータと、境目の前後を狙った分布で
+// 手元 (Apple M2 Max、SIMDe を切ったスカラーと通した SIMDe の両方) で測って決め直した。重い値を分ける件と
+// 頻度表の道の間に層の道を先に見る順にしたのは、k = 1024 でも F が小さいときは層が 10 倍以上速いため。
 // procon-judge の yosupo-static-range-mode-query の同じ束の x64-gcc で、その提出の写しは 11.1 ms で首位だった
 // (algo-notes の notes/non-monoid-range-queries.md)。
 namespace range_mode_internal {
 using u32= std::uint32_t;
+using u64= std::uint64_t;
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T> using Vec= std::vector<T, alloc_internal::Alloc<T>>;
+// どの要素も使う前に必ず書く表に使う。vector の resize の 0 埋めを省く (libstdc++ も、std::allocator
+// 以外の確保器の construct を通すので 0 で埋めない)。
+template <class T> using VecNoInit= std::vector<T, alloc_internal::AllocNoInit<T>>;
 // 答えの候補 (値の番号と回数)。
 struct Best {
  u32 id= 0;
  int count= 0;
 };
 enum class Strategy: unsigned char { empty, constant, distinct, binary, dense, layers, heavy, blocks };
-// 道の選択の境目。
-inline constexpr int dense_capacity= 1024;  // 種類数がこれ以下なら、頻度表の道を考える
-inline constexpr int layer_capacity= 128;   // 頻度がこれより大きい値を重い値として分ける
-inline constexpr int heavy_capacity= 32;    // 重い値がこれ以下なら、重い値の頻度表も作る
-inline constexpr int dense_block= 32;       // 頻度表の 1 行の長さ (2 の冪)
+// 道の選択の境目。手元の測定 (n = 10^5、問い 10^5) で決めた値。
+inline constexpr int dense_capacity= 1024;  // 種類数がこれ以下なら、頻度表の道を考える (1 回の問いが k/8 に比例する)
+inline constexpr int layer_capacity= 256;   // 頻度がこれより大きい値を重い値として分ける。層の表は N × 255 × 4 byte まで
+inline constexpr int heavy_capacity= 128;   // 重い値がこれ以下なら、重い値の頻度表も作る (N × 128 × 4 byte まで)
+inline constexpr int dense_block= 16;       // 頻度表の 1 行の長さ (2 の冪)
 // last[i] - first[i] (回数) の最大の番号と回数を返す。Store なら回数を作業用の領域に書く。
-// AVX2 が使えるときは 8 個ずつ、ほかは 1 個ずつ回す。
-template <bool Store> [[gnu::always_inline]] inline Best difference(const u32* first, const u32* last, u32* scratch, int m) {
- Best res;
+// 8 個ずつ回せる環境 (x86 の AVX2 と、SIMDe を渡した ARM など) では 8 個ずつ、ほかは 1 個ずつ回す。
+template <bool Store> [[gnu::always_inline]] inline Best difference(const u32* first, const u32* last, u32* scratch, int m) { Best res;
  int i= 0;
-#if defined(__AVX2__)
+#if defined(NEO_RANGE_MODE_SIMD)
  if(m >= 8) {
   __m256i vmax= _mm256_setzero_si256(), vid= _mm256_setzero_si256(), lane= _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
   for(; i + 8 <= m; i+= 8) {
@@ -81,25 +90,37 @@ template <bool Store> [[gnu::always_inline]] inline Best difference(const u32* f
  }
  return res;
 }
+// 4 byte 以下の整数の並べ替えの鍵。値の順が符号なしの順になるよう、符号付きの値は最上位 bit を反転する。
+template <class T> [[gnu::always_inline]] inline u32 sort_key(T x) {
+ if constexpr(std::is_signed_v<T>) return u32(std::int32_t(x)) ^ 0x80000000u;
+ else return u32(x);
+}
+// sort_key の逆。
+template <class T> [[gnu::always_inline]] inline T from_key(u32 x) {
+ if constexpr(std::is_signed_v<T>) return T(std::int32_t(x ^ 0x80000000u));
+ else return T(x);
+}
 }  // namespace range_mode_internal
 template <class T> class RangeMode {
  using u32= std::uint32_t;
+ using u64= std::uint64_t;
  using Best= range_mode_internal::Best;
  using Strategy= range_mode_internal::Strategy;
- // 値の昇順の表。位置 -> その番号と、値ごとの出現位置の列 (値の順) と、位置のその列の中での番号、値ごとの先頭。
+ // 値の昇順の表。位置 -> その番号と、値ごとの出現位置の列 (値の順、位置の昇順) と、位置のその列の中での番号
+ // (列全体で数える)、値ごとの先頭。
  std::vector<T> dict_;
  std::vector<u32> ids_, pos_, rank_, off_;
  Strategy strategy_= Strategy::empty;
  int n_= 0, max_freq_= 0;
  u32 global_= 0;
- // 頻度表の道。dense_ は 32 個 (種類数が 8 以下のときは 1 個) ごとの頻度の行。
- range_mode_internal::Vec<u32> prefix_;
+ // 頻度表の道。dense_ は 16 個 (種類数が 8 以下のときは 1 個) ごとの頻度の行。行はすべて書く (0 行目だけ 0 にする)。
+ range_mode_internal::VecNoInit<u32> prefix_;
  int dense_stride_= 0, dense_shift_= 0, dense_block_= 1, dense_rows_= 0;
  // 層の道。層は位置ごとに、軽い値だけで f = 2..light_max_ 個をちょうど含む最短の区間の右端を持つ。
- range_mode_internal::Vec<u32> layers_;
+ range_mode_internal::VecNoInit<u32> layers_;
  int layer_stride_= 0, light_max_= 0;
- // 層の道で重い値を分けたときの、重い値の頻度の行 (位置の接頭辞)。
- range_mode_internal::Vec<u32> heavy_prefix_;
+ // 層の道で重い値を分けたときの、重い値の頻度の行 (位置の接頭辞)。行はすべて書く (0 行目だけ 0 にする)。
+ range_mode_internal::VecNoInit<u32> heavy_prefix_;
  std::vector<u32> heavy_ids_;
  int heavy_stride_= 0;
  // ブロックの組の表の道。
@@ -111,9 +132,19 @@ template <class T> class RangeMode {
  void compress_ids(const std::vector<T>& a) {
   ids_.resize(n_);
   if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>) {
+#if defined(__AVX2__)
    std::vector<T> b(a);
    dict_= compress(b);
    for(int i= 0; i < n_; ++i) ids_[i]= u32(b[i]);
+#else
+   if constexpr(sizeof(T) <= 4) {
+    if(!compress_ids_hash(a)) compress_ids_radix(a);
+   } else {
+    std::vector<T> b(a);
+    dict_= compress(b);
+    for(int i= 0; i < n_; ++i) ids_[i]= u32(b[i]);
+   }
+#endif
   } else {
    std::vector<int> ord(n_);
    std::iota(ord.begin(), ord.end(), 0);
@@ -127,7 +158,81 @@ template <class T> class RangeMode {
    }
   }
  }
- // 値ごとの出現位置の列 (値の順、位置の昇順) と、位置のその列の中での番号、値ごとの先頭。
+#if !defined(__AVX2__)
+ // 種類数が 1024 以下のとき用の、ハッシュで番号を振る道。1024 種類を超えた時点で false を返し、ids_ には
+ // 手を付けない。小さい種類数の列では radix の固定の費用 (桁の配列 512 KB と 2 回の振り分け) より速い
+ // (手元の arm で n = 10^5、種類数 264 のとき 0.17 対 0.76 ms)。
+ bool compress_ids_hash(const std::vector<T>& a) {
+  static_assert(sizeof(T) <= 4);
+  constexpr u32 LIM= 1024, B= 12, S= 1u << B;
+  const auto slot= [](u32 x) { return (x * 0x9E3779B1u) >> (32 - B); };
+  std::vector<u64> tab(S, 0);  // 上位 32 bit が値の鍵、下位 32 bit が印 (0 は空、埋まったら 1、あとで順位 + 1)
+  u32 k= 0;
+  for(int i= 0; i < n_; ++i) {
+   const u32 x= range_mode_internal::sort_key(a[i]);
+   const u64 want= u64(x) << 32 | 1;
+   for(u32 h= slot(x);; h= (h + 1) & (S - 1)) {
+    const u64 y= tab[h];
+    if(y == want) break;
+    if(!y) {
+     if(++k > LIM) return false;
+     tab[h]= want;
+     break;
+    }
+   }
+  }
+  // 鍵を値の順に並べ、表の印を順位に書き換えてから、各要素に順位を振る。
+  std::vector<u32> xs;
+  xs.reserve(k);
+  for(u32 h= 0; h < S; ++h)
+   if(tab[h]) xs.push_back(u32(tab[h] >> 32));
+  std::sort(xs.begin(), xs.end());
+  dict_.reserve(k);
+  for(u32 r= 0; r < k; ++r) {
+   dict_.push_back(range_mode_internal::from_key<T>(xs[r]));
+   u32 h= slot(xs[r]);
+   while(u32(tab[h] >> 32) != xs[r]) h= (h + 1) & (S - 1);
+   tab[h]= u64(xs[r]) << 32 | (r + 1);
+  }
+  for(int i= 0; i < n_; ++i) {
+   const u32 x= range_mode_internal::sort_key(a[i]);
+   u32 h= slot(x);
+   while(u32(tab[h] >> 32) != x) h= (h + 1) & (S - 1);
+   ids_[i]= u32(tab[h]) - 1;
+  }
+  return true;
+ }
+ // 4 byte 以下の整数を、値と位置の組の radix sort で座標圧縮する。AVX2 の無い環境では compress の核が
+ // SIMDe を通るので、この振り分けより 2 倍ほど遅い (手元の arm で n = 10^5、種類数 5 万のとき 1.15 対
+ // 0.54 ms)。同じ値どうしの順は問わないので、鍵の下位 16 bit、上位 16 bit の 2 回で値の順に並ぶ。
+ void compress_ids_radix(const std::vector<T>& a) {
+  static_assert(sizeof(T) <= 4);
+  std::vector<u64> ord(n_), tmp(n_);
+  for(int i= 0; i < n_; ++i) ord[i]= u64(range_mode_internal::sort_key(a[i])) << 32 | u32(i);
+  // 下位 16 bit と上位 16 bit の桁を 1 回の走査で数え、下位から順に 2 回振り分ける。
+  std::vector<u32> lo(std::size_t(1) << 16), hi(std::size_t(1) << 16);
+  for(int i= 0; i < n_; ++i) {
+   const u32 k= u32(ord[i] >> 32);
+   ++lo[k & 0xFFFF], ++hi[k >> 16];
+  }
+  u32 s= 0;
+  for(int d= 0; d < 65536; ++d) s+= lo[d], lo[d]= s;
+  for(int i= n_; i--;) tmp[--lo[(ord[i] >> 32) & 0xFFFF]]= ord[i];
+  s= 0;
+  for(int d= 0; d < 65536; ++d) s+= hi[d], hi[d]= s;
+  for(int i= n_; i--;) ord[--hi[tmp[i] >> 48]]= tmp[i];
+  dict_.reserve(n_);
+  u32 id= 0;
+  dict_.push_back(a[u32(ord[0])]);
+  ids_[u32(ord[0])]= 0;
+  for(int i= 1; i < n_; ++i) {
+   const u64 x= ord[i], y= ord[i - 1];
+   if((x >> 32) != (y >> 32)) dict_.push_back(a[u32(x)]), ++id;
+   ids_[u32(x)]= id;
+  }
+ }
+#endif
+ // 値ごとの出現位置の列 (値の順、位置の昇順) と、位置のその列の中での番号 (列全体で数える)、値ごとの先頭。
  void build_occurrences(const std::vector<u32>& cnt) {
   const int k= (int)dict_.size();
   off_.assign(k + 1, 0);
@@ -136,7 +241,7 @@ template <class T> class RangeMode {
   std::vector<u32> cur(off_.begin(), off_.end() - 1);
   for(int i= 0; i < n_; ++i) {
    const u32 id= ids_[i], j= cur[id]++;
-   pos_[j]= u32(i), rank_[i]= j - off_[id];
+   pos_[j]= u32(i), rank_[i]= j;
   }
  }
  // 全体の最頻値の値の出現が狭ければ、区間がそれを丸ごと含むかを O(1) で見る控えを作る。
@@ -170,7 +275,9 @@ template <class T> class RangeMode {
   dense_block_= k <= 8 ? 1 : range_mode_internal::dense_block;
   dense_shift_= (int)std::countr_zero(u32(dense_block_));
   dense_rows_= (n_ >> dense_shift_) + 1;
-  prefix_.assign(std::size_t(dense_rows_) * dense_stride_, 0);
+  // 行 1 以降はまるごと書き、行 0 だけ 0 にする。
+  prefix_.resize(std::size_t(dense_rows_) * dense_stride_);
+  std::fill_n(prefix_.data(), dense_stride_, 0);
   std::array<u32, range_mode_internal::dense_capacity> counts{};
   for(int i= 0; i < n_; ++i) {
    ++counts[ids_[i]];
@@ -186,7 +293,9 @@ template <class T> class RangeMode {
    heavy_ids_= std::move(heavy_ids);
    heavy_stride_= (int)heavy_ids_.size();
    if(heavy_stride_ > 2) heavy_stride_= (heavy_stride_ + 7) & ~7;
-   heavy_prefix_.assign(std::size_t(n_ + 1) * heavy_stride_, 0);
+   // 行 1 以降はまるごと書き、行 0 だけ 0 にする。
+   heavy_prefix_.resize(std::size_t(n_ + 1) * heavy_stride_);
+   std::fill_n(heavy_prefix_.data(), heavy_stride_, 0);
    std::array<u32, range_mode_internal::heavy_capacity> hc{};
    for(int i= 0; i < n_; ++i) {
     const int h= heavy_of[ids_[i]];
@@ -196,12 +305,13 @@ template <class T> class RangeMode {
   }
   layer_stride_= light_max_ > 1 ? light_max_ - 1 : 0;
   if(layer_stride_ == 0) return;
-  layers_.assign(std::size_t(n_) * layer_stride_, 0);
+  // 行 0 から n - 1 まで、すべて best を写してから次へ進む。
+  layers_.resize(std::size_t(n_) * layer_stride_);
   std::array<u32, range_mode_internal::layer_capacity> best;
   std::fill_n(best.data(), layer_stride_, u32(n_));
   // 行 i は、軽い値だけで f = 2..light_max_ 個をちょうど含む、i から始まる最短の区間の右端を持つ。
   for(int i= n_; i--;) {
-   const u32 id= ids_[i], rk= off_[id] + rank_[i];
+   const u32 id= ids_[i], rk= rank_[i];
    const int avail= heavy_of[id] < 0 ? int(off_[id + 1] - rk) - 1 : 0;
    for(int f= 0; f < avail; ++f) best[f]= std::min(best[f], pos_[rk + f + 1]);
    std::copy_n(best.data(), layer_stride_, layers_.data() + std::size_t(i) * layer_stride_);
@@ -269,10 +379,16 @@ template <class T> class RangeMode {
     light_max_= std::max(light_max_, int(cnt[id]));
   }
   const bool split= !heavy_ids.empty() && (int)heavy_ids.size() <= range_mode_internal::heavy_capacity && (int)heavy_ids.size() * 4 <= k;
-  if(k <= range_mode_internal::dense_capacity && !(split && heavy_mass >= n_ / 4))
+  // 層の道を先に見る。頻度表の道は 1 回の問いが k に比例するので、F が層の上限以下なら、k が小さくても層が速い
+  // (n = 10^5、問い 10^5、k = 1024、F = 127 で層 10.8 ms 対 頻度表 103.5 ms)。
+  if(max_freq_ <= range_mode_internal::layer_capacity)
+   build_layers(heavy_of, std::move(heavy_ids), cnt, false);
+  // 重い値の道は、種類数が少ないときは頻度表に負ける (k = 316、重い値 5 種類、重い値の合計が列の 1/4 未満で
+  // 頻度表 36.3 ms 対 重い値の道 51.6 ms)。重い値の合計が列の 1/4 以上なら、種類数が少なくても重い値の道にする。
+  else if(split && !(k <= range_mode_internal::dense_capacity && heavy_mass < n_ / 4))
+   build_layers(heavy_of, std::move(heavy_ids), cnt, true);
+  else if(k <= range_mode_internal::dense_capacity)
    build_dense(cnt);
-  else if(max_freq_ <= range_mode_internal::layer_capacity || split)
-   build_layers(heavy_of, std::move(heavy_ids), cnt, split);
   else
    build_blocks(cnt);
  }
@@ -296,7 +412,7 @@ template <class T> class RangeMode {
   }
   return ans;
  }
- [[gnu::always_inline]] Best mode_dense(int l, int r) const {
+ Best mode_dense(int l, int r) const {
   std::array<u32, range_mode_internal::dense_capacity> counts;
   Best ans;
   if(r - l <= 64) {
@@ -329,14 +445,14 @@ template <class T> class RangeMode {
   }
   return ans;
  }
- [[gnu::always_inline]] Best mode_blocks(int l, int r) const {
+ Best mode_blocks(int l, int r) const {
   const int full_left= (l + block_width_ - 1) >> block_shift_, full_right= r >> block_shift_;
   Best ans;
   if(full_left < full_right) ans= block_mode_[block_row_[full_left] + (full_right - 1 - full_left)];
   // 左の端数。i 以降にある値の (ans.count + 1) 個目が r より手前なら、回数を伸ばす。
   const int left_end= std::min(full_left * block_width_, r);
   for(int i= l; i < left_end; ++i) {
-   const u32 id= ids_[i], rk= off_[id] + rank_[i];
+   const u32 id= ids_[i], rk= rank_[i];
    if(int(rk) + ans.count < int(off_[id + 1]) && int(pos_[rk + ans.count]) < r) {
     int c= ans.count;
     do {
@@ -349,7 +465,7 @@ template <class T> class RangeMode {
   // 右の端数。i までにある値の (ans.count + 1) 個前が l 以上なら、回数を伸ばす。
   const int right_begin= std::max(full_right * block_width_, left_end);
   for(int i= r; i-- > right_begin;) {
-   const u32 id= ids_[i], rk= off_[id] + rank_[i];
+   const u32 id= ids_[i], rk= rank_[i];
    if(ans.count <= int(rk) - int(off_[id]) && int(pos_[rk - ans.count]) >= l) {
     int c= ans.count;
     do {
