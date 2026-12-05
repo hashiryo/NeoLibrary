@@ -9,6 +9,8 @@ documentation_of: ../../neo/algo/compute/linalg/det.hpp
 template <class T> T det(Matrix<T> A);
 ```
 
+ラプラシアンを作って 1 頂点の行と列を除き、全域木の数を求める行列木定理は [matrix_tree](../../count/graph/matrix_tree.md) にあります。
+
 `T` は `ZMod`、浮動小数点数、割り算を持つ体 (`GF2p64` など) のどれかです。`ZMod` の法は合成数でも偶数でもかまいません。$n \times n$ の行列に $O(n^3)$ の時間がかかり、合成数の法で単元のない列があるときだけ、その列に $O(n^2 \log M)$ が加わります。浮動小数点数では、列の中で絶対値が最大の値を要に選びます。
 
 ## 中身
