@@ -86,6 +86,7 @@ template <class M, class T = typename M::T> class SegTree2D {
 
   int size() const { return (int)cur_.size(); }
 
+  T get(int i) const { return cur_[i]; }
   void set(int i, T v) {
     cur_[i] = v;
     update(i);
@@ -152,4 +153,74 @@ template <class M, class T = typename M::T> class SegTree2D {
     int lvl = 0;
     for (int p = leaf_[i]; p; p >>= 1, ++lvl) set_leaf(p, yp[lvl], v);
   }
+};
+
+// 座標の型 X をテンプレートにした 2 次元の点の集合。int に収まらない座標 (10^9 を超える和など) も渡せる。
+// 中は SegTree2D を座標の順位で作り、x と y の座標の一覧 (重複なし、昇順) で範囲の境を順位に直す。
+// 点は (x, y) で引ける。同じ (x, y) の点が複数あるとき、set、mul、get が触るのは点の番号が最小の 1 つで、
+// prod はその座標の点をすべて (別々の点として) 数える。構築は O(N log N)、1 点の更新と長方形の積は
+// O(log^2 N) に座標の二分探索 O(log N) を足したもの。余分な記憶は点ごとに 12 byte と座標の一覧。
+template <class M, class T = typename M::T, class X = long long> class SegTree2DCoords {
+ public:
+  SegTree2DCoords() {}
+  SegTree2DCoords(const std::vector<X> &x, const std::vector<X> &y, const std::vector<T> &v) {
+    const int n = (int)x.size();
+    xs_ = x, ys_ = y;
+    std::sort(xs_.begin(), xs_.end());
+    xs_.erase(std::unique(xs_.begin(), xs_.end()), xs_.end());
+    std::sort(ys_.begin(), ys_.end());
+    ys_.erase(std::unique(ys_.begin(), ys_.end()), ys_.end());
+    rx_.resize(n), ry_.resize(n), ord_.resize(n);
+    std::vector<int> xr(n), yr(n);
+    for (int i = 0; i < n; ++i) {
+      rx_[i] = (unsigned)(std::lower_bound(xs_.begin(), xs_.end(), x[i]) - xs_.begin());
+      ry_[i] = (unsigned)(std::lower_bound(ys_.begin(), ys_.end(), y[i]) - ys_.begin());
+      xr[i] = (int)rx_[i], yr[i] = (int)ry_[i];
+      ord_[i] = (unsigned)i;
+    }
+    // (x, y, 点の番号) の順。同じ座標の点は点の番号の昇順に並ぶ。
+    std::sort(ord_.begin(), ord_.end(), [&](unsigned a, unsigned b) {
+      return rx_[a] != rx_[b] ? rx_[a] < rx_[b] : ry_[a] != ry_[b] ? ry_[a] < ry_[b] : a < b;
+    });
+    st_ = SegTree2D<M, T>(xr, yr, v);
+  }
+
+  int size() const { return st_.size(); }
+
+  // (x, y) の点を v にする。その座標の点が無いときは何もしない。
+  void set(X x, X y, T v) {
+    const int i = find(x, y);
+    if (i >= 0) st_.set(i, v);
+  }
+  // (x, y) の点を op(今の値, v) にする。その座標の点が無いときは何もしない。
+  void mul(X x, X y, T v) {
+    const int i = find(x, y);
+    if (i >= 0) st_.mul(i, v);
+  }
+  // (x, y) の点の値。その座標の点が無いときは M::ti()。
+  T get(X x, X y) const {
+    const int i = find(x, y);
+    return i >= 0 ? st_.get(i) : M::ti();
+  }
+
+  // [l, r) x [d, u) に入る点の積。空なら ti()。
+  T prod(X l, X d, X r, X u) const {
+    return st_.prod(rank(xs_, l), rank(ys_, d), rank(xs_, r), rank(ys_, u));
+  }
+
+ private:
+  static int rank(const std::vector<X> &a, X v) { return (int)(std::lower_bound(a.begin(), a.end(), v) - a.begin()); }
+  // (x, y) の点の番号。同じ座標が複数あれば最小の番号。無ければ -1。
+  int find(X x, X y) const {
+    const int xr = rank(xs_, x), yr = rank(ys_, y);
+    if (xr == (int)xs_.size() || yr == (int)ys_.size() || xs_[xr] != x || ys_[yr] != y) return -1;
+    const auto it = std::lower_bound(ord_.begin(), ord_.end(), std::pair<unsigned, unsigned>{(unsigned)xr, (unsigned)yr}, [&](unsigned i, const std::pair<unsigned, unsigned> &k) {
+      return rx_[i] != k.first ? rx_[i] < k.first : ry_[i] < k.second;
+    });
+    return it != ord_.end() && rx_[*it] == (unsigned)xr && ry_[*it] == (unsigned)yr ? (int)*it : -1;
+  }
+
+  SegTree2D<M, T> st_;
+  std::vector<X> xs_, ys_;
+  std::vector<unsigned> rx_, ry_, ord_;
 };
