@@ -54,7 +54,7 @@ struct Best {
 enum class Strategy: unsigned char { empty, constant, distinct, binary, dense, layers, heavy, blocks };
 // 道の選択の境目。手元の測定 (n = 10^5、問い 10^5) で決めた値。
 inline constexpr int dense_capacity= 1024;  // 種類数がこれ以下なら、頻度表の道を考える (1 回の問いが k/8 に比例する)
-inline constexpr int layer_capacity= 256;   // 頻度がこれより大きい値を重い値として分ける。層の表は N × 255 × 4 byte まで
+inline constexpr int layer_capacity= 256;   // 頻度がこれより大きい値を重い値として分ける。層の表は N × 255 × 2 byte まで
 inline constexpr int heavy_capacity= 128;   // 重い値がこれ以下なら、重い値の頻度表も作る (N × 128 × 4 byte まで)
 inline constexpr int dense_block= 16;       // 頻度表の 1 行の長さ (2 の冪)
 // last[i] - first[i] (回数) の最大の番号と回数を返す。Store なら回数を作業用の領域に書く。
@@ -117,8 +117,15 @@ template <class T> class RangeMode {
  range_mode_internal::VecNoInit<u32> prefix_;
  int dense_stride_= 0, dense_shift_= 0, dense_block_= 1, dense_rows_= 0;
  // 層の道。層は位置ごとに、軽い値だけで f = 2..light_max_ 個をちょうど含む最短の区間の右端を持つ。
- range_mode_internal::VecNoInit<u32> layers_;
- int layer_stride_= 0, light_max_= 0;
+ // 右端は 16 bit の下位を layers_ に、16 bit を超える分を layer_cut_ の行ごとの境目で持つ (行の中で右端は
+ // 単調なので、段の変わり目だけ分かる)。行は i からの残りの出現が足りる長さだけ持ち、layer_row_ が
+ // 1 語で (始まり, 長さ) を返す。表は位置あたり 2 byte に、行ごとの 8 byte と段の境目の N/65536 byte を
+ // 足したものになる。行の始まりは 32 bit に詰めるので、N × 255 が 2^32 を超える大きさ (表が 8 GB を
+ // 超える) は扱わない。
+ range_mode_internal::VecNoInit<std::uint16_t> layers_;
+ range_mode_internal::VecNoInit<u64> layer_row_;
+ range_mode_internal::VecNoInit<std::uint8_t> layer_cut_;
+ int layer_stride_= 0, layer_levels_= 1, light_max_= 0;
  // 層の道で重い値を分けたときの、重い値の頻度の行 (位置の接頭辞)。行はすべて書く (0 行目だけ 0 にする)。
  range_mode_internal::VecNoInit<u32> heavy_prefix_;
  std::vector<u32> heavy_ids_;
@@ -305,8 +312,22 @@ template <class T> class RangeMode {
   }
   layer_stride_= light_max_ > 1 ? light_max_ - 1 : 0;
   if(layer_stride_ == 0) return;
-  // 行 0 から n - 1 まで、すべて best を写してから次へ進む。
-  layers_.resize(std::size_t(n_) * layer_stride_);
+  // 右端は 16 bit の下位と、65536 ごとの段に分ける。行の中では右端が単調なので、段の変わり目だけ持つ。
+  layer_levels_= (int)(u32(n_) >> 16) + 1;  // 番兵の n_ まで収まる段の数
+  const int cuts= layer_levels_ - 1;
+  // 行 i は、i からの残りの出現が足りる f までしか持たない。残りの最大の回数は i を左に動かすと 1 ずつ増える。
+  layer_row_.resize(n_);
+  int maxf= 0;
+  std::size_t cells= 0;
+  for(int i= n_; i--;) {
+   const u32 id= ids_[i], rk= rank_[i];
+   if(heavy_of[id] < 0) maxf= std::max(maxf, int(off_[id + 1] - rk));
+   const int len= std::min(layer_stride_, maxf > 1 ? maxf - 1 : 0);
+   layer_row_[i]= u64(cells) | (u64(u32(len)) << 32);
+   cells+= len;
+  }
+  layers_.resize(cells);
+  layer_cut_.resize(std::size_t(n_) * cuts);
   std::array<u32, range_mode_internal::layer_capacity> best;
   std::fill_n(best.data(), layer_stride_, u32(n_));
   // 行 i は、軽い値だけで f = 2..light_max_ 個をちょうど含む、i から始まる最短の区間の右端を持つ。
@@ -314,8 +335,15 @@ template <class T> class RangeMode {
    const u32 id= ids_[i], rk= rank_[i];
    const int avail= heavy_of[id] < 0 ? int(off_[id + 1] - rk) - 1 : 0;
    for(int f= 0; f < avail; ++f) best[f]= std::min(best[f], pos_[rk + f + 1]);
-   std::copy_n(best.data(), layer_stride_, layers_.data() + std::size_t(i) * layer_stride_);
+   const int len= int(layer_row_[i] >> 32);
+   std::uint16_t* lo= layers_.data() + u32(layer_row_[i]);
+   for(int f= 0; f < len; ++f) lo[f]= std::uint16_t(best[f]);
+   std::uint8_t* cut= layer_cut_.data() + std::size_t(i) * cuts;
+   for(int c= 0; c < cuts; ++c) cut[c]= std::uint8_t(std::lower_bound(best.data(), best.data() + len, u32(c + 1) << 16) - best.data());
   }
+  // 出現位置の列は層の表を作るのにだけ使う。問いでは使わないので、持たない。
+  std::vector<u32>().swap(pos_);
+  std::vector<u32>().swap(rank_);
  }
  void build_blocks(const std::vector<u32>& cnt) {
   const int k= (int)dict_.size();
@@ -403,12 +431,35 @@ template <class T> class RangeMode {
   }
   if(ans.count >= light_max_) return ans;
   // 軽い値の最頻値の回数は、層の右端が r より手前になる最大の f。
-  const u32* row= layers_.data() + std::size_t(l) * layer_stride_;
-  int low= ans.count, high= std::min(light_max_, r - l) + 1;
-  while(low + 1 < high) {
-   const int mid= (low + high) / 2, end= int(row[mid - 2]);
-   if(end < r) low= mid, ans= {ids_[end], mid};
-   else high= mid;
+  const u64 meta= layer_row_[l];
+  const std::uint16_t* row= layers_.data() + u32(meta);
+  const int len= int(meta >> 32);
+  int low= ans.count, high= std::min({light_max_, r - l, len + 1}) + 1;
+  if(layer_levels_ == 2) {
+   const int cut0= int(layer_cut_[std::size_t(l)]);
+   while(low + 1 < high) {
+    const int mid= (low + high) / 2, f= mid - 2;
+    const int end= int(row[f]) + (f >= cut0 ? 0x10000 : 0);
+    if(end < r) low= mid, ans= {ids_[end], mid};
+    else high= mid;
+   }
+  } else if(layer_levels_ == 1) {
+   while(low + 1 < high) {
+    const int mid= (low + high) / 2, f= mid - 2;
+    const int end= int(row[f]);
+    if(end < r) low= mid, ans= {ids_[end], mid};
+    else high= mid;
+   }
+  } else {
+   const std::uint8_t* cut= layer_cut_.data() + std::size_t(l) * (layer_levels_ - 1);
+   while(low + 1 < high) {
+    const int mid= (low + high) / 2, f= mid - 2;
+    int step= 0;
+    for(int c= 0; c < layer_levels_ - 1; ++c) step+= f >= int(cut[c]);
+    const int end= int(row[f]) + (step << 16);
+    if(end < r) low= mid, ans= {ids_[end], mid};
+    else high= mid;
+   }
   }
   return ans;
  }
