@@ -8,11 +8,10 @@
 #include "neo/base/ds/string/aho_corasick.hpp"
 // パターンの列から作る Aho–Corasick のオートマトン。状態 0 が根で、状態の番号は文字列を 0 番から順にトライへ入れたときにできる順。
 // 遷移の表は幅 (使う記号の種類 + 1) で全部の状態に持ち、欄 0 はパターンに出てこない記号の行き先 (根) に使う。記号は構築のときに
-// 詰めた番号へ直し、遷移は表を 1 回引くだけで、パターンに無い記号は根へ移る。トライと suffix link は、幅優先の順に頂点を
-// 取り出し、子の欄を待ち行列に積んでから、空いた欄を suffix link の行で埋めて作る (aho_corasick.hpp の full と同じ形。ただし
-// 遷移の表を返さないので、この型は自前で作る)。状態ごとの一致の数 (自分の分と suffix link をたどった分) は構築で求める。
-// 一致したパターンの番号の列 (CSR) は、matched を初めて呼んだときに作る。is_accept と matched の長さだけを使う問題
-// (a, aa, ..., a^k のような重なるパターンを持つと列の長さの合計が状態の数よりずっと大きくなる) で、列を作らずに済ませるため。
+// 詰めた番号へ直し、遷移は表を 1 回引くだけで、パターンに無い記号は根へ移る。トライと suffix link と表の埋め方は aho_corasick.hpp の
+// dense が作る (関数 aho_corasick の遷移の表を全部持つ作りと同じで、この型は表を残す)。状態ごとの一致の数 (自分の分と suffix link を
+// たどった分) は構築で求める。一致したパターンの番号の列 (CSR) は、matched を初めて呼んだときに作る。is_accept と matched の長さだけを
+// 使う問題 (a, aa, ..., a^k のような重なるパターンを持つと列の長さの合計が状態の数よりずっと大きくなる) で、列を作らずに済ませるため。
 namespace aho_corasick_automaton_internal {
 // 使う記号の集まりと、記号を欄の番号 (1 から) へ直す表。記号の値の幅が狭ければ密な表 (O(1))、広ければ昇順の列を二分探索する。
 template <class symbol_t> struct Alphabet {
@@ -73,35 +72,17 @@ template <class symbol_t> class AhoCorasickAutomaton {
   for(const Seq& p: ps) total+= p.size();
   const std::size_t cap= total + 1;
   tab.clear(), reserve_huge(tab, cap * std::size_t(w_)), tab.assign(cap * std::size_t(w_), 0);
+  ord.assign(cap, 0);
+  std::vector<int> par;  // 使わない
   std::vector<int> term(ps.size());
-  int n= 1;
-  for(std::size_t i= 0; i < ps.size(); ++i) {
-   int v= 0;
-   for(const auto& x: ps[i]) {
-    int& u= tab[std::size_t(v) * w_ + ab.column(symbol_t(x))];
-    if(!u) u= n++;
-    v= u;
-   }
-   term[i]= v;
-  }
-  n_= n;
+  // トライと suffix link は aho_corasick.hpp の dense が作る。欄 0 はパターンに出てこない記号の行き先 (根) なので、
+  // 記号の欄は 1 からにする (幅 w_)。待ち行列は ord に置き、幅優先の順の頂点だけが前から詰まる。
+  const int tail= dense(ps, total, w_, ab, tab.data(), ord.data(), par, lnk, term);
+  n_= int(par.size());
+  ord.resize(std::size_t(tail));
   if(cap != std::size_t(n_)) {  // 上界の分をそのまま持たないよう、実際の状態の数に切り詰める
    std::vector<int> t;
    reserve_huge(t, std::size_t(n_) * w_), t.assign(tab.begin(), tab.begin() + std::size_t(n_) * w_), tab.swap(t);
-  }
-  // suffix link と、空いた欄を suffix link の行で埋める。状態 v を取り出したとき、link[v] は v より浅いので行は埋め終わっている。
-  lnk.assign(n_, 0);
-  ord.clear(), ord.reserve(n_);
-  for(int c= 1; c < w_; ++c)
-   if(const int u= tab[c]; u) ord.push_back(u);
-  for(std::size_t h= 0; h < ord.size(); ++h) {
-   const int v= ord[h], l= lnk[v];
-   int* rv= tab.data() + std::size_t(v) * w_;
-   const int* rl= tab.data() + std::size_t(l) * w_;
-   for(int c= 1; c < w_; ++c) {
-    if(const int u= rv[c]; u) lnk[u]= rl[c], ord.push_back(u);
-    else rv[c]= rl[c];
-   }
   }
   // 各状態で終わるパターンの番号 (CSR) と、状態ごとの一致の数 (suffix link をたどった分を含む)。
   own_off.assign(n_ + 1, 0);

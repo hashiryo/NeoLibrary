@@ -15,8 +15,9 @@
 // 無い頂点は 0 の行を指して子を分岐なしで引き、行のある頂点の行は取り出したときに遷移で埋め、suffix link をたどる途中で行のある頂点に
 // 着いたらその欄で止まる。(a) は suffix link の先が散らばる入力 (でたらめな文字列を多く並べたもの) で速く、(b) はほぼ 1 本道のトライ
 // (周期的な文字列やフィボナッチ文字列) と文字の種類が多い入力で速く、表も小さい。文字の種類が 9 以上か、文字列が 2 本以下か、先頭から
-// 最大 65536 個の長さ 12 の部分文字列の種類が少なければ (b) を使う。作業の配列は huge page を頼んだ 1 つの領域に置き、答えの列は領域を
-// 取ってから huge page を頼む。procon-judge の yosupo-aho-corasick で書き比べた ac_mix5 を写したもの。
+// 最大 65536 個の長さ 12 の部分文字列の種類が少なければ (b) を使う。(a) の中身は記号の型と表の幅を引数にした dense に置き、
+// AhoCorasickAutomaton も同じ関数でトライと suffix link を求める (欄 0 を空けた幅で呼び、表を残す)。作業の配列は huge page を頼んだ
+// 1 つの領域に置き、答えの列は領域を取ってから huge page を頼む。procon-judge の yosupo-aho-corasick で書き比べた ac_mix5 を写したもの。
 namespace aho_corasick_internal {
 // bytes byte の 0 で埋まった領域。2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む。
 class Zeroed {
@@ -69,6 +70,7 @@ struct Coded {
  std::array<unsigned char, 256> code;
  int k;
  std::size_t total;
+ [[gnu::always_inline]] int column(char c) const { return code[(unsigned char)c]; }
 };
 // 現れる byte に小さい順に 0 から番号を振り、種類の数と文字の数の和を 1 回の走査で求める。
 inline Coded remap(const std::vector<std::string>& ss) {
@@ -107,23 +109,21 @@ inline bool repetitive(const std::vector<std::string>& ss, const Coded& cd) {
  for(const std::uint64_t b: bits) distinct+= std::popcount(b);
  return distinct <= 1024;
 }
-// (a) 遷移の表を全部持つ作り。
-inline void full(const std::vector<std::string>& ss, const Coded& cd, std::vector<int>& par, std::vector<int>& link, std::vector<int>& word) {
- const auto& code= cd.code;
- const int k= cd.k;
- const std::size_t cap= cd.total + 1;
- Zeroed buf((cap * k + cap) * sizeof(int));  // 遷移の表 (cap 行、幅 k) と幅優先の待ち行列 (cap 個)
- int *ch= static_cast<int*>(buf.get()), *q= ch + cap * k;
+// 幅 w の密な遷移の表で、記号の列の列のトライと suffix link を求める。mp は記号を表の欄の番号 (0 以上 w 未満) へ直す。
+// 記号の種類が m で欄 0 を使わないときは w = m、欄 0 を空けるときは w = m + 1。tab は cap 行 × w 列の 0 で埋まった領域、q は cap 個の待ち行列 (cap は記号の数の和 + 1)。
+// par と link と word を返し、返り値は待ち行列 [0, tail) に幅優先の順で入れた頂点の数。
+template <class Seq, class Mapper> [[gnu::always_inline]] inline int dense(const std::vector<Seq>& ss, std::size_t total, int w, const Mapper& mp, int* tab, int* q, std::vector<int>& par, std::vector<int>& link, std::vector<int>& word) {
+ const std::size_t cap= total + 1;
  // push_back は末尾の位置を読み書きする待ちが要素ごとに連なるので、先に 0 で埋めて添字で書く
  reserve_huge(par, cap), reserve_huge(word, ss.size());
  par.resize(cap), word.resize(ss.size());
  int n= 1;
  for(std::size_t i= 0; i < ss.size(); ++i) {
   int v= 0;
-  for(const char x: ss[i]) {
-   int& w= ch[std::size_t(v) * k + code[(unsigned char)x]];
-   if(!w) w= n++, par[w]= v;
-   v= w;
+  for(const auto& x: ss[i]) {
+   int& u= tab[std::size_t(v) * w + mp.column(x)];
+   if(!u) u= n++, par[u]= v;
+   v= u;
   }
   word[i]= v;
  }
@@ -131,24 +131,32 @@ inline void full(const std::vector<std::string>& ss, const Coded& cd, std::vecto
  reserve_huge(link, n);
  link.assign(n, 0);
  int head= 0, tail= 0;
- for(int c= 0; c < k; ++c) {  // 根の子の suffix link は 0 のまま
-  const int w= ch[c];
-  q[tail]= w, tail+= w != 0;
+ for(int c= 0; c < w; ++c) {  // 根の子の suffix link は 0 のまま
+  const int u= tab[c];
+  q[tail]= u, tail+= u != 0;
  }
- // 頂点 v を取り出したとき、v の suffix link l は v より浅く、l の行は遷移で埋め終えている。v の子 w の suffix link は行 l の同じ文字の
- // 欄で、v の行の空いた欄には行 l の欄を写す。子の無い欄 (w = 0) でも link[0] と待ち行列の末尾に書く。link[0] は最後に 0 に戻す。
+ // 頂点 v を取り出したとき、v の suffix link l は v より浅く、l の行は遷移で埋め終えている。v の子 u の suffix link は行 l の同じ文字の
+ // 欄で、v の行の空いた欄には行 l の欄を写す。子の無い欄 (u = 0) でも link[0] と待ち行列の末尾に書く。link[0] は最後に 0 に戻す。
  while(head < tail) {
   const int v= q[head++];
-  int* rv= ch + std::size_t(v) * k;
-  const int* rl= ch + std::size_t(link[v]) * k;
-  for(int c= 0; c < k; ++c) {
-   const int w= rv[c], d= rl[c];
-   link[w]= d;
-   q[tail]= w, tail+= w != 0;
-   rv[c]= w | (d & -int(w == 0));
+  int* rv= tab + std::size_t(v) * w;
+  const int* rl= tab + std::size_t(link[v]) * w;
+  for(int c= 0; c < w; ++c) {
+   const int u= rv[c], d= rl[c];
+   link[u]= d;
+   q[tail]= u, tail+= u != 0;
+   rv[c]= u | (d & -int(u == 0));
   }
  }
  link[0]= 0;
+ return tail;
+}
+// (a) 遷移の表を全部持つ作り。表と待ち行列は 1 つの領域に置く。
+inline void full(const std::vector<std::string>& ss, const Coded& cd, std::vector<int>& par, std::vector<int>& link, std::vector<int>& word) {
+ const std::size_t cap= cd.total + 1;
+ Zeroed buf((cap * cd.k + cap) * sizeof(int));  // 遷移の表 (cap 行、幅 k) と幅優先の待ち行列 (cap 個)
+ int* ch= static_cast<int*>(buf.get());
+ dense(ss, cd.total, cd.k, cd, ch, ch + cap * cd.k, par, link, word);
 }
 // (b) 1 つ目の子を頂点に直接持つ作り。ow は 1 つ目の子、oc はその文字 (255 なら子が無い)、rb は行の先頭 (0 なら行が無く、0 の行を指す)、
 // lk は作業用の suffix link。

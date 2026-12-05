@@ -29,6 +29,8 @@ std::span<const int> matched(int s) const;  // s で終わるパターンの番�
 
 構築は、記号の数の和を $L$、使う記号の種類を $k$ として $O(Lk)$ の時間と $O(Lk)$ の記憶です。記号の幅が広くて二分探索にしたときは、記号を詰める分が $O(L \log L)$ になります。`matched` の列は、初めて呼んだときに列の長さの合計の分だけ作ります。
 
+トライと suffix link の求め方は、[aho_corasick](aho_corasick.md) の遷移の表を全部持つ作りと同じ関数 (`dense`) です。この型は欄を 1 つ空けた幅で呼ぶので、遷移の表がそのまま残ります。
+
 ## 今の Library の AhoCorasick との対応
 
 | 今の Library | この型 |
