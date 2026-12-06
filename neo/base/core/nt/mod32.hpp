@@ -47,7 +47,7 @@ class Plantard32 {
  // 表現の値どうしの積。l と r は M 未満で、結果も M 未満。
  [[gnu::always_inline]] constexpr u32 mul(u32 l, u32 r) const { return reduce(u64(l) * r); }
  // M 未満の値どうしの和と差。結果も M 未満。M が 2^31 を超えると u32 の和があふれるので、
- // あふれたら先に M を引く。M < 2^32/phi なので、あふれは高々 1 回で足りる。
+ // u64 で和を取ってから、M 以上なら M を 1 回引く。l + r < 2M なので、引くのは高々 1 回。
  [[gnu::always_inline]] constexpr u32 plus(u32 l, u32 r) const {
   const u64 s= u64(l) + r;
   return u32(s < m_ ? s : s - m_);
@@ -92,7 +92,7 @@ class Div2By1Mod32 {
   return s_ ? rem_shift(n) : rem_top(n);
  }
  // M 未満の値どうしの和と差。結果も M 未満。M が 2^31 を超えると u32 の和があふれるので、
- // あふれたら先に M を引く (Plantard32 と同じ)。
+ // u64 で和を取ってから、M 以上なら M を 1 回引く (Plantard32 と同じ)。
  [[gnu::always_inline]] constexpr u32 plus(u32 l, u32 r) const {
   const u64 s= u64(l) + r;
   return u32(s < m_ ? s : s - m_);
