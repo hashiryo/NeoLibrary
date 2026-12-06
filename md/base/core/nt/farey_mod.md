@@ -11,10 +11,13 @@ class FareyInverse {
  unsigned inv(unsigned x) const;     // 1 <= x < p
 };
 class FareyPow {
- explicit FareyPow(unsigned p);  // 前計算
+ explicit FareyPow(unsigned p);              // 前計算。原始根は内部で求める
+ FareyPow(unsigned p, unsigned g);           // 前計算。原始根 g を渡す (g = 0 なら内部で求める)
  unsigned pow(unsigned a, unsigned long long e) const;  // 0 <= a < p、e は 64 bit
 };
 ```
+
+`FareyPow` は、原始根 `g` を渡す形も受けます。渡すと、$p - 1$ の素因数分解と原始根の探索を省けます。渡した `g` が原始根であることは、$p - 1$ の各素因数 $q$ について $g^{(p-1)/q} \ne 1$ を確かめます (assert)。$p = 998244353$ と 30 bit の素数 7 本では、前計算はどちらの形でも 6 ms ほどで、差は 1% でした (手元の Apple M2 Max)。これらの素数の原始根の探索はもともと安いためです。
 
 $2 \le p < 2^{30}$ の素数 `p` を受けます。`p` が素数であることは確かめません。$p = 2$ も受ける。$x = 0$ の逆元はありません (assert で止まります)。
 

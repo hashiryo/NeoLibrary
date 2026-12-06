@@ -18,6 +18,7 @@
 // 最初の K1 個の素数を Pohlig-Hellman で、sqrt(p) までの残りの素数を Farey の表を使った歩みで求め、
 // sqrt(p) までの合成数を最小の素因数から、sqrt(p) より大きい i を p = (p / i) i + (p mod i) の関係で埋める。
 // g^x は 2^15 ずつの 2 段の表で引く。前計算は O(p^{2/3} log p)、1 問は表を 2 回引くだけ。
+// 原始根は構築子に渡すこともできる (渡さないときは p - 1 の試し割りで求める)。
 // p が小さい (2 · 10^6 未満) ときは、g の冪をたどって全部の log と逆元を表にする。
 //
 // どちらも p が素数であることは確かめない。法は 2 <= p < 2^30。p = 2 も受ける。
@@ -303,6 +304,24 @@ inline void build_log(u32 p, u32 g, u32 lim, const Mont& M, const FareyTable& ft
   else r+= i + 1 - q, --q;
  }
 }
+
+// p - 1 の素因数 q ごとに g^{(p-1)/q} != 1 を確かめる。p は 3 以上の素数。
+inline bool is_primitive_root(u32 p, u32 g) {
+ u32 m= p - 1;
+ auto pow_mod= [p](u64 b, u64 e) {
+  u64 r= 1;
+  for(; e; e>>= 1, b= b * b % p)
+   if(e & 1) r= r * b % p;
+  return u32(r);
+ };
+ for(u32 q= 2; u64(q) * q <= m; ++q)
+  if(m % q == 0) {
+   if(pow_mod(g, (p - 1) / q) == 1) return false;
+   do m/= q;
+   while(m % q == 0);
+  }
+ return m == 1 || pow_mod(g, (p - 1) / m) != 1;
+}
 }  // namespace farey_mod_internal
 
 // 素数 p (< 2^30) の逆元を O(1) で返す。p が素数であることは確かめない。
@@ -377,24 +396,29 @@ class FareyPow {
   const u64 r= x - u64((u128)x * recip >> 64) * pm1;
   return u32(r >= pm1 ? r - pm1 : r);
  }
-public:
- explicit FareyPow(unsigned p_): p(p_), pm1(p_ - 1), halfp(p_ / 2), direct(p_ < farey_mod_internal::DIRECT) {
+ // g が 0 なら原始根を求める。g は 0 か、2 <= g < p の原始根。
+ void setup(u32 g) {
   using namespace farey_mod_internal;
-  assert(2 <= p_ && p_ < (1u << 30));
+  assert(2 <= p && p < (1u << 30));
   pow0.assign(1u << POW_BITS, 0), pow1.assign(1u << POW_BITS, 0);
-  if(p_ == 2) {
+  if(p == 2) {
    direct= true, dl.assign(2, 0), pow0[0]= pow1[0]= 1;
    return;
   }
+  if(g) {
+   assert(2 <= g && g < p);
+   assert(is_primitive_root(p, g) && "FareyPow: g が原始根でない");
+  } else {
+   g= primitive_root(p);
+  }
   recip= u64(((u128)1 << 64) / pm1);
-  M= Mont(p_);
-  const u32 g= primitive_root(p_);
+  M= Mont(p);
   if(direct) {
-   dl.assign(p_, 0);
+   dl.assign(p, 0);
    u32 x= 1;
    for(u32 e= 0; e < pm1; ++e) dl[x]= e, x= u32(u64(x) * g % p);
   } else {
-   ft.build(p_), lim= ft.lim;
+   ft.build(p), lim= ft.lim;
    dl.assign(lim + 1, 0);
    build_log(p, g, lim, M, ft, dl.data());
   }
@@ -406,6 +430,10 @@ public:
   u32 cur= M.r1;
   for(u32 j= 0; j < (1u << POW_BITS); ++j) pow1[j]= M.from(cur), cur= M.mul(cur, g15);
  }
+public:
+ explicit FareyPow(unsigned p_): p(p_), pm1(p_ - 1), halfp(p_ / 2), direct(p_ < farey_mod_internal::DIRECT) { setup(0); }
+ // 原始根 g を渡す形。g が原始根であることは構築子で確かめる (assert)。
+ FareyPow(unsigned p_, unsigned g_): p(p_), pm1(p_ - 1), halfp(p_ / 2), direct(p_ < farey_mod_internal::DIRECT) { setup(g_); }
  // a^e mod p (0 <= a < p、e は 64 bit の任意の値)
  [[gnu::always_inline]] u32 pow(u32 a, unsigned long long e) const {
   using namespace farey_mod_internal;
