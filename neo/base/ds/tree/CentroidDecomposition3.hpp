@@ -61,21 +61,21 @@ class CentroidDecomposition3 {
  // 頂点ごと: 属する木の根のノードと、その並びでの位置
  std::vector<int> rnode_, rpos_;
  // 作業用 (添字はノードの中の位置)
- std::vector<int> sz_, mxch_, cnt_, cstart_, clist_, cur_, npp_, stk_, tmp_, invab_, que_;
+ std::vector<int> sz_, mxch_, fc_, ns_, cur_, npp_, stk_, tmp_, invab_, que_;
  std::vector<int> ord_, blk_start_, blk_len_, bord_, nwvs_, nwpp_, nwdep_;
  std::vector<char> seen_;
  void reset() {
   cen_.clear(), pnode_.clear(), ch0_.clear(), ch1_.clear(), off_.clear(), len_.clear(), gend_.clear(), cp0_.clear(), cp1_.clear();
   vs_.clear(), pp_.clear(), dep_.clear(), down_.clear();
   rnode_.assign(std::size_t(n), -1), rpos_.assign(std::size_t(n), -1);
-  // 成分の頂点数の総和は N (2 + log_{3/2} N) を超えない。よくある形では N の 22 倍ほどになるので、
-  // そこで確保しておく (足りなければ伸びる)。
+  // 成分の頂点数の総和は O(N log N) で、段ごとの辺の数の和が N 以下、段の数が 1 + log_{3/2} N 以下なので
+  // N (3 + log_{3/2} N) を超えない。よくある形では N の 21 倍ほどになるので、そこで確保しておく (足りなければ伸びる)。
   {
    const std::size_t est= std::size_t(n) * 22;
    vs_.reserve(est), pp_.reserve(est), dep_.reserve(est), down_.reserve(est);
   }
   const std::size_t m= std::size_t(n);
-  sz_.resize(m), mxch_.resize(m), cnt_.resize(m), cstart_.resize(m + 1), clist_.resize(m), cur_.resize(m);
+  sz_.resize(m), mxch_.resize(m), fc_.resize(m), ns_.resize(m), cur_.resize(m);
   npp_.resize(m), stk_.resize(m), tmp_.resize(m), invab_.resize(m), que_.resize(m);
   ord_.resize(m), blk_start_.resize(m), blk_len_.resize(m), bord_.resize(m);
   nwvs_.resize(m), nwpp_.resize(m), nwdep_.resize(m), seen_.assign(m, 0);
@@ -121,36 +121,32 @@ class CentroidDecomposition3 {
     break;
    }
   cen_[x]= vs_[o + ci];
-  // 成分を重心で根付けた形の子の CSR を組む (位置は今の並びのまま)。
-  for(int i= 0; i < m; ++i) cnt_[i]= 0;
-  for(int i= 0; i < m; ++i)
-   if(pp_[o + i] >= 0) ++cnt_[pp_[o + i] - o];
-  int acc= 0;
-  for(int i= 0; i < m; ++i) cstart_[i]= acc, cur_[i]= acc, acc+= cnt_[i];
-  cstart_[m]= acc;
-  for(int i= m - 1; i >= 0; --i) {
-   const int p= pp_[o + i];
-   if(p >= 0) clist_[cur_[p - o]++]= i;
+  // 成分を重心で根付けた形の、子の並び (最初の子と次の兄弟) を組む。位置は今の並びのまま。
+  for(int i= 0; i < m; ++i) fc_[i]= -1;
+  for(int i= 1; i < m; ++i) {
+   const int p= pp_[o + i] - o;
+   ns_[i]= fc_[p], fc_[p]= i;
   }
   // 重心からの深さ優先。npp_ は新しい根付きでの親、tmp_ は行きがけの並び (どちらもノードの中の位置)。
   // 今の並びの親 (pp_) は上へ戻る辺として 1 回だけ使う。
   for(int i= 0; i < m; ++i) npp_[i]= -2;
   int top= 0;
   npp_[ci]= -1, tmp_[top++]= ci;
-  stk_[0]= ci, cur_[ci]= cstart_[ci];
+  stk_[0]= ci, cur_[ci]= fc_[ci];
   int sp= 0;
   while(sp >= 0) {
    const int v= stk_[sp];
-   if(cur_[v] < cstart_[v + 1]) {
-    const int w= clist_[cur_[v]++];
+   if(cur_[v] >= 0) {
+    const int w= cur_[v];
+    cur_[v]= ns_[w];
     if(npp_[w] != -2) continue;  // 見た頂点
     npp_[w]= v, tmp_[top++]= w;
-    stk_[++sp]= w, cur_[w]= cstart_[w];
+    stk_[++sp]= w, cur_[w]= fc_[w];
    } else {
     const int p= pp_[o + v];
     if(p >= 0 && npp_[p - o] == -2) {
      npp_[p - o]= v, tmp_[top++]= p - o;
-     stk_[++sp]= p - o, cur_[p - o]= cstart_[p - o];
+     stk_[++sp]= p - o, cur_[p - o]= fc_[p - o];
     } else {
      --sp;
     }
@@ -192,9 +188,10 @@ class CentroidDecomposition3 {
    for(int k= 0; k < blk_len_[b]; ++k) ord_[t++]= blk_start_[b] + k;
   }
   assert(t == m);
-  for(int i= 0; i < m; ++i) invab_[tmp_[ord_[i]]]= i;
+  // 親は子より先に並ぶので、invab_ を書きながら親の新しい位置を引ける。
   for(int i= 0; i < m; ++i) {
    const int v= tmp_[ord_[i]];
+   invab_[v]= i;
    nwvs_[i]= vs_[o + v];
    nwpp_[i]= i == 0 ? -1 : invab_[npp_[v]];
    nwdep_[i]= i == 0 ? 0 : nwdep_[nwpp_[i]] + 1;
