@@ -14,8 +14,8 @@ struct Mont;       // R = 2^32 の Montgomery (値は [0, 2p) のまま持つ)
 struct Bsgs;       // 位数 n の元の離散対数を引く baby-step giant-step
 
 struct FareyTable {  // x / p を NB 個に区切った区画ごとの分数 (分子 << 16 | 分母)
-  void build(unsigned p, unsigned* frac);  // NB 個の区画を埋め、lim を決める
-  unsigned at(unsigned x) const;           // 区画を 1 回引く
+  void build(unsigned p, unsigned* frac, unsigned lim, bool check_fill);  // NB 個の区画を埋める
+  unsigned at(unsigned x) const;                          // 区画を 1 回引く
 };
 
 void build_log(unsigned p, unsigned g, unsigned lim, const Mont& M, const FareyTable& ft, unsigned* dl);
@@ -30,7 +30,9 @@ $a \equiv num / den \pmod p$ で $|num| \le L$、$den < 2^{16}$ となる分数�
 
 区画は Stern-Brocot の中間数で埋めます。$L$ から区画ごとに、その範囲の値の近似になる分数を再帰で置いていきます。区画 $0 \le i < f_x$ は $0/1$、$f_y \le i < NB/2$ は $1/2$ で足り、後ろ半分は $x \to p - x$ の写しです。
 
-$L = \max(32768, p/1000 + 1)$ は、区画 NB に対して $p / (2\sqrt{NB})$ の 2 倍ほどです。埋めたあとに空きの区画が無いかを確かめ、空きがあれば $L$ を 1.5 倍して埋め直します ($L \ge p/2$ になっても埋まらなければ assert で止まります)。$2 \cdot 10^6$ から $2^{30}$ までの素数 400 本では 1 回で埋まりました。
+区画の上限 $L$ は呼ぶ側が決めます。`FareyPow` と `FareyInverse` は $L = \max(32768, p/1000 + 1)$ (`log_limit`) を渡し、`DiscreteLogTable` は自分で決めた $L = \max(1.3 \cdot 10^6, p \cdot 13/10000 + 1)$ を渡します。`DiscreteLogTable` のほうが大きいのは、小さい $L$ だと 2 段目の歩みが伸びる法があり、前計算が重くなるためです。`FareyPow` は 1 問ごとの問いが多く、表が小さいほうが問いが速いので、こちらは小さい $L$ にしています。
+
+`frac` は NB 個以上あり、0 で埋まっている必要があります (1 回目は呼ぶ側が用意します)。埋めたあとに空きの区画が無いかを確かめ、空きがあれば $L$ を 1.5 倍して、表を 0 で埋め直してからもう一度埋めます ($L \ge p/2$ になっても埋まらなければ assert で止まります)。$2 \cdot 10^6$ から $2^{30}$ までの素数 400 本では 1 回で埋まりました。空きの確認は NB 個の走査なので、$L$ が十分大きいと分かっている `DiscreteLogTable` は `check_fill = false` で省いています。
 
 表の場所は呼び側が持ちます。`DiscreteLogTable` は 2 MB の境界に置いた mmap の領域 (huge page) に、`FareyPow` は `std::vector` に取ります。区画の数 NB は $L$ によらないので、$L$ が伸びても取り直す必要はありません。
 

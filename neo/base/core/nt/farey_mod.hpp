@@ -99,7 +99,7 @@ public:
    return;
   }
   frac.resize(log_table_internal::NB);
-  ft.build(p_, frac.data()), lim= ft.lim;
+  ft.build(p_, frac.data(), log_table_internal::log_limit(p_), true), lim= ft.lim;
   inv_tab.assign(lim + 1, 0), inv_tab[1]= 1;
   for(u32 i= 2; i <= lim; ++i) inv_tab[i]= u32(p_ - u64(p_ / i) * inv_tab[p_ % i] % p_);
   for(u32 i= 1; i <= lim; ++i) inv_tab[i]= M.to(inv_tab[i]);
@@ -170,7 +170,7 @@ class FareyPow {
    for(u32 e= 0; e < pm1; ++e) dl[x]= e, x= u32(u64(x) * g % p);
   } else {
    frac.resize(log_table_internal::NB);
-   ft.build(p, frac.data()), lim= ft.lim;
+   ft.build(p, frac.data(), log_table_internal::log_limit(p), true), lim= ft.lim;
    dl.assign(lim + 1, 0);
    log_table_internal::build_log(p, g, lim, M, ft, dl.data());
   }

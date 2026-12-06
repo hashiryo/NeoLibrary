@@ -38,8 +38,8 @@ constexpr u32 K1= 10;  // 最初に Pohlig-Hellman で解く素数の本数
 constexpr u32 SM= 200;  // smooth な数を広げる素数の上限
 constexpr u32 WK= 0x2545F491u;  // 2 段目の歩みの指数
 
-// log の表と Farey の表の上限。Farey の区画 NB に対して p / (2 sqrt(NB)) の 2 倍ほど。埋めたあとに空きの
-// 区画が無いかを確かめ、空きがあれば 1.5 倍して埋め直す。
+// log の表と Farey の表の上限 (FareyPow と FareyInverse が使う)。Farey の区画 NB に対して
+// p / (2 sqrt(NB)) の 2 倍ほど。呼ぶ側は、自分の表の使い方に合わせた上限を FareyTable::build に渡す。
 inline u32 log_limit(u32 p) { return std::max<u32>(32768, p / 1000 + 1); }
 
 // R = 2^32 の Montgomery。値は [0, 2p) のまま持つ (p < 2^30)。
@@ -128,15 +128,17 @@ struct FareyTable {
  u32 p= 0, lim= 0;
  u64 bk= 0;  // floor(2^64 NB / p)
  u32* frac= nullptr;
- void build(u32 p_, u32* frac_);
+ void build(u32 p_, u32* frac_, u32 lim_, bool check_fill);
  u32 at(u32 x) const { return frac[u32((u128(x) * bk) >> 64)]; }
 };
 
-// frac に NB 個の分数を埋め、lim を決める。lim で埋まらない区画があれば 1.5 倍して埋め直す。
-inline void FareyTable::build(u32 p_, u32* frac_) {
- p= p_, frac= frac_, lim= log_limit(p_), bk= u64(((u128)NB << 64) / p);
+// frac は NB 個以上あり、0 で埋まっていること (1 回目は呼ぶ側が用意する)。lim_ から始め、それで埋まらない
+// 区画があれば 1.5 倍して埋め直す (lim は結果として伸びうる)。check_fill が false のときは、空きの区画の
+// 確認をしない (lim が十分大きいと分かっている呼ぶ側のため)。
+inline void FareyTable::build(u32 p_, u32* frac_, u32 lim_, bool check_fill) {
+ p= p_, frac= frac_, lim= lim_, bk= u64(((u128)NB << 64) / p);
+ u32* const fr= frac_;  // メンバのままだと、書き込みと別名になりうるので局所に写す
  for(;;) {
-  std::fill(frac, frac + NB, 0);
   bool fail= false;
   auto rec= [&](auto& self, u32 f1, u32 f2, u32 x, u32 y) -> void {
    const u32 a= (f1 >> 16) + (f2 >> 16), b= (f1 & 0xffff) + (f2 & 0xffff);
@@ -149,22 +151,24 @@ inline void FareyTable::build(u32 p_, u32* frac_) {
    u32 r= u32((((u64)p * a + lim) * NB) / ((u64)p * b));
    l= std::max(l, x), r= std::min(r, y);
    if(x < l) self(self, f1, f3, x, l);
-   for(u32 i= l; i < r; ++i) frac[i]= f3;
+   for(u32 i= l; i < r; ++i) fr[i]= f3;
    if(r < y) self(self, f3, f2, r, y);
   };
   // [0, fx) は 0/1、[fy, NB/2) は 1/2 で足り、後ろ半分は x → p - x で写す。
   const u32 fx= u32(std::min<u64>((u64)lim * NB / p, NB / 2)), fy= u32(((u64)(p - lim) * NB - 1) / (p * 2ull) + 1);
-  for(u32 i= 0; i < fx; ++i) frac[i]= 1;
+  for(u32 i= 0; i < fx; ++i) fr[i]= 1;
   if(fx < fy) rec(rec, 1u, 0x10002u, fx, fy);
-  for(u32 i= fy; i < NB / 2; ++i) frac[i]= 0x10002u;
-  for(u32 i= NB / 2; i < NB; ++i) frac[i]= (frac[NB - 1 - i] * 0xffff0001u ^ 0xffff0000u) + 0x10000u;
+  for(u32 i= fy; i < NB / 2; ++i) fr[i]= 0x10002u;
+  for(u32 i= NB / 2; i < NB; ++i) fr[i]= (fr[NB - 1 - i] * 0xffff0001u ^ 0xffff0000u) + 0x10000u;
   if(!fail) {
+   if(!check_fill) return;
    u32 i= 0;
-   while(i < NB && frac[i]) ++i;
+   while(i < NB && fr[i]) ++i;
    if(i == NB) return;
   }
   assert(lim < p / 2 && "Farey の表が埋まらない");
   lim= std::min<u32>(p / 2 + 1, lim + (lim >> 1) + 1);
+  std::fill(fr, fr + NB, 0);  // 前の分数が残っているので 0 で埋め直す
  }
 }
 

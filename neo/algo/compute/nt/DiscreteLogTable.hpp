@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
@@ -71,6 +72,7 @@ class DiscreteLogTable {
  discrete_log_table_internal::Zeroed dmem, fmem;
  log_table_internal::FareyTable ft;
  u32 *dl, *fa;
+ static u32 lim(u32 p) { return std::max<u32>(1300000, (u32)((u64)p * 13 / 10000 + 1)); }
  void build(u32 g);
 public:
  // 2 ≤ p < 2^30 の素数 p と、その原始根 g。p が素数であることは確かめない
@@ -79,8 +81,8 @@ public:
   if(small) {
    dmem.alloc(4 * (size_t)p), dl= dmem.get();
   } else {
-   fmem.alloc(4 * (size_t)log_table_internal::NB), fa= fmem.get();
-   ft.build(p, fa), bk= ft.bk;
+   fmem.alloc(4 * (size_t)log_table_internal::NB), fa= fmem.get();  // Zeroed なので 0 で埋まっている
+   ft.build(p, fa, lim(p), false), bk= ft.bk;  // L は十分大きいので空きの確認はしない
    dmem.alloc(4 * (size_t)(ft.lim + 1)), dl= dmem.get();
   }
   build(g % p);
