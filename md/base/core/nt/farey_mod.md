@@ -34,7 +34,7 @@ $2 \le p < 2^{30}$ の素数 `p` を受けます。`p` が素数であること�
 
 $p$ が $2 \cdot 10^6$ 未満のときは、$g$ の冪をたどって全部の log と逆元を表にします (前計算 $O(p)$)。
 
-log の表の作り方は `neo/algo/compute/nt/DiscreteLogTable.hpp` と同じ方法です。base から algo は読めないので、この部品の中に写しました (Farey の区画の引き方、Pohlig–Hellman、smooth な数の広げ方、$p = qi + r$ の埋め方は同じ)。
+log の表と Farey の表の作り方は `neo/base/core/nt/log_table.hpp` にあり、`DiscreteLogTable` (`neo/algo/compute/nt/`) と共有します。以前は base から algo を読めないため、`DiscreteLogTable` の中をこの部品に写していました。
 
 procon-judge の self-mod-inv-prime と self-modpow-test-runtime-30 に lib-neo-o1 を足して、同じ問題の maspy の方法の写し (maspy_o1_plantard_tight、maspy_o1_index_calculus) と比べられるようにしました。`ZMod<0>` に法を入れて使う `ZMod` の `inv` と `pow` とは、小さい法は全部の値、大きい法は乱択で一致することを手元で確かめました (法 2 から 300 までの素数、1000003、2000003、998244353、$2^{30}$ に近い素数、乱択の 30 bit 素数。ASan と UBSan の回を含む)。
 
