@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cassert>
 #include <type_traits>
 #include <vector>
@@ -23,28 +24,40 @@ using u128= unsigned __int128;
 inline std::vector<u64> solve_prime_power(const std::vector<u64>& a, u64 p, int e, u64 pe, int& l) {
  const int n= int(a.size());
  const Div2By1Mod64 md(pe);
- const bool small= pe < (u64(1) << 32);  // 積が 64 bit に収まり、u128 にためて 1 回で還元できる
- // Q[j] は定数項 p^j の多項式 (長さ L[j] + 1)、B[j] は前回 L[j] が伸びたときの Q[k] の控え。
- std::vector<std::vector<u64>> Q(e), B(e), old(e);
+ const bool small= pe < (u64(1) << 32);  // 積が 64 bit に収まる
+ // 64 bit の和に足してもあふれない項数 (小さい法では 1 回の還元で済む)
+ const u64 chunk= small ? ~u64(0) / ((pe - 1) * (pe - 1)) : 0;
+ // 列を法 pe に直しておく (元の列は m 未満で、積が 64 bit に収まらないことがある)
+ std::vector<u64> ar(n);
+ for(int i= 0; i < n; ++i) ar[i]= a[i] % pe;
+ // 各 j の多項式は長さ n + 1 のバッファに持ち、先頭 L[j] + 1 項を使う。B[j] は前回 L[j] が
+ // 伸びたときの Q[k] の控え。バッファを先に取っておくと、控えの写しが realloc なしの memcpy になる
+ // (作り直す形だと、写しの確保と解放が時間の大半を占めた)。
+ std::vector<std::vector<u64>> Q(e, std::vector<u64>(n + 1)), B(e, std::vector<u64>(n + 1)), old(e, std::vector<u64>(n + 1));
  std::vector<int> L(e, 0), Lb(e, 0), nb(e, -1);
- std::vector<u64> tb(e, 1);
- for(int j= 0; j < e; ++j) Q[j]= {1};
+ std::vector<u64> tbi(e, 1);  // t_B の逆元 (Q の更新で掛ける)
+ for(int j= 0; j < e; ++j) Q[j][0]= 1;
  for(int j= 1; j < e; ++j) Q[j][0]= Q[j - 1][0] * p;
  std::vector<u64> t(e);
  std::vector<int> u(e), ln(e);
- std::vector<char> hold(e, 0);
+ std::vector<char> hold(e, 0), qmod(e, 0);
  std::vector<int> used;
  for(int i= 0; i < n; ++i) {
   // Δ_j = [x^i] Q[j] S
-  const u64* ap= a.data() + i;
+  const u64* ap= ar.data() + i;
   for(int j= 0; j < e; ++j) {
-   const auto& q= Q[j];
-   const int len= int(q.size()) < i + 1 ? int(q.size()) : i + 1;
+   const u64* q= Q[j].data();
+   const int len= L[j] + 1 < i + 1 ? L[j] + 1 : i + 1;
    u64 d= 0;
    if(small) {
-    u128 acc= 0;
-    for(int k= 0; k < len; ++k) acc+= u128(q[k]) * ap[-k];
-    d= u64(acc % pe);
+    // 積が 64 bit に収まるので、64 bit にためて、あふれる前に法で還元する。
+    u64 acc= 0;
+    for(int k= 0; k < len;) {
+     const int step= int(std::min<u64>(len - k, chunk));
+     for(const int end= k + step; k < end; ++k) acc+= q[k] * ap[-k];
+     acc%= pe;
+    }
+    d= acc;
    } else {
     for(int k= 0; k < len; ++k) d= md.plus(d, md.mul(q[k], ap[-k]));
    }
@@ -66,39 +79,37 @@ inline std::vector<u64> solve_prime_power(const std::vector<u64>& a, u64 p, int 
     const int k= e - 1 - u[j];
     ln[j]= nb[k] < 0 ? i + 1 : (L[j] > Lb[k] + i - nb[k] ? L[j] : Lb[k] + i - nb[k]);
    }
+   qmod[j]= u[j] != e && nb[e - 1 - u[j]] >= 0;  // この回 Q[j] を書き換えるか
   }
-  // B の更新が読む Q[k] は、Q を書き換える前のもの。使う k だけ控える。
+  // B の更新が読む Q[k] のうち、この回書き換えるものだけ控える。
   for(int j= 0; j < e; ++j) {
    if(L[j] >= ln[j]) continue;
    const int k= e - 1 - u[j];
-   if(!hold[k]) old[k]= Q[k], hold[k]= 1, used.push_back(k);
+   if(qmod[k] && !hold[k]) std::copy_n(Q[k].data(), L[k] + 1, old[k].data()), hold[k]= 1, used.push_back(k);
   }
   // Q[j] -= (t_j / t_B[k]) x^(i - n_B[k]) B[k] (B はこの回の前のもの)
   for(int j= 0; j < e; ++j) {
    if(u[j] == e) continue;
    const int k= e - 1 - u[j];
    if(nb[k] < 0) continue;
-   const u64 c= md.mul(t[j], inv_mod(tb[k], pe));
-   const int sh= i - nb[k], bl= int(B[k].size());
-   auto& q= Q[j];
-   if(int(q.size()) < sh + bl) q.resize(sh + bl, 0);
+   const u64 c= md.mul(t[j], tbi[k]);
+   const int sh= i - nb[k], bl= Lb[k] + 1;
+   u64* q= Q[j].data();
    for(int x= 0; x < bl; ++x) q[sh + x]= md.diff(q[sh + x], md.mul(c, B[k][x]));
   }
-  // 伸びた j には、今の Q[k] と L[k]、t[k] を控える。
+  // 伸びた j には、今の Q[k] と L[k]、t[k] を控える (書き換える k は控えから写す)。
   for(int j= 0; j < e; ++j) {
    if(L[j] >= ln[j]) continue;
    const int k= e - 1 - u[j];
-   B[j]= old[k], Lb[j]= L[k], nb[j]= i, tb[j]= t[k];
+   std::copy_n((hold[k] ? old[k] : Q[k]).data(), L[k] + 1, B[j].data());
+   Lb[j]= L[k], nb[j]= i, tbi[j]= inv_mod(t[k], pe);
   }
   for(int k: used) hold[k]= 0;
   used.clear();
-  for(int j= 0; j < e; ++j) {
-   if(L[j] < ln[j]) Q[j].resize(ln[j] + 1, 0);
-   L[j]= ln[j];
-  }
+  for(int j= 0; j < e; ++j) L[j]= ln[j];
  }
  l= L[0];
- return Q[0];
+ return std::vector<u64>(Q[0].begin(), Q[0].begin() + L[0] + 1);
 }
 }  // namespace reeds_sloane_internal
 
