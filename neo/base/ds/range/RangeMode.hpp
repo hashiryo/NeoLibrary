@@ -28,7 +28,7 @@
 //   - F <= 256: 頻度ごとの層 (値の出現位置の列の控え) の道
 //   - 重い値が 128 種類以下で 4 × (重い値の数) <= k のとき、k が 1024 を超えるか、重い値の合計が列の 1/4 以上なら、
 //     層と重い値の頻度表の道
-//   - k <= 1024: 16 個ごとの頻度表の差で数える道 (8 個ずつ)
+//   - k <= 1024: 16 個ごとの頻度表 (16 bit) の差で数える道 (16 個ずつ)
 //   - それ以外: ブロックの組ごとの最頻値の表の道。端数は出現位置の列と、その中での番号で数える。
 // 頻度表とブロックの表の道では、全体の最頻値の値の出現が狭いとき、区間がそれを丸ごと含むかを O(1) で見る控え
 // (certificate) も作る。どの道も構築は列だけで決まり、query は const で、確保も変更もしない。
@@ -91,8 +91,9 @@ template <bool Store> [[gnu::always_inline]] inline Best difference(const u32* f
  return res;
 }
 // 16 bit の列の差の最大と番号。値は 65536 で巻き戻るので、差も 16 bit で巻き戻してから広げる
-// (回数が 65536 未満なら正しい)。8 個ずつ回せる環境では 16 lane ずつ、ほかは 1 個ずつ回す。
-[[gnu::always_inline]] inline Best difference16(const std::uint16_t* first, const std::uint16_t* last, int m) { Best res;
+// (値が 65536 未満どうしなら正しい)。Store なら差を 32 bit で作業領域にも書く。
+// 8 個ずつ回せる環境では 16 lane ずつ、ほかは 1 個ずつ回す。
+template <bool Store> [[gnu::always_inline]] inline Best difference16(const std::uint16_t* first, const std::uint16_t* last, u32* scratch, int m) { Best res;
  int i= 0;
 #if defined(NEO_RANGE_MODE_SIMD)
  if(m >= 16) {
@@ -100,9 +101,14 @@ template <bool Store> [[gnu::always_inline]] inline Best difference(const u32* f
   __m256i lane= _mm256_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
   for(; i + 16 <= m; i+= 16) {
    const __m256i d= _mm256_sub_epi16(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(last + i)), _mm256_loadu_si256(reinterpret_cast<const __m256i*>(first + i)));
-   const __m256i up= _mm256_cmpeq_epi16(_mm256_max_epu16(vmax, d), d);
-   const __m256i gt= _mm256_andnot_si256(_mm256_cmpeq_epi16(_mm256_max_epu16(vmax, d), vmax), up);
-   vmax= _mm256_max_epu16(vmax, d);
+   if constexpr(Store) {
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(scratch + i), _mm256_cvtepu16_epi32(_mm256_castsi256_si128(d)));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(scratch + i + 8), _mm256_cvtepu16_epi32(_mm256_extracti128_si256(d, 1)));
+   }
+   const __m256i nmax= _mm256_max_epu16(vmax, d);
+   const __m256i up= _mm256_cmpeq_epi16(nmax, d);
+   const __m256i gt= _mm256_andnot_si256(_mm256_cmpeq_epi16(nmax, vmax), up);
+   vmax= nmax;
    vid= _mm256_blendv_epi8(vid, lane, gt);
    lane= _mm256_add_epi16(lane, _mm256_set1_epi16(16));
   }
@@ -116,13 +122,12 @@ template <bool Store> [[gnu::always_inline]] inline Best difference(const u32* f
   const unsigned mask= (unsigned)_mm256_movemask_epi8(_mm256_cmpeq_epi16(vmax, _mm256_set1_epi16((short)mx)));
   alignas(32) std::uint16_t idx[16];
   _mm256_store_si256(reinterpret_cast<__m256i*>(idx), vid);
-  int lane_idx= 0;
-  while(!((mask >> (2 * lane_idx)) & 3)) ++lane_idx;
-  res= {u32(idx[lane_idx]), mx};
+  res= {u32(idx[__builtin_ctz(mask) >> 1]), mx};
  }
 #endif
  for(; i < m; ++i) {
   const u32 d= u32(std::uint16_t(last[i] - first[i]));
+  if constexpr(Store) scratch[i]= d;
   if(int(d) > res.count) res= {u32(i), int(d)};
  }
  return res;
@@ -150,9 +155,15 @@ template <class T> class RangeMode {
  Strategy strategy_= Strategy::empty;
  int n_= 0, max_freq_= 0;
  u32 global_= 0;
- // 頻度表の道。dense_ は 16 個 (種類数が 8 以下のときは 1 個) ごとの頻度の行。行はすべて書く (0 行目だけ 0 にする)。
+ // 種類数が 2 のときの、値 0 の頻度の行 (位置の接頭辞)。
  range_mode_internal::VecNoInit<u32> prefix_;
- int dense_stride_= 0, dense_shift_= 0, dense_block_= 1, dense_rows_= 0;
+ // 頻度表の道。16 個 (種類数が 8 以下のときは 1 個) ごとの頻度の行を 16 bit で持ち、頻度が 65536 回以上の
+ // 値 (N / 65536 個以下) だけ 32 bit の行を別に持つ。16 bit の差は 65536 で巻き戻るので、その値の欄は 0 に
+ // して差の最大に混ぜない。行はすべて書く (0 行目だけ 0 にする)。
+ range_mode_internal::VecNoInit<std::uint16_t> dense16_;
+ range_mode_internal::VecNoInit<u32> dense_big_;
+ std::vector<u32> dense_big_ids_;
+ int dense_stride_= 0, dense_shift_= 0, dense_block_= 1, dense_rows_= 0, dense_big_stride_= 0;
  // 層の道。層は位置ごとに、軽い値だけで f = 2..light_max_ 個をちょうど含む最短の区間の右端を持つ。
  // 右端は 16 bit の下位を layers_ に、16 bit を超える分を layer_cut_ の行ごとの境目で持つ (行の中で右端は
  // 単調なので、段の変わり目だけ分かる)。行は i からの残りの出現が足りる長さだけ持ち、layer_row_ が
@@ -323,14 +334,31 @@ template <class T> class RangeMode {
   dense_block_= k <= 8 ? 1 : range_mode_internal::dense_block;
   dense_shift_= (int)std::countr_zero(u32(dense_block_));
   dense_rows_= (n_ >> dense_shift_) + 1;
+  // 頻度が 65536 回以上の値 (N / 65536 個以下) は、16 bit の差が巻き戻るので 32 bit の行を別に持つ。
+  // 16 bit の表のその欄は 0 のままにして、差の最大に混ぜない。
+  dense_big_ids_.clear();
+  for(int id= 0; id < k; ++id)
+   if(cnt[id] >= 0x10000) dense_big_ids_.push_back(u32(id));
+  dense_big_stride_= (int)dense_big_ids_.size();
   // 行 1 以降はまるごと書き、行 0 だけ 0 にする。
-  prefix_.resize(std::size_t(dense_rows_) * dense_stride_);
-  std::fill_n(prefix_.data(), dense_stride_, 0);
+  dense16_.resize(std::size_t(dense_rows_) * dense_stride_);
+  std::fill_n(dense16_.data(), dense_stride_, 0);
+  if(dense_big_stride_) {
+   dense_big_.resize(std::size_t(dense_rows_) * dense_big_stride_);
+   std::fill_n(dense_big_.data(), dense_big_stride_, 0);
+  }
   std::array<u32, range_mode_internal::dense_capacity> counts{};
   for(int i= 0; i < n_; ++i) {
    ++counts[ids_[i]];
-   if(((i + 1) & (dense_block_ - 1)) == 0)
-    std::copy_n(counts.data(), dense_stride_, prefix_.data() + std::size_t((i + 1) >> dense_shift_) * dense_stride_);
+   if(((i + 1) & (dense_block_ - 1)) == 0) {
+    const std::size_t row= (i + 1) >> dense_shift_;
+    std::uint16_t* dst= dense16_.data() + row * dense_stride_;
+    for(int id= 0; id < dense_stride_; ++id) dst[id]= std::uint16_t(counts[id]);
+    for(int j= 0; j < dense_big_stride_; ++j) {
+     dst[dense_big_ids_[j]]= 0;
+     dense_big_[row * dense_big_stride_ + j]= counts[dense_big_ids_[j]];
+    }
+   }
   }
   build_cert(cnt);
  }
@@ -479,7 +507,7 @@ template <class T> class RangeMode {
    if(heavy_stride_) {
     const std::uint16_t* f= heavy_prefix_.data() + std::size_t(l) * heavy_stride_;
     const std::uint16_t* g= heavy_prefix_.data() + std::size_t(r) * heavy_stride_;
-    const Best h= range_mode_internal::difference16(f, g, heavy_stride_);
+    const Best h= range_mode_internal::difference16<false>(f, g, nullptr, heavy_stride_);
     if(h.count > ans.count) ans= {heavy_ids_[h.id], h.count};
    }
    if(heavy_big_stride_) {
@@ -538,9 +566,19 @@ template <class T> class RangeMode {
   }
   const int full_left= (l + dense_block_ - 1) >> dense_shift_, full_right= r >> dense_shift_;
   if(full_left < full_right) {
-   const u32* f= prefix_.data() + std::size_t(full_left) * dense_stride_;
-   const u32* g= prefix_.data() + std::size_t(full_right) * dense_stride_;
-   ans= range_mode_internal::difference<true>(f, g, counts.data(), dense_stride_);
+   const std::uint16_t* f= dense16_.data() + std::size_t(full_left) * dense_stride_;
+   const std::uint16_t* g= dense16_.data() + std::size_t(full_right) * dense_stride_;
+   ans= range_mode_internal::difference16<true>(f, g, counts.data(), dense_stride_);
+   // 16 bit の表で 0 にしてある値を、32 bit の行の差で置き直す (数は N / 65536 個以下)。
+   if(dense_big_stride_) {
+    const u32* bf= dense_big_.data() + std::size_t(full_left) * dense_big_stride_;
+    const u32* bg= dense_big_.data() + std::size_t(full_right) * dense_big_stride_;
+    for(int j= 0; j < dense_big_stride_; ++j) {
+     const u32 d= bg[j] - bf[j];
+     counts[dense_big_ids_[j]]= d;
+     if(int(d) > ans.count) ans= {dense_big_ids_[j], int(d)};
+    }
+   }
   } else
    std::fill_n(counts.data(), dense_stride_, 0);
   const int left_end= std::min(full_left * dense_block_, r);
