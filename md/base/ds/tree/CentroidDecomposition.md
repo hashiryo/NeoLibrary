@@ -5,6 +5,8 @@ documentation_of: ../../neo/base/ds/tree/CentroidDecomposition.hpp
 
 木 (森でもよい) を重心で切り分ける重心分解です。成分を 1 つ処理するたびに `visit(c, pc)` を呼びます。
 
+成分から重心を取り除くので、頂点は 1 つの子成分にしか現れず、1 点に注目する問い (パスへの作用と点の取得など) に向きます。すべてのパスを色の違う組として 1 回ずつ扱いたいときは [CentroidDecomposition3](CentroidDecomposition3.md) を使います。
+
 ```cpp
 class CentroidDecomposition;
 template <EdgeRange Es> CentroidDecomposition(int n, const Es& es);  // 辺の並びから (森もよい)

@@ -85,7 +85,8 @@ procon-judge で、作り方と問い合わせの持ち方を書き比べまし�
 | [AuxiliaryTree](AuxiliaryTree.md) | 頂点の集合の補助木 (集合と LCA を足した木) を $O(k \log k)$ か $O(k)$ で組む |
 | [LongPathDecomposition](LongPathDecomposition.md) | 長さ優先の分解 (高さ、長い子、道の頭、道ごとの DP の区間) を $O(N)$ で出す |
 | [LevelAncestor](LevelAncestor.md) | k 番目の祖先を $O(1)$ で答える |
+| [CentroidDecomposition3](CentroidDecomposition3.md) | 1/3 重心分解。成分の辺を 2 色に分け、すべてのパスを色の違う組として 1 回ずつ扱う |
 
-[Rerooting](../../engine/tree/Rerooting.md)、[StaticTopTree](../../engine/tree/StaticTopTree.md)、[StaticTopTreeReroot](../../engine/tree/StaticTopTreeReroot.md)、[CentroidDecomposition](CentroidDecomposition.md)、[ContourSum](ContourSum.md)、[ContourAdd](ContourAdd.md) は、骨格 Tree を受ける構築子を持ちます。[MoOnTree](../../engine/query/MoOnTree.md) も骨格 Tree を受ける構築子を持ち、今の構築子 (頂点の数と add_edge) も残っています。
+[Rerooting](../../engine/tree/Rerooting.md)、[StaticTopTree](../../engine/tree/StaticTopTree.md)、[StaticTopTreeReroot](../../engine/tree/StaticTopTreeReroot.md)、[CentroidDecomposition](CentroidDecomposition.md)、[CentroidDecomposition3](CentroidDecomposition3.md)、[ContourSum](ContourSum.md)、[ContourAdd](ContourAdd.md) は、骨格 Tree を受ける構築子を持ちます。[MoOnTree](../../engine/query/MoOnTree.md) も骨格 Tree を受ける構築子を持ち、今の構築子 (頂点の数と add_edge) も残っています。
 
 旧い名前の `HeavyLightDecomposition` は `Tree` の別名です ([HeavyLightDecomposition](HeavyLightDecomposition.md))。今の提出はそのまま組めます。
