@@ -27,7 +27,7 @@ std::vector<long long> dp = larsch_dp<long long>(n, w);
 ## 使い分け
 
 - `dp[i] = min_{j < i} (dp[j] + w(i, j))` で w が Monge なら、これが一番速いです。w の評価は O(n log n) 回です。
-- 同じ形を [オンライン・オフライン変換](../../../base/engine/query/online_offline_dp.md) で解くと、w の評価が O(n log^2 n) 回になります。min でない形 (和の畳み込みなど) はこちらでは解けません。
+- 同じ形を [オンライン・オフライン変換](../../../base/engine/query/online_offline_dp.md) で解くと、w の評価が O(n log^2 n) 回になります。min でない形 (和の畳み込みなど) は LARSCH では解けません。
 - 和の畳み込み `dp[i] = sum_{j < i} dp[j] * g[i - j]` は [relaxed (オンライン) の畳み込み](../../../base/core/poly/relaxed.md) を使います。
 
 ## 中身

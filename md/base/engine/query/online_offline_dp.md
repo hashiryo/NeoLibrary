@@ -9,7 +9,7 @@ documentation_of: ../../neo/base/engine/query/online_offline_dp.hpp
 template <class F> void online_offline_dp(int n, const F& induce);
 ```
 
-`induce(l, m, r)` は、左半分 `[l, m)` の dp が確定した状態で呼ばれます。中では、左半分から右半分 `[m, r)` への寄与をまとめて処理します。全ての組 $i < j$ は、ちょうど 1 回の `induce` で処理されます。`induce` が書き換えてよいのは `dp[m..r)` だけで、`dp[..m)` には触りません。
+`induce(l, m, r)` は、左半分 `[l, m)` の dp が確定した状態で呼ばれます。中では、左半分から右半分 `[m, r)` への寄与をまとめて処理します。全ての組 $i < j$ は、ちょうど 1 回の `induce` で処理されます。`induce` が書き換えてよいのは `dp[m..r)` だけで、`dp[..m)` には触らないようにします。
 
 呼び出しは $n - 1$ 回で、順は中順 (左の部分木、`induce`、右の部分木) です。再帰はせず、明示的なスタックでたどります。スタックの深さは $O(\log n)$ です。
 
@@ -53,11 +53,11 @@ online_offline_dp(n + 1, [&](int l, int m, int r) {
 });
 ```
 
-$j - l$ 次の係数が、左半分から $j$ への寄与の和です。この形は、[relaxed (オンライン) の畳み込み](../../core/poly/relaxed.md) のほうが速いことが多いです。係数ごとに 1 つずつ決められ、変換の作り置きも効くためです。こちらを使うのは、畳み込み以外の核を渡すときや、厳密に「左半分を確定させてから右を読む」順が要るときです。
+$j - l$ 次の係数が、左半分から $j$ への寄与の和です。この形は、[relaxed (オンライン) の畳み込み](../../core/poly/relaxed.md) のほうが速いことが多いです。係数ごとに 1 つずつ決められ、変換の作り置きも効くためです。こちらを使うのは、畳み込み以外の核を渡すときです。
 
 ## 使うときの目安
 
-- `dp[j] = min_{i < j} (dp[i] + w(i, j))` で $w$ が Monge なら [LARSCH](../../../algo/optimize/monge/larsch.md) を使います。こちらの出番は、核が monotone minima でないときです (和の畳み込み、問題ごとのバッチ処理)。
+- `dp[j] = min_{i < j} (dp[i] + w(i, j))` で $w$ が Monge なら [LARSCH](../../../algo/optimize/monge/larsch.md) を使います。こちらの出番は、核が monotone minima でも Toeplitz の畳み込みでもないときです (問題ごとのバッチ処理など)。
 - 和の畳み込みが Toeplitz ($g$ が位置によらない) なら [relaxed の畳み込み](../../core/poly/relaxed.md) を使います。
 - 左半分の答えを右半分が読まない (cross どうしが独立な) 数え上げなら、[CDQ 分割統治](cdq.md) を使います。こちらは dp の確定順を守って `induce` を呼びます。
 - `induce` 1 回の計算量が、節の幅 $s$ について $O(s \log s)$ なら、全体で $O(n \log^2 n)$ です。$O(s)$ なら $O(n \log n)$ です。
