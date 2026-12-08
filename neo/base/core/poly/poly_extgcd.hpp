@@ -1,7 +1,7 @@
 #pragma once
 // 多項式の拡張 gcd (half-gcd)。f x + g y = gcd(f, g) の (d, x, y) を O(M(n) log n) で求める。
 // 組み立ては Library Checker の inv_of_polynomials の最速の写し (submission 409589) と同じで、
-// 次数 k の jump (商の行列をまとめて掛ける) を倍々に再帰させ、下の段 (k <= 32) は余りを定数倍したまま
+// 次数 k の jump (商の行列をまとめて掛ける) を k の 6 割ずつに分けて再帰させ、下の段 (k <= 32) は余りを定数倍したまま
 // 進める学校式の互除法にする。行列と多項式の積は、核が変換の口 (dft、idft) を持つときは巡回の積
 // (x^L - 1 で折り返す) で取り、持たないときは範囲の積 (convolve_range) に回す。
 // 最後の d は、余りの列の最後の c から取る (f x + g y の積み直しはしない)。
@@ -160,20 +160,22 @@ template <class Conv, class K> struct Engine {
  void apply(const Mat<K>& r, const K* a, int n, const K* b, int m, int c_deg, int s2, Poly& c, Poly& d) {
   const int need= c_deg + 1;
   c.assign(need, K()), d.assign(need, K());
-  if (kTrans && need <= (1 << kLogMax) && length_for(need) >= kMinTrans) {
-   const int l= length_for(need);
-   const std::size_t mk= mark();
-   K* ta= take(l), *tb= take(l);
-   transform_folded(a, n + 1, l, ta), transform_folded(b, m + 1, l, tb);
-   K* t[4];
-   for (int i= 0; i < 4; ++i) t[i]= take(l), transform_folded(r.v[i].data(), int(r.v[i].size()), l, t[i]);
-   K* oc= take(l), *od= take(l);
-   for (int j= 0; j < l; ++j) oc[j]= t[0][j] * ta[j] + t[1][j] * tb[j], od[j]= t[2][j] * ta[j] + t[3][j] * tb[j];
-   Krn::idft(oc, l), Krn::idft(od, l);
-   std::copy(oc + s2, oc + c_deg + 1, c.begin() + s2);
-   std::copy(od + s2, od + c_deg + 1, d.begin() + s2);
-   release(mk);
-   return;
+  if constexpr (kTrans) {
+   if (need <= (1 << kLogMax) && length_for(need) >= kMinTrans) {
+    const int l= length_for(need);
+    const std::size_t mk= mark();
+    K* ta= take(l), *tb= take(l);
+    transform_folded(a, n + 1, l, ta), transform_folded(b, m + 1, l, tb);
+    K* t[4];
+    for (int i= 0; i < 4; ++i) t[i]= take(l), transform_folded(r.v[i].data(), int(r.v[i].size()), l, t[i]);
+    K* oc= take(l), *od= take(l);
+    for (int j= 0; j < l; ++j) oc[j]= t[0][j] * ta[j] + t[1][j] * tb[j], od[j]= t[2][j] * ta[j] + t[3][j] * tb[j];
+    Krn::idft(oc, l), Krn::idft(od, l);
+    std::copy(oc + s2, oc + c_deg + 1, c.begin() + s2);
+    std::copy(od + s2, od + c_deg + 1, d.begin() + s2);
+    release(mk);
+    return;
+   }
   }
   // 範囲の積の道。
   std::vector<K> ca(need - s2), cb(need - s2), da(need - s2), db(need - s2);
@@ -188,37 +190,40 @@ template <class Conv, class K> struct Engine {
  void combine(const Mat<K>& r2, const Mat<K>& r1, Mat<K>& out, unsigned mask= 0xF) {
   const int p= r1.progress + r2.progress;
   const int need= p + 1;
-  if (kTrans && need <= (1 << kLogMax) && length_for(need) >= kMinTrans) {
-   const int l= length_for(need);
-   const std::size_t mk= mark();
-   K* x[4]= {nullptr, nullptr, nullptr, nullptr};
-   for (int i= 0; i < 2; ++i)
-    if (mask & (3u << 2 * i))
-     for (int j= 0; j < 2; ++j) x[2 * i + j]= take(l), transform_folded(r2.v[2 * i + j].data(), int(r2.v[2 * i + j].size()), l, x[2 * i + j]);
-   K* y[4];
-   for (int i= 0; i < 4; ++i) y[i]= take(l), transform_folded(r1.v[i].data(), int(r1.v[i].size()), l, y[i]);
-   for (int i= 0; i < 2; ++i) {
-    const unsigned row= mask >> 2 * i & 3;
-    if (!row) continue;
-    K* o[2];
-    for (int j= 0; j < 2; ++j) o[j]= take(l);
-    for (int j= 0; j < l; ++j) {
-     o[0][j]= x[2 * i][j] * y[0][j] + x[2 * i + 1][j] * y[2][j];
-     o[1][j]= x[2 * i][j] * y[1][j] + x[2 * i + 1][j] * y[3][j];
+  if constexpr (kTrans) {
+   if (need <= (1 << kLogMax) && length_for(need) >= kMinTrans) {
+    const int l= length_for(need);
+    const std::size_t mk= mark();
+    K* x[4]= {nullptr, nullptr, nullptr, nullptr};
+    for (int i= 0; i < 2; ++i)
+     if (mask & (3u << 2 * i))
+      for (int j= 0; j < 2; ++j) x[2 * i + j]= take(l), transform_folded(r2.v[2 * i + j].data(), int(r2.v[2 * i + j].size()), l, x[2 * i + j]);
+    K* y[4];
+    for (int i= 0; i < 4; ++i) y[i]= take(l), transform_folded(r1.v[i].data(), int(r1.v[i].size()), l, y[i]);
+    for (int i= 0; i < 2; ++i) {
+     const unsigned row= mask >> 2 * i & 3;
+     if (!row) continue;
+     K* o[2];
+     for (int j= 0; j < 2; ++j) o[j]= take(l);
+     for (int j= 0; j < l; ++j) {
+      o[0][j]= x[2 * i][j] * y[0][j] + x[2 * i + 1][j] * y[2][j];
+      o[1][j]= x[2 * i][j] * y[1][j] + x[2 * i + 1][j] * y[3][j];
+     }
+     for (int j= 0; j < 2; ++j) {
+      if (!(row >> j & 1)) continue;
+      Krn::idft(o[j], l);
+      out.v[2 * i + j].assign(o[j], o[j] + need);
+      trim(out.v[2 * i + j]);
+     }
     }
-    for (int j= 0; j < 2; ++j) {
-     if (!(row >> j & 1)) continue;
-     Krn::idft(o[j], l);
-     out.v[2 * i + j].assign(o[j], o[j] + need);
-     trim(out.v[2 * i + j]);
-    }
+    release(mk);
+    out.progress= p;
+    return;
    }
-   release(mk);
-  } else {
-   for (int i= 0; i < 2; ++i) {
-    if (!(mask >> 2 * i & 3)) continue;
-    for (int j= 0; j < 2; ++j) out.v[2 * i + j]= add(mul<Conv>(r2.v[2 * i], r1.v[j]), mul<Conv>(r2.v[2 * i + 1], r1.v[2 + j]));
-   }
+  }
+  for (int i= 0; i < 2; ++i) {
+   if (!(mask >> 2 * i & 3)) continue;
+   for (int j= 0; j < 2; ++j) out.v[2 * i + j]= add(mul<Conv>(r2.v[2 * i], r1.v[j]), mul<Conv>(r2.v[2 * i + 1], r1.v[2 + j]));
   }
   out.progress= p;
  }
