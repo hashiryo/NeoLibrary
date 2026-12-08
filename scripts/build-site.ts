@@ -718,7 +718,7 @@ function generateGraphPage(sidebar: string): void {
     <span><span class="sw" style="background:#8a6d3b"></span>algo/decide</span>
     <span><span class="sw" style="background:#4b6b8a"></span>algo/compute</span>
   </div>
-  <p class="graph-hint">矢印は「include している側 → include されている側」で、太さが include の本数です。節をクリックすると、そのディレクトリのヘッダの図に移ります。数はノードの中の括弧がヘッダの本数です。</p>
+  <p class="graph-hint">矢印は「include している側 → include されている側」で、太さが include の本数です。節をクリックすると、そのディレクトリのヘッダの図に移ります。ノードの括弧の中の数は、そのディレクトリのヘッダの本数です。</p>
   <div class="graph-canvas" id="cy-dirs"></div>
 </section>
 

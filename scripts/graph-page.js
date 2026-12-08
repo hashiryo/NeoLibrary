@@ -290,7 +290,7 @@
 
   function renderDirGraph() {
     if (typeof cytoscape === 'undefined') {
-      $('dir-status').textContent = '図の描画の部品を読み込めませんでした';
+      $('dir-status').textContent = '図の描画の部品を読み込めませんでした。ページを再読み込みしてください';
       return;
     }
     const container = $('cy-dirs');
@@ -507,7 +507,7 @@
   function renderHeaderGraph() {
     if (!state.roots.length) return;
     if (typeof cytoscape === 'undefined') {
-      $('hdr-status').textContent = '図の描画の部品を読み込めませんでした';
+      $('hdr-status').textContent = '図の描画の部品を読み込めませんでした。ページを再読み込みしてください';
       return;
     }
     const { set, truncated } = expand(state.roots, state.hdrDepth);
@@ -883,7 +883,8 @@
     const status = $('graph-status');
     if (status) {
       status.textContent =
-        '依存関係のデータを読めませんでした: ' + err.message;
+        '依存関係のデータを読めませんでした: ' + err.message +
+        '。ページを再読み込みしてください。';
     }
   });
 })();
