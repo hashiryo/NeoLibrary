@@ -88,14 +88,33 @@ inline std::vector<u64> solve_prime_power(const std::vector<u64>& a, u64 p, int 
    if(qmod[k] && !hold[k]) std::copy_n(Q[k].data(), L[k] + 1, old[k].data()), hold[k]= 1, used.push_back(k);
   }
   // Q[j] -= (t_j / t_B[k]) x^(i - n_B[k]) B[k] (B はこの回の前のもの)
+  // 掛ける数 c は B[k] の要素すべてに同じなので、Shoup の方法で掛ける。c を 2^64 倍して pe で
+  // 割った商 cs を先に持ち、c x の商を cs x の上 64 bit で見積もって、c x - q pe を 64 bit で作る
+  // (0 <= c x - q pe < 2 pe なので、pe を 1 回引き直せばよい)。引き直しは、上位の bit をマスクに
+  // 変えて分岐も条件付きの移動も残さない (x86 の Clang は、比べる形の if も、pe & (0 - 条件) の
+  // 形も、当たり外れの多い分岐に直した。1 要素あたり 30 周期ほどかかっていた)。
+  // pe > 2^63 のときは 2 pe が 64 bit に収まらないので、Div2By1Mod64 に回す。
   for(int j= 0; j < e; ++j) {
    if(u[j] == e) continue;
    const int k= e - 1 - u[j];
    if(nb[k] < 0) continue;
    const u64 c= md.mul(t[j], tbi[k]);
    const int sh= i - nb[k], bl= Lb[k] + 1;
-   u64* q= Q[j].data();
-   for(int x= 0; x < bl; ++x) q[sh + x]= md.diff(q[sh + x], md.mul(c, B[k][x]));
+   u64* q= Q[j].data() + sh;
+   const u64* b= B[k].data();
+   if(pe < (u64(1) << 63)) {
+    const u64 cs= u64((u128(c) << 64) / pe);
+    for(int x= 0; x < bl; ++x) {
+     const u64 bx= b[x];
+     u64 r= c * bx - u64((u128(cs) * bx) >> 64) * pe;
+     r-= pe;
+     r+= pe & (0 - (r >> 63));
+     const u64 v= q[x], d= v - r;
+     q[x]= d + (pe & (0 - (d >> 63)));
+    }
+   } else {
+    for(int x= 0; x < bl; ++x) q[x]= md.diff(q[x], md.mul(c, b[x]));
+   }
   }
   // 伸びた j には、今の Q[k] と L[k]、t[k] を控える (書き換える k は控えから写す)。
   for(int j= 0; j < e; ++j) {
