@@ -1,10 +1,12 @@
 #pragma once
 // 多項式の拡張 gcd (half-gcd)。f x + g y = gcd(f, g) の (d, x, y) を O(M(n) log n) で求める。
-// 算法は half-gcd で、hgcd が 2x2 の多項式行列 (余りを半分の次数まで進める) を返し、cogcd がその行列を使って係数を返す。
-// 今の Library の extgcd (mylib/fft/extgcd.hpp) と同じ組み立てで、商と余りを poly_divmod_fast、積を核の convolve にする。
+// 組み立ては Library Checker の inv_of_polynomials の最速の写し (submission 409589) と同じで、
+// 次数 k の jump (商の行列をまとめて掛ける) を倍々に再帰させ、下の段 (k <= 32) は余りを定数倍したまま
+// 進める学校式の互除法にする。行列と多項式の積は、核が変換の口 (dft、idft) を持つときは巡回の積
+// (x^L - 1 で折り返す) で取り、持たないときは範囲の積 (convolve_range) に回す。
+// 最後の d は、余りの列の最後の c から取る (f x + g y の積み直しはしない)。
 // K は体で、多項式は末尾の 0 を取り除いた係数の vector (0 は空)。
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <utility>
 #include <vector>
@@ -15,22 +17,6 @@ namespace poly_extgcd_internal {
 template <class K> int deg(const std::vector<K>& p) { return int(p.size()) - 1; }
 template <class K> void trim(std::vector<K>& p) {
  while (!p.empty() && p.back() == K()) p.pop_back();
-}
-// 2x2 の多項式行列。v[0]、v[1] が 1 行目、v[2]、v[3] が 2 行目。
-template <class K> struct Mat {
- std::vector<K> v[4];
-};
-template <class K> std::vector<K> suf(const std::vector<K>& p, int bg, int ed) {
- if (bg >= ed || bg >= int(p.size())) return {};
- ed= std::min(ed, int(p.size()));
- std::vector<K> r(p.begin() + bg, p.begin() + ed);
- trim(r);
- return r;
-}
-template <class Conv, class K> std::vector<K> mul(const std::vector<K>& a, const std::vector<K>& b) {
- std::vector<K> c= convolve<Conv>(a, b);
- trim(c);
- return c;
 }
 template <class K> std::vector<K> add(const std::vector<K>& a, const std::vector<K>& b) {
  std::vector<K> r(std::max(a.size(), b.size()));
@@ -44,114 +30,293 @@ template <class K> std::vector<K> sub(const std::vector<K>& a, const std::vector
  trim(r);
  return r;
 }
-template <class K> std::vector<K> neg(const std::vector<K>& a) {
- std::vector<K> r(a.size());
- for (size_t i= 0; i < a.size(); ++i) r[i]= -a[i];
- return r;
+template <class Conv, class K> std::vector<K> mul(const std::vector<K>& a, const std::vector<K>& b) {
+ std::vector<K> c= convolve<Conv>(a, b);
+ trim(c);
+ return c;
 }
-// a を b で割った商 (b は空でないこと)。
-template <class Conv, class K> std::vector<K> quot(const std::vector<K>& a, const std::vector<K>& b) {
- return poly_divmod_fast<Conv>(a, b).first;
-}
+// 核 Conv が K の変換の口 (dft、idft) を持つか。持たなければ範囲の積の道に回る。
+template <class Conv, class K> constexpr bool has_transforms= requires(K* p) { Conv::dft(p, 8), Conv::idft(p, 8); };
 
-template <class Conv, class K> Mat<K> hgcd(const std::vector<K>& p0, const std::vector<K>& p1);
+// 2x2 の多項式行列 (行が係数の組)。v[0]、v[1] が 1 行目、v[2]、v[3] が 2 行目。
+template <class K> struct Mat {
+ std::vector<K> v[4];
+ int progress= 0;
+};
 
-// hgcd の後半 (mylib の __COPY_HOGE)。p3 と r1 は新しい 2 つの余り、R はそこまでの行列。
-template <class Conv, class K> Mat<K> hgcd_tail(Mat<K>& R, const std::vector<K>& p3, const std::vector<K>& r1, int m) {
- const int n= deg(p3), k= 2 * m - n, o= int(r1.size());
- if (o <= m) return R;
- Mat<K> S;
- if (o <= (((n + 1) * 3 + k) >> 2)) {
-  auto q= quot<Conv>(suf(p3, k, n + 1), suf(r1, k, o));
-  S.v[0]= R.v[2], S.v[1]= R.v[3];
-  S.v[2]= sub(R.v[0], mul<Conv>(q, R.v[2]));
-  S.v[3]= sub(R.v[1], mul<Conv>(q, R.v[3]));
-  return S;
- }
- auto A= hgcd<Conv>(suf(p3, k, n + 1), suf(r1, k, o));
- S.v[0]= add(mul<Conv>(A.v[0], R.v[0]), mul<Conv>(A.v[1], R.v[2]));
- S.v[1]= add(mul<Conv>(A.v[0], R.v[1]), mul<Conv>(A.v[1], R.v[3]));
- S.v[2]= add(mul<Conv>(A.v[2], R.v[0]), mul<Conv>(A.v[3], R.v[2]));
- S.v[3]= add(mul<Conv>(A.v[2], R.v[1]), mul<Conv>(A.v[3], R.v[3]));
- return S;
-}
-
-// deg p0 > deg p1 のとき、M (p0, p1) の 2 行目が deg p0 / 2 未満になる行列 M を返す。
-template <class Conv, class K> Mat<K> hgcd(const std::vector<K>& p0, const std::vector<K>& p1) {
- const int o= deg(p0), m= (o + 1) / 2, n= deg(p1);
- assert(o > n);
- if (n < (((o + 1) * 3 + m) >> 2)) {
-  // 高次の半分で 1 回割り、その余りでもう 1 回割って、行列を作る。
-  assert(n >= m);
-  const auto tmp= quot<Conv>(suf(p0, m, o + 1), suf(p1, m, n + 1));
-  const auto p3= sub(p0, mul<Conv>(tmp, p1));
-  if (deg(p3) < 0) {
-   Mat<K> R;
-   R.v[0]= {K(1)}, R.v[1]= neg(tmp), R.v[2]= {}, R.v[3]= {K(1)};
-   return R;
+// 余りを定数倍したまま進める学校式の互除法。deg a = n > m = deg b で、n <= 2k。
+// (c, d) を (a, b) の列の続きとし、deg d < n - k になるまで進める。progress は n - deg c。
+// 行列の行 (u, v) は c = u a + v b の係数で、同じ alpha と tau で移す。
+template <class K, int B> void euclid_block(const K* a, int n, const K* b, int m, int k, Mat<K>& out) {
+ const int target= n - k;
+ K c[B + 2], d[B + 2], e[B + 2];
+ for (int i= 0; i <= n; ++i) c[i]= a[i];
+ for (int i= 0; i <= m; ++i) d[i]= b[i];
+ K r0a[B + 10], r0b[B + 10], r1a[B + 10], r1b[B + 10], r2a[B + 10], r2b[B + 10];
+ K* cu= r0a, *cv= r0b, *du= r1a, *dv= r1b, *eu= r2a, *ev= r2b;
+ std::fill(cu, cu + B + 10, K()), std::fill(cv, cv + B + 10, K());
+ std::fill(du, du + B + 10, K()), std::fill(dv, dv + B + 10, K());
+ cu[0]= K(1), dv[0]= K(1);
+ int scu= 1, scv= 0, sdu= 0, sdv= 1;
+ K* pc= c, *pd= d, *pe= e;
+ int c_deg= n, d_deg= m;
+ while (d_deg >= target) {
+  const int delta= c_deg - d_deg;
+  const K alpha= pd[d_deg];
+  // e は c から始め、1 段ごとに e <- alpha e - tau x^t d とする (tau = e[d_deg + t] で、上の項が消える)。
+  for (int j= 0; j <= c_deg; ++j) pe[j]= pc[j];
+  std::fill(eu, eu + B + 10, K()), std::fill(ev, ev + B + 10, K());
+  for (int j= 0; j < scu; ++j) eu[j]= cu[j];
+  for (int j= 0; j < scv; ++j) ev[j]= cv[j];
+  int seu= scu, sev= scv;
+  for (int t= delta; t >= 0; --t) {
+   const K tau= pe[d_deg + t];
+   for (int j= 0; j <= d_deg + t; ++j) {
+    const K dj= j >= t ? pd[j - t] : K();
+    pe[j]= alpha * pe[j] - tau * dj;
+   }
+   for (int j= 0; j < seu; ++j) eu[j]*= alpha;
+   for (int j= 0; j < sev; ++j) ev[j]*= alpha;
+   if (tau != K()) {
+    for (int j= 0; j < sdu; ++j) eu[j + t]-= tau * du[j];
+    for (int j= 0; j < sdv; ++j) ev[j + t]-= tau * dv[j];
+    seu= std::max(seu, sdu + t), sev= std::max(sev, sdv + t);
+   }
   }
-  auto qr= poly_divmod_fast<Conv>(p1, p3);
-  Mat<K> R;
-  R.v[0]= {K(1)}, R.v[1]= neg(tmp), R.v[2]= neg(qr.first), R.v[3]= add({K(1)}, mul<Conv>(qr.first, tmp));
-  return hgcd_tail<Conv, K>(R, p3, qr.second, m);
+  std::swap(pc, pd), std::swap(pd, pe);
+  std::swap(cu, du), std::swap(cv, dv), std::swap(du, eu), std::swap(dv, ev);
+  std::swap(scu, sdu), std::swap(scv, sdv), std::swap(sdu, seu), std::swap(sdv, sev);
+  c_deg= d_deg, d_deg= c_deg - 1;
+  while (d_deg >= target && pd[d_deg] == K()) --d_deg;
  }
- // 高次の半分で再帰し、その行列で 1 段進めてから、残りをまた半分ずつ進める。
- auto R= hgcd<Conv>(suf(p0, m, o + 1), suf(p1, m, n + 1));
- const auto p3= add(mul<Conv>(R.v[2], p0), mul<Conv>(R.v[3], p1));
- if (deg(p3) < 0) return R;
- auto qr= poly_divmod_fast<Conv>(add(mul<Conv>(R.v[0], p0), mul<Conv>(R.v[1], p1)), p3);
- Mat<K> S;
- S.v[0]= R.v[2], S.v[1]= R.v[3];
- S.v[2]= sub(R.v[0], mul<Conv>(qr.first, R.v[2]));
- S.v[3]= sub(R.v[1], mul<Conv>(qr.first, R.v[3]));
- return hgcd_tail<Conv, K>(S, p3, qr.second, m);
+ out.progress= n - c_deg;
+ out.v[0].assign(cu, cu + scu), out.v[1].assign(cv, cv + scv);
+ out.v[2].assign(du, du + sdu), out.v[3].assign(dv, dv + sdv);
+ for (int i= 0; i < 4; ++i) trim(out.v[i]);
 }
 
-// deg p0 > deg p1 のとき、p0 x + p1 y = gcd(p0, p1) の (x, y) を返す。
-template <class Conv, class K> std::pair<std::vector<K>, std::vector<K>> cogcd(const std::vector<K>& p0, const std::vector<K>& p1) {
- const int o= deg(p0), m= (o + 1) / 2, n= deg(p1), k= (o + m + 1) / 2;
- assert(o > n);
- if (n < k) {
-  auto t= poly_divmod_fast<Conv>(p0, p1);
-  if (deg(t.second) < 0) return {{}, {K(1)}};
-  auto qr= poly_divmod_fast<Conv>(p1, t.second);
-  if (deg(qr.second) < 0) return {{K(1)}, neg(t.first)};
-  auto A= cogcd<Conv>(t.second, qr.second);
-  auto x= sub(A.first, mul<Conv>(A.second, qr.first));
-  return {x, sub(A.second, mul<Conv>(x, t.first))};
+// 商と余りを 1 段だけ取って、行列 [[0, 1], [1, -q]] を返す。q = a quo b。rest に余りを返す。
+template <class Conv, class K> void divide_step(const std::vector<K>& a, const std::vector<K>& b, Mat<K>& out, std::vector<K>& rest_out) {
+ const int n= deg(a), m= deg(b), delta= n - m;
+ const std::size_t count= std::size_t(delta + 1) * std::size_t(m + 1);
+ std::vector<K> q(delta + 1), r;
+ if (count <= 8192) {  // 学校式の割り算
+  std::vector<K> rest(a.begin(), a.end());
+  const K lead= b[m].inv();
+  for (int i= delta; i >= 0; --i) {
+   const K qi= rest[m + i] * lead;
+   q[i]= qi;
+   if (qi != K())
+    for (int t= 0; t <= m; ++t) rest[i + t]-= qi * b[t];
+  }
+  r.assign(rest.begin(), rest.begin() + m);
+ } else {
+  auto qr= poly_divmod_fast<Conv>(a, b);
+  q= std::move(qr.first), r= std::move(qr.second);
  }
- auto M= hgcd<Conv>(p0, p1);
- auto p3= add(mul<Conv>(M.v[2], p0), mul<Conv>(M.v[3], p1));
- if (deg(p3) < 0) return {M.v[0], M.v[1]};
- auto qr= poly_divmod_fast<Conv>(add(mul<Conv>(M.v[0], p0), mul<Conv>(M.v[1], p1)), p3);
- if (deg(qr.second) < 0) return {M.v[2], M.v[3]};
- auto A= cogcd<Conv>(p3, qr.second);
- auto x= sub(A.first, mul<Conv>(A.second, qr.first));
- return {add(mul<Conv>(A.second, M.v[0]), mul<Conv>(x, M.v[2])), add(mul<Conv>(A.second, M.v[1]), mul<Conv>(x, M.v[3]))};
+ trim(r);
+ for (int i= 0; i <= delta; ++i) q[i]= -q[i];
+ out.v[0]= {}, out.v[1]= {K(1)}, out.v[2]= {K(1)}, out.v[3]= std::move(q);
+ trim(out.v[3]);
+ out.progress= delta;
+ rest_out= std::move(r);
 }
+
+// 次数 k の jump を回す道具。作業の配列は 1 本の領域から取って使い回す。
+template <class Conv, class K> struct Engine {
+ using Poly= std::vector<K>;
+ using Krn= kernel_t<Conv, K>;
+ static constexpr int kBlock= 32;
+ static constexpr bool kTrans= has_transforms<Krn, K>;
+ static constexpr int kLogMax= 20;
+ static constexpr int kMinTrans= 256;
+ static int length_for(int need) { int l= 16; while (l < need) l<<= 1; return l; }
+
+ std::vector<K> arena_;
+ std::size_t top_= 0;
+
+ void init(int n) {
+  const std::size_t size= std::size_t(32) * std::size_t(n + 1) + 16384;
+  arena_.assign(size, K());
+  top_= 0;
+ }
+ std::size_t mark() const { return top_; }
+ void release(std::size_t m) { top_= m; }
+ K* take(int n) {
+  assert(top_ + std::size_t(n) <= arena_.size());
+  K* p= arena_.data() + top_;
+  top_+= std::size_t(n);
+  return p;
+ }
+ // 多項式を x^L - 1 で折って変換する (L は 2 の冪)。
+ void transform_folded(const K* p, int size, int l, K* out) const {
+  std::fill(out, out + l, K());
+  const int mask= l - 1;
+  for (int i= 0; i < size; ++i) out[i & mask]+= p[i];
+  Krn::dft(out, l);
+ }
+ // c、d = r (a, b) を、[s2, c_deg] の窓に入れる (c と d は添字が次数の配列で、[0, s2) は 0)。
+ // c_deg は r を (a, b) に掛けた多項式の次数の見込み。
+ void apply(const Mat<K>& r, const K* a, int n, const K* b, int m, int c_deg, int s2, Poly& c, Poly& d) {
+  const int need= c_deg + 1;
+  c.assign(need, K()), d.assign(need, K());
+  if (kTrans && need <= (1 << kLogMax) && length_for(need) >= kMinTrans) {
+   const int l= length_for(need);
+   const std::size_t mk= mark();
+   K* ta= take(l), *tb= take(l);
+   transform_folded(a, n + 1, l, ta), transform_folded(b, m + 1, l, tb);
+   K* t[4];
+   for (int i= 0; i < 4; ++i) t[i]= take(l), transform_folded(r.v[i].data(), int(r.v[i].size()), l, t[i]);
+   K* oc= take(l), *od= take(l);
+   for (int j= 0; j < l; ++j) oc[j]= t[0][j] * ta[j] + t[1][j] * tb[j], od[j]= t[2][j] * ta[j] + t[3][j] * tb[j];
+   Krn::idft(oc, l), Krn::idft(od, l);
+   std::copy(oc + s2, oc + c_deg + 1, c.begin() + s2);
+   std::copy(od + s2, od + c_deg + 1, d.begin() + s2);
+   release(mk);
+   return;
+  }
+  // 範囲の積の道。
+  std::vector<K> ca(need - s2), cb(need - s2), da(need - s2), db(need - s2);
+  convolve_range<Conv>(a, n + 1, r.v[0].data(), int(r.v[0].size()), s2, c_deg + 1, ca.data());
+  convolve_range<Conv>(b, m + 1, r.v[1].data(), int(r.v[1].size()), s2, c_deg + 1, cb.data());
+  convolve_range<Conv>(a, n + 1, r.v[2].data(), int(r.v[2].size()), s2, c_deg + 1, da.data());
+  convolve_range<Conv>(b, m + 1, r.v[3].data(), int(r.v[3].size()), s2, c_deg + 1, db.data());
+  for (int j= s2; j < need; ++j) c[j]= ca[j - s2] + cb[j - s2], d[j]= da[j - s2] + db[j - s2];
+ }
+
+ // out = r2 r1。progress は p1 + p2。mask の bit i が立つ行だけを求める (4 行は v[0..3])。
+ void combine(const Mat<K>& r2, const Mat<K>& r1, Mat<K>& out, unsigned mask= 0xF) {
+  const int p= r1.progress + r2.progress;
+  const int need= p + 1;
+  if (kTrans && need <= (1 << kLogMax) && length_for(need) >= kMinTrans) {
+   const int l= length_for(need);
+   const std::size_t mk= mark();
+   K* x[4]= {nullptr, nullptr, nullptr, nullptr};
+   for (int i= 0; i < 2; ++i)
+    if (mask & (3u << 2 * i))
+     for (int j= 0; j < 2; ++j) x[2 * i + j]= take(l), transform_folded(r2.v[2 * i + j].data(), int(r2.v[2 * i + j].size()), l, x[2 * i + j]);
+   K* y[4];
+   for (int i= 0; i < 4; ++i) y[i]= take(l), transform_folded(r1.v[i].data(), int(r1.v[i].size()), l, y[i]);
+   for (int i= 0; i < 2; ++i) {
+    const unsigned row= mask >> 2 * i & 3;
+    if (!row) continue;
+    K* o[2];
+    for (int j= 0; j < 2; ++j) o[j]= take(l);
+    for (int j= 0; j < l; ++j) {
+     o[0][j]= x[2 * i][j] * y[0][j] + x[2 * i + 1][j] * y[2][j];
+     o[1][j]= x[2 * i][j] * y[1][j] + x[2 * i + 1][j] * y[3][j];
+    }
+    for (int j= 0; j < 2; ++j) {
+     if (!(row >> j & 1)) continue;
+     Krn::idft(o[j], l);
+     out.v[2 * i + j].assign(o[j], o[j] + need);
+     trim(out.v[2 * i + j]);
+    }
+   }
+   release(mk);
+  } else {
+   for (int i= 0; i < 2; ++i) {
+    if (!(mask >> 2 * i & 3)) continue;
+    for (int j= 0; j < 2; ++j) out.v[2 * i + j]= add(mul<Conv>(r2.v[2 * i], r1.v[j]), mul<Conv>(r2.v[2 * i + 1], r1.v[2 + j]));
+   }
+  }
+  out.progress= p;
+ }
+
+ static int first_jump(int k) {
+  const unsigned u= unsigned(k);
+  return int(long(k) * 60 / 100);
+ }
+
+ // out = (a, b) の次数 k の jump。(a, b) は deg a = n > m = deg b で、a[n] != 0、b[m] != 0 (m = -1 は b = 0)。
+ void jump(const K* a, int n, const K* b, int m, int k, Mat<K>& out, unsigned mask= 0xF) {
+  const int target= n - k;
+  if (m < target) return set_identity(out);
+  if (n > 2 * k) {
+   const int s= n - 2 * k;
+   assert(m >= s);
+   return jump(a + s, n - s, b + s, m - s, k, out);
+  }
+  if (k <= kBlock) return euclid_block<K, 8*kBlock>(a, n, b, m, k, out);
+  const int k1= first_jump(k), s1= std::max(0, n - 2 * k1);
+  Mat<K> r1;
+  jump(a + s1, n - s1, b + s1, m - s1, k1, r1);
+  Poly c, d;
+  int c_est, s2;
+  if (r1.progress == 0) {
+   c.assign(b, b + m + 1), d.assign(m, K());
+   std::vector<K> aa(a, a + n + 1), bb(b, b + m + 1), rest;
+   Mat<K> r;
+   divide_step<Conv>(aa, bb, r, rest);
+   r1= std::move(r);
+   std::copy(rest.begin(), rest.end(), d.begin());
+   c_est= m, s2= 0;
+  } else {
+   c_est= n - r1.progress;
+   s2= std::max(0, 2 * target - c_est);
+   apply(r1, a, n, b, m, c_est, s2, c, d);
+  }
+  int c_deg= c_est, d_deg= c_est - 1;
+  while (c_deg >= s2 && c[c_deg] == K()) --c_deg;
+  while (d_deg >= 0 && d[d_deg] == K()) --d_deg;
+  if (d_deg < target) {
+   out= std::move(r1);
+   return;
+  }
+  const int k2= c_deg - target, q2= std::max(0, c_deg - 2 * k2);
+  Mat<K> r2;
+  jump(c.data() + q2, c_deg - q2, d.data() + q2, d_deg - q2, k2, r2, (mask & 3 ? 3u : 0u) | (mask & 12 ? 12u : 0u));
+  combine(r2, r1, out, mask);
+ }
+
+ static void set_identity(Mat<K>& out) {
+  out.v[0]= {K(1)}, out.v[1]= {}, out.v[2]= {}, out.v[3]= {K(1)};
+  out.progress= 0;
+ }
+};
 }  // namespace poly_extgcd_internal
 
 // f x + g y = gcd(f, g) を満たす (d, x, y) を求める。d は gcd を monic にしない形 (f と g の線形結合)。
-// f と g は空でないこと。x と y は空 (0) のこともある。
 template <class Conv= convolve_internal::Auto, class K>
 std::vector<K> poly_extgcd(const std::vector<K>& f, const std::vector<K>& g, std::vector<K>& x, std::vector<K>& y) {
  using namespace poly_extgcd_internal;
  std::vector<K> a= f, b= g;
  trim(a), trim(b);
  assert(!a.empty() && !b.empty());
- if (deg(a) <= deg(b)) {
-  auto qr= poly_divmod_fast<Conv>(a, b);
-  if (deg(qr.second) < 0) {  // b が a を割る
-   x= {}, y= {K(1)};
-   return b;
-  }
-  auto A= cogcd<Conv>(b, qr.second);
-  y= sub(A.first, mul<Conv>(A.second, qr.first));
-  x= A.second;
- } else {
-  auto A= cogcd<Conv>(a, b);
-  x= A.first, y= A.second;
+ const bool swapped= deg(a) < deg(b);
+ if (swapped) std::swap(a, b);
+ // 戻すときは x と y の役を入れ替える。
+ const auto set_xy= [&](std::vector<K>&& xa, std::vector<K>&& yb) {
+  if (!swapped) x= std::move(xa), y= std::move(yb);
+  else x= std::move(yb), y= std::move(xa);
+ };
+ // deg a >= deg b >= 0。
+ if (deg(b) == 0) {
+  set_xy({}, {K(1)});
+  return b;
  }
- std::vector<K> d= add(mul<Conv>(a, x), mul<Conv>(b, y));
+ auto qr= poly_divmod_fast<Conv>(a, b);
+ if (qr.second.empty()) {
+  set_xy({}, {K(1)});
+  return b;
+ }
+ // (b, r) の Euclid の列を 1 回の jump で最後まで進める。
+ Engine<Conv, K> eng;
+ eng.init(deg(b));
+ Mat<K> m;
+ eng.jump(b.data(), deg(b), qr.second.data(), deg(qr.second), deg(b), m);
+ // m の 1 行目 (u, v) が c = u b + v r = gcd の係数。c の次数は deg b - m.progress。
+ const int c_deg= deg(b) - m.progress;
+ std::vector<K> d;
+ if (c_deg == 0) {
+  const K c0= (m.v[0].empty() ? K() : m.v[0][0]) * b[0] + (m.v[1].empty() ? K() : m.v[1][0]) * qr.second[0];
+  d= {c0};
+ } else {
+  d= add(mul<Conv>(m.v[0], b), mul<Conv>(m.v[1], qr.second));
+ }
+ // r = a - q b なので c = v a + (u - v q) b。
+ std::vector<K> xa= m.v[1];
+ std::vector<K> yb= sub(m.v[0], mul<Conv>(m.v[1], qr.first));
+ set_xy(std::move(xa), std::move(yb));
  return d;
 }
