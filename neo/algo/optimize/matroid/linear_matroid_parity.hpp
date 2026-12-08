@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/linalg/Matrix.hpp"
+#include "neo/algo/compute/linalg/rank.hpp"
 // 線形マトロイドのパリティ (matroid parity)。台集合は 0 から 2m-1 の番号で、2i と 2i+1 が組 i になっている。
 // 要素 x のベクトルは r 次元で、体は ZMod の法 (奇素数) の Z/MZ。
 // 組の集合 S が独立とは、S の組のベクトル 2|S| 本が線形独立なこと。独立になる組の数の最大を求める。
@@ -15,7 +17,7 @@
 // 種を渡さなければ固定の種を使うので、同じ入力には同じ答えを返す。
 // 作られた入力が来るかもしれない場面では、種を実行時に選ぶ (時刻など) と安全。
 // 組そのものは、組を 1 つずつ外して大きさが変わらないかを試す素朴な方法で返す (組の数だけ rank を回す)。
-// neo/base/core/linalg/ の Matrix には ZMod の行列の rank が無いので、掃き出しはここに持つ。
+// 交代行列の rank は neo/algo/compute/linalg/rank.hpp の matrix_rank で求める。
 namespace linear_matroid_parity_internal {
 using u64= std::uint64_t;
 // splitmix64。種から 64 bit の乱数を 1 つずつ作る。
@@ -37,32 +39,10 @@ template <class Z> Z random_nonzero(SplitMix& rng) {
   if(r != Z()) return r;
  }
 }
-// r × r の行列を掃き出して rank を返す。行を正規化してから下の行を消す (O(r^3))。
-template <class Z> int rank_of(int r, std::vector<Z>& a) {
- int rk= 0;
- for(int c= 0; c < r; ++c) {
-  int p= rk;
-  while(p < r && a[std::size_t(p) * r + c] == Z()) ++p;
-  if(p == r) continue;
-  if(p != rk)
-   for(int j= c; j < r; ++j) std::swap(a[std::size_t(p) * r + j], a[std::size_t(rk) * r + j]);
-  Z* base= &a[std::size_t(rk) * r];
-  const Z iv= base[c].inv();
-  for(int j= c; j < r; ++j) base[j]*= iv;
-  for(int i= rk + 1; i < r; ++i) {
-   Z* row= &a[std::size_t(i) * r];
-   const Z f= row[c];
-   if(f == Z()) continue;
-   for(int j= c; j < r; ++j) row[j]-= f * base[j];
-  }
-  ++rk;
- }
- return rk;
-}
 // 組 i のベクトルの非零を get(2i, va) と get(2i+1, vb) で受け、交代行列 M を作って rank の半分を返す。
 template <class Z, class Get> int size_impl(int r, int m, Get&& get, u64 seed) {
  if(r == 0 || m == 0) return 0;
- std::vector<Z> mat(std::size_t(r) * r);
+ Matrix<Z> mat(r, r);
  std::vector<std::pair<int, Z>> va, vb;
  SplitMix rng(seed);
  for(int i= 0; i < m; ++i) {
@@ -74,10 +54,10 @@ template <class Z, class Get> int size_impl(int r, int m, Get&& get, u64 seed) {
   for(const auto& [u, au]: va)
    for(const auto& [v, bv]: vb) {
     const Z t= x * au * bv;
-    mat[std::size_t(u) * r + v]+= t, mat[std::size_t(v) * r + u]-= t;
+    mat[u][v]+= t, mat[v][u]-= t;
    }
  }
- return rank_of<Z>(r, mat) / 2;
+ return matrix_rank(std::move(mat)) / 2;
 }
 // 最大の組。組を 1 つずつ外して大きさが変わらなければ外したままにする (外し切ったら大きさが答えの集合になる)。
 template <class Z, class Get> std::vector<int> set_impl(int r, int m, Get&& get, u64 seed) {

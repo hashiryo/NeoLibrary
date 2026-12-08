@@ -33,9 +33,9 @@ $$ M = \sum_i x_i (\boldsymbol{a}_i \boldsymbol{b}_i^T - \boldsymbol{b}_i \bolds
 
 組の取り出しは、組を 1 つずつ外して大きさが変わらないかを試す素朴な方法です。大きさが変わらない組は外したままにして、最後に残った組が答えです (計算量は組の数だけ rank を回して $O(m r^3)$)。大きさだけ要るときは `linear_matroid_parity_size` を使ってください。速い取り出し (Cheung–Lau–Leung の方法) は入れていません。
 
-行列は $r \times r$ の 1 本の配列で、交代行列を作ってから行を掃き出して rank を求めます。計算量は $O(m \cdot \mathrm{nnz}(\boldsymbol a_i) \cdot \mathrm{nnz}(\boldsymbol b_i) + r^3)$ で、メモリは $r^2$ 個です。$r = 500$ で密に近い行列なら、手元 (Apple M2 Max) で 35 ms ほどでした。
+行列は $r \times r$ の [`Matrix`](../../../base/core/linalg/Matrix.md) で、交代行列を作ってから [`matrix_rank`](../../compute/linalg/rank.md) で rank を求めます。計算量は $O(m \cdot \mathrm{nnz}(\boldsymbol a_i) \cdot \mathrm{nnz}(\boldsymbol b_i) + r^3)$ で、メモリは $r^2$ 個です。$r = 500$ の密に近い行列の rank は、手元 (Apple M2 Max) で 7 ms ほどです。掃き出しをこのヘッダに持っていたとき (1 行ずつ要を選ぶ素朴な形) は同じ行列で 35 ms かかっていました。
 
-`neo/base/core/linalg/` の Matrix には ZMod の行列の rank が無いので、掃き出しはこのヘッダに持っています。ほかの算法でも rank が要るときは、この中身を移すか、linalg に足すかは決めていません。
+`matrix_rank` は ZMod の行列を u64 で持ち、要を 8 本ずつ貯めて残りの行を 1 回だけ読み書きするので、交代行列でもそのまま使えます。法が奇数なら AVX2 の道を通ります。交代行列に限った 2 × 2 の要を使う形も試しました。遅らせた更新では要を 2 本ずつにしても残りの行の掛け算の回数が変わらないので、素朴に書いた 2 × 2 の形は $r = 500$ の 1773 の行列で 16 ms と、`matrix_rank` の 5 ms より遅くなりました。
 
 ## 前置きごとの答え
 
