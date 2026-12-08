@@ -14,6 +14,71 @@ export interface DependencyGraph {
   transitiveRequiredBy: Record<string, Set<string>>
 }
 
+/** 依存関係グラフのページが読む、ヘッダごとの要約。 */
+export interface GraphHeader {
+  /** 直接 include しているヘッダ。 */
+  deps: string[]
+  /** 直接 include している側のヘッダ。 */
+  reqBy: string[]
+  /** 閉包 (自分と推移依存) のファイルの大きさの合計。 */
+  raw: number
+  /** 閉包をコメント抜きで詰めた大きさ。Codeforces の 64 KB と見比べるための概算。 */
+  stripped: number
+}
+
+export interface GraphData {
+  schema: 1
+  generated_at: string
+  headers: Record<string, GraphHeader>
+}
+
+/**
+ * C++ のソースからコメントを外し、行を詰めた UTF-8 の大きさ。
+ * 手元で数えた値 (segtree/ の全部で 128.3 KB) と合わせるため、行の前後の空白も落とす。
+ */
+function strippedBytes(text: string): number {
+  const lines = text
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/[^\n]*/g, "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+  return Buffer.byteLength(lines.join("\n"), "utf-8")
+}
+
+/** サイトの依存関係ページが読む JSON を作る。 */
+export function buildGraphData(graph: DependencyGraph): GraphData {
+  const headers: Record<string, GraphHeader> = {}
+  const paths = new Set([
+    ...Object.keys(graph.dependsOn),
+    ...Object.keys(graph.requiredBy),
+  ])
+  for (const hpp of [...paths].sort()) {
+    let raw = 0
+    let stripped = 0
+    const seen = new Set<string>()
+    for (const file of [hpp, ...(graph.transitiveDeps[hpp] || [])]) {
+      if (seen.has(file)) continue
+      seen.add(file)
+      const abs = path.join(ROOT, file)
+      if (!fs.existsSync(abs)) continue
+      raw += fs.statSync(abs).size
+      stripped += strippedBytes(fs.readFileSync(abs, "utf-8"))
+    }
+    headers[hpp] = {
+      deps: graph.dependsOn[hpp] || [],
+      reqBy: graph.requiredBy[hpp] || [],
+      raw,
+      stripped,
+    }
+  }
+  return {
+    schema: 1,
+    generated_at: new Date().toISOString(),
+    headers,
+  }
+}
+
 export function buildDependencyGraph(): DependencyGraph {
   const dependsOn: Record<string, string[]> = {}
   const requiredBy: Record<string, string[]> = {}

@@ -13,6 +13,7 @@ import { createHighlighter, type Highlighter } from "shiki";
 import katexLib from "katex";
 import {
   buildDependencyGraph,
+  buildGraphData,
   type DependencyGraph,
 } from "./lib/dependency-graph";
 import { bundleCpp } from "./lib/bundle";
@@ -146,7 +147,12 @@ function judgeDot(hppPath: string): string {
 // レイアウト
 // ============================================================
 
-function renderPage(title: string, content: string, sidebar: string): string {
+function renderPage(
+  title: string,
+  content: string,
+  sidebar: string,
+  extraScripts = "",
+): string {
   return `<!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -161,6 +167,7 @@ function renderPage(title: string, content: string, sidebar: string): string {
   <nav class="top-nav">
     <a href="${BASE_PATH}/" class="site-title">Hashiryo's NeoLibrary</a>
     <div id="search"></div>
+    <a href="${BASE_PATH}/graph.html">依存関係グラフ</a>
     <a href="https://github.com/hashiryo/NeoLibrary">GitHub</a>
   </nav>
   <div class="layout">
@@ -360,6 +367,7 @@ function renderPage(title: string, content: string, sidebar: string): string {
         .catch(() => {});
     }
   </script>
+  ${extraScripts}
 </body>
 </html>`;
 }
@@ -654,12 +662,113 @@ function generateHomePage(sidebar: string): void {
   <h1>Hashiryo's NeoLibrary</h1>
   <p>競技プログラミング用C++ライブラリ</p>
   <div class="hero-actions">
+    <a href="${BASE_PATH}/graph.html" class="btn btn-primary">依存関係グラフ</a>
     <a href="https://github.com/hashiryo/NeoLibrary" class="btn">GitHub</a>
   </div>
 </div>`;
   const outPath = path.join(OUT_DIR, "index.html");
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, renderPage("Hashiryo's NeoLibrary", body, sidebar));
+}
+
+// ============================================================
+// 依存関係グラフのページ
+// ============================================================
+
+/**
+ * ライブラリ全体を include の依存関係で眺めるページ。
+ *
+ * 節と辺のデータはビルド時に data/graph.json へ書き、ページは表示時に読む。
+ * 描画の部品 (cytoscape と cytoscape-dagre) は node_modules から assets/vendor へ
+ * 写して同じ所から配る。外の CDN に置かないのは、図がこのページの本体で、
+ * CDN の障害や版ずれで描けなくなるのを避けるため。
+ */
+function generateGraphPage(sidebar: string): void {
+  const body = `
+<h1>依存関係グラフ</h1>
+<p class="graph-note">neo/ のヘッダの <code>#include</code> を、ディレクトリ単位の図、ヘッダ単位の図、一覧の表で眺めるページです。図の節はドラッグで動かせ、ホイールで拡大できます。データはビルド時の依存関係で、procon-judge の提出数と verified は表示時に <a href="${JUDGE_SITE}/">procon-judge</a> の記録から読みます（読めないときはその列を空けます）。</p>
+<p class="graph-status" id="graph-status">読み込み中</p>
+
+<div class="graph-tabs" role="tablist">
+  <button type="button" class="graph-tab active" data-view="dirs" role="tab" aria-selected="true">ディレクトリの図</button>
+  <button type="button" class="graph-tab" data-view="headers" role="tab" aria-selected="false">ヘッダの図</button>
+  <button type="button" class="graph-tab" data-view="table" role="tab" aria-selected="false">一覧の表</button>
+</div>
+
+<section class="graph-panel" id="panel-dirs" data-pagefind-ignore>
+  <div class="graph-toolbar">
+    <label>まとめる深さ:
+      <select id="dir-depth">
+        <option value="3" selected>3 (core/algebra など)</option>
+        <option value="4">4 (segtree/ も分ける)</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="dir-hide-normal"> 通常の include を隠す</label>
+    <span class="graph-status" id="dir-status"></span>
+  </div>
+  <div class="graph-legend">
+    <span><span class="sw" style="background:#8a8f98"></span>通常の include</span>
+    <span><span class="sw" style="background:#d29922"></span>層の下から上への include (整理の候補)</span>
+    <span><span class="sw" style="background:#f85149"></span>base → algo の include (ARCHITECTURE.md で禁止)</span>
+    <span><span class="sw" style="background:#3b6ea5"></span>base/core</span>
+    <span><span class="sw" style="background:#2f8f6b"></span>base/ds</span>
+    <span><span class="sw" style="background:#7a5ea8"></span>base/engine</span>
+    <span><span class="sw" style="background:#c2650a"></span>algo/optimize</span>
+    <span><span class="sw" style="background:#b33a3a"></span>algo/count</span>
+    <span><span class="sw" style="background:#8a6d3b"></span>algo/decide</span>
+    <span><span class="sw" style="background:#4b6b8a"></span>algo/compute</span>
+  </div>
+  <p class="graph-hint">矢印は「include している側 → include されている側」で、太さが include の本数です。節をクリックすると、そのディレクトリのヘッダの図に移ります。数はノードの中の括弧がヘッダの本数です。</p>
+  <div class="graph-canvas" id="cy-dirs"></div>
+</section>
+
+<section class="graph-panel" id="panel-headers" hidden data-pagefind-ignore>
+  <div class="graph-toolbar">
+    <div class="graph-search">
+      <input type="search" id="header-search" placeholder="ヘッダを検索 (例: SegmentTree)" autocomplete="off">
+      <div id="header-suggest" class="graph-suggest" hidden></div>
+    </div>
+    <label>広げる段数:
+      <select id="hdr-depth">
+        <option value="1" selected>1</option>
+        <option value="2">2</option>
+        <option value="3">3</option>
+        <option value="all">全部</option>
+      </select>
+    </label>
+    <button type="button" id="back-dirs" class="graph-btn">ディレクトリの図へ戻る</button>
+  </div>
+  <p class="graph-hint">起点のヘッダから、include している側とされている側を段数まで広げます（<span id="hdr-root">起点なし</span>）。節の色はディレクトリ、赤い枠が起点です。節をクリックすると、そのヘッダのページを開きます。</p>
+  <p class="graph-status" id="hdr-status"></p>
+  <div class="graph-canvas" id="cy-headers"></div>
+</section>
+
+<section class="graph-panel" id="panel-table" hidden data-pagefind-ignore>
+  <div class="graph-toolbar">
+    <input type="search" id="table-filter" placeholder="ヘッダのパスで絞り込む" autocomplete="off">
+    <span class="graph-status" id="table-count"></span>
+  </div>
+  <p class="graph-hint">列の見出しをクリックすると並べ替えます。閉包は、そのヘッダを include した提出に入るライブラリの大きさで、Codeforces の上限 64 KB と見比べるためのものです。コメント抜きは、コメントを外して行を詰めた概算です。verified は procon-judge の全環境で現行の AC があるヘッダです。</p>
+  <div class="table-wrapper">
+    <table class="header-table" id="header-table">
+      <thead><tr></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</section>
+`;
+  const outPath = path.join(OUT_DIR, "graph.html");
+  fs.writeFileSync(
+    outPath,
+    renderPage(
+      "依存関係グラフ",
+      body,
+      sidebar,
+      `<script src="${BASE_PATH}/assets/vendor/cytoscape.min.js"></script>
+  <script src="${BASE_PATH}/assets/vendor/cytoscape-dagre.js"></script>
+  <script src="${BASE_PATH}/assets/graph.js" data-base="${BASE_PATH}" data-judge="${JUDGE_SITE}"></script>`,
+    ),
+  );
 }
 
 // ============================================================
@@ -697,9 +806,33 @@ async function main() {
   fs.mkdirSync(path.join(OUT_DIR, "assets"), { recursive: true });
   fs.writeFileSync(path.join(OUT_DIR, "assets", "style.css"), CSS);
 
+  // 依存関係グラフのページ。データはビルド時のグラフから JSON にし、
+  // 描画の部品は node_modules から同じ所へ写して配る (CDN に置かない)。
+  const graphData = buildGraphData(depGraph);
+  fs.mkdirSync(path.join(OUT_DIR, "data"), { recursive: true });
+  fs.writeFileSync(
+    path.join(OUT_DIR, "data", "graph.json"),
+    JSON.stringify(graphData),
+  );
+  fs.mkdirSync(path.join(OUT_DIR, "assets", "vendor"), { recursive: true });
+  fs.copyFileSync(
+    require.resolve("cytoscape/dist/cytoscape.min.js"),
+    path.join(OUT_DIR, "assets", "vendor", "cytoscape.min.js"),
+  );
+  fs.copyFileSync(
+    require.resolve("cytoscape-dagre"),
+    path.join(OUT_DIR, "assets", "vendor", "cytoscape-dagre.js"),
+  );
+  fs.copyFileSync(
+    path.join(__dirname, "graph-page.js"),
+    path.join(OUT_DIR, "assets", "graph.js"),
+  );
+
   // ホームページ
   generateHomePage(sidebar);
   console.log("Generated: index.html");
+  generateGraphPage(sidebar);
+  console.log("Generated: graph.html");
 
   // hpp ドキュメントページ (1ページずつ処理)
   let hppCount = 0;
@@ -934,6 +1067,80 @@ summary { cursor: pointer; }
 .judge-chip { margin-left: 0.4em; padding: 0 0.4em; border: 1px solid var(--c-divider); border-radius: 8px; font-size: 0.85em; color: var(--c-text-2); }
 /* Codeforces 相当の CPU で代わりの経路が通らなかった印。procon-judge の順位表と同じく赤くする。 */
 .judge-chip-bad { color: var(--c-fail); border-color: var(--c-fail); }
+
+/* 依存関係グラフのページ */
+.graph-note { color: var(--c-text-2); font-size: 0.9rem; }
+.graph-status { color: var(--c-text-2); font-size: 0.8rem; margin: 0.25rem 0; }
+.graph-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+.graph-tab {
+  padding: 0.4rem 1rem; border: 1px solid var(--c-divider); border-radius: 6px;
+  background: var(--c-bg-soft); color: var(--c-text); cursor: pointer; font-size: 0.9rem;
+}
+.graph-tab.active { background: var(--c-brand); color: #fff; border-color: var(--c-brand); }
+.graph-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;
+  margin: 0.5rem 0; font-size: 0.9rem;
+}
+.graph-toolbar select, .graph-toolbar input[type="search"] {
+  padding: 0.25rem 0.5rem; border: 1px solid var(--c-divider); border-radius: 4px;
+  background: var(--c-bg); color: var(--c-text); font-size: 0.9rem;
+}
+.graph-toolbar input[type="search"] { width: 320px; max-width: 60vw; }
+.graph-btn {
+  padding: 0.3rem 0.75rem; border: 1px solid var(--c-divider); border-radius: 4px;
+  background: var(--c-bg-soft); color: var(--c-text-2); cursor: pointer; font-size: 0.85rem;
+}
+.graph-btn:hover { border-color: var(--c-brand); color: var(--c-brand); }
+.graph-search { position: relative; }
+.graph-suggest {
+  position: absolute; top: 100%; left: 0; z-index: 100; width: 460px; max-width: 80vw;
+  background: var(--c-bg); border: 1px solid var(--c-divider); border-radius: 6px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15); margin-top: 0.25rem;
+  max-height: 50vh; overflow-y: auto;
+}
+.graph-suggest-item {
+  display: flex; flex-direction: column; width: 100%; text-align: left;
+  padding: 0.35rem 0.6rem; border: none; border-bottom: 1px solid var(--c-divider);
+  background: transparent; color: var(--c-text); cursor: pointer; font-size: 0.85rem;
+}
+.graph-suggest-item:last-child { border-bottom: none; }
+.graph-suggest-item:hover { background: var(--c-bg-soft); }
+.graph-suggest-item .s-path { color: var(--c-text-2); font-size: 0.75rem; }
+.graph-suggest-none { padding: 0.5rem 0.6rem; color: var(--c-text-2); font-size: 0.85rem; }
+.graph-legend {
+  display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; margin: 0.25rem 0;
+  color: var(--c-text-2); font-size: 0.78rem;
+}
+.graph-legend .sw {
+  display: inline-block; width: 0.8em; height: 0.8em; border-radius: 2px;
+  margin-right: 0.3em; vertical-align: middle;
+}
+.graph-hint { color: var(--c-text-2); font-size: 0.8rem; margin: 0.25rem 0 0.5rem; }
+.graph-canvas {
+  width: 100%; height: 70vh; min-height: 520px;
+  border: 1px solid var(--c-divider); border-radius: 6px;
+  background: var(--c-bg-soft);
+}
+.graph-tooltip {
+  position: fixed; z-index: 200; max-width: 560px;
+  background: var(--c-bg); border: 1px solid var(--c-divider); border-radius: 4px;
+  padding: 0.35rem 0.5rem; font-size: 0.78rem; line-height: 1.5;
+  white-space: pre-line; pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+.header-table { border-collapse: collapse; font-size: 0.8rem; width: 100%; }
+.header-table th, .header-table td { border: 1px solid var(--c-divider); padding: 0.15rem 0.4rem; white-space: nowrap; }
+.header-table thead th { background: var(--c-bg-soft); position: sticky; top: 0; }
+.header-table th.sortable { cursor: pointer; user-select: none; }
+.header-table th.sorted-asc::after { content: " ▲"; }
+.header-table th.sorted-desc::after { content: " ▼"; }
+.header-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.header-table td.col-path { white-space: nowrap; }
+.header-table td.col-path .dep-path {
+  display: inline-block; max-width: 170px; overflow: hidden;
+  text-overflow: ellipsis; vertical-align: bottom;
+}
+.header-table tbody tr:hover { background: var(--c-bg-soft); }
 `;
 
 main().catch(console.error);
