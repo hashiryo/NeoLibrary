@@ -9,12 +9,32 @@ documentation_of: ../../neo/algo/compute/poly/poly_roots.hpp
 template <class Z> std::vector<Z> poly_roots(std::vector<Z> f);
 ```
 
-`Z` は `ZMod` で、法は素数であることが要ります。根の順は決めていません。$f$ が 0 か定数なら、空を返します。次数 $N$ の $f$ に $O(N^2 \log p)$ の時間がかかり、FFT を使いません。
+`Z` は `ZMod` で、法は素数であることが要ります。根の順は決めていません。$f$ が 0 か定数なら、空を返します。
+
+法 $p$ の $p - 1$ の 2 の冪が足りるときは、tangent Graeffe 変換で根を求める道を通します。それ以外の法 ($10^9 + 7$ など $p - 1$ の 2 の冪が小さいもの、実行時の法 `ZMod<0>`、法 2) では、Cantor–Zassenhaus の方法に落ち、FFT を使いません。
 
 ## 中身
 
-Cantor–Zassenhaus の方法です。$p$ が奇数なら、$h = x^{(p-1)/2} \bmod f$ を作り、$\gcd(f, h - 1)$ と $\gcd(f, h + 1)$ で 0 でない根を平方剰余とそうでないものに分けます。それぞれを、乱択の $a$ による $\gcd(g, (x + a)^{(p-1)/2} - 1)$ で 1 次になるまで割ります。$p = 2$ なら、0 と 1 を代入して調べます。
+### tangent Graeffe (2 の冪が足りる法)
 
-冪は $f$ を法とする 2 乗の繰り返しです。積は `convolve_naive` と同じ AVX2 の核で、剰余は $\mathrm{rev}(f)^{-1} \bmod x^{N-1}$ を先に作っておく Barrett の方法 (積の下半分 2 回) で求めます。
+Grenet、van der Hoeven、Lecerf の方法です ("Randomized root finding over finite FFT-fields using tangent Graeffe transforms"、ISSAC 2015)。
 
-procon-judge の yosupo-polynomial-root-finding ($N \le 4000$、mod 998244353) で書き比べた naive を、法を定数にしない形で写しました。Xeon 6975P-C の x64-gcc (run 44256846647) で、この形の最大は 162.24 ms でした (写し元の naive は 201.31 ms)。
+乱択の $t$ で $g = f(x + t)$ を作り ($g(0) \ne 0$)、$g$ と $g'$ に Graeffe 変換を $k$ 段かけます。$g$ の根 $r$ は $r^{2^k}$ に移るので、$F_p$ の根は $(p - 1)/2^k$ 次の部分群 $H$ に落ちます。$H$ の上で $A_k$、$x A_k'(x)$、$B$ ($A_k$ の tangent の部分) を評価し、単根の零点 $z$ からは根 $z A_k'(z) / B(z)$ を戻します。
+
+$f$ の重根と、2 乗で同じ点に落ちた根は $A_k$ の重なった零点になるので、途中の段の多項式の零点を coset の上で 8 段ずつたどって拾います。coset の零点が 1 つだけなら、その点は重根の像 (多重度は段で変わらない) なので、$B$ を評価せずに次の段へ送ります。段 0 では $g$ の零点がそのまま根です。
+
+Graeffe の 1 段は $A_{j+1}(x^2) = A_j(x) A_j(-x)$、$B_{j+1}(x^2) = (A_j(x) B_j(-x) + B_j(x) A_j(-x)) / 2$ で、偶数次と奇数次に分けた 4 つの積 (核の `convolve`) で作ります。$B$ は 1 段ごとに 2 で割るので、根は $z A'(z) / B(z)$ で戻ります。$H$ の評価は、$p - 1$ の奇数部分 $\mathrm{odd}$ 個の coset の上で、長さ $2^l$ ($l = m - k$) の変換 (核の `dft`) で行います。
+
+$l$ は $|H| = \mathrm{odd} \cdot 2^l \ge 4(N + 1)$ を満たす最小の値です。次数 $N$ の $f$ に、Graeffe の段と $H$ の上の評価で $O(M(N) \log p + \mathrm{odd} \cdot N)$、重なった零点の処理で $O(T N \log p)$ の時間がかかります。$M(N)$ は畳み込みの時間、$T$ は重なった零点の数で、$T$ が小さいほど速くなります。
+
+この道は、`Z` が `ZMod<P>` で $P$ がコンパイル時の定数、$P - 1$ が $2^{20}$ で割り切れ (NTT の核が使える法)、上の $l$ が 20 以下で $k = m - l$ が 1 以上のときに通ります。
+
+### Cantor–Zassenhaus (それ以外の法)
+
+$p$ が奇数なら、$h = x^{(p-1)/2} \bmod f$ を作り、$\gcd(f, h - 1)$ と $\gcd(f, h + 1)$ で 0 でない根を平方剰余とそうでないものに分けます。それぞれを、乱択の $a$ による $\gcd(g, (x + a)^{(p-1)/2} - 1)$ で 1 次になるまで割ります。$p = 2$ なら、0 と 1 を代入して調べます。
+
+冪は $f$ を法とする 2 乗の繰り返しです。積は `convolve_naive` と同じ AVX2 の核で、剰余は $\mathrm{rev}(f)^{-1} \bmod x^{N-1}$ を先に作っておく Barrett の方法 (積の下半分 2 回) で求めます。次数 $N$ の $f$ に $O(N^2 \log p)$ の時間がかかります。
+
+## 参考
+
+procon-judge の yosupo-polynomial-root-finding ($N \le 4000$、mod 998244353) の run 48070767810 で、36 ケースの algo 時間の最大は、x64-gcc (AMD EPYC 7763) が 20.0 ms (Cantor–Zassenhaus の形は 183.2 ms)、x64-clang が 19.4 ms (154.2 ms)、arm-clang (Neoverse-N2) が 21.1 ms (329.8 ms)、arm-gcc が 41.1 ms (1333.9 ms) でした。
