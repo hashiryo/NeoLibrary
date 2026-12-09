@@ -1,13 +1,16 @@
 #pragma once
 #include "neo/base/core/util/simd.hpp"
+#include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/linalg/closure.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <memory>
 #include <new>
@@ -713,3 +716,213 @@ public:
  }
  friend bool operator==(const BitMatrix&, const BitMatrix&)= default;
 };
+// GF(2) の行列を Matrix と同じ使い方で使えるようにする (Matrix<ZMod<2>>)。Matrix.hpp は読まず、主のテンプレートを
+// 前方宣言で名指しして、ZMod<2> のときの実装をここで選ぶ (SegmentTree が構造体に合わせて速い木を選ぶのと同じ作り)。
+// 中は BitMatrix に持ち、積、累乗、転置、掃き出しは BitMatrix のものをそのまま使う。Matrix.hpp だけを読んで
+// Matrix<ZMod<2>> を使うと、主のテンプレートの static_assert で止まる。
+template <class X> struct Matrix;
+template <> struct Matrix<ZMod<2>> {
+ using T= ZMod<2>;
+ using u64= unsigned long long;
+private:
+ BitMatrix bm;
+ // BitMatrix で作った行列をそのまま持つ (写しは語の列の入れ替えだけで済む)。
+ explicit Matrix(BitMatrix&& b): bm(std::move(b)) {}
+ static bool bit_at(const u64* p, int j) { return *p >> (j & 63) & 1; }
+ class Ref;
+ // 行 i の bit の読み出しの代理。読み書きのメンバを && 付きにしてあるので、auto x = a[i][j]; x = 1; のようには使えない。
+ class ConstRef {
+  const u64* p;
+  int j;
+  bool rd() const { return bit_at(p, j); }
+ public:
+  ConstRef(const u64* p, int j): p(p), j(j) {}
+  operator T() const && { return T(int(rd())); }
+  operator bool() const && { return rd(); }
+  ConstRef& operator=(const ConstRef&)&& = delete;
+  friend class Ref;
+ };
+ class Ref {
+  u64* p;
+  int j;
+  bool rd() const { return bit_at(p, j); }
+  void put(bool v) {
+   const u64 b= u64(1) << (j & 63);
+   *p= v ? *p | b : *p & ~b;
+  }
+  void xorb(bool v) {
+   if(v) *p^= u64(1) << (j & 63);
+  }
+ public:
+  Ref(u64* p, int j): p(p), j(j) {}
+  Ref& operator=(const Ref& r) && { put(r.rd()); return *this; }
+  Ref& operator=(const ConstRef& r) && { put(r.rd()); return *this; }
+  Ref& operator=(bool v) && { put(v); return *this; }
+  Ref& operator=(const T& v) && { put(v.val() & 1); return *this; }
+  template <class I, std::enable_if_t<std::is_integral_v<I> && !std::is_same_v<I, bool>, int> = 0>
+  Ref& operator=(I v) && { put(v & 1); return *this; }
+  Ref& operator+=(const Ref& r) && { xorb(r.rd()); return *this; }
+  Ref& operator+=(const ConstRef& r) && { xorb(r.rd()); return *this; }
+  Ref& operator+=(bool v) && { xorb(v); return *this; }
+  Ref& operator+=(const T& v) && { xorb(v.val() & 1); return *this; }
+  template <class I, std::enable_if_t<std::is_integral_v<I> && !std::is_same_v<I, bool>, int> = 0>
+  Ref& operator+=(I v) && { xorb(v & 1); return *this; }
+  Ref& operator-=(const Ref& r) && { xorb(r.rd()); return *this; }
+  Ref& operator-=(const ConstRef& r) && { xorb(r.rd()); return *this; }
+  Ref& operator-=(bool v) && { xorb(v); return *this; }
+  Ref& operator-=(const T& v) && { xorb(v.val() & 1); return *this; }
+  template <class I, std::enable_if_t<std::is_integral_v<I> && !std::is_same_v<I, bool>, int> = 0>
+  Ref& operator-=(I v) && { xorb(v & 1); return *this; }
+  operator T() const && { return T(int(rd())); }
+  operator bool() const && { return rd(); }
+ };
+ class RowRef {
+  u64* p;
+ public:
+  explicit RowRef(u64* p): p(p) {}
+  Ref operator[](int j) && { return Ref(p + (j >> 6), j); }
+ };
+ class ConstRowRef {
+  const u64* p;
+ public:
+  explicit ConstRowRef(const u64* p): p(p) {}
+  ConstRef operator[](int j) && { return ConstRef(p + (j >> 6), j); }
+ };
+public:
+ Matrix()= default;
+ Matrix(int h, int w): bm(h, w) {}
+ Matrix(int h, int w, const T& v): bm(h, w) {
+  if(!(v.val() & 1)) return;
+  const int W= bm.words();
+  if(!W) return;
+  const int last= bm.width() & 63;
+  const u64 mask= last ? (u64(1) << last) - 1 : ~u64(0);
+  for(int i= 0; i < h; ++i) {
+   u64* r= bm.row_words(i);
+   for(int q= 0; q < W; ++q) r[q]= ~u64(0);
+   r[W - 1]&= mask;
+  }
+ }
+ Matrix(const std::vector<std::vector<T>>& v): bm(v.size(), v.empty() ? 0 : v[0].size()) {
+  for(int i= 0; i < bm.height(); ++i) {
+   assert((int)v[i].size() == bm.width());
+   for(int j= 0; j < bm.width(); ++j)
+    if(v[i][j].val() & 1) bm.set(i, j);
+  }
+ }
+ Matrix(std::initializer_list<std::initializer_list<T>> v): bm(v.size(), v.size() ? (int)v.begin()->size() : 0) {
+  int i= 0;
+  for(const auto& row: v) {
+   assert((int)row.size() == bm.width());
+   int j= 0;
+   for(const T& x: row) {
+    if(x.val() & 1) bm.set(i, j);
+    ++j;
+   }
+   ++i;
+  }
+ }
+ // 各行を '0' と '1' の文字列で与える (BitMatrix の口)。行列の転置を作る transposed_from も BitMatrix の口を使う。
+ explicit Matrix(const std::vector<std::string>& s): bm(s) {}
+ static Matrix transposed_from(const std::vector<std::string>& s) { return Matrix(BitMatrix::transposed_from(s)); }
+ static Matrix identity(int n) { return Matrix(BitMatrix::identity(n)); }
+ int height() const { return bm.height(); }
+ int width() const { return bm.width(); }
+ int words() const { return bm.words(); }
+ u64* row_words(int i) { return bm.row_words(i); }
+ const u64* row_words(int i) const { return bm.row_words(i); }
+ RowRef operator[](int i) { return RowRef(bm.row_words(i)); }
+ ConstRowRef operator[](int i) const { return ConstRowRef(bm.row_words(i)); }
+ bool get(int i, int j) const { return bm.get(i, j); }
+ void set(int i, int j, bool v= true) { bm.set(i, j, v); }
+ void flip(int i, int j) { bm.flip(i, j); }
+ std::vector<std::string> to_strings() const { return bm.to_strings(); }
+ Matrix& operator+=(const Matrix& r) { bm+= r.bm; return *this; }
+ // GF(2) では引き算も足し算と同じ (XOR)。
+ Matrix& operator-=(const Matrix& r) { bm+= r.bm; return *this; }
+ Matrix& operator*=(const T& c) {
+  if(!(c.val() & 1)) bm= BitMatrix(height(), width());
+  return *this;
+ }
+ friend Matrix operator+(Matrix l, const Matrix& r) { return l+= r; }
+ friend Matrix operator-(Matrix l, const Matrix& r) { return l-= r; }
+ friend Matrix operator*(Matrix l, const T& c) { return l*= c; }
+ friend Matrix operator*(const T& c, Matrix r) { return r*= c; }
+ friend Matrix operator*(const Matrix& l, const Matrix& r) { return Matrix(l.bm * r.bm); }
+ Matrix& operator*=(const Matrix& r) { return *this= *this * r; }
+ friend std::vector<T> operator*(const Matrix& l, const std::vector<T>& v) {
+  assert(l.width() == (int)v.size());
+  std::vector<int> x(v.size());
+  for(int j= 0; j < (int)v.size(); ++j) x[j]= v[j].val() & 1;
+  const std::vector<int> y= l.bm * x;
+  std::vector<T> r(y.size());
+  for(int i= 0; i < (int)y.size(); ++i) r[i]= T(y[i]);
+  return r;
+ }
+ Matrix pow(uint64_t k) const { return Matrix(bm.pow(k)); }
+ Matrix transpose() const { return Matrix(bm.transpose()); }
+ Matrix submatrix(const std::vector<int>& rows, const std::vector<int>& cols) const {
+  Matrix r((int)rows.size(), (int)cols.size());
+  for(int i= 0; i < (int)rows.size(); ++i)
+   for(int j= 0; j < (int)cols.size(); ++j)
+    if(bm.get(rows[i], cols[j])) r.bm.set(i, j);
+  return r;
+ }
+ Matrix submatrix_rm(std::vector<int> rows, std::vector<int> cols) const {
+  std::sort(rows.begin(), rows.end()), rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+  std::sort(cols.begin(), cols.end()), cols.erase(std::unique(cols.begin(), cols.end()), cols.end());
+  std::vector<int> rs, cs;
+  for(int i= 0, j= 0; i < height(); ++i) {
+   if(j < (int)rows.size() && rows[j] == i) ++j;
+   else rs.push_back(i);
+  }
+  for(int i= 0, j= 0; i < width(); ++i) {
+   if(j < (int)cols.size() && cols[j] == i) ++j;
+   else cs.push_back(i);
+  }
+  return submatrix(rs, cs);
+ }
+ friend bool operator==(const Matrix& l, const Matrix& r) { return l.bm == r.bm; }
+ friend bool operator!=(const Matrix& l, const Matrix& r) { return !(l == r); }
+ // 行列式、階数、連立方程式、核、逆行列は自由関数 (下) から読む。
+ friend T det(Matrix a);
+ friend int matrix_rank(Matrix a);
+ friend std::optional<std::vector<T>> solve(const Matrix& a, const std::vector<T>& b);
+ friend std::optional<std::pair<std::vector<T>, Matrix>> solve_with_kernel(const Matrix& a, const std::vector<T>& b);
+ friend Matrix kernel(const Matrix& a);
+ friend std::optional<Matrix> inverse(Matrix a);
+};
+// neo/algo/compute/linalg/ の自由関数と同じ名前と形で、Matrix<ZMod<2>> を受ける多重定義。中は BitMatrix の
+// det、rank、solve、solve_with_kernel、kernel、inverse を呼ぶ。汎用の template よりこちらが選ばれる。
+inline ZMod<2> det(Matrix<ZMod<2>> a) {
+ assert(a.height() == a.width());
+ return ZMod<2>(a.bm.det());
+}
+inline int matrix_rank(Matrix<ZMod<2>> a) { return a.bm.rank(); }
+inline std::optional<std::vector<ZMod<2>>> solve(const Matrix<ZMod<2>>& a, const std::vector<ZMod<2>>& b) {
+ assert((int)b.size() == a.height());
+ std::vector<int> bi(b.size());
+ for(int i= 0; i < (int)b.size(); ++i) bi[i]= b[i].val() & 1;
+ const auto r= a.bm.solve(bi);
+ if(!r) return std::nullopt;
+ std::vector<ZMod<2>> x(r->size());
+ for(int i= 0; i < (int)r->size(); ++i) x[i]= ZMod<2>((*r)[i]);
+ return x;
+}
+inline std::optional<std::pair<std::vector<ZMod<2>>, Matrix<ZMod<2>>>> solve_with_kernel(const Matrix<ZMod<2>>& a, const std::vector<ZMod<2>>& b) {
+ assert((int)b.size() == a.height());
+ std::vector<int> bi(b.size());
+ for(int i= 0; i < (int)b.size(); ++i) bi[i]= b[i].val() & 1;
+ auto r= a.bm.solve_with_kernel(bi);
+ if(!r) return std::nullopt;
+ std::vector<ZMod<2>> x(r->first.size());
+ for(int i= 0; i < (int)r->first.size(); ++i) x[i]= ZMod<2>(r->first[i]);
+ return std::pair{std::move(x), Matrix<ZMod<2>>(std::move(r->second))};
+}
+inline Matrix<ZMod<2>> kernel(const Matrix<ZMod<2>>& a) { return Matrix<ZMod<2>>(a.bm.kernel()); }
+inline std::optional<Matrix<ZMod<2>>> inverse(Matrix<ZMod<2>> a) {
+ assert(a.height() == a.width());
+ auto r= a.bm.inverse();
+ if(!r) return std::nullopt;
+ return Matrix<ZMod<2>>(std::move(*r));
+}
