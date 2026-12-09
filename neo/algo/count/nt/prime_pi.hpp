@@ -1,7 +1,4 @@
 #pragma once
-#if defined(__AVX2__) || defined(__BMI2__)
-#include <immintrin.h>
-#endif
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -14,6 +11,7 @@
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
+#include "neo/base/core/util/simd.hpp"
 // Deléglise–Rivat の方法で n 以下の素数の個数を数える。y = α n^{1/3}、z = n / y、a = π(y)、c = 8 (p_c = 19) とし、
 //   π(n) = S1 + S2 + a - 1 - P2
 //   S1 = Σ_{m ≤ y, 平方因子なし, lpf(m) > p_c} μ(m) φ(n / m, c)                          (ordinary leaves)
@@ -32,7 +30,7 @@
 // 大きい配列は、0 で埋める前にページを MADV_POPULATE_WRITE でまとめて用意させる (1 ページずつの page fault を避ける)。
 //
 // 道は 2 つある。AVX2 があり、gather の速い CPU なら、π の表を奇数だけで持ち (64 個の数ごとに u64 で、下位 32 bit が
-// 奇素数の印、上位 32 bit が手前の奇素数の個数、BMI2 があれば pdep で作る)、easy leaves の素数の q の表引きと
+// 奇素数の印、上位 32 bit が手前の奇素数の個数、x86 では pdep で作る)、easy leaves の素数の q の表引きと
 // ordinary leaves と P2 を 4 つずつ回す。素数での割り算は 1 / d を 1 ulp 上げた double との掛け算の floor で求め
 // (N < 2^50 で正確)、π の表は gather で引く。π(t) は表の値 e の上位 32 bit と、e を 63 - ((t - 1) / 2 mod 32) だけ
 // 左にずらした値の popcount (pshufb の 4 bit の表と psadbw) の和に 1 を足したもの。そうでなければ π の表を 30 の
@@ -148,9 +146,9 @@ inline constexpr std::array<uint16_t, 256> EXP15= [] {
  return t;
 }();
 // 区間の車輪のバイト列 seg を奇数だけの表 out[0, ne) にする。running は手前の奇素数の個数で、書いた分だけ進める。
-// first なら車輪の外の 3 と 5 を足す。BMI2 があれば 4 バイトを pdep で 60 bit に広げ、32 バイト (480 bit) から 15 語を作る。
+// first なら車輪の外の 3 と 5 を足す。x86 では 4 バイトを pdep で 60 bit に広げ、32 バイト (480 bit) から 15 語を作る。
 inline void to_odd(const u8* seg, u32 ne, u64* out, u64& running, bool first) {
-#ifdef __BMI2__
+#if defined(__x86_64__)
  constexpr u64 M60= 0x4B69ull | 0x4B69ull << 15 | 0x4B69ull << 30 | 0x4B69ull << 45;  // 0x4B69 は位置 {0,3,5,6,8,9,11,14}
  for(u32 g= 0, o= 0; o < ne; ++g) {
   u64 q[8]= {};
@@ -243,7 +241,7 @@ template <bool COUNT> inline u32 cross_off(u8* seg, u32 nbytes, SievingPrime& s)
   default: return cross_cls<7, COUNT>(seg, nbytes, s);
  }
 }
-#if defined(__AVX2__)
+#if defined(NEO_SIMD)
 // Σ_{l < i ≤ r} π(floor(n inv[i]))。4 つずつ AVX2 で回し、端は 1 つずつ。
 inline i64 sum_pi4(const PiOdd& pt, const double* inv, u64 l, u64 r, double n) {
  u64 i= l + 1;
@@ -340,7 +338,7 @@ inline i64 p2_sum4(const PiOdd& pt, const u32* ps, size_t n, u64 x) {
  return s;
 }
 #endif
-#if defined(__AVX2__)
+#if defined(NEO_SIMD)
 // gather (vpgatherqq など) が速い CPU か。Intel の Haswell と Broadwell は gather が遅く、Skylake から Ice Lake、Tiger Lake、
 // Rocket Lake の世代は Downfall の対策の microcode で遅くなる (procon-judge の Xeon 8370C では、gather を使う版が 1 つずつ
 // 引く版より 2〜3 割遅かった)。AMD とそれより新しい Intel では gather を使う。
@@ -619,7 +617,7 @@ template <bool FAST> inline u64 count(u64 x) {
   if(lo >= he) continue;
   const u64 s= isqrt(Nb), ilo= pt(lo), ihe= pt(he), imid= std::min(ihe, pt(std::max(lo, std::min(he, s))));
   auto acc= [&](u64 l, u64 r) -> i64 {  // π(Nb / q_i) の (l, r] の和
-#if defined(__AVX2__)
+#if defined(NEO_SIMD)
    if constexpr(FAST) return sum_pi4(pt, pinv.data(), l, r, (double)Nb);
 #endif
    i64 v= 0;
@@ -644,7 +642,7 @@ template <bool FAST> inline u64 count(u64 x) {
  // ordinary leaves: m = 1、p_c < q ≤ y の素数、合成数
  Phi8p phic(pat.data());
  i64 s1= (i64)phic(x);
-#if defined(__AVX2__)
+#if defined(NEO_SIMD)
  if constexpr(FAST) s1+= s1_sum4(phic, cinv.data(), cmu.data(), cm.size(), x) - s1_sum4(phic, pinv.data() + c + 1, nullptr, a - c, x);
  else
 #endif
@@ -657,7 +655,7 @@ template <bool FAST> inline u64 count(u64 x) {
  }
  // P2: y < p ≤ √x の素数を π の表のビットから列挙し、Σ π(x / p) から Σ (b - 1) = n a + n (n - 1) / 2 を引く
  i64 p2= 0, n= 0;
-#if defined(__AVX2__)
+#if defined(NEO_SIMD)
  if constexpr(FAST) {
   // 素数を 256 個ずつ書き出し、商と表引きを 4 つずつ回す
   u32 ps[256 + 32];
@@ -687,7 +685,7 @@ template <bool FAST> inline u64 count(u64 x) {
 }
 inline u64 prime_pi(u64 x) {
  if(x < 100000) return pi_small(x);
-#if defined(__AVX2__)
+#if defined(NEO_SIMD)
  if(gather_ok()) return count<true>(x);
 #endif
  return count<false>(x);

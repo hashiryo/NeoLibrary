@@ -99,7 +99,6 @@ template <class W, bool MAX> struct Lanes {
  }
  // 塊 p のレーン [j0, 16) で最初に述語を外れるレーン。無ければ -1。塊の外のレーンは PAD なので当たらない。
  static int first_out(const W* p, int j0, W x) {
-#if defined(__AVX2__)
   if constexpr(sizeof(W) == 4) {
    const __m256i xv= _mm256_set1_epi32(x);
    const unsigned m0= (unsigned)_mm256_movemask_ps(_mm256_castsi256_ps(vout(ld(p), xv)));
@@ -115,16 +114,10 @@ template <class W, bool MAX> struct Lanes {
    const unsigned m= (m0 | (m1 << 4) | (m2 << 8) | (m3 << 12)) & (~0u << j0);
    return m ? std::countr_zero(m) : -1;
   }
-#else
-  for(int j= j0; j < 16; ++j)
-   if(out(p[j], x)) return j;
-  return -1;
-#endif
  }
  // 塊 p のレーン [0, j1] で最後に述語を外れるレーン。無ければ -1。
  static int last_out(const W* p, int j1, W x) {
   if(j1 < 0) return -1;
-#if defined(__AVX2__)
   if constexpr(sizeof(W) == 4) {
    const __m256i xv= _mm256_set1_epi32(x);
    const unsigned m0= (unsigned)_mm256_movemask_ps(_mm256_castsi256_ps(vout(ld(p), xv)));
@@ -140,11 +133,6 @@ template <class W, bool MAX> struct Lanes {
    const unsigned m= (m0 | (m1 << 4) | (m2 << 8) | (m3 << 12)) & ((2u << j1) - 1);
    return m ? int(std::bit_width(m)) - 1 : -1;
   }
-#else
-  for(int j= j1; j >= 0; --j)
-   if(out(p[j], x)) return j;
-  return -1;
-#endif
  }
 };
 template <class V> constexpr bool use_wide= std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8;

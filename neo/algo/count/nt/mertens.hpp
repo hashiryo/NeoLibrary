@@ -1,8 +1,5 @@
 #pragma once
 #include "neo/base/core/util/simd.hpp"
-#ifndef __x86_64__
-#include <simde/x86/fma.h>
-#endif
 #include <algorithm>
 #include <array>
 #include <cassert>

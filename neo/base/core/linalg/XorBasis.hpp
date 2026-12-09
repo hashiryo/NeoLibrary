@@ -26,9 +26,9 @@ template <class U> constexpr int low(U x) {
   return l ? std::countr_zero(l) : 64 + std::countr_zero(u64(x >> 64));
  } else return std::countr_zero(u64(x));
 }
-// k の下から i 番目の bit を、m の下から i 番目に立っている bit の位置に置く (BMI2 の pdep)。
+// k の下から i 番目の bit を、m の下から i 番目に立っている bit の位置に置く (x86 は pdep、ほかはループ)。
 inline u64 deposit64(u64 k, u64 m) {
-#if defined(__x86_64__) && defined(__BMI2__)
+#if defined(__x86_64__)
  return _pdep_u64(k, m);
 #else
  u64 r= 0;

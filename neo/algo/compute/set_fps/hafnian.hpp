@@ -29,7 +29,7 @@ using u32= unsigned;
 using u64= unsigned long long;
 // T から bit p を抜いた番号。
 [[gnu::always_inline]] inline u32 drop_bit(u32 T, int p) {
-#ifdef __BMI2__
+#if defined(__x86_64__)
  return _pext_u32(T, ~(1u << p));
 #else
  const u32 low= (1u << p) - 1;

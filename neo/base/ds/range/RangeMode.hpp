@@ -9,18 +9,11 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-// 差を取る核は、AVX2 が使えるとき (x86) と、SIMDe で 8 個ずつ組める ARM などで回す。SIMDe を通すと
-// 1 個ずつ回すより 3 倍速い (手元の Apple M2 Max、n = 10^5、種類数 316、query 10^5 で 34.1 対 10.2 ms)。
-#if defined(__AVX2__) || defined(USE_SIMDE) || defined(SIMDE_ENABLE_NATIVE_ALIASES)
-#define NEO_RANGE_MODE_SIMD 1
-#if defined(USE_SIMDE) || defined(SIMDE_ENABLE_NATIVE_ALIASES)
-#include <simde/x86/avx2.h>
-#else
-#include <immintrin.h>
-#endif
-#endif
+// 差を取る核は、x86 の AVX2 と、SIMDe で 8 個ずつ組める ARM などで同じ 8 レーンの道を回す。
+// SIMDe を通すと 1 個ずつ回すより 3 倍速い (手元の Apple M2 Max、n = 10^5、種類数 316、query 10^5 で 34.1 対 10.2 ms)。
 #include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/simd.hpp"
 // 静的な列について、区間 [l, r) の最頻値とその出現回数を答える。値の型 T は < で比べられればよい (座標圧縮する)。
 // 返す最頻値が複数あるときは、どれを返してもよい。0 <= l < r <= N。
 // 作るときに値の種類数 k と、全体の最頻値の回数 F、頻度が layer_capacity を超える値 (重い値) の分布を見て、次の道を 1 つ選ぶ。
@@ -58,10 +51,10 @@ inline constexpr int layer_capacity= 256;   // 頻度がこれより大きい値
 inline constexpr int heavy_capacity= 128;   // 重い値がこれ以下なら、重い値の頻度表も作る (N × 128 × 2 byte まで。頻度が 65536 回以上の値は 32 bit で別に持つ)
 inline constexpr int dense_block= 16;       // 頻度表の 1 行の長さ (2 の冪)
 // last[i] - first[i] (回数) の最大の番号と回数を返す。Store なら回数を作業用の領域に書く。
-// 8 個ずつ回せる環境 (x86 の AVX2 と、SIMDe を渡した ARM など) では 8 個ずつ、ほかは 1 個ずつ回す。
+// x86 は AVX2、ほかは SIMDe で、8 個ずつ回す (端数は 1 個ずつ)。
 template <bool Store> [[gnu::always_inline]] inline Best difference(const u32* first, const u32* last, u32* scratch, int m) { Best res;
  int i= 0;
-#if defined(NEO_RANGE_MODE_SIMD)
+#if defined(NEO_SIMD)
  if(m >= 8) {
   __m256i vmax= _mm256_setzero_si256(), vid= _mm256_setzero_si256(), lane= _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7);
   for(; i + 8 <= m; i+= 8) {
@@ -92,10 +85,10 @@ template <bool Store> [[gnu::always_inline]] inline Best difference(const u32* f
 }
 // 16 bit の列の差の最大と番号。値は 65536 で巻き戻るので、差も 16 bit で巻き戻してから広げる
 // (値が 65536 未満どうしなら正しい)。Store なら差を 32 bit で作業領域にも書く。
-// 8 個ずつ回せる環境では 16 lane ずつ、ほかは 1 個ずつ回す。
+// x86 は AVX2、ほかは SIMDe で、16 lane ずつ回す (端数は 1 個ずつ)。
 template <bool Store> [[gnu::always_inline]] inline Best difference16(const std::uint16_t* first, const std::uint16_t* last, u32* scratch, int m) { Best res;
  int i= 0;
-#if defined(NEO_RANGE_MODE_SIMD)
+#if defined(NEO_SIMD)
  if(m >= 16) {
   __m256i vmax= _mm256_setzero_si256(), vid= _mm256_setzero_si256();
   __m256i lane= _mm256_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
@@ -131,16 +124,6 @@ template <bool Store> [[gnu::always_inline]] inline Best difference16(const std:
   if(int(d) > res.count) res= {u32(i), int(d)};
  }
  return res;
-}
-// 4 byte 以下の整数の並べ替えの鍵。値の順が符号なしの順になるよう、符号付きの値は最上位 bit を反転する。
-template <class T> [[gnu::always_inline]] inline u32 sort_key(T x) {
- if constexpr(std::is_signed_v<T>) return u32(std::int32_t(x)) ^ 0x80000000u;
- else return u32(x);
-}
-// sort_key の逆。
-template <class T> [[gnu::always_inline]] inline T from_key(u32 x) {
- if constexpr(std::is_signed_v<T>) return T(std::int32_t(x ^ 0x80000000u));
- else return T(x);
 }
 }  // namespace range_mode_internal
 template <class T> class RangeMode {
@@ -191,19 +174,9 @@ template <class T> class RangeMode {
  void compress_ids(const std::vector<T>& a) {
   ids_.resize(n_);
   if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>) {
-#if defined(__AVX2__)
    std::vector<T> b(a);
    dict_= compress(b);
    for(int i= 0; i < n_; ++i) ids_[i]= u32(b[i]);
-#else
-   if constexpr(sizeof(T) <= 4) {
-    if(!compress_ids_hash(a)) compress_ids_radix(a);
-   } else {
-    std::vector<T> b(a);
-    dict_= compress(b);
-    for(int i= 0; i < n_; ++i) ids_[i]= u32(b[i]);
-   }
-#endif
   } else {
    std::vector<int> ord(n_);
    std::iota(ord.begin(), ord.end(), 0);
@@ -217,80 +190,6 @@ template <class T> class RangeMode {
    }
   }
  }
-#if !defined(__AVX2__)
- // 種類数が 1024 以下のとき用の、ハッシュで番号を振る道。1024 種類を超えた時点で false を返し、ids_ には
- // 手を付けない。小さい種類数の列では radix の固定の費用 (桁の配列 512 KB と 2 回の振り分け) より速い
- // (手元の arm で n = 10^5、種類数 264 のとき 0.17 対 0.76 ms)。
- bool compress_ids_hash(const std::vector<T>& a) {
-  static_assert(sizeof(T) <= 4);
-  constexpr u32 LIM= 1024, B= 12, S= 1u << B;
-  const auto slot= [](u32 x) { return (x * 0x9E3779B1u) >> (32 - B); };
-  std::vector<u64> tab(S, 0);  // 上位 32 bit が値の鍵、下位 32 bit が印 (0 は空、埋まったら 1、あとで順位 + 1)
-  u32 k= 0;
-  for(int i= 0; i < n_; ++i) {
-   const u32 x= range_mode_internal::sort_key(a[i]);
-   const u64 want= u64(x) << 32 | 1;
-   for(u32 h= slot(x);; h= (h + 1) & (S - 1)) {
-    const u64 y= tab[h];
-    if(y == want) break;
-    if(!y) {
-     if(++k > LIM) return false;
-     tab[h]= want;
-     break;
-    }
-   }
-  }
-  // 鍵を値の順に並べ、表の印を順位に書き換えてから、各要素に順位を振る。
-  std::vector<u32> xs;
-  xs.reserve(k);
-  for(u32 h= 0; h < S; ++h)
-   if(tab[h]) xs.push_back(u32(tab[h] >> 32));
-  std::sort(xs.begin(), xs.end());
-  dict_.reserve(k);
-  for(u32 r= 0; r < k; ++r) {
-   dict_.push_back(range_mode_internal::from_key<T>(xs[r]));
-   u32 h= slot(xs[r]);
-   while(u32(tab[h] >> 32) != xs[r]) h= (h + 1) & (S - 1);
-   tab[h]= u64(xs[r]) << 32 | (r + 1);
-  }
-  for(int i= 0; i < n_; ++i) {
-   const u32 x= range_mode_internal::sort_key(a[i]);
-   u32 h= slot(x);
-   while(u32(tab[h] >> 32) != x) h= (h + 1) & (S - 1);
-   ids_[i]= u32(tab[h]) - 1;
-  }
-  return true;
- }
- // 4 byte 以下の整数を、値と位置の組の radix sort で座標圧縮する。AVX2 の無い環境では compress の核が
- // SIMDe を通るので、この振り分けより 2 倍ほど遅い (手元の arm で n = 10^5、種類数 5 万のとき 1.15 対
- // 0.54 ms)。同じ値どうしの順は問わないので、鍵の下位 16 bit、上位 16 bit の 2 回で値の順に並ぶ。
- void compress_ids_radix(const std::vector<T>& a) {
-  static_assert(sizeof(T) <= 4);
-  std::vector<u64> ord(n_), tmp(n_);
-  for(int i= 0; i < n_; ++i) ord[i]= u64(range_mode_internal::sort_key(a[i])) << 32 | u32(i);
-  // 下位 16 bit と上位 16 bit の桁を 1 回の走査で数え、下位から順に 2 回振り分ける。
-  std::vector<u32> lo(std::size_t(1) << 16), hi(std::size_t(1) << 16);
-  for(int i= 0; i < n_; ++i) {
-   const u32 k= u32(ord[i] >> 32);
-   ++lo[k & 0xFFFF], ++hi[k >> 16];
-  }
-  u32 s= 0;
-  for(int d= 0; d < 65536; ++d) s+= lo[d], lo[d]= s;
-  for(int i= n_; i--;) tmp[--lo[(ord[i] >> 32) & 0xFFFF]]= ord[i];
-  s= 0;
-  for(int d= 0; d < 65536; ++d) s+= hi[d], hi[d]= s;
-  for(int i= n_; i--;) ord[--hi[tmp[i] >> 48]]= tmp[i];
-  dict_.reserve(n_);
-  u32 id= 0;
-  dict_.push_back(a[u32(ord[0])]);
-  ids_[u32(ord[0])]= 0;
-  for(int i= 1; i < n_; ++i) {
-   const u64 x= ord[i], y= ord[i - 1];
-   if((x >> 32) != (y >> 32)) dict_.push_back(a[u32(x)]), ++id;
-   ids_[u32(x)]= id;
-  }
- }
-#endif
  // 値ごとの出現位置の列 (値の順、位置の昇順) と、位置のその列の中での番号 (列全体で数える)、値ごとの先頭。
  void build_occurrences(const std::vector<u32>& cnt) {
   const int k= (int)dict_.size();
@@ -645,4 +544,3 @@ public:
   return decode(strategy_ == Strategy::dense ? mode_dense(l, r) : mode_blocks(l, r));
  }
 };
-#undef NEO_RANGE_MODE_SIMD

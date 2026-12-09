@@ -8,7 +8,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
-#if defined(__x86_64__) && defined(__BMI2__)
+#if defined(__x86_64__)
 #include <immintrin.h>
 #endif
 // エラトステネスの篩を 30 の車輪のビット (1 バイトに 30k + {1, 7, 11, 13, 17, 19, 23, 29}) で 32 KB の区画ごとに回す。
@@ -26,7 +26,7 @@
 //
 // A 個おきの取り出しは区画ごとに 2 段で行う。1 段目は語の popcount の累積 c から、番号が c 未満の取り出しの数
 // floor((c + A - 1 - t0) / A) を ceil(2^64 / A) との掛け算の上位で求め、取り出す素数がある語の番号を列に書く (分岐なし)。
-// 2 段目は列の各項で語の中の k 番目のビットを引く (BMI2 があれば pdep、無ければバイトごとの累積と 256 通りの表)。
+// 2 段目は列の各項で語の中の k 番目のビットを引く (x86 は pdep、ほかはバイトごとの累積と 256 通りの表)。
 namespace enumerate_primes_internal {
 using u8= unsigned char;
 using u32= unsigned;
@@ -58,7 +58,7 @@ inline constexpr std::array<u8, 65> BITVAL= [] {
  for(u32 b= 0; b < 64; ++b) t[b]= (u8)(30 * (b >> 3) + WR[b & 7]);
  return t;
 }();
-#if !(defined(__x86_64__) && defined(__BMI2__))
+#if !defined(__x86_64__)
 // バイト b の中で r 番目に立っているビットの位置
 inline constexpr std::array<std::array<u8, 8>, 256> SEL8= [] {
  std::array<std::array<u8, 8>, 256> t{};
@@ -70,7 +70,7 @@ inline constexpr std::array<std::array<u8, 8>, 256> SEL8= [] {
 #endif
 // 語 x の中で k 番目 (0 始まり、k < 64) に立っているビットの位置。立っているビットが k 個以下なら 0 から 64 の何か。
 inline u32 kth_bit(u64 x, u32 k) {
-#if defined(__x86_64__) && defined(__BMI2__)
+#if defined(__x86_64__)
  return (u32)std::countr_zero(_pdep_u64(u64(1) << k, x));
 #else
  constexpr u64 L8= 0x0101010101010101ull, H8= 0x8080808080808080ull;

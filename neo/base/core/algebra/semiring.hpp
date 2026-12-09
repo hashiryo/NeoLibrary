@@ -1,10 +1,8 @@
 #pragma once
-#if defined(__x86_64__) && defined(__AVX2__)
-#include <immintrin.h>
-#endif
 #include <cstddef>
 #include <limits>
 #include <type_traits>
+#include "neo/base/core/util/simd.hpp"
 // 半環の構造 (値の型 T と static 関数を並べた struct)。Matrix や SquareMatrix のテンプレート引数にそのまま書き、
 // 要素の型は T になる (neo/base/core/algebra/structure.hpp の読み替え)。
 //   MinPlus<X>: 和は min、積は + (最短路)。0 は INF、1 は 0。
@@ -22,12 +20,12 @@ template <class T> constexpr T inf() {
  else return std::numeric_limits<T>::max() / 2;
 }
 // 4 byte か 8 byte の整数の値を持つ p と q の n 個のうち、先頭から 32 byte ずつの塊の値 (NEG なら符号を反転したもの) の or が
-// mask の bit を持たないかを、x86 で AVX2 が使えれば vptest で調べ、調べた個数を返す (mask の bit があれば -1)。残りは呼び出し元
+// mask の bit を持たないかを、8 レーンの vptest (SIMDe を含む) で調べ、調べた個数を返す (mask の bit があれば -1)。残りは呼び出し元
 // がスカラーで調べる。塊は先頭から読むので、直前の積が行列を先頭から 32 byte ずつ書いていれば、書き込みからの受け渡しが効く
 // (最後の塊を末尾から重ねて読む形は、3 × 3 の行列では 4 byte ずれて 2 つの書き込みにまたがり、procon-judge の cf-1609-e で
 // スカラーの or より遅かった)。使えなければ 0 を返す。
 template <class T, bool NEG> inline long long chunks_within(const void* p, const void* q, std::size_t n, T mask) {
-#if defined(__x86_64__) && defined(__AVX2__)
+#if defined(NEO_SIMD)
  if constexpr(sizeof(T) == 4 || sizeof(T) == 8) {
   constexpr std::size_t S= 32 / sizeof(T);
   if(n < S) return 0;
@@ -49,10 +47,10 @@ template <class T, bool NEG> inline long long chunks_within(const void* p, const
  return 0;
 }
 // 4 byte か 8 byte の整数の値を持つ p の n 個のうち、先頭から 32 byte ずつの塊の値がどれも z (INF か -INF) か、絶対値が L 以下かを、
-// x86 で AVX2 が使えれば 8 個 (4 個) ずつ調べ、調べた個数を返す (外れがあれば -1)。残りは呼び出し元がスカラーで調べる。使えなければ
+// 8 個 (4 個) ずつ調べ、調べた個数を返す (外れがあれば -1)。残りは呼び出し元がスカラーで調べる。整数の 4 byte と 8 byte でなければ
 // 0 を返す。スカラーのループは x64 の GCC 15 がベクトル化せず、1 個に 11 命令かかっていた。
 template <class T> inline long long chunks_bounded(const void* p, std::size_t n, T z, T L) {
-#if defined(__x86_64__) && defined(__AVX2__)
+#if defined(NEO_SIMD)
  if constexpr(sizeof(T) == 4 || sizeof(T) == 8) {
   constexpr std::size_t S= 32 / sizeof(T);
   const char* a= static_cast<const char*>(p);
@@ -81,9 +79,9 @@ template <class T> inline long long chunks_bounded(const void* p, std::size_t n,
  return 0;
 }
 // 4 byte か 8 byte の符号付き整数の値を持つ p の n 個のうち、先頭から 32 byte ずつの塊の値を、MIN なら t 以上を、そうでなければ
-// t 以下を z に直し、直した個数を返す (x86 で AVX2 が使えるときだけ。使えなければ 0)。残りは呼び出し元が直す。
+// t 以下を z に直し、直した個数を返す (8 レーンの道。整数の 4 byte と 8 byte でなければ 0)。残りは呼び出し元が直す。
 template <class T, bool MIN> inline std::size_t chunks_fix(void* p, std::size_t n, T t, T z) {
-#if defined(__x86_64__) && defined(__AVX2__)
+#if defined(NEO_SIMD)
  if constexpr(sizeof(T) == 4 || sizeof(T) == 8) {
   constexpr std::size_t S= 32 / sizeof(T);
   char* a= static_cast<char*>(p);

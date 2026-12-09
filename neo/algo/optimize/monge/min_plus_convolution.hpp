@@ -146,7 +146,7 @@ template <class T, class D, int Step> class Sweep {
   bool beats(const Entry<T>& e, const Entry<T>& o, int t) const { return value(e, t) <= value(o, t); }
   // 行 t, t+1, ... で k が q に勝つ数 (最初に負けるまで、最大 8)。
   int window(const Entry<T>& k, const Entry<T>& q, int t) const {
-#if defined(__AVX2__)
+#if defined(NEO_SIMD)
    if constexpr(std::is_same_v<T, std::uint32_t>) {
     constexpr int kShift= Step == 1 ? 0 : -7;  // Step -1 では行の値が後ろ向きに並ぶ
     const auto at= [&](const Entry<T>& e) {

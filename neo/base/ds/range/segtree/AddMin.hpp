@@ -51,7 +51,6 @@ template <bool MAX> int first_out(const i64* p, int lo, int hi, i64 x, i64 off) 
   if(xa > std::numeric_limits<i64>::max()) return lo;
   if(xa <= std::numeric_limits<i64>::min()) return -1;
  }
-#if defined(__AVX2__)
  const unsigned keep= (~0u << lo) & ((2u << (hi - 1)) - 1);
  const __m256i xv= _mm256_set1_epi64x((i64)xa);
  __m256i c0, c1, c2, c3;
@@ -68,11 +67,6 @@ template <bool MAX> int first_out(const i64* p, int lo, int hi, i64 x, i64 off) 
  const unsigned m3= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c3));
  const unsigned m= (m0 | (m1 << 4) | (m2 << 8) | (m3 << 12)) & keep;
  return m ? std::countr_zero(m) : -1;
-#else
- for(int j= lo; j < hi; ++j)
-  if(MAX ? i64(xa) < p[j] : p[j] < i64(xa)) return j;
- return -1;
-#endif
 }
 template <bool MAX> int last_out(const i64* p, int lo, int hi, i64 x, i64 off) {
  if(lo >= hi) return -1;
@@ -84,7 +78,6 @@ template <bool MAX> int last_out(const i64* p, int lo, int hi, i64 x, i64 off) {
   if(xa > std::numeric_limits<i64>::max()) return hi - 1;
   if(xa <= std::numeric_limits<i64>::min()) return -1;
  }
-#if defined(__AVX2__)
  const unsigned keep= (~0u << lo) & ((2u << (hi - 1)) - 1);
  const __m256i xv= _mm256_set1_epi64x((i64)xa);
  __m256i c0, c1, c2, c3;
@@ -101,11 +94,6 @@ template <bool MAX> int last_out(const i64* p, int lo, int hi, i64 x, i64 off) {
  const unsigned m3= (unsigned)_mm256_movemask_pd(_mm256_castsi256_pd(c3));
  const unsigned m= (m0 | (m1 << 4) | (m2 << 8) | (m3 << 12)) & keep;
  return m ? int(std::bit_width(m)) - 1 : -1;
-#else
- for(int j= hi - 1; j >= lo; --j)
-  if(MAX ? i64(xa) < p[j] : p[j] < i64(xa)) return j;
- return -1;
-#endif
 }
 struct alignas(64) Blk {
  i64 s[16], t[16];
