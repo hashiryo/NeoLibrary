@@ -27,6 +27,7 @@
 #include <vector>
 #include "neo/base/core/convolve/crt.hpp"
 #include "neo/base/core/convolve/ntt.hpp"
+#include "neo/base/core/nt/pow_mod.hpp"
 
 namespace binary_bigint_internal {
 using u32= unsigned;
@@ -41,14 +42,7 @@ constexpr u32 DEC_BASE= 1000000000;
 // 積に使う 3 素数 (crt_internal::PRIMES の先頭 3 本と同じ)。
 constexpr u32 Q0= 998244353, Q1= 897581057, Q2= 880803841;
 
-constexpr u64 pow_mod(u64 a, u64 e, u64 p) {
- u64 r= 1;
- while (e) {
-  if (e & 1) r= r * a % p;
-  a= a * a % p, e>>= 1;
- }
- return r;
-}
+using pow_mod_internal::pow_mod;
 // Garner の定数: Q0^{-1} mod Q1 と (Q0 Q1)^{-1} mod Q2。
 constexpr u32 I01= u32(pow_mod(Q0, Q1 - 2, Q1));
 constexpr u64 Q0Q1= u64(Q0) * Q1;
