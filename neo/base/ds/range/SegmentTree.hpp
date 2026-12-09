@@ -230,10 +230,44 @@ public:
  }
 };
 }  // namespace segment_tree_internal
+// 速い木を neo/base/ds/range/segtree/ に持つ標準の構造体。前方宣言で名指しする (定義のヘッダは読まない)。
+namespace monoid {
+template <class V> struct Min;
+template <class V> struct Max;
+template <class V> struct Sum;
+template <class V> struct AddMin;
+template <class V> struct AddMax;
+template <class V> struct AddSum;
+template <class Z> struct AffineSum;
+template <class Z> struct Affine;
+template <class V> struct AssignSum;
+template <class V> struct AssignMin;
+template <class V> struct AssignMax;
+template <class M> struct AssignProd;
+template <class V> struct ChminChmaxAddSum;
+}  // namespace monoid
+namespace segment_tree_internal {
+// 速い木を持つ標準の構造体か。そのヘッダを読んでいれば SegmentTree の特殊化が選ばれるので、ここへは来ない。
+template <class M> struct has_fast_tree: std::false_type {};
+template <class V> struct has_fast_tree<monoid::Min<V>>: std::true_type {};
+template <class V> struct has_fast_tree<monoid::Max<V>>: std::true_type {};
+template <class V> struct has_fast_tree<monoid::Sum<V>>: std::true_type {};
+template <class V> struct has_fast_tree<monoid::AddMin<V>>: std::true_type {};
+template <class V> struct has_fast_tree<monoid::AddMax<V>>: std::true_type {};
+template <class V> struct has_fast_tree<monoid::AddSum<V>>: std::true_type {};
+template <class Z> struct has_fast_tree<monoid::AffineSum<Z>>: std::true_type {};
+template <class Z> struct has_fast_tree<monoid::Affine<Z>>: std::true_type {};
+template <class V> struct has_fast_tree<monoid::AssignSum<V>>: std::true_type {};
+template <class V> struct has_fast_tree<monoid::AssignMin<V>>: std::true_type {};
+template <class V> struct has_fast_tree<monoid::AssignMax<V>>: std::true_type {};
+template <class M> struct has_fast_tree<monoid::AssignProd<M>>: std::true_type {};
+template <class V> struct has_fast_tree<monoid::ChminChmaxAddSum<V>>: std::true_type {};
+}  // namespace segment_tree_internal
 // 標準の構造体のヘッダ (neo/base/ds/range/segtree/) は、この型を構造体ごとに特殊化して中身を替える。
 // それ以外の構造体は、inv と commute を持つ可換な群 (作用なし、M::T が浮動小数点でない) なら 8 分の接頭辞積の
 // 木 (segtree_group_internal::Wide)、どれでもなければ二分木の汎用の形で受ける。
 template <class M> class SegmentTree: public std::conditional_t<segtree_group_internal::use_wide_group<M>, segtree_group_internal::Wide<M>, segment_tree_internal::Generic<M>> {
+ static_assert(!segment_tree_internal::has_fast_tree<M>::value, "この構造体の速い木は neo/base/ds/range/segtree/ の、構造体と同じ名前のヘッダ (例: monoid::Min は segtree/Min.hpp) にあります。それを include するか、二分木でよければ BinarySegmentTree<M> と書いてください");
  using Base= std::conditional_t<segtree_group_internal::use_wide_group<M>, segtree_group_internal::Wide<M>, segment_tree_internal::Generic<M>>;
 public:
  using Base::Base;
