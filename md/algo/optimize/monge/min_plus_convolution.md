@@ -1,9 +1,9 @@
 ---
-title: min-plus convolution
+title: 凸な列の min-plus 畳み込み
 documentation_of: ../../neo/algo/optimize/monge/min_plus_convolution.hpp
 ---
 
-凸な列どうし、凸と任意、凹と任意の min-plus convolution を作ります。`c[k] = min_{i+j=k} a[i] + b[j]` です。max-plus convolution の関数はありません。max は符号を反転して min で求めます (`max_{i+j=k}(a_i + b_j) = −min_{i+j=k}(−a_i − b_j)`)。
+`min_plus_convolution_convex_convex` などの関数は、凸な列どうし、凸と任意、凹と任意の min-plus convolution を作ります。`c[k] = min_{i+j=k} a[i] + b[j]` です。max-plus convolution の関数はありません。max は符号を反転して min で求めます (`max_{i+j=k}(a_i + b_j) = −min_{i+j=k}(−a_i − b_j)`)。
 
 ```cpp
 template <class T> std::vector<T> min_plus_convolution_convex_convex(const std::vector<T>& a, const std::vector<T>& b);

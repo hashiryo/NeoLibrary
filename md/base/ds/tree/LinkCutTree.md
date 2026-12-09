@@ -1,9 +1,9 @@
 ---
-title: Link-Cut Tree
+title: 道の積と切り貼り (Link-Cut Tree)
 documentation_of: ../../neo/base/ds/tree/LinkCutTree.hpp
 ---
 
-森の辺を切り貼りしながら、道の積と道への作用を答える Link-Cut Tree です。道の積は u から v への順で、可換でないモノイドでもよいです。辺 (v, p) について p を親とした v の部分木の積を答える `SubtreeLinkCutTree` も同じヘッダにあります。
+`LinkCutTree` は、森の辺を切り貼りしながら、道の積と道への作用を答える Link-Cut Tree です。道の積は u から v への順で、可換でないモノイドでもよいです。辺 (v, p) について p を親とした v の部分木の積を答える `SubtreeLinkCutTree` も同じヘッダにあります。
 
 ```cpp
 template <class M = void> class LinkCutTree {

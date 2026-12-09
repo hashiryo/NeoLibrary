@@ -1,16 +1,16 @@
 ---
-title: 2-SAT
+title: 2 個のリテラルの論理式の判定 (2-SAT)
 documentation_of: ../../neo/algo/decide/graph/two_sat.hpp
 ---
 
-2 個のリテラルの論理和だけからなる論理式を満たす値を求めます。
+`two_sat` は、2 個のリテラルの論理和だけからなる論理式を満たす値を求めます。
 
 ```cpp
 template <EdgeRange Es>
 std::vector<int> two_sat(int n, const Es& clauses);
 ```
 
-変数は 0 から n - 1 の番号で、変数 i のリテラルは、肯定が `i`、否定が `~i` (= -1 - i) です。`clauses` の各要素 {a, b} が節 a ∨ b です。節の列は辺の列と同じ形で受け、要素を構造化束縛で 2 つのリテラルに分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など。節に `to(v)` の意味は無いので、辺ではなく節として読む)。すべての節を満たせるなら、各変数の値 (0 か 1) の列を返し、満たせなければ空の列を返します。変数と節の数の和に比例する時間で求めます。
+変数は 0 から n - 1 の番号で、変数 i のリテラルは、肯定が `i`、否定が `~i` (= -1 - i) です。`clauses` の各要素 {a, b} が節 a ∨ b です。節の列は辺の列と同じ形で受け、要素を構造化束縛で 2 つのリテラルに分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など。節に `to(v)` の意味は無いので、辺ではなく節として読む)。すべての節を満たせるなら、各変数の値 (0 か 1) の列を返し、満たせなければ空の列を返します。変数と節の数の和に比例する時間で求めます。
 
 ## 中身
 

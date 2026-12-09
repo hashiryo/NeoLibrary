@@ -1,9 +1,9 @@
 ---
-title: Euler Tour Tree
+title: 辺の切り貼りと部分木の積 (Euler Tour Tree)
 documentation_of: ../../neo/base/ds/tree/EulerTourTree.hpp
 ---
 
-森の辺を切り貼りしながら、連結成分の積と、辺 (v, p) について p を親とした v の部分木の積を答える Euler Tour Tree です。部分木への作用も遅延で当てられます。
+`EulerTourTree` は、森の辺を切り貼りしながら、連結成分の積と、辺 (v, p) について p を親とした v の部分木の積を答える Euler Tour Tree です。部分木への作用も遅延で当てられます。
 
 ```cpp
 template <class M> class EulerTourTree {
@@ -28,7 +28,7 @@ template <EdgeRange Es>
 
 `prod_subtree(v, p)` と `apply_subtree(v, p, e)` は、v と p が辺で結ばれていることを前提にします。p を親とした v の部分木は、p から v へ向かう節の直後から、v から p へ向かう節の直前までの区間です。
 
-辺の列が先に分かっているときは、`EulerTourTree(n, edges, a)` で O(N) に組めます。辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。各成分の根から反復 DFS で巡回列を作り、区間の中央を根にした釣り合った木を組みます。
+辺の列が先に分かっているときは、`EulerTourTree(n, edges, a)` で O(N) に組めます。辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。各成分の根から反復 DFS で巡回列を作り、区間の中央を根にした釣り合った木を組みます。
 
 ## 使い方
 

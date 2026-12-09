@@ -1,9 +1,9 @@
 ---
-title: Berlekamp–Massey
+title: 線形漸化式の復元 (Berlekamp–Massey)
 documentation_of: ../../neo/algo/compute/poly/berlekamp_massey.hpp
 ---
 
-長さ $n$ の列 $a$ について、$a_i = \sum_{j=1}^{d} c_j a_{i-j}$ ($d \le i < n$) を満たす最短の係数の列 $c$ (長さ $d$) を求めます。
+`berlekamp_massey` は、長さ $n$ の列 $a$ について、$a_i = \sum_{j=1}^{d} c_j a_{i-j}$ ($d \le i < n$) を満たす最短の係数の列 $c$ (長さ $d$) を求めます。
 
 ```cpp
 template <class K> std::vector<K> berlekamp_massey(const std::vector<K>& a);
