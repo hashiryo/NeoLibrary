@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // 一般グラフの最大マッチング。GeneralMatching(n, edges) は、頂点 n 個と無向辺 {u, v} の列を受けて、構築の中で解く。
 // 多重辺と自己ループも受ける (自己ループは使わない)。辺は渡した列の添字で扱う。size() は最大マッチングの辺の数、
 // mate(v) は頂点 v の相手 (いなければ -1)、matching() は使った辺の番号を昇順に返す。
@@ -239,14 +240,11 @@ private:
  std::vector<int> mt;
  void solve() {
   namespace gi= general_matching_internal;
-  // 両向きの CSR。隣は辺の列の順に並べ、自己ループは除く。
-  std::vector<int> off(n + 1, 0), adj;
-  for(auto [u, v]: es)
-   if(u != v) ++off[u], ++off[v];
-  for(int i= 0; i < n; ++i) off[i + 1]+= off[i];
+  // 両向きの CSR。隣は辺の列の順に並べ、自己ループは除く。dat は上限の 2m で取り、組んだあとに start[n] まで縮める。
+  std::vector<int> off(n + 1), adj(2 * es.size());
+  auto skip= [](std::size_t, int u, int v) { return u == v; };
+  build_csr<Dir::both, int>(n, es, [](std::size_t, int, int to) { return to; }, skip, off.data(), adj.data());
   adj.resize(off[n]);
-  for(int i= es.size(); i--;)
-   if(auto [u, v]= es[i]; u != v) adj[--off[u]]= v, adj[--off[v]]= u;
   // 初期のマッチングは、隣の数の平均が 16 以上の密なグラフなら貪欲、それより疎なら Karp-Sipser で作る。
   mt= off[n] >= 16LL * n ? gi::greedy(n, off, adj) : gi::karp_sipser(n, off, adj);
   if(!gi::forest(n, off, adj, mt, 2)) {
