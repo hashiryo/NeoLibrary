@@ -52,6 +52,24 @@
 - 構造体の定義と、その構造体のときの速い核は分けて置く。モノイドの定義は `core/algebra/monoid/` に、`SegmentTree` の速い木は `ds/range/segtree/` に、同じファイル名で置き、速い木のヘッダは定義のヘッダを読む。
 - 名前のためだけに重いヘッダを読まない。定義だけが要るときは、定義のヘッダを読む。
 
+## 1 つの名前にまとめる条件
+
+同じ問いに実装が複数あり、型の情報（構造体の法則の印、値の型）からライブラリが選べるときだけ、1 つの名前にまとめて中の実装を選ぶ（例：`StaticRangeProduct<M>` は M の法則で中の構造を選ぶ）。中の実装にも名前を付けて公開し、使う人が名指しできるようにする。判定サイトのソースの上限のように、使う人しか知らない事情で選ぶものは、名前で選ばせる。問いが違うものは名前を分け（例：`RangeLIS`、`RangeMode`）、見つけやすさはディレクトリの目次（`_index.md` の本文）で持つ。
+
+## concept を置く条件
+
+- 使う人が書く構造体（モノイド、作用、半環など）の形は、`core/algebra/concepts.hpp` の concept で確かめる。受ける入口では `static_assert(Monoid<M>, "...")` のように concept をそのまま書く。concept を bool に直してから `||` や `&&` でつなぐと、足りないメンバをコンパイラが出さない。いくつかの concept のどれかを受けるときは、それを 1 つの concept として定義してから書く。
+- 同じ判定を 2 か所以上で書くときは、concept にして `concepts.hpp` に置く。
+- ライブラリの構造の concept は、その構造を受けて構造のメンバを自分で呼ぶ関数があるときだけ置く（例：`Rollbackable` と、それを受ける `offline_lifetimes` と `RollbackMo`）。演算を渡すだけで済むところは、ラムダで受ける。
+
+## 区間の問いの口
+
+静的な列から作り、区間を受けて 1 つの問いに答える型は、`query(l, r)` を const で答える（`RangeLIS`、`RangeMode`、`RangeInversions`、`RangeCountDistinct`）。区間の積は `prod(l, r)` で答える（`StaticRangeProduct`、`SegmentTree`）。
+
+## C++ の版
+
+ヘッダは C++20 で組めるように書く（C++23 にしか無い機能は使わない。CI は procon-judge にそろえて -std=gnu++23 で組む）。
+
 ## 境界の例（迷ったとき）
 
 - **セグ木・接尾辞配列・Rolling Hash** → `base/ds/`
