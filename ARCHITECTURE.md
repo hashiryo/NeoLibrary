@@ -11,6 +11,10 @@
 
 **`algo/` から `base/` への `#include` だけ許可します。** `base/` のヘッダが `algo/` を読むことは禁止です。
 
+## base の中の依存の向き
+
+`base/` の中は、`core/` ← `ds/` ← `engine/` の向きにだけ `#include` してよい。`core/` は `ds/` と `engine/` を読まず、`ds/` は `engine/` を読まない。`algo/` の中は、グループ（optimize、count、decide、compute）をまたいで読んでよい（例：`count/graph/matrix_tree.hpp` が `compute/linalg/det.hpp` を読む）。
+
 ## `#include` の書き方
 
 - 形式: `#include "neo/base/..."` または `#include "neo/algo/..."`
@@ -22,8 +26,8 @@
 
 | ディレクトリ | 入れるもの |
 | --- | --- |
-| **`core/`** | 数学的な対象・演算の部品。`algebra/`、`convolve/`（畳み込みの実装）、`geo/`（幾何の型と算法）、`io/`（入出力の `Scanner` と `Printer`）、`linalg/`（型本体）、`matroid/`（マトロイドの型）、`nt/`、`poly/`（多項式・形式的冪級数の演算）、`set_fps/`（集合冪級数の核）、`util/`（圧縮・ソートなど） |
-| **`ds/`** | データ構造・インデックス。`range/`（セグ木・Wavelet など）、`set/`、`hash/`、`seq/`、`string/`、`tree/`（HLD・LCA など）、`2d/`、`kd/`（KD 木）、`graph/`（辺の列と隣接の CSR） |
+| **`core/`** | 数学的な対象・演算の部品。`algebra/`、`convolve/`（畳み込みの実装）、`geo/`（幾何の型と算法）、`graph/`（辺の列と隣接の CSR）、`io/`（入出力の `Scanner` と `Printer`）、`linalg/`（型本体）、`matroid/`（マトロイドの型）、`nt/`、`poly/`（多項式・形式的冪級数の演算）、`set_fps/`（集合冪級数の核）、`util/`（圧縮・ソートなど） |
+| **`ds/`** | データ構造・インデックス。`range/`（セグ木・Wavelet など）、`set/`、`hash/`、`seq/`、`string/`、`tree/`（HLD・LCA など）、`2d/`、`kd/`（KD 木） |
 | **`engine/`** | データ構造ではなく、処理の枠組み。例: 全方位 DP（`engine/tree/Rerooting.hpp`） |
 
 `core/`、`ds/`、`engine/` のさらに下は、ドメイン名ではなく **扱う対象**（`math` に相当する `algebra` / `nt`、`graph` に相当する `tree` など）で切ります。ファイルが 1〜2 個しかないところでは、深くフォルダを増やさなくて構いません。
@@ -38,6 +42,15 @@
 | **`compute/`** | 単体で答えを出す重量級の計算（因数分解、離散対数、行列演算の求解、多項式因数分解など） |
 
 下には `flow/`、`burn_bury/`（燃やす埋める：`BinaryOptimization` など）、`cover/`（最小パス被覆・反鎖など）、`matching/` など、手法・対象ごとのサブディレクトリを置きます。
+
+## 置き場所の線
+
+- 数学の対象とその演算（代数の構造、モノイドと作用、グラフの表し方、幾何、行列、数論）は `core/` に置く。
+- 問いに答える構造（セグメント木、Wavelet 行列、木のクエリなど）は `ds/` に置く。
+- 処理の枠組み（全方位 DP、Mo など）は `engine/` に置く。
+- 問いに答える終着点は `algo/` に置く。
+- 構造体の定義と、その構造体のときの速い核は分けて置く。モノイドの定義は `core/algebra/monoid/` に、`SegmentTree` の速い木は `ds/range/segtree/` に、同じファイル名で置き、速い木のヘッダは定義のヘッダを読む。
+- 名前のためだけに重いヘッダを読まない。定義だけが要るときは、定義のヘッダを読む。
 
 ## 境界の例（迷ったとき）
 
