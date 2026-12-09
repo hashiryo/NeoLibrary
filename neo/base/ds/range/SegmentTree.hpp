@@ -22,6 +22,8 @@
 // 鎖で畳む。作用が残っているかは別の配列の印で持つので、作用の型に恒等元は要らない。
 namespace segment_tree_internal {
 // モノイドと作用の判定は neo/base/core/algebra/concepts.hpp (Monoid、Action)。作用の型は ActionOf から取る。
+// どちらでもよい構造は、1 つの concept にしてから見る (足りないメンバをコンパイラが両方の理由で出す)。
+template <class M> concept monoid_or_action= Monoid<M> || Action<M>;
 // 確保は neo/base/core/util/alloc.hpp の Alloc を使う。永続のセグメント木などが古い名前で書いているので、別名を残す。
 template <class T, std::size_t OFF= 0> using Alloc= alloc_internal::Alloc<T, OFF>;
 template <class T> using Vec= std::vector<T, Alloc<T>>;
@@ -39,7 +41,7 @@ template <class M> class Generic {
  // 小さい作用は値で渡す。参照で渡すと、子の lz への書き込みと重なりうるとみなされて、書くたびに読み直しが入る。
  using Ea= std::conditional_t<std::is_trivially_copyable_v<E> && sizeof(E) <= 32, E, const E&>;
  static constexpr bool MO= Monoid<M>, AC= Action<M>;
- static_assert(MO || AC, "M にはモノイド (T, ti, op) か作用 (T, E, mp, cp) が要る");
+ static_assert(monoid_or_action<M>, "M にはモノイド (T, ti, op) か作用 (T, E, mp, cp) が要る");
  int n= 0, lg= 0, sz= 1;
  Vec<T> d;  // モノイドがあれば節 1..2sz-1 の値、作用だけなら葉の値 (sz 個)
  VecS<E> lz;

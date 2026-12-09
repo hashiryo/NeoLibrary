@@ -98,14 +98,11 @@ template <> struct RangeMinMap<monoid::Max<int>> {
 };
 template <class M> inline constexpr bool is_range_min_v= requires { RangeMinMap<M>::identity; };
 template <class M> struct IsMin: std::bool_constant<is_range_min_v<M>> {};
-// M::T が浮動小数点の型か。M が型 T を持たないときは偽。
-template <class M, class= void> struct IsFloating: std::false_type {};
-template <class M> struct IsFloating<M, std::void_t<typename M::T>>: std::is_floating_point<typename M::T> {};
 // M で選ばれる構造の札。static_assert で振り分けを見るために外から読めるようにしてある。
 template <class M> struct Choice {
  using type= std::conditional_t<IsMin<M>::value, UseRangeMin,
   std::conditional_t<Idempotent<M>, UseBlockSparse,
-   std::conditional_t<Commutative<M> && Group<M> && !IsFloating<M>::value, UsePrefix, UseBlockDisjoint>>>;
+   std::conditional_t<Commutative<M> && Group<M> && !FloatingValue<M>, UsePrefix, UseBlockDisjoint>>>;
 };
 template <class V, class W> struct Choice<monoid::Multiset<V, W>> {
  using type= std::conditional_t<std::is_void_v<W>, UseWavelet, UseWaveletSum>;

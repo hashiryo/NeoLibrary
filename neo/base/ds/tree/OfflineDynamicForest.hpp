@@ -157,11 +157,13 @@ class ExpiryForest {
   return nd[v].sum;
  }
 };
+// 可換な群 (commute と inv を持つモノイド) であること。
+template <class G> concept commutative_group= Commutative<G> && Group<G>;
 }  // namespace offline_dynamic_forest_internal
 
 template <class G>
 class OfflineDynamicForest {
- static_assert(Commutative<G> && Group<G>, "OfflineDynamicForest requires a commutative group");
+ static_assert(offline_dynamic_forest_internal::commutative_group<G>, "OfflineDynamicForest requires a commutative group");
  using T = typename G::T;
  struct Event {
   int kind, u, v;

@@ -37,7 +37,7 @@ struct NoReverse {};
 }  // namespace range_sort_sequence_internal
 template <class M, class K= long long> class RangeSortSequence {
  static_assert(Monoid<M>, "M にはモノイド (using T、static T ti()、static T op(T, T)) が要る");
- static constexpr bool commutative= requires { typename M::commute; };
+ static constexpr bool commutative= Commutative<M>;
  public:
  using T= typename M::T;
  private:

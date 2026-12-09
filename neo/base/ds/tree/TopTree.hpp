@@ -22,6 +22,10 @@
 template <class M>
 concept RakeMonoid= Monoid<M> && requires { &M::rake; };
 
+// 可換なモノイドなら作用を持ってよいが、可換でないなら作用を持てない。
+template <class M>
+concept commutative_or_no_action= Commutative<M> || !ActionLen<M>;
+
 template <class M>
 class TopTree {
  using T = typename M::T;
@@ -31,7 +35,7 @@ class TopTree {
  static_assert(Monoid<M>, "TopTree requires a monoid (using T, static T ti(), static T op(T, T))");
  static_assert(CMT ? ACT : RakeMonoid<M>,
                "TopTree requires commute and a length action, or rake for a non-commutative monoid");
- static_assert(CMT || !ACT, "TopTree does not support actions for a non-commutative monoid");
+ static_assert(commutative_or_no_action<M>, "TopTree does not support actions for a non-commutative monoid");
 
  // 可換でないときだけ持つ値 (前向きと後ろ向きの道の積と、クラスタ全体の和)。可換のときは空にして、
  // 節の大きさと並びを変えない (可換の道の機械語を変えないため)。

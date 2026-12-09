@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <type_traits>
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/algebra/structure.hpp"
 // 大きさを型で決める N × N の行列。std::array に行優先で持つ (a[i * N + j] が i 行 j 列) ので、セグメント木の要素にしても
 // ヒープを使わず、N が定数なので内側のループが展開される。テンプレート引数 X は構造の場所で、Matrix と同じく
@@ -48,6 +49,7 @@ template <class Z, int L, int S> constexpr Z dot(const Z* x, const Z* y) {
 }
 template <class X, int N> struct SquareMatrix {
  using M= structure_of<X>;
+ static_assert(Semiring<M>, "M には半環 (using T、static T zero()、one()、add(T, T)、mul(T, T)) が要る");
  using T= typename M::T;
  static_assert(N >= 1);
  std::array<T, N * N> a;

@@ -1,5 +1,6 @@
 #pragma once
 #include "neo/base/core/algebra/PlusTimes.hpp"
+#include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/set_fps/generic.hpp"
 #include "neo/base/core/set_fps/ranked_or64.hpp"
 #include "neo/base/core/set_fps/ranked_xor.hpp"
@@ -16,7 +17,7 @@ namespace sps {
 template <class M> std::vector<typename M::T> exp(const std::vector<typename M::T>& f) {
  using T= typename M::T;
  const int n= sps_xor_internal::log2_size<T>(f.size());
- if constexpr(requires { M::sub(M::zero(), M::zero()); }) {
+ if constexpr(Ring<M>) {
   const T zero= M::zero();
   if constexpr(sps_xor_internal::is_zmod<T>::value) {
    if(sps_xor_internal::fast<T>(n, 5)) {

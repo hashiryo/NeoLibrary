@@ -5,6 +5,7 @@
 #include <memory>
 #include <new>
 #include <vector>
+#include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
 // 静的な列の区間の積。演算が結合的 (op(op(a, b), c) = op(a, op(b, c))) なら何でも使える。最大、gcd、and、
 // 2 x 2 行列の積、文字列の連結がこれに当たる。最小なら SparseTable か RangeMin のほうが軽い。
@@ -20,7 +21,7 @@ namespace disjoint_sparse_table_internal {
 }  // namespace disjoint_sparse_table_internal
 template <class M> class DisjointSparseTable {
  using T= typename M::T;
- static_assert(requires { typename M::T; &M::op; }, "DisjointSparseTable の M には using T と static T op(T, T) が要る");
+ static_assert(Semigroup<M>, "DisjointSparseTable の M には using T と static T op(T, T) が要る");
  static constexpr std::size_t STAGGER= 64;
  int sz= 0;               // 元の列の長さ
  int n= 0;                // 2 の冪に切り上げた長さ

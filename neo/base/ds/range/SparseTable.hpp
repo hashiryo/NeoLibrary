@@ -5,6 +5,7 @@
 #include <memory>
 #include <new>
 #include <vector>
+#include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
 // 静的な列の区間の積。演算が冪等 (op(a, a) = a) のときだけ使える。最大、gcd、and、or、最小がこれに当たる。
 // 段 k は幅 2^k の区間の積を並べる。区間 [l, r) は k = floor(log2(r - l - 1)) の段の [l, l + 2^k) と [r - 2^k, r) を
@@ -19,7 +20,7 @@ namespace sparse_table_internal {
 }  // namespace sparse_table_internal
 template <class M> class SparseTable {
  using T= typename M::T;
- static_assert(requires { typename M::T; &M::op; }, "SparseTable の M には using T と static T op(T, T) が要る");
+ static_assert(Semigroup<M>, "SparseTable の M には using T と static T op(T, T) が要る");
  int n= 0, lg= 0;
  std::vector<T, alloc_internal::Alloc<T>> tab;
  // 段 k (幅 2^k) の先頭。段 k の長さは n - 2^k + 1。

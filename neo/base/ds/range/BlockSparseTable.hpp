@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <vector>
+#include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
 #include "neo/base/ds/range/SparseTable.hpp"
 // 塊に分ける静的な区間積。列を 16 個ずつの塊に分け、塊の中の左からの累積 pre と右からの累積 suf と、塊ごとの積の表を持つ。
@@ -20,7 +21,7 @@ inline constexpr int BLOCK= 16;
 // 塊の表 BlockTable (SparseTable か DisjointSparseTable) に、塊の中の累積を足した土台。
 template <class M, class BlockTable> class BlockProduct {
  using T= typename M::T;
- static_assert(requires { typename M::T; &M::op; }, "BlockSparseTable と BlockDisjointSparseTable の M には using T と static T op(T, T) が要る");
+ static_assert(Semigroup<M>, "BlockSparseTable と BlockDisjointSparseTable の M には using T と static T op(T, T) が要る");
 public:
  using element_type= T;
  explicit BlockProduct(const std::vector<T>& a): n_(int(a.size())), nb_((n_ + BLOCK - 1) / BLOCK), mem_(std::size_t(n_) * 3) {

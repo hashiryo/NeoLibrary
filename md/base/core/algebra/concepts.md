@@ -6,17 +6,21 @@ documentation_of: ../../neo/base/core/algebra/concepts.hpp
 ライブラリが受ける構造 (値の型と static 関数を並べた struct) の判定です。セグメント木、列、重み平衡木などが、渡された struct の種類をコンパイル時に見分けるのに使います。
 
 ```cpp
-template <class M> concept Monoid;       // using T、static T op(T, T)、static T ti()
+template <class M> concept Semigroup;    // using T、static T op(T, T)
+template <class M> concept Monoid;       // Semigroup と static T ti()
 template <class M> concept Action;       // using T、using E、static void mp(...)、static void cp(E&, E)
 template <class M> concept Commutative;  // using commute
 template <class M> concept Idempotent;   // using idempotent
 template <class M> concept Group;        // Monoid と static T inv(T)
+template <class M> concept Semiring;     // using T、static T zero()、one()、static T add(T, T)、mul(T, T)
+template <class M> concept Ring;         // Semiring と static T sub(T, T)
+template <class M> concept FloatingValue;  // M::T が浮動小数点の型 (M が T を持たなければ偽)
 template <class M> struct ValueOf;       // using type= M の T (無ければ M 自身)
 template <class M> struct ActionOf;      // using type= M の E (無ければ char)
 template <class M, class Len = int> bool apply_action(T &v, const E &x, Len len);  // mp の 4 つの形
 ```
 
-`Monoid` はモノイド (`T`、`op`、`ti`)、`Action` は作用 (`T`、`E`、`mp`、`cp`) の決まりを満たすかを見ます。決まりの中身は `neo/base/ds/range/SegmentTree.hpp` と同じです。`Commutative` は `using commute= void` があるかだけを見ます。`Idempotent` も同じく `using idempotent= void` (op(a, a) = a の印) があるかだけを見ます。[StaticRangeProduct](../../ds/range/StaticRangeProduct.md) が、この印を持つ M を塊の SparseTable に回します。`Group` はモノイドに `inv` を加えた群で、可換群は `Commutative` と組み合わせて見ます。
+`Semigroup` は単位元の要らない族 (`T`、`op`) で、[SparseTable](../../ds/range/SparseTable.md) などが受けます。`Monoid` はモノイド (`T`、`op`、`ti`)、`Action` は作用 (`T`、`E`、`mp`、`cp`) の決まりを満たすかを見ます。決まりの中身は `neo/base/ds/range/SegmentTree.hpp` と同じです。`Semiring` は半環 (`T`、`zero`、`one`、`add`、`mul`) で、`Ring` はそれに引き算 `sub` を足したものです。[Matrix](../linalg/Matrix.md)、[SquareMatrix](../linalg/SquareMatrix.md)、[closure](../linalg/closure.md) の入口と、[部分集合畳み込み](../../core/set_fps/subset_convolve.md) の道の振り分けが見ます。`FloatingValue` は値の型が浮動小数点の型かどうかで、接頭辞の差を取ると桁が落ちるので、[StaticRangeProduct](../../ds/range/StaticRangeProduct.md) と [WideGroupTree](../../ds/range/segtree/Group.md) が群の道から外すのに使います。`Commutative` は `using commute= void` があるかだけを見ます。`Idempotent` も同じく `using idempotent= void` (op(a, a) = a の印) があるかだけを見ます。[StaticRangeProduct](../../ds/range/StaticRangeProduct.md) が、この印を持つ M を塊の SparseTable に回します。`Group` はモノイドに `inv` を加えた群で、可換群は `Commutative` と組み合わせて見ます。
 
 `ValueOf<M>::type` は値の型で、`M` が `using T` を持てばその `T`、持たなければ `M` 自身です。`M` の代わりに `int` などの型を値として並べる口 (列の木、重み平衡木) のためにあります。`ActionOf<M>::type` は作用の型で、`M` が `using E` を持てばその `E`、持たなければ `char` (作用なしの印) です。セグメント木、列の木、重み平衡木、Euler Tour Tree、Link-Cut Tree が、この 2 つで値の型と作用の型を決めます。
 

@@ -3,6 +3,7 @@
 #include <bit>
 #include <cstddef>
 #include <vector>
+#include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/algebra/semiring.hpp"
 // 半環 M の正方行列の閉包 A* = I ⊕ A ⊕ A² ⊕ … を、n × n の行列 a (行優先、行の間隔 stride >= n) の上でその場で求める。
 // 閉包が成り立つ条件の整理は algo-notes の notes/linear-algebra.md。
@@ -133,7 +134,10 @@ inline void reach(int n, u64* rows, int W) {
 // a[i][j] ⊕= a[i][k] ⊗ a[k][j]。i = k の行は、条件 2 から (1 ⊕ a[k][k]) ⊗ a[k][j] = a[k][j] なので飛ばす。
 // 2 行ずつ進めて a[k][*] の読みを 2 行で分け合う。入力の値は M の範囲にあること (MinPlus なら −INF 以上 INF 以下)。
 // n × n の外 (j >= n や、stride > n の詰め物) は読み書きしない。
-template <class M> void closure(int n, typename M::T* a, std::size_t stride) { closure_internal::run_pairs<M>(n, a, stride); }
+template <class M> void closure(int n, typename M::T* a, std::size_t stride) {
+ static_assert(Semiring<M>, "M には半環 (using T、static T zero()、one()、add(T, T)、mul(T, T)) が要る");
+ closure_internal::run_pairs<M>(n, a, stride);
+}
 
 // 条件 3 の閉包。M::star を持つ半環だけで使える。
 //   1. 入力の「辺がある」(値が zero() でない) 関係から、到達の bit 行列を求める。
@@ -146,6 +150,7 @@ template <class M> void closure(int n, typename M::T* a, std::size_t stride) { c
 template <class M>
 requires requires(typename M::T c) { M::star(c); }
 void closure_with_cycle(int n, typename M::T* a, std::size_t stride) {
+ static_assert(Semiring<M>, "M には半環 (using T、static T zero()、one()、add(T, T)、mul(T, T)) が要る");
  using T= typename M::T;
  const int W= (n + 63) >> 6;
  std::vector<closure_internal::u64> rows(std::size_t(n) * W, 0);

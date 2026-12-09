@@ -26,7 +26,7 @@ template <class M>
 class SubtreeAddLinkCutTree {
  using T = typename M::T;
  using E = typename M::E;
- static constexpr bool CG = Commutative<M> && ActionLen<M> && requires(T a, E e) { M::inv(a); M::inve(e); };
+ static constexpr bool CG = Commutative<M> && Group<M> && ActionLen<M> && requires(E e) { M::inve(e); };
  static_assert(CG, "SubtreeAddLinkCutTree requires a commutative group, a length action and its inverse");
 
  struct Node {

@@ -16,12 +16,9 @@
 // commute を持つ)。可換でない群は、1 点の積み込みで塊の中の後ろの接頭辞に x を掛けられないので、二分木のまま。
 namespace segtree_group_internal {
 constexpr int LB= 3, B= 1 << LB;
-// M::T が浮動小数点の型か。M が T を持たない (int などの型を値として渡す口) ときは偽。
-template <class M, class= void> struct IsFloating: std::false_type {};
-template <class M> struct IsFloating<M, std::void_t<typename M::T>>: std::is_floating_point<typename M::T> {};
 // 8 分の接頭辞積の木で受ける M の条件。振り分け (SegmentTree.hpp の主のテンプレート) と Wide の static_assert が
 // この 1 つを見る。
-template <class M> inline constexpr bool use_wide_group= Group<M> && Commutative<M> && !Action<M> && !IsFloating<M>::value;
+template <class M> inline constexpr bool use_wide_group= Group<M> && Commutative<M> && !Action<M> && !FloatingValue<M>;
 template <class M> class Wide {
  using T= typename M::T;
  int n= 0, H= 0;

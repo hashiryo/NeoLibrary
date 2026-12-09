@@ -40,8 +40,10 @@
 // procon-judge の self-matroid-graphic-partition、self-matroid-xor-partition、self-matroid-weighted-graphic-partition で
 // 書き比べた形 (中身は problems/_shared/matroid/flex.hpp)。記録は algo-notes の notes/matroid.md にある。
 namespace matroid_internal {
+// 交換の判定と閉路の列挙のどちらかを持つこと。足りないほうは Adapter が補う。
+template <class M> concept exchange_or_circuit= Exchange<M> || Circuit<M>;
 template <class M> class Adapter {
- static_assert(Exchange<M> || Circuit<M>, "a matroid needs can_exchange or circuit");
+ static_assert(exchange_or_circuit<M>, "a matroid needs can_exchange or circuit");
  M& m_;
  const std::vector<int>* I_= nullptr;
  // circuit だけの型の覚え書き。cache_[x] は stamp_[x] == ver_ のとき今の I での x の閉路。mark_[y] == tag_ は、y が owner_ の

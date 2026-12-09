@@ -1,22 +1,41 @@
 #pragma once
 #include <type_traits>
 // ライブラリが受ける構造 (値の型と static 関数を並べた struct) の判定。名前は族ごとに決める。
-//   Monoid:      using T と op(T, T)、ti() (演算が 1 つの族)
-//   Action:      using T、using E、mp(T&, E)、cp(E&, E) (遅延セグメント木の作用)
-//   ActionLen:   mp(T&, E, int) の形 (作用が区間の長さを受ける。Euler Tour Tree と部分木の遅延用)
-//   Commutative: using commute (可換であることの印)
-//   Idempotent:  using idempotent (冪等であることの印。op(a, a) = a)
-//   Group:       Monoid と inv(a) (群。逆元を持つモノイド)
+//   Semigroup:    using T と op(T, T) (単位元の要らない族。SparseTable など)
+//   Monoid:       Semigroup と ti() (演算が 1 つの族)
+//   Action:       using T、using E、mp(T&, E)、cp(E&, E) (遅延セグメント木の作用)
+//   ActionLen:    mp(T&, E, int) の形 (作用が区間の長さを受ける。Euler Tour Tree と部分木の遅延用)
+//   Commutative:  using commute (可換であることの印)
+//   Idempotent:   using idempotent (冪等であることの印。op(a, a) = a)
+//   Group:        Monoid と inv(a) (群。逆元を持つモノイド)
+//   Semiring:     using T と zero()、one()、add(T, T)、mul(T, T) (半環)
+//   Ring:         Semiring と sub(T, T) (環)
+//   FloatingValue: using T の T が浮動小数点の型 (T を持たなければ偽)
 // 受ける範囲は、今の SegmentTree などの std::void_t と decltype(&M::op) の特殊化と同じにする。関数を呼ぶ式
 // (requires(typename M::T a) { M::op(a, a); }) では書かない。&M::op で、名前が 1 つの関数に決まることまで見る。
 // 構造 M から値の型 T と作用の型 E を取り出す ValueOf と ActionOf もここに置く。M が T (E) を持たなければ、
 // 値の型は M 自身 (int などの型を値として渡す口)、作用の型は char (作用なしの印) になる。
 // 作用を当てる呼び方 (mp の 4 つの形) は apply_action にそろえる。偽を返したら節に収まらなかった (Beats)。
 template <class M>
-concept Monoid= requires {
+concept Semigroup= requires {
  typename M::T;
  &M::op;
+};
+template <class M>
+concept Monoid= Semigroup<M> && requires {
  &M::ti;
+};
+template <class M>
+concept Semiring= requires {
+ typename M::T;
+ &M::add;
+ &M::mul;
+ &M::zero;
+ &M::one;
+};
+template <class M>
+concept Ring= Semiring<M> && requires {
+ &M::sub;
 };
 template <class M>
 concept Action= requires {
@@ -46,6 +65,13 @@ template <class M>
 concept Idempotent= requires { typename M::idempotent; };
 template <class M>
 concept Group= Monoid<M> && requires(typename M::T a) { M::inv(a); };
+// M::T が浮動小数点の型か。M が型 T を持たない (int などの型を値として渡す口) ときは偽。
+template <class M, class= void>
+struct FloatingValueV: std::false_type {};
+template <class M>
+struct FloatingValueV<M, std::void_t<typename M::T>>: std::is_floating_point<typename M::T> {};
+template <class M>
+concept FloatingValue= FloatingValueV<M>::value;
 // 構造 M の値の型。M が型 T を持てばその T、持たなければ M 自身 (int などの型を値として並べる口)。
 template <class M, class= void>
 struct ValueOf {

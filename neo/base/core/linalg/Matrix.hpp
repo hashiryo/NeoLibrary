@@ -17,6 +17,7 @@
 #include <sys/mman.h>
 #endif
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/algebra/structure.hpp"
 #include "neo/base/core/linalg/closure.hpp"
 // 行列。大きさを実行時に決め、行優先の 1 本の配列 a に持つ (a[i * w + j] が i 行 j 列)。a は 2 MB 以上なら、Linux では
@@ -843,6 +844,7 @@ template <class Z> void pow(const Z* A, int n, u64 K, Z* R) {
 }
 template <class X> struct Matrix {
  using M= structure_of<X>;
+ static_assert(Semiring<M>, "M には半環 (using T、static T zero()、one()、add(T, T)、mul(T, T)) が要る");
  using T= typename M::T;
  int h= 0, w= 0;
  std::vector<T, linalg_internal::HugeAlloc<T>> a;

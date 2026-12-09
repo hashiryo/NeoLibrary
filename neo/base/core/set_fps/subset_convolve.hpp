@@ -1,5 +1,6 @@
 #pragma once
 #include "neo/base/core/algebra/PlusTimes.hpp"
+#include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/set_fps/generic.hpp"
 #include "neo/base/core/set_fps/ranked_xor.hpp"
 #include "neo/base/core/set_fps/semiring_simd.hpp"
@@ -22,7 +23,7 @@ template <class M> std::vector<typename M::T> convolve(const std::vector<typenam
    return h;
   }
  }
- if constexpr(requires { M::sub(M::zero(), M::zero()); }) return sps_generic::convolve(f, g);
+ if constexpr(Ring<M>) return sps_generic::convolve(f, g);
  else return sps_semi_internal::convolve<M>(f, g);
 }
 // 値の型から構造を決める口。

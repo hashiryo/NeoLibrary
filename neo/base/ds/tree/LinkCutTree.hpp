@@ -261,7 +261,7 @@ public:
 template <class M>
 class SubtreeLinkCutTree {
  using T = typename M::T;
- static constexpr bool CG = Commutative<M> && requires(T a) { M::inv(a); };
+ static constexpr bool CG = Commutative<M> && Group<M>;
  static_assert(CG, "SubtreeLinkCutTree requires a commutative group (commute and inv)");
  struct Node {
   int ch[2] = {0, 0};
