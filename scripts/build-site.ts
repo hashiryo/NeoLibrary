@@ -391,6 +391,12 @@ function readFrontmatter(mdPath: string): { title?: string; order?: number } {
   };
 }
 
+/** _index.md に本文があるか (あればそのディレクトリの目次のページを出す)。 */
+function indexHasBody(mdPath: string): boolean {
+  if (!fs.existsSync(mdPath)) return false;
+  return matter(fs.readFileSync(mdPath, "utf-8")).content.trim().length > 0;
+}
+
 function generateSidebar(): string {
   const categories = fs
     .readdirSync(SRC_DIR, { withFileTypes: true })
@@ -400,6 +406,7 @@ function generateSidebar(): string {
     text: string;
     icon?: string;
     link?: string;
+    indexLink?: string;
     items?: SidebarItem[];
     order: number;
     dirName?: string;
@@ -437,15 +444,17 @@ function generateSidebar(): string {
         `${hppPrefix}${entry.name}/`,
       );
       if (subItems.length > 0) {
-        const indexFm = readFrontmatter(
-          path.join(mdPath, entry.name, "_index.md"),
-        );
+        const indexPath = path.join(mdPath, entry.name, "_index.md");
+        const indexFm = readFrontmatter(indexPath);
         items.push({
           text: indexFm.title || entry.name,
           dirName:
             indexFm.title && indexFm.title !== entry.name
               ? entry.name
               : undefined,
+          indexLink: indexHasBody(indexPath)
+            ? `${BASE_PATH}${linkPrefix}/${entry.name}/index.html`
+            : undefined,
           items: subItems,
           order: indexFm.order ?? 999,
         });
@@ -468,7 +477,10 @@ function generateSidebar(): string {
         const dirLabel = item.dirName
           ? `<span class="sidebar-dir">${escapeHtml(item.dirName)}</span>`
           : "";
-        html += `<li><details><summary>${renderInlineKatex(escapeHtml(item.text))}${dirLabel}</summary>${renderItems(item.items)}</details></li>`;
+        const label = item.indexLink
+          ? `<a href="${item.indexLink}">${renderInlineKatex(escapeHtml(item.text))}</a>`
+          : renderInlineKatex(escapeHtml(item.text));
+        html += `<li><details><summary>${label}${dirLabel}</summary>${renderItems(item.items)}</details></li>`;
       }
     }
     html += "</ul>";
@@ -484,11 +496,15 @@ function generateSidebar(): string {
       `${cat.name}/`,
     );
     if (items.length > 0) {
-      const indexFm = readFrontmatter(path.join(MD_DIR, cat.name, "_index.md"));
+      const indexPath = path.join(MD_DIR, cat.name, "_index.md");
+      const indexFm = readFrontmatter(indexPath);
       allItems.push({
         text: indexFm.title || cat.name,
         dirName:
           indexFm.title && indexFm.title !== cat.name ? cat.name : undefined,
+        indexLink: indexHasBody(indexPath)
+          ? `${BASE_PATH}/${cat.name}/index.html`
+          : undefined,
         items,
         order: indexFm.order ?? 999,
       });
@@ -650,6 +666,44 @@ function generateHppPage(
   const outPath = path.join(OUT_DIR, outRelPath);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, renderPage(title, body, sidebar));
+}
+
+// ============================================================
+// ディレクトリの目次のページ (_index.md の本文)
+// ============================================================
+
+/**
+ * md の _index.md に本文があるディレクトリは、その本文を目次のページとして出す。
+ * 本文の無い _index.md は、今までどおりサイドバーの見出しだけに使う。
+ */
+function generateIndexPages(md: MarkdownIt, sidebar: string): void {
+  let count = 0;
+  function scan(dir: string) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        scan(full);
+        continue;
+      }
+      if (entry.name !== "_index.md") continue;
+      const { data: fm, content } = matter(fs.readFileSync(full, "utf-8"));
+      if (!content.trim()) continue;
+      const mdRelDir = path.posix.dirname(
+        path.relative(MD_DIR, full).split(path.sep).join("/"),
+      );
+      const title = fm.title || mdRelDir.split("/").pop() || mdRelDir;
+      const body =
+        `<h1>${renderInlineKatex(escapeHtml(title))}</h1>\n` +
+        rewriteLinks(md.render(content), mdRelDir);
+      const outPath = path.join(OUT_DIR, mdRelDir, "index.html");
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, renderPage(title, body, sidebar));
+      console.log(`Generated: ${mdRelDir}/index.html`);
+      count++;
+    }
+  }
+  scan(MD_DIR);
+  console.log(`Generated: ${count} index pages`);
 }
 
 // ============================================================
@@ -875,6 +929,9 @@ async function main() {
   }
   scanHpp(SRC_DIR);
   console.log(`Generated: ${hppCount} hpp documentation pages`);
+
+  // 本文のある _index.md は、ディレクトリの目次のページとして出す
+  generateIndexPages(md, sidebar);
 
   console.timeEnd("Total build");
 }
