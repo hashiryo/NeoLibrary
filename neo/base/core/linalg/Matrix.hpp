@@ -842,9 +842,13 @@ template <class Z> void pow(const Z* A, int n, u64 K, Z* R) {
 }
 }
 }
+// GF(2) の行列 (ZMod<2>) は neo/base/core/linalg/BitMatrix.hpp の特殊化が受ける。Matrix.hpp は BitMatrix.hpp を
+// 読まないので、ZMod は前方宣言で名指しする。特殊化が見えないまま Matrix<ZMod<2>> を使うと、下の static_assert で止まる。
+template <unsigned MOD> class ZMod;
 template <class X> struct Matrix {
  using M= structure_of<X>;
  static_assert(Semiring<M>, "M には半環 (using T、static T zero()、one()、add(T, T)、mul(T, T)) が要る");
+ static_assert(!std::is_same_v<X, ZMod<2>>, "Matrix<ZMod<2>> は bit の実装 (neo/base/core/linalg/BitMatrix.hpp) を使います。BitMatrix.hpp を include してください");
  using T= typename M::T;
  int h= 0, w= 0;
  std::vector<T, linalg_internal::HugeAlloc<T>> a;
