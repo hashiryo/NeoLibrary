@@ -3,10 +3,10 @@ title: 多素数の CRT の核
 documentation_of: ../../neo/base/core/convolve/crt.hpp
 ---
 
-任意の法 (素数でも合成数でもよい) の `ZMod<M>` の畳み込みを、いくつかの NTT の素数で求めて Garner の方法で戻す核です。
+任意の法 (素数でも合成数でもよい) の `ZMod<M>` の畳み込みを、いくつかの NTT の素数で求めて Garner の方法で戻す核です。本体は [crt_engine.hpp](crt_engine.md) の `CrtEngine<Kern>` にあり、このヘッダは既定の `Crt` を `CrtEngine<Ntt>` として置きます。核を替えるときは、crt_engine.hpp と [ntt_scalar.hpp](ntt_scalar.md) を読んで `CrtEngine<NttScalar>` と書きます。
 
 ```cpp
-template <class Ntt> struct CrtEngine {
+template <class Kern> struct CrtEngine {
  static constexpr int max_primes;
  static constexpr u32 prime(int t);
  static int count_for(int bound_len, int sz, int k, u32 M);
@@ -16,7 +16,7 @@ template <class Ntt> struct CrtEngine {
  static u32 garner(const u32* r, int cnt, u32 M);
  template <class K> static void convolve_range(const K* a, int n, const K* b, int m, int lo, int hi, K* out);
 };
-using Crt= CrtEngine<Ntt>;
+using Crt= CrtEngine<Ntt>;  // 既定の核 (AVX2)
 ```
 
 - 素数は 2^20 以上 2^23 までの 2 冪を $P - 1$ が持つ、$2^{30}$ 未満の 12 本です。2 の指数の大きい順に並べるので、長さ `len` の畳み込みに使える素数は先頭からの本数になります。

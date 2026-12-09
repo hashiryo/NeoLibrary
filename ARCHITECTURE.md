@@ -32,6 +32,13 @@
 
 `core/`、`ds/`、`engine/` のさらに下は、ドメイン名ではなく **扱う対象**（`math` に相当する `algebra` / `nt`、`graph` に相当する `tree` など）で切ります。ファイルが 1〜2 個しかないところでは、深くフォルダを増やさなくて構いません。
 
+## SIMD の経路
+
+- 経路は `__x86_64__` で分ける。x86 は `<immintrin.h>`、ほかは SIMDe を読み、同じソースを同じ道で通す。`__AVX2__` や `__BMI2__` のような機能マクロでは分けない。GCC 13 以前の C++ は pragma のあとでも機能マクロが立たないため。
+- SIMD を使うヘッダは `base/core/util/simd.hpp` を読み、`#if defined(NEO_SIMD)` で囲う。x86 は AVX2 を土台とし、ほかの処理系は SIMDe を入れる。
+- スカラーの道は、ほかに理由があるときだけ持つ。実行時に選ぶ道 (prime_pi の車輪の表)、SIMDe ではループの実装になって速くない命令 (BMI2 の pdep と pext) の代わり、整数でない型の汎用の道の 3 つ。arm の速さのためだけの道は作らない。
+- NTT の核は 1 つの翻訳単位に 1 本だけ include する。名前で選ぶ核は `ntt_simd.hpp` の `NttSimd` と `ntt_scalar.hpp` の `NttScalar` で、既定は `ntt.hpp` の `Ntt` (AVX2)。2 本目を include するとエラーになる。
+
 ## `neo/algo/`
 
 | ディレクトリ | 入れるもの |

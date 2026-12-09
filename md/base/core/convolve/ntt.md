@@ -3,15 +3,17 @@ title: 単独の NTT の核
 documentation_of: ../../neo/base/core/convolve/ntt.hpp
 ---
 
-`ZMod<P>` (P は NTT に使える素数) の畳み込みを、基数 4 の NTT で求める核です。実装は 2 つあり、include したときの環境で選びます。
+`ZMod<P>` (P は NTT に使える素数) の畳み込みを、基数 4 の NTT で求める核です。既定の核で、中身は 8 レーンの AVX2 の実装 `NttSimd` です。核は名前で選びます。
 
-- `__AVX2__` (x86 で AVX2 が使えるとき) か `SIMDE_ENABLE_NATIVE_ALIASES` (SIMDe を入れてあるとき) は、8 レーンの AVX2 の実装 (`ntt_avx2_impl.hpp`) を使います。x86 では intrinsics、arm などでは SIMDe で、同じソースが通ります。
-- どちらも無いときは、スカラー基数 4 の実装 (`ntt_scalar_impl.hpp`) に落ちます。`NEO_NTT_SCALAR` を定義すると、速さを比べるためにスカラーの実装を選べます。
+- 既定の `ntt.hpp` は [ntt_simd.hpp](ntt_simd.md) を読んで `using Ntt= NttSimd;` を置きます。分岐は書いていません。x86 は `<immintrin.h>`、ほかは SIMDe で同じ道を通ります。
+- スカラーの核は [ntt_scalar.hpp](ntt_scalar.md) の `NttScalar` です。速さは落ちますが閉包が小さく、Codeforces のソースの上限 64 KiB に収めたいときはこちらを名指しします。
+- 1 つの翻訳単位に include する核は 1 本だけです。2 本目を include するとエラーになります。核どうしを比べるときは提出を分けます。
+- `NEO_NTT_SCALAR` は無くなりました。核はマクロではなく、include するヘッダと型の名前で選びます。
 
-どちらの実装も口と評価点の並びは同じです。
+どちらの核も口と評価点の並びは同じです。
 
 ```cpp
-struct Ntt {
+struct NttSimd {  // NttScalar も同じ口
  template <class K> static void convolve_range(const K* a, int n, const K* b, int m, int lo, int hi, K* out);
  template <unsigned P> requires ntt_friendly<P> static void dft(ZMod<P>* a, int n);
  template <unsigned P> requires ntt_friendly<P> static void idft(ZMod<P>* a, int n);
@@ -26,14 +28,15 @@ struct Ntt {
  template <unsigned P> requires ntt_friendly<P> static void pointwise_add(ntt_internal::NttTransform<ZMod<P>>& dst, const ntt_internal::NttTransform<ZMod<P>>& a);
  template <unsigned P> requires ntt_friendly<P> static void inverse(const ntt_internal::NttTransform<ZMod<P>>& t, ZMod<P>* out);
 };
+using Ntt= NttSimd;
 ```
 
-`convolve_range` は畳み込みの共通の口 (`convolve.hpp`) から呼ばれる形です。`out[k - lo] = Σ_{i+j=k} a[i] b[j]` を書き、`a` と `b` が同じ配列なら 2 乗として求めます。巡回の長さは `max(hi, n + m - 1 - lo)` 以上の 2 冪です。仕事の配列は長さごとに残すので、小さい畳み込みを何度も呼ぶ道具 (relaxed など) でも確保の費用がかかりません。
+`convolve_range` は畳み込みの共通の口 (`convolve.hpp`) から呼ばれる形です。`out[k - lo] = Σ_{i+j=k} a[i] b[j]` を書き、`a` と `b` が同じ配列なら 2 乗として求めます。巡回の長さは `max(hi, n + m - 1 - lo)` 以上の 2 冪です。作業用の配列は長さごとに残すので、小さい畳み込みを何度も呼ぶ道具 (relaxed など) でも確保の費用がかかりません。
 
 - `dft` は DIF で、bit 反転の並べ替えをせず、index の 4 進の桁を逆にした順に評価値を置きます (2 の指数が奇数のときは最後に基数 2 の段を 1 つ)。`idft` は DIT でその逆です。入出力はどちらもふつうの表現 (ZMod の値) です。
 - `dft_doubling` は、長さ $n$ の変換から長さ $2n$ の変換を作ります (係数に戻して 0 を詰めて変換する素直な形)。
 - `even_dft` と `odd_dft` は、長さ $n$ の変換から、偶数次の部分と奇数次の部分の長さ $n/2$ の変換を作ります。
-- AVX2 の実装は値とひねりを Montgomery の表現で持って段を回し、段の入出力で直します。段のひねりの表は長さごとに 1 回だけ作って残します。
+- AVX2 の核は値とひねりを Montgomery の表現で持って段を回し、段の入出力で直します。段のひねりの表は長さごとに 1 回だけ作って残します。
 
 ## 変換の作り置き
 
@@ -53,8 +56,24 @@ Ntt::inverse(t, out);              // out[0..l) に巡回畳み込み
 - 約束は、`inverse(pointwise_mul(forward(a), forward(b)))` が長さ `l` の巡回畳み込みになることです (`l >= n + m - 1` なら線形の畳み込みと一致します)。積の和を 1 回の逆変換にまとめてもかまいません。`inverse(forward(a))` は `a` に戻ります。
 - 核が変換の口を持つかは、`Ntt::Transform<K>` と上の呼び出しがあるかで見分けられます (relaxed はそうしています)。`Naive` などは持ちません。
 
-AVX2 の実装は `rec` の段の列を順変換・葉の積・逆変換の 3 つに分けた形で、葉の積の `R^{-1}` を `R` で消して「積の変換」にそろえます。スカラー実装は `dft` と `idft` をそのまま使い、値は `ZMod` のまま持ちます。
+AVX2 の核は `rec` の段の列を順変換・葉の積・逆変換の 3 つに分けた形で、葉の積の `R^{-1}` を `R` で消して「積の変換」にそろえます。スカラーの核は `dft` と `idft` をそのまま使い、値は `ZMod` のまま持ちます。
 
 `ntt_friendly<P>` は、$P > 2$ が素数で、$P - 1$ が $2^{20}$ で割り切れることです (2^20 までの変換を約束します)。`ntt_friendly` でない素数、実行時の法 `ZMod<0>`、`ZMod` 以外の係数は、素朴な積 (`Naive`) に回します。
 
-この核を include すると、`ntt_friendly` な素数について既定の核になります。多素数の CRT の核 (`crt.hpp`) と一緒に include したときは、`ntt_friendly` な素数ではこちらが (制約の付いた宣言が優先されて) 既定になります。
+## Codeforces の 64 KiB に収める
+
+Codeforces のソースの上限は 64 KiB です。既定の `ntt.hpp` (AVX2) は、代表の閉包がどれも上限を超えます。上限に収めたいときは [ntt_scalar.hpp](ntt_scalar.md) を読んで `NttScalar` を名指しします。コメントを抜いた 1 ファイルに組んだ大きさの目安です。
+
+| 代表 | 既定 (AVX2) | スカラー |
+| --- | ---: | ---: |
+| 998244353 の畳み込み | 72,043 | 34,902 |
+| 10^9+7 の畳み込み (Crt) | 78,446 | 41,202 |
+| FPS の inv と exp | 84,396 | 47,253 |
+| poly_roots | 88,779 | 51,676 |
+| 核のヘッダだけ (`ntt.hpp` / `ntt_scalar.hpp`) | 69,495 | 32,325 |
+
+スカラーの列は 64 KiB (65,536) に収まります。AVX2 を名指しした 998244353 の畳み込みは 72,043 で、上限を超えます。多倍長整数 (`BigInt.hpp`) はスカラーの形を作っておらず、既定でも 94,630 です。
+
+## 既定の核
+
+`ntt.hpp` を include すると、`ntt_friendly` な素数について既定の核になります。多素数の CRT の核 ([crt.hpp](crt.md)) と一緒に include したときは、`ntt_friendly` な素数では制約の付いた宣言が優先されて、こちらが既定になります。

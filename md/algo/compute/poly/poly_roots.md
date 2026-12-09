@@ -6,10 +6,20 @@ documentation_of: ../../neo/algo/compute/poly/poly_roots.hpp
 素数 $p$ を法とする多項式の根を、重複なしで求めます。
 
 ```cpp
-template <class Z> std::vector<Z> poly_roots(std::vector<Z> f);
+template <class Z, class Kern= typename ntt_internal::default_ntt<Z>::type> std::vector<Z> poly_roots(std::vector<Z> f);
 ```
 
 `Z` は `ZMod` で、法は素数であることが要ります。根の順は決めていません。$f$ が 0 か定数なら、空を返します。
+
+`Kern` は NTT の核で、既定はその翻訳単位で include した核です (`ntt.hpp` を読めば `NttSimd`、`ntt_scalar.hpp` を読めば `NttScalar`)。このヘッダは核を読まないので、使う側が核を include します ([fps](../../../base/core/poly/fps.md) と同じ形です)。
+
+```cpp
+#include "neo/base/core/convolve/ntt.hpp"   // または ntt_scalar.hpp
+#include "neo/algo/compute/poly/poly_roots.hpp"
+auto r= poly_roots(f);  // include した核が既定になる
+```
+
+核を名指しするときは `poly_roots<Z, NttScalar>(f)` のように書きます。
 
 法 $p$ の $p - 1$ の 2 の冪が足りるときは、tangent Graeffe 変換で根を求める道を通します。それ以外の法 ($10^9 + 7$ など $p - 1$ の 2 の冪が小さいもの、実行時の法 `ZMod<0>`、法 2) では、Cantor–Zassenhaus の方法に落ち、FFT を使いません。
 

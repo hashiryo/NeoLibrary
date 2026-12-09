@@ -3,10 +3,11 @@ title: mod 2^64 の畳み込みの核
 documentation_of: ../../neo/base/core/convolve/mod2n.hpp
 ---
 
-`unsigned long long` の列どうしの積を、2^64 のラップアラウンドで求めます。
+`unsigned long long` の列どうしの積を、2^64 のラップアラウンドで求めます。本体は [mod2n_kernel.hpp](mod2n_kernel.md) の `Mod2NKernel<Kern>` にあり、このヘッダは既定の `Mod2N` を `Mod2NKernel<Ntt>` として置きます。核を替えるときは、mod2n_kernel.hpp と [ntt_scalar.hpp](ntt_scalar.md) を読んで `Mod2NKernel<NttScalar>` と書きます。
 
 ```cpp
-struct Mod2N { static void convolve_range(const unsigned long long* a, int n, const unsigned long long* b, int m, int lo, int hi, unsigned long long* out); };
+template <class Kern> struct Mod2NKernel { static void convolve_range(const unsigned long long* a, int n, const unsigned long long* b, int m, int lo, int hi, unsigned long long* out); };
+using Mod2N= Mod2NKernel<Ntt>;
 auto c = convolve<Mod2N>(a, b);  // vector<unsigned long long>
 ```
 

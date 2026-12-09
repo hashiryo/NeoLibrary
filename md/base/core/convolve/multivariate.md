@@ -13,7 +13,7 @@ documentation_of: ../../neo/base/core/convolve/multivariate.hpp
 template <class Ntt, class K> std::vector<K> multivariate_convolve(const std::vector<int>& dim, const std::vector<K>& f, const std::vector<K>& g);
 ```
 
-入力の形で 3 つの方式を選びます。変換は単独の NTT の核の `dft` と `idft` を使うので、核を差し替えられます (`Ntt` でも実験用の `NttAvx2` でも同じ値になることを確かめてあります)。係数の型は法がコンパイル時に決まった `ZMod` だけです (`ZMod<0>` は使えません)。
+入力の形で 3 つの方式を選びます。変換は単独の NTT の核 (`dft` と `idft` を持つ型) をテンプレート引数 `Ntt` で受けて使うので、核を差し替えられます (`Ntt` でも `NttScalar` でも同じ値になることを確かめてあります)。このヘッダは核を読まないので、核は使う側が include します。係数の型は法がコンパイル時に決まった `ZMod` だけです (`ZMod<0>` は使えません)。
 
 ## 方式の選び分け
 
@@ -44,7 +44,7 @@ grade の法 $m$ は、変数の数以上で最小の $\{1, 2, 4, 7, 8, 14, 16, 
 - fused: grade $s$ ごとに $f$ と $g$ を $w^{s \chi}$ で重みづけし、1 回の畳み込み (`Ntt::convolve_range`、葉で積をまとめる) の先頭 $n$ 項を $w^{-s \chi} / m$ で足します。
 - クラス形: ランクの変数 $\chi_i = \sum_j \lfloor i / (\mathrm{dim}_0 \cdots \mathrm{dim}_{j-1}) \rfloor \bmod k$ を使います。桁上がりは $\chi$ が $k$ だけ進むことに吸収されるので、$\chi_i + \chi_j \equiv \chi_{i+j} \pmod k$ が成り立ちます。クラスごとに長さ $2n$ 以上の変換をして、$(i, j)$ の組をクラス $i + j \bmod k$ に足せば truncated の積が戻ります。
 
-既定は、x86 の本物の AVX2 (`__AVX2__` で SIMDe でないとき) は fused、それ以外 (arm などの SIMDe の道) はクラス形です。同じ束の x64-gcc では fused がクラス形の 2.6 倍速く、arm-gcc では fused が 1.47 倍遅いためです。
+既定は fused です。x86 でも arm (SIMDe) でも同じ道を通します。同じ束の x64-gcc では fused がクラス形の 2.6 倍速く、arm-gcc では fused が 1.47 倍遅くなりますが、経路は処理系で分けない決まりにしています。
 
 ## 計算量
 

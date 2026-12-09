@@ -11,7 +11,7 @@ std::vector<K> inv_2d(const std::vector<K>& f, int n, int m);
 ```
 
 - $f$ と答えは行優先 ($i \cdot m + j$ が $x^i y^j$ の係数) の $n m$ 個です。手間は $O(M(nm) \log(nm))$。
-- 核は `dft` / `idft` を持つ単独の NTT (`ntt.hpp` の `Ntt` など) をテンプレート引数で受けます。$K$ は法がコンパイル時に決まった `ZMod` です。
+- 核は `dft` / `idft` を持つ単独の NTT (`ntt.hpp` の `Ntt` など) をテンプレート引数で受けます。このヘッダは核を読まないので、核は使う側が include します。$K$ は法がコンパイル時に決まった `ZMod` です。
 - $n = 1$ と $m = 1$ は 1 変数の `fps::inv` に落とします。
 
 ## 中身
