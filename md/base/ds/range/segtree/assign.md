@@ -1,9 +1,11 @@
 ---
 title: 区間代入 (monoid::AssignSum、monoid::AssignMin、monoid::AssignMax)
-documentation_of: ../../../neo/base/ds/range/segtree/Assign.hpp
+documentation_of: ../../neo/base/ds/range/segtree/assign.hpp
 ---
 
 区間代入の 3 つの構造体と、それを渡したときの [SegmentTree](../SegmentTree) の中身です。`monoid::AssignSum<T>` は区間和、`monoid::AssignMin<T>` は区間最小、`monoid::AssignMax<T>` は区間最大を取ります。口は SegmentTree と同じで、`apply(l, r, x)` が区間の代入です。
+
+定義は core の [monoid/assign](../../../core/algebra/monoid/assign.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
 
 ```cpp
 SegmentTree<monoid::AssignMin<long long>> seg(a);

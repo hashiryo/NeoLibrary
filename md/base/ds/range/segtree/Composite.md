@@ -5,6 +5,8 @@ documentation_of: ../../../neo/base/ds/range/segtree/Composite.hpp
 
 1 次関数の合成のモノイド `monoid::Composite<Z>` です。値 `{a, b}` は $x \mapsto ax + b$ で、`op(f, g)` は `f` を先に、`g` をあとに当てた関数です。`eval(f, x)` で $f(x)$ を返します。
 
+定義は core の [monoid/Composite](../../../core/algebra/monoid/Composite.md) にあります。このヘッダはそれを読むだけで、速い木は持ちません。`SegmentTree` は二分木の汎用の形で受けます。
+
 ```cpp
 using Z= ZMod<998244353>;
 using CM= monoid::Composite<Z>;

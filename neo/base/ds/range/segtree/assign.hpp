@@ -1,6 +1,7 @@
 #pragma once
 #include <bit>
 #include <limits>
+#include "neo/base/core/algebra/monoid/assign.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
 #include "neo/base/core/util/predicate.hpp"
 #include "neo/base/core/util/simd.hpp"
@@ -18,37 +19,6 @@
 // 答えが決まり、和は接頭辞の和が値と長さの積になるので、その中を二分探索で決める。それ以外の T は二分木の汎用の形になる。
 // max_right と min_left には、形の決まった述語 Ge (最小) と Le (最大) も渡せて、同じ道の途中で段ごとに 16 個の子を
 // AVX2 の 1 回の比較と movemask で見る速い道になる (和の木はまだ無い)。
-namespace monoid {
-template <class V> struct AssignSum {
- using T= V;
- using commute= void;
- using E= V;
- static constexpr T ti() { return T(); }
- static constexpr T op(T a, T b) { return a + b; }
- static constexpr void mp(T& v, E x, int len) { v= x * T(len); }
- static constexpr void cp(E& pre, E suf) { pre= suf; }
-};
-template <class V> struct AssignMin {
- using T= V;
- using commute= void;
- using idempotent= void;
- using E= V;
- static constexpr T ti() { return std::numeric_limits<V>::max(); }
- static constexpr T op(T a, T b) { return b < a ? b : a; }
- static constexpr void mp(T& v, E x) { v= x; }
- static constexpr void cp(E& pre, E suf) { pre= suf; }
-};
-template <class V> struct AssignMax {
- using T= V;
- using commute= void;
- using idempotent= void;
- using E= V;
- static constexpr T ti() { return std::numeric_limits<V>::lowest(); }
- static constexpr T op(T a, T b) { return a < b ? b : a; }
- static constexpr void mp(T& v, E x) { v= x; }
- static constexpr void cp(E& pre, E suf) { pre= suf; }
-};
-}
 namespace segtree_assign_internal {
 using i64= long long;
 using i32= int;

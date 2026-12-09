@@ -2,6 +2,7 @@
 #include <array>
 #include <algorithm>
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/algebra/monoid/Affine.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
 #include "neo/base/core/util/simd.hpp"
 // 区間の 1 次関数と区間和 monoid::AffineSum<Z> (遅延)、区間の 1 次関数と 1 点取得 monoid::Affine<Z> (双対)。作用 {b, c} は
@@ -16,23 +17,6 @@
 // 塊だけレーンごとの長さの表を使う。1 レーンの書き込みも 32 byte をベクトルで読んで混ぜて書き、あとのベクトルの読み込みが
 // 書き込みから値を受け取れるようにする。1 点の取得は、葉の値に段 1 から順に作用を当てる (根に近いほど新しい作用)。
 // それ以外の Z (実行時の法の ZMod<0> や自前の剰余の型) は二分木の汎用の形になる。
-namespace monoid {
-template <class Z> struct AffineSum {
- using T= Z;
- using commute= void;
- using E= std::array<Z, 2>;
- static constexpr T ti() { return T(); }
- static constexpr T op(T a, T b) { return a + b; }
- static constexpr void mp(T& v, const E& f, int len) { v= f[0] * v + f[1] * T(len); }
- static constexpr void cp(E& pre, const E& suf) { pre= {suf[0] * pre[0], suf[0] * pre[1] + suf[1]}; }
-};
-template <class Z> struct Affine {
- using T= Z;
- using E= std::array<Z, 2>;
- static constexpr void mp(T& v, const E& f) { v= f[0] * v + f[1]; }
- static constexpr void cp(E& pre, const E& suf) { pre= {suf[0] * pre[0], suf[0] * pre[1] + suf[1]}; }
-};
-}
 namespace segtree_affine_internal {
 using u32= unsigned;
 using u64= unsigned long long;

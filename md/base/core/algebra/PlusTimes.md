@@ -20,4 +20,4 @@ template <class X> struct PlusTimes {
 
 `one()` は `X::one()` を先に見ます。`X::one()` を持つ値の型ではそちらの値に、`int` や `ZMod` のように持たない型では `X(1)` になります。
 
-引き算を持たない型でも、`add`、`mul`、`zero`、`one` だけを使う道具には渡せます。`sub` を使うのは、環を受ける道具と、`sub` から `inv` を作る [monoid](monoid.md) の `Additive` だけです。
+引き算を持たない型でも、`add`、`mul`、`zero`、`one` だけを使う道具には渡せます。`sub` を使うのは、環を受ける道具と、`sub` から `inv` を作る [monoid](monoid/Additive.md) の `Additive` だけです。

@@ -1,6 +1,6 @@
 ---
 title: 半環からモノイドを取る
-documentation_of: ../../neo/base/core/algebra/monoid.hpp
+documentation_of: ../../neo/base/core/algebra/monoid/Additive.hpp
 ---
 
 半環 (`T`、`add`、`mul`、`zero`、`one`) から、モノイドを 1 つ取り出します。半環にはモノイドが 2 つ (和と積) 入っているので、どちらを取るかを名前で書きます。
@@ -29,4 +29,4 @@ SegmentTree<PlusTimes<long long>> c(n);             // コンパイルエラー 
 
 `Additive` は可換なので `commute` を持ち、区間の反転を持つ木でも逆順の積を持ちません。`inv` は、半環が引き算 (`sub`) を持つときだけ使えます。値は `sub(zero(), a)` で、群を受ける道具 (Fenwick tree など) に渡すためのものです。
 
-[PlusTimes](PlusTimes.md) と組み合わせると、今の `monoid::Sum<X>` に当たるモノイドを `monoid::Additive<PlusTimes<X>>` と書けます。今の `monoid::Sum` は `SegmentTree` の特殊化のキーなので、そのまま残しています。
+[PlusTimes](../PlusTimes.md) と組み合わせると、今の `monoid::Sum<X>` に当たるモノイドを `monoid::Additive<PlusTimes<X>>` と書けます。今の `monoid::Sum` は `SegmentTree` の特殊化のキーなので、そのまま残しています。

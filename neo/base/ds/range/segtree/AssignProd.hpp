@@ -4,6 +4,7 @@
 #include <cassert>
 #include <type_traits>
 #include <vector>
+#include "neo/base/core/algebra/monoid/AssignProd.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
 // 区間代入と区間の積 monoid::AssignProd<M>。M は SegmentTree と同じモノイド (T、ti、op) で、可換でなくてよい
 // (1 次関数の合成なら monoid::Composite、neo/base/ds/range/segtree/Composite.hpp)。作用は T の値の代入。
@@ -12,22 +13,6 @@
 // いちばん高い段までだけ作り、配るときは子の段の冪を表から引くので、作用を当てるたびに冪を求め直さない。表は代入ごとに
 // 段の数だけ伸びるので、32 MB (節の数の 4 倍より小さければそちら) を超えたら、残っている作用が引く分だけを新しい表へ
 // 詰め直す (残る分は節の数の 2 倍以下)。
-namespace monoid {
-template <class M> struct AssignProd {
- using T= typename M::T;
- using E= T;
- static T ti() { return M::ti(); }
- static T op(const T& a, const T& b) { return M::op(a, b); }
- // 汎用の形で使うときの作用 (x を len 個並べた積を二分累乗で)。SegmentTree はこの構造体を受けると下の形に替わる。
- static void mp(T& v, const E& x, int len) {
-  T r= M::ti(), b= x;
-  for(; len; len>>= 1, b= M::op(b, b))
-   if(len & 1) r= M::op(r, b);
-  v= r;
- }
- static void cp(E& pre, const E& suf) { pre= suf; }
-};
-}
 namespace segtree_assign_prod_internal {
 using u32= unsigned;
 template <class M> class Pow {

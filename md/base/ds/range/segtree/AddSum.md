@@ -5,6 +5,8 @@ documentation_of: ../../../neo/base/ds/range/segtree/AddSum.hpp
 
 区間加算と区間和の `monoid::AddSum<T>` と、それを渡したときの [SegmentTree](../SegmentTree) の中身です。口は SegmentTree と同じで、`apply(l, r, x)` が区間の加算です。
 
+定義は core の [monoid/AddSum](../../../core/algebra/monoid/AddSum.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
+
 ```cpp
 SegmentTree<monoid::AddSum<long long>> seg(a);
 seg.apply(l, r, x);              // a[l..r) += x

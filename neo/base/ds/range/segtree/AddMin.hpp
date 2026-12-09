@@ -1,6 +1,7 @@
 #pragma once
 #include <bit>
 #include <limits>
+#include "neo/base/core/algebra/monoid/AddMin.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
 #include "neo/base/core/util/predicate.hpp"
 #include "neo/base/core/util/simd.hpp"
@@ -15,26 +16,6 @@
 // 退避するので、マスクは別々の変数で作る)。要素の無いレーンは、最小なら i64 の最大、最大なら i64 の最小。
 // それ以外の T は二分木の汎用の形になる。max_right と min_left には、形の決まった述語 Ge (最小) と Le (最大) も
 // 渡せて、道の上で足した量を引いた境目で、段ごとに 16 個の子を AVX2 の 1 回の比較と movemask で見る速い道になる。
-namespace monoid {
-template <class V> struct AddMin {
- using T= V;
- using commute= void;
- using E= V;
- static constexpr T ti() { return std::numeric_limits<V>::max(); }
- static constexpr T op(T a, T b) { return b < a ? b : a; }
- static constexpr void mp(T& v, E x) { v+= x; }
- static constexpr void cp(E& pre, E suf) { pre+= suf; }
-};
-template <class V> struct AddMax {
- using T= V;
- using commute= void;
- using E= V;
- static constexpr T ti() { return std::numeric_limits<V>::lowest(); }
- static constexpr T op(T a, T b) { return a < b ? b : a; }
- static constexpr void mp(T& v, E x) { v+= x; }
- static constexpr void cp(E& pre, E suf) { pre+= suf; }
-};
-}
 namespace segtree_add_min_internal {
 using i64= long long;
 inline __m256i ld(const i64* p) { return _mm256_load_si256((const __m256i*)p); }

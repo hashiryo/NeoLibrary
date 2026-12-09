@@ -23,9 +23,9 @@ cs.add(3, 5);
 long long s = cs.sum(0, 2, 7);  // 頂点 0 から距離 2 以上 7 未満の頂点の値の和
 ```
 
-値は可換群の struct A で受けます。`using T`、`static T ti()`、`static T op(T a, T b)`、`static T inv(T a)` と、可換であることを示す `using commute = void` を持たせます ([monoid](../../core/algebra/monoid.md) の `Additive` と [PlusTimes](../../core/algebra/PlusTimes.md) を通せば、`long long` や `ZMod<P>` をそのまま渡せます)。`op` の順を入れ替えてよいことを、可換の印で確かめています。
+値は可換群の struct A で受けます。`using T`、`static T ti()`、`static T op(T a, T b)`、`static T inv(T a)` と、可換であることを示す `using commute = void` を持たせます ([monoid](../../core/algebra/monoid/Additive.md) の `Additive` と [PlusTimes](../../core/algebra/PlusTimes.md) を通せば、`long long` や `ZMod<P>` をそのまま渡せます)。`op` の順を入れ替えてよいことを、可換の印で確かめています。
 
-辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。森でも受けます (辺の数は n - 木の数)。重心分解は木ごとに回すので、v と同じ木の頂点だけが和に入ります。
+辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。森でも受けます (辺の数は n - 木の数)。重心分解は木ごとに回すので、v と同じ木の頂点だけが和に入ります。
 
 骨格 [Tree](Tree.md) を受ける構築子では、隣接を組まず、骨格の親と子を借ります (Tree は作ったあとに捨ててよいです)。森でも同じように木ごとに回します。
 

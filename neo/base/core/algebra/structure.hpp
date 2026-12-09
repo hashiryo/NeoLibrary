@@ -1,7 +1,7 @@
 #pragma once
 #include <type_traits>
 #include "neo/base/core/algebra/PlusTimes.hpp"
-#include "neo/base/core/algebra/monoid.hpp"
+#include "neo/base/core/algebra/monoid/Additive.hpp"
 // ライブラリが構造を受ける場所 (Matrix や SquareMatrix のテンプレート引数) に書かれた型を、構造に読み替える。
 // X が値の型 T を持つなら、X は構造 (値の型と static 関数を並べた struct) そのもの。持たないなら演算子つきの型
 // (int、double、ZMod など) で、PlusTimes<X> (普通の + と ×) の略記として扱う。値を持つ struct (T が自分自身) も構造。

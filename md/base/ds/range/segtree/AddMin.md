@@ -5,6 +5,8 @@ documentation_of: ../../../neo/base/ds/range/segtree/AddMin.hpp
 
 区間加算と区間最小の `monoid::AddMin<T>`、区間加算と区間最大の `monoid::AddMax<T>` と、それを渡したときの [SegmentTree](../SegmentTree) の中身です。口は SegmentTree と同じで、`apply(l, r, x)` が区間の加算です。
 
+定義は core の [monoid/AddMin](../../../core/algebra/monoid/AddMin.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
+
 ```cpp
 SegmentTree<monoid::AddMin<long long>> seg(a);
 seg.apply(l, r, x);              // a[l..r) += x

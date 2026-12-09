@@ -5,6 +5,8 @@ documentation_of: ../../../neo/base/ds/range/segtree/AssignProd.hpp
 
 どのモノイドにも使える区間代入の構造体 `monoid::AssignProd<M>` と、それを渡したときの [SegmentTree](../SegmentTree) の中身です。`M` は SegmentTree と同じモノイド (`using T`、`static T ti()`、`static T op(T a, T b)`) で、可換でなくてかまいません。口は SegmentTree と同じで、`apply(l, r, x)` が `T` の値 `x` の区間代入です。
 
+定義は core の [monoid/AssignProd](../../../core/algebra/monoid/AssignProd.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
+
 ```cpp
 using Z= ZMod<998244353>;
 using CM= monoid::Composite<Z>;                 // 1 次関数の合成 (Composite.hpp)

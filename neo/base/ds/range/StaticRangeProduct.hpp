@@ -9,7 +9,7 @@
 #include "neo/base/ds/range/RangeMin.hpp"
 #include "neo/base/ds/range/WaveletMatrix.hpp"
 #include "neo/base/ds/range/WaveletMatrixSum.hpp"
-#include "neo/base/ds/range/segtree/Min.hpp"
+#include "neo/base/core/algebra/monoid/Min.hpp"
 // 静的な列の区間積の口。中の構造を、具体的な型の特殊化、宣言した法則、汎用の順に選ぶ。
 //   具体的な型: 32 bit の値の monoid::Min と monoid::Max は RangeMin。RangeMin が受ける値の型は
 //               std::vector<unsigned> だけなので、Min<int> は符号の bit を反転して unsigned の順序に直し、

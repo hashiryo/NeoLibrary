@@ -5,6 +5,8 @@ documentation_of: ../../../neo/base/ds/range/segtree/Affine.hpp
 
 区間の 1 次関数と区間和の `monoid::AffineSum<Z>` (遅延)、区間の 1 次関数と 1 点取得の `monoid::Affine<Z>` (双対) と、それを渡したときの [SegmentTree](../SegmentTree) の中身です。作用 `{b, c}` は $x \mapsto bx + c$ で、`b = 0` なら代入、`b = 1` なら加算になります。
 
+定義は core の [monoid/Affine](../../../core/algebra/monoid/Affine.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
+
 ```cpp
 using Z= ZMod<998244353>;
 SegmentTree<monoid::AffineSum<Z>> seg(a);

@@ -10,7 +10,7 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/algebra/concepts.hpp"
-#include "neo/base/ds/range/segtree/Affine.hpp"
+#include "neo/base/core/algebra/monoid/Affine.hpp"
 #include "neo/base/core/util/simd.hpp"
 #include "neo/base/core/util/alloc.hpp"
 // 列の木 (塊の形)。節が連続する値の配列 (塊、最大 CAP 個) を持つ treap で、木が扱う節の数を値の数の CAP 分の 1 ほどにして、木を

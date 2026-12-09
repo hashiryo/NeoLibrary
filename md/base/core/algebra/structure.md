@@ -28,6 +28,6 @@ template <class G, class = void> struct GroupOf { using type= monoid::Additive<P
 template <class G> struct GroupOf<G, std::void_t<typename G::T>> { using type= G; };
 ```
 
-`G` が値の型 `T` を持つなら、`G` を群そのものとして使います。持たないなら数の型とみなし、加法の群 [monoid](monoid.md)::`Additive<`[PlusTimes](PlusTimes.md)`<G>>` として読みます。`bool` だけは xor の群として読みます (`+` が論理和で群にならないため)。[ポテンシャル付き union-find](../ds/set/PotentializedUnionFind.md) がこの読み替えを使います。
+`G` が値の型 `T` を持つなら、`G` を群そのものとして使います。持たないなら数の型とみなし、加法の群 [monoid](monoid/Additive.md)::`Additive<`[PlusTimes](PlusTimes.md)`<G>>` として読みます。`bool` だけは xor の群として読みます (`+` が論理和で群にならないため)。[ポテンシャル付き union-find](../ds/set/PotentializedUnionFind.md) がこの読み替えを使います。
 
 読み替えは型だけで決まるので、`T` を持つ値の型を構造の場所に書くと、構造として読まれます。値の型に `T` という名前の別の型を置かないでください。

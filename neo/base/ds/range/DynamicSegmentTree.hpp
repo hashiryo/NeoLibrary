@@ -7,6 +7,7 @@
 #include <type_traits>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/core/algebra/monoid/Affine.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
 // 添字の範囲 [0, n) が大きい (n は long long) セグメント木。触った所だけ節を作る。構造体 M の決まりは SegmentTree と同じで
 // (neo/base/ds/range/SegmentTree.hpp)、はじめはどの要素も ti() (作用だけなら T())。渡す構造体で中身が替わる。
@@ -338,15 +339,12 @@ template <class M> class DynamicSegmentTree: public std::conditional_t<Action<M>
 public:
  using Base::Base;
 };
-// 標準の構造体 monoid::AffineSum<ZMod<P>> (区間の 1 次関数と区間の和、P は奇数) を渡したときの中身。ZMod と構造体は前方宣言
-// だけにして、使うときに neo/base/core/algebra/ZMod.hpp と neo/base/ds/range/segtree/Affine.hpp を読んでいれば中身が替わる。
+// 標準の構造体 monoid::AffineSum<ZMod<P>> (区間の 1 次関数と区間の和、P は奇数) を渡したときの中身。ZMod は前方宣言
+// だけにして、使うときに neo/base/core/algebra/ZMod.hpp を読んでいれば中身が替わる。
 // 汎用の形と同じく子の無い節を使うが、子の無い節は「区間の値がすべて等しい」ことを表し、その値を持つ (作用は値をそのまま
 // 書き換える)。値は Montgomery (2P 未満) で持ち、長さ 2^h の節の和は 2^h の表から引く。procon-judge の
 // yosupo-range-affine-range-sum-large-array の dyn_uniform に、口の残り (get、set、mul、max_right、min_left) を足したもの。
 template <unsigned MOD> class ZMod;
-namespace monoid {
-template <class Z> struct AffineSum;
-}
 namespace dynamic_segment_tree_internal {
 template <unsigned P> class AffineSumUniform {
  using Z= ZMod<P>;

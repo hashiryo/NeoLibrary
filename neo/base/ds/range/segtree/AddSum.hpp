@@ -1,4 +1,5 @@
 #pragma once
+#include "neo/base/core/algebra/monoid/AddSum.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
 #include "neo/base/core/util/simd.hpp"
 // 区間加算と区間和 monoid::AddSum<T>。SegmentTree<monoid::AddSum<T>> は、T が 64 bit 以下の整数なら、区間加算を差分の
@@ -8,17 +9,6 @@
 // 区間の加算は 2 本の木に 2 点ずつ足す。値は u64 の桁あふれのまま計算し、差を T に戻すので、T の範囲に収まる和は
 // 正しく出る。max_right と min_left は、2 本の木の累積を根から下りながら各境目で接頭辞の和を出して O(log n) で決める。
 // それ以外の T は二分木の汎用の形になる。
-namespace monoid {
-template <class V> struct AddSum {
- using T= V;
- using commute= void;
- using E= V;
- static constexpr T ti() { return T(); }
- static constexpr T op(T a, T b) { return a + b; }
- static constexpr void mp(T& v, E x, int len) { v+= x * T(len); }
- static constexpr void cp(E& pre, E suf) { pre+= suf; }
-};
-}
 namespace segtree_add_sum_internal {
 using u64= unsigned long long;
 constexpr int LB= 3, B= 1 << LB;

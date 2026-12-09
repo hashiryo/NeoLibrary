@@ -3,6 +3,8 @@
 #include <cstddef>
 #include <type_traits>
 #include <vector>
+#include "neo/base/core/algebra/monoid/Min.hpp"
+#include "neo/base/core/algebra/monoid/Sum.hpp"
 #include "neo/base/core/set_fps/generic.hpp"
 #include "neo/base/core/set_fps/zeta_simd.hpp"
 // 部分集合と上位集合のゼータ変換・メビウス変換、アダマール変換、OR と AND と XOR の畳み込み。長さは 2 冪で、その場で書き換える。
@@ -20,14 +22,9 @@
 // 0 でなければそれを掛け、0 なら T の割り算で 2^n で割る。法が偶数の ZMod では割れない)。ZMod (neo/base/core/algebra/ZMod.hpp) と
 // 32 bit か 64 bit の整数は AVX2 の核で行う (整数の和は 2^32 か 2^64 を法とする)。ほかの型は今の Library の写しの汎用の道。
 // モノイドの形の M は SegmentTree と同じ決まりの構造体で、using T と static T op(T a, T b) を使う (ti は使わない)。op は結合的で
-// 可換なこと。標準の構造体 monoid::Sum<V>、monoid::Min<V>、monoid::Max<V> (neo/base/ds/range/segtree/Sum.hpp と Min.hpp) で、
+// 可換なこと。標準の構造体 monoid::Sum<V>、monoid::Min<V>、monoid::Max<V> (neo/base/core/algebra/monoid/Sum.hpp と Min.hpp) で、
 // V が 32 bit か 64 bit の整数 (Sum は ZMod も) なら AVX2 の核、ほかの M は op を 1 つずつ呼ぶ汎用の道。どれも O(n 2^n)。
 template <unsigned MOD> class ZMod;
-namespace monoid {
-template <class V> struct Sum;
-template <class V> struct Min;
-template <class V> struct Max;
-}  // namespace monoid
 namespace sps {
 namespace zeta_internal {
 template <class T> struct is_zmod: std::false_type {};

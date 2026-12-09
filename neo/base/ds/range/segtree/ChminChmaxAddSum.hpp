@@ -5,6 +5,7 @@
 #include <limits>
 #include <type_traits>
 #include <vector>
+#include "neo/base/core/algebra/monoid/ChminChmaxAddSum.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
 // 区間 chmin、区間 chmax、区間加算と、区間の和、最大、最小 monoid::ChminChmaxAddSum<V> (Segment Tree Beats)。V は 64 bit 以下の
 // 符号付き整数。作用 {lb, ub, add} は x -> min(max(x, lb), ub) + add で、chmin(x)、chmax(x)、add(x) で作る。値は
@@ -14,29 +15,6 @@
 // 根から再帰で下り、chmin は最大だけを、chmax は最小だけを動かせば済む節で止める。配るときは加算を先に当て、子の最大が
 // 親の最大を超えていれば子にも chmin を当てる (chmax も同じ)。chmin と chmax の作用は節に持たず、親の最大と最小で表す。
 // 値は絶対値 2^61 未満で使う (2^61 を番兵にする)。
-namespace monoid {
-template <class V> struct ChminChmaxAddSum {
- using commute= void;
- static_assert(std::is_integral_v<V> && std::is_signed_v<V> && sizeof(V) <= 8, "V は 64 bit 以下の符号付き整数");
- struct T {
-  long long sum;
-  V max, min;
-  T()= default;
-  constexpr T(long long s, V mx, V mn): sum(s), max(mx), min(mn) {}
-  // 1 要素の値。
-  constexpr T(V x): sum(x), max(x), min(x) {}
-  constexpr bool operator==(const T&) const= default;
- };
- struct E {
-  V lb, ub, add;
- };
- static constexpr E chmin(V x) { return {std::numeric_limits<V>::lowest(), x, 0}; }
- static constexpr E chmax(V x) { return {x, std::numeric_limits<V>::max(), 0}; }
- static constexpr E add(V x) { return {std::numeric_limits<V>::lowest(), std::numeric_limits<V>::max(), x}; }
- static constexpr T ti() { return {0, std::numeric_limits<V>::lowest(), std::numeric_limits<V>::max()}; }
- static constexpr T op(const T& a, const T& b) { return {a.sum + b.sum, a.max < b.max ? b.max : a.max, b.min < a.min ? b.min : a.min}; }
-};
-}
 namespace segtree_beats_internal {
 using i64= long long;
 template <class V> class Beats {

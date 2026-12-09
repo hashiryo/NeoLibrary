@@ -5,6 +5,8 @@ documentation_of: ../../../neo/base/ds/range/segtree/Min.hpp
 
 最小のモノイド `monoid::Min<T>`、最大のモノイド `monoid::Max<T>` と、それを渡したときの [SegmentTree](../SegmentTree) の中身です。口は SegmentTree と同じです。どちらも可換の印 (`commute`) と冪等の印 (`idempotent`、$\mathrm{op}(a, a) = a$) を名乗ります。[StaticRangeProduct](../../StaticRangeProduct.md) に渡すと、32 bit の値は RangeMin の道に、それ以外は冪等の道 (BlockSparseTable) に選ばれます。
 
+定義は core の [monoid/Min](../../../core/algebra/monoid/Min.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
+
 ```cpp
 SegmentTree<monoid::Min<long long>> seg(a);
 seg.set(i, x);                  // a[i] = x

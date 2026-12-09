@@ -1,6 +1,7 @@
 #pragma once
 #include <bit>
 #include <limits>
+#include "neo/base/core/algebra/monoid/Min.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
 #include "neo/base/core/util/predicate.hpp"
 #include "neo/base/core/util/simd.hpp"
@@ -16,22 +17,6 @@
 // 二分木の汎用の形になる。max_right と min_left には、形の決まった述語 Ge (最小) と Le (最大) も渡せて、段ごとに
 // 16 個の子を AVX2 の 1 回の比較と movemask で見て、述語を外れる子へ下りる速い道になる。述語の値の型は、木の値の
 // 型に収まる符号付き整数 (木が long long なら Ge<long long> か Ge<int>) を受け、それ以外は組めない。
-namespace monoid {
-template <class V> struct Min {
- using T= V;
- using commute= void;
- using idempotent= void;
- static constexpr T ti() { return std::numeric_limits<V>::max(); }
- static constexpr T op(T a, T b) { return b < a ? b : a; }
-};
-template <class V> struct Max {
- using T= V;
- using commute= void;
- using idempotent= void;
- static constexpr T ti() { return std::numeric_limits<V>::lowest(); }
- static constexpr T op(T a, T b) { return a < b ? b : a; }
-};
-}
 namespace segtree_min_internal {
 using i64= long long;
 using i32= int;

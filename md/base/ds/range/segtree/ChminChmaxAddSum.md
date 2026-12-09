@@ -5,6 +5,8 @@ documentation_of: ../../../neo/base/ds/range/segtree/ChminChmaxAddSum.hpp
 
 区間 chmin、区間 chmax、区間加算と、区間の和、最大、最小を取る `monoid::ChminChmaxAddSum<V>` と、それを渡したときの [SegmentTree](../SegmentTree) の中身です (Segment Tree Beats)。`V` は 64 bit 以下の符号付き整数です。作用 `{lb, ub, add}` は $x \mapsto \min(\max(x, lb), ub) + add$ で、`chmin(x)`、`chmax(x)`、`add(x)` で作ります。値は `{sum, max, min}` で、`sum` は long long です。
 
+定義は core の [monoid/ChminChmaxAddSum](../../../core/algebra/monoid/ChminChmaxAddSum.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
+
 ```cpp
 using M= monoid::ChminChmaxAddSum<long long>;
 SegmentTree<M> seg(n, [&](int i) { return a[i]; });

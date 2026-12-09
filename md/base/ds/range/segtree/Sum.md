@@ -5,6 +5,8 @@ documentation_of: ../../../neo/base/ds/range/segtree/Sum.hpp
 
 和のモノイド `monoid::Sum<T>` と、それを渡したときの [SegmentTree](../SegmentTree) の中身です。口は SegmentTree と同じで、`mul(i, x)` が 1 点の加算になります。
 
+定義は core の [monoid/Sum](../../../core/algebra/monoid/Sum.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
+
 ```cpp
 SegmentTree<monoid::Sum<long long>> seg(a);
 seg.mul(i, x);                 // a[i] += x

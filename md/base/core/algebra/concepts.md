@@ -24,4 +24,4 @@ template <class M, class Len = int> bool apply_action(T &v, const E &x, Len len)
 
 判定は `&M::op` のような関数のアドレスで行い、`M::op(a, a)` を呼ぶ式では書きません。名前が 1 つの関数に決まることまで見るためです。関数を呼ぶ式にすると、引数の型が変換で合う型まで受けるようになり、受ける範囲が変わります。
 
-半環からモノイドを取る変換は [monoid](monoid.md)、演算子つきの型を構造に読み替える部品は [PlusTimes](PlusTimes.md) にあります。
+半環からモノイドを取る変換は [monoid](monoid/Additive.md)、演算子つきの型を構造に読み替える部品は [PlusTimes](PlusTimes.md) にあります。

@@ -1,4 +1,5 @@
 #pragma once
+#include "neo/base/core/algebra/monoid/Sum.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
 #include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/simd.hpp"
@@ -12,14 +13,6 @@
 // (値の列を写してから作っていたときは、procon-judge の yosupo-vertex-add-subtree-sum で作る分が 2 割ほど重かった)。
 // max_right と min_left は、段ごとに塊の 8 個の境目の接頭辞和を見て、条件が切り替わる子へ下りる。
 // それ以外の T (浮動小数点数など) は二分木の汎用の形になる。
-namespace monoid {
-template <class V> struct Sum {
- using T= V;
- using commute= void;
- static constexpr T ti() { return T(); }
- static constexpr T op(T a, T b) { return a + b; }
-};
-}
 namespace segtree_sum_internal {
 using u64= unsigned long long;
 constexpr int LB= 3, B= 1 << LB;
