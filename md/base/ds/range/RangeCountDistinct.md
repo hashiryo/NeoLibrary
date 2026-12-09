@@ -8,17 +8,17 @@ documentation_of: ../../neo/base/ds/range/RangeCountDistinct.hpp
 ```cpp
 class RangeCountDistinct;
 template <class T> explicit RangeCountDistinct(const std::vector<T>& a);
-std::size_t count(int l, int r) const;  // a[l, r) の相異なる値の数。0 <= l <= r <= N
+std::size_t query(int l, int r) const;  // a[l, r) の相異なる値の数。0 <= l <= r <= N
 ```
 
-`T` は整数の型です。整数でない型も、`<` で比べられれば渡せます。区間は $0 \le l \le r \le N$ で使います。空の区間を渡すと 0 を返します。計算量は、構築が $O(N \log N)$、1 回の `count` が $O(\log N)$ です。
+`T` は整数の型です。整数でない型も、`<` で比べられれば渡せます。区間は $0 \le l \le r \le N$ で使います。空の区間を渡すと 0 を返します。計算量は、構築が $O(N \log N)$、1 回の `query` が $O(\log N)$ です。
 
 ```cpp
 std::vector<int> a = {5, 1, 5, 2};
 RangeCountDistinct d(a);
-d.count(0, 2);  // 2 (5, 1)
-d.count(0, 3);  // 2 (5, 1, 5)
-d.count(1, 4);  // 3 (1, 5, 2)
+d.query(0, 2);  // 2 (5, 1)
+d.query(0, 3);  // 2 (5, 1, 5)
+d.query(1, 4);  // 3 (1, 5, 2)
 ```
 
 ## 中身
