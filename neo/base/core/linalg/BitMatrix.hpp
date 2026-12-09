@@ -391,7 +391,7 @@ class BitMatrix {
     bit_matrix_internal::transpose64(x);
     const int cn= std::min(64, w - q * 64);
     for(int c= 0; c < cn; ++c)
-     if(id[q * 64 + c] >= 0) k[id[q * 64 + c]][bi]= x[c];
+     if(id[q * 64 + c] >= 0) k.row_words(id[q * 64 + c])[bi]= x[c];
    }
   }
   return k;
@@ -403,7 +403,7 @@ public:
  explicit BitMatrix(const std::vector<std::string>& s): BitMatrix(s.size(), s.empty() ? 0 : s[0].size()) {
   for(int i= 0; i < h; ++i) {
    assert((int)s[i].size() == w);
-   bit_matrix_internal::pack_row(s[i].data(), w, (*this)[i]);
+   bit_matrix_internal::pack_row(s[i].data(), w, row_words(i));
   }
  }
  // 各行を '0' と '1' の文字列で与えた行列の転置を作る (階数は転置しても変わらないので、行が多く列が少ない行列の階数を、行の
@@ -427,7 +427,7 @@ public:
      for(int r= 0; r < rn; ++r) bit_matrix_internal::pack_row(s[bi + r].data() + q * 64, cn, x + r);
      bit_matrix_internal::transpose64(x);
     }
-    for(int c= 0; c < cn; ++c) t[q * 64 + c][bi >> 6]= x[c];
+    for(int c= 0; c < cn; ++c) t.row_words(q * 64 + c)[bi >> 6]= x[c];
    }
   }
   return t;
@@ -442,27 +442,69 @@ public:
  // 行の語の数 (⌈w / 64⌉)。
  int words() const { return W; }
  // 行 i の語の列。j 列目は語 j / 64 の bit j % 64 で、w 列目より後ろの bit は 0 のままにすること。
- u64* operator[](int i) { return a.data() + (size_t)i * W; }
- const u64* operator[](int i) const { return a.data() + (size_t)i * W; }
- bool get(int i, int j) const { return (*this)[i][j >> 6] >> (j & 63) & 1; }
+ u64* row_words(int i) { return a.data() + (size_t)i * W; }
+ const u64* row_words(int i) const { return a.data() + (size_t)i * W; }
+ // 行 i の bit の代理。a[i][j] の形でだけ使える (std::bitset の reference と同じ作り)。読み書きのメンバを
+ // && 付きにしてあるので、auto x = a[i][j]; や auto r = a[i]; のように受けて後から使う書き方は組めない
+ // (値の写しで黙って違う動きにしないため)。
+ class BitRef {
+  u64* p;
+  int j;
+ public:
+  BitRef(u64* p, int j): p(p), j(j) {}
+  BitRef& operator=(bool v) && {
+   const u64 b= u64(1) << (j & 63);
+   *p= v ? *p | b : *p & ~b;
+   return *this;
+  }
+  BitRef& operator^=(bool v) && {
+   if(v) *p^= u64(1) << (j & 63);
+   return *this;
+  }
+  void flip() && { *p^= u64(1) << (j & 63); }
+  operator bool() const && { return *p >> (j & 63) & 1; }
+ };
+ class ConstBitRef {
+  const u64* p;
+  int j;
+ public:
+  ConstBitRef(const u64* p, int j): p(p), j(j) {}
+  operator bool() const && { return *p >> (j & 63) & 1; }
+ };
+ class RowRef {
+  u64* p;
+ public:
+  explicit RowRef(u64* p): p(p) {}
+  BitRef operator[](int j) && { return BitRef(p + (j >> 6), j); }
+ };
+ class ConstRowRef {
+  const u64* p;
+ public:
+  explicit ConstRowRef(const u64* p): p(p) {}
+  ConstBitRef operator[](int j) && { return ConstBitRef(p + (j >> 6), j); }
+ };
+ // 行 i の bit の代理。a[i][j] で読み書きする。
+ RowRef operator[](int i) { return RowRef(row_words(i)); }
+ ConstRowRef operator[](int i) const { return ConstRowRef(row_words(i)); }
+ bool get(int i, int j) const { return row_words(i)[j >> 6] >> (j & 63) & 1; }
  void set(int i, int j, bool v= true) {
-  u64& x= (*this)[i][j >> 6];
+  u64& x= row_words(i)[j >> 6];
   const u64 b= u64(1) << (j & 63);
   x= v ? x | b : x & ~b;
  }
- void flip(int i, int j) { (*this)[i][j >> 6]^= u64(1) << (j & 63); }
+ void flip(int i, int j) { row_words(i)[j >> 6]^= u64(1) << (j & 63); }
  // 各行を '0' と '1' の文字列にする。
  std::vector<std::string> to_strings() const {
   std::vector<std::string> s(h);
   for(int i= 0; i < h; ++i) {
 #if __cpp_lib_string_resize_and_overwrite >= 202110L
    s[i].resize_and_overwrite(w, [&](char* p, size_t n) {
-    bit_matrix_internal::unpack_row((*this)[i], w, p);
+    bit_matrix_internal::unpack_row(row_words(i), w, p);
     return n;
    });
 #else
    s[i].resize(w);
-   bit_matrix_internal::unpack_row((*this)[i], w, s[i].data());
+   bit_matrix_internal::unpack_row(row_words(i), w, s[i].data());
 #endif
   }
   return s;
@@ -498,7 +540,7 @@ public:
   if(n <= 64) {  // A の 1 の bit ごとに B の行を足す
    for(int i= 0; i < n; ++i)
     for(int q= 0; q < l.W; ++q)
-     for(u64 x= l[i][q]; x; x&= x - 1) xor_n(c[i], r[q * 64 + __builtin_ctzll(x)], KW);
+     for(u64 x= l.row_words(i)[q]; x; x&= x - 1) xor_n(c.row_words(i), r.row_words(q * 64 + __builtin_ctzll(x)), KW);
    return c;
   }
   // C の行の語の数を 4 の倍数にした作業領域で求め、違えば最後に詰める。
@@ -516,7 +558,7 @@ public:
    }
   }
   if(CW != KW)
-   for(int i= 0; i < n; ++i) std::memcpy(c[i], C + (size_t)i * CW, KW * sizeof(u64));
+   for(int i= 0; i < n; ++i) std::memcpy(c.row_words(i), C + (size_t)i * CW, KW * sizeof(u64));
   return c;
  }
  BitMatrix& operator*=(const BitMatrix& r) { return *this= *this * r; }
@@ -528,7 +570,7 @@ public:
   std::vector<int> r(l.h);
   for(int i= 0; i < l.h; ++i) {
    u64 s= 0;
-   for(int q= 0; q < l.W; ++q) s^= l[i][q] & x[q];
+   for(int q= 0; q < l.W; ++q) s^= l.row_words(i)[q] & x[q];
    r[i]= __builtin_parityll(s);
   }
   return r;
@@ -592,7 +634,7 @@ public:
    int pc[64], r= 0;
    for(int i= 0; i < h; ++i) {
     u64* x= buf.data() + (size_t)r * W;
-    std::memcpy(x, (*this)[i], W * sizeof(u64));
+    std::memcpy(x, row_words(i), W * sizeof(u64));
     for(int t= 0; t < r; ++t)
      if(bit(x, pc[t])) xor_n(x + (pc[t] >> 6), buf.data() + (size_t)t * W + (pc[t] >> 6), W - (pc[t] >> 6));
     int q= 0;
@@ -664,9 +706,9 @@ public:
   if(!e.run(n, true)) return std::nullopt;
   e.back();
   BitMatrix r(n, n);
-  for(int t= 0; t < n; ++t) std::memcpy(r[t], e.urow(t) + W, W * sizeof(u64));
+  for(int t= 0; t < n; ++t) std::memcpy(r.row_words(t), e.urow(t) + W, W * sizeof(u64));
   const BitMatrix rt= r.transpose();
-  for(int s= 0; s < n; ++s) std::memcpy(r[e.prow[s]], rt[s], W * sizeof(u64));
+  for(int s= 0; s < n; ++s) std::memcpy(r.row_words(e.prow[s]), rt.row_words(s), W * sizeof(u64));
   return r.transpose();
  }
  friend bool operator==(const BitMatrix&, const BitMatrix&)= default;

@@ -14,7 +14,10 @@ static BitMatrix identity(int n);
 int height() const;
 int width() const;
 int words() const;                                       // 行の語の数 (⌈w / 64⌉)
-unsigned long long* operator[](int i);                   // 行 i の語の列
+unsigned long long* row_words(int i);                    // 行 i の語の列
+const unsigned long long* row_words(int i) const;
+RowRef operator[](int i);                                // 行 i の bit の代理。a[i][j] で読み書き
+ConstRowRef operator[](int i) const;
 bool get(int i, int j) const;
 void set(int i, int j, bool v = true);
 void flip(int i, int j);
@@ -33,7 +36,20 @@ BitMatrix kernel() const;
 std::optional<BitMatrix> inverse() const;
 ```
 
-行 i の j 列目は、`A[i]` の語 j / 64 の bit j % 64 です。行を語のまま読み書きしてもかまいませんが、w 列目より後ろの bit は 0 のままにしてください。文字列から作るときは文字の下位 bit を見て、行の長さはそろえます。行が 0 本の行列は `BitMatrix(0, w)` で作ります。`transposed_from(s)` は、文字列で与えた行列の転置を、元の行列を作らずに作ります。階数は転置しても変わりません。縦に長く列の少ない行列 ($2^{24} \times 1$ など) の階数は、この形で作ってから求めると、行ごとに 1 語を置かずに済みます。
+行 i の j 列目は、`row_words(i)` の語 j / 64 の bit j % 64 です。行を語のまま読み書きしてもかまいませんが、w 列目より後ろの bit は 0 のままにしてください。
+
+要素は `a[i][j]` でも読み書きできます。読むと `bool` になり、`a[i][j] = v`、`a[i][j] ^= v`、`a[i][j].flip()` で書けます。
+
+```cpp
+BitMatrix a(3, 5);
+a[1][2] = true;        // a.set(1, 2) と同じ
+a[1][2] ^= true;       // a.flip(1, 2) と同じ
+bool v = a[1][2];      // a.get(1, 2) と同じ
+const BitMatrix& c = a;
+bool u = c[1][2];      // 読むだけ
+```
+
+`a[i][j]` は代理 (std::bitset の reference と同じ作り) を返し、代理はその式の中でしか使えません。`auto x = a[i][j];` や `auto r = a[i];` のように変数に受けて後から書く書き方は、コンパイルエラーになります。代理の読み書きには `get`、`set`、`flip` と同じ値になります。文字列から作るときは文字の下位 bit を見て、行の長さはそろえます。行が 0 本の行列は `BitMatrix(0, w)` で作ります。`transposed_from(s)` は、文字列で与えた行列の転置を、元の行列を作らずに作ります。階数は転置しても変わりません。縦に長く列の少ない行列 ($2^{24} \times 1$ など) の階数は、この形で作ってから求めると、行ごとに 1 語を置かずに済みます。
 
 `solve(b)` は A x = b の解を 1 つ返し (自由な変数は 0)、解がなければ `std::nullopt` を返します。`solve_with_kernel(b)` は、解の 1 つと、A v = 0 の解空間の基底を行に並べた行列 (w - rank 行) の組を返します。`kernel()` は基底の行列だけを返します。ベクトルの要素は 0 か 1 の `int` です。`det()` と `inverse()` は正方行列で使い、`inverse()` は正則でなければ `std::nullopt` を返します。
 
