@@ -3,8 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // 弦グラフ (長さ 4 以上の誘導閉路を持たない無向グラフ) の判定。弦グラフなら完全除去順序 (PEO) を、
 // そうでなければ長さ 4 以上の誘導閉路を返す。最大基数探索 (MCS) を 2n+1 の配列バケット
 // (重みごとの双方向リスト) で O(N+M) に行い、PEO の検査は「x より後ろの隣接のうち最も早いもの」

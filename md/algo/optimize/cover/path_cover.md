@@ -14,7 +14,7 @@ template <EdgeRange Es>
 std::vector<int> max_antichain(int n, const Es& edges);
 ```
 
-頂点は 0 から n - 1 の番号で、`edges` は有向辺 {u, v} (u から v) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。閉路と自己ループが無いことを前提にします。多重辺はあってもかまいません。
+頂点は 0 から n - 1 の番号で、`edges` は有向辺 {u, v} (u から v) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。閉路と自己ループが無いことを前提にします。多重辺はあってもかまいません。
 
 - `min_path_cover` は、頂点を共有しない道で全部の頂点を覆い、本数が最小の道の列を返します。道は頂点の列で、隣り合う頂点は辺で結ばれています。長さ 0 の道 (頂点 1 つ) も入ります。
 - `min_chain_cover` は、到達可能性の順序で全部の頂点を鎖に分け、本数が最小の鎖の列を返します。鎖は頂点の列で、前の頂点から後の頂点へ道があります (辺で結ばれているとは限りません)。どの頂点もちょうど 1 つの鎖に入ります。

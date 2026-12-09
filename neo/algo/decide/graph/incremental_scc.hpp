@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 #include "neo/algo/decide/graph/strongly_connected_components.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 有向グラフに辺を 1 本ずつ足していくとき、辺ごとに「両端が初めて同じ強連結成分に入る時刻」を求める。
 // 辺 i (0 始まり) は時刻 i に足され、返す列の i 番目がその辺の時刻になる。
 // 時刻 j は辺 0..j を足した状態で、返す時刻は i 以上 m 未満、最後まで強連結にならなければ m。

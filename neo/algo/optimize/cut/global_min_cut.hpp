@@ -6,7 +6,7 @@
 #include <ranges>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフの全域最小カット (頂点を 2 つの空でない集合に分けたとき、間を渡る辺の重みの和の最小) の値。頂点 n 個と、無向辺
 // の並び es と、辺の番号で引く重みの並び w を受ける (w[i] が辺 i の重み)。es は要素を構造化束縛で 2 つの端点に分けられる
 // 並びなら何でもよい (EdgeRange)。多重辺、自己ループ (使わない)、重み 0 の辺があってもよく、つながっていなければ 0、n が

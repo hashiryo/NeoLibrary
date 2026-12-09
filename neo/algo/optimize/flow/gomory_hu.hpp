@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフの Gomory-Hu 木 (全点対の最小カットを表す木)。gomory_hu(n, es, w) は、頂点 0 を根とする木を、各頂点の親
 // parent と、辺 (v, parent[v]) の重み weight で返す。どの 2 頂点 u, v についても、u-v の最小カットの値は木の u-v の道の
 // 上の重みの最小に等しく (min_cut(u, v))、木の辺 (v, parent[v]) を切って分かれる v の側の頂点集合のカットの容量は

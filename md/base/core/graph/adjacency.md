@@ -1,6 +1,6 @@
 ---
 title: 隣接 (CSR)
-documentation_of: ../../neo/base/ds/graph/adjacency.hpp
+documentation_of: ../../neo/base/core/graph/adjacency.hpp
 ---
 
 辺の列から、頂点ごとの隣接を数え上げのソートで組みます。向きは組むときに選びます (無向、u から v へ、v から u へ)。重みは CSR に持たせず、辺の番号で引く別の配列にします。

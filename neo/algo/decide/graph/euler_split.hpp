@@ -2,7 +2,7 @@
 #include <array>
 #include <cassert>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // Euler 分割。euler_split(n, edges) は、頂点 n 個と無向辺 {u, v} の列を受け、辺ごとに 0 か 1 を返す。どの頂点でも、接する辺
 // (自己ループは 2 本と数える) のうち 0 の本数と 1 の本数の差は、次数が奇数なら 1、偶数なら 0 になる。ただし、次数が全部偶数で
 // 辺の数が奇数の連結成分では、その成分で番号がいちばん小さい頂点だけ差が 2 になる (三角形のように、どう塗っても避けられない)。

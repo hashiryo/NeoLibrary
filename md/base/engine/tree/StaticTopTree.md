@@ -17,7 +17,7 @@ const Path& root() const;    // 木全体の道のクラスタ
 std::size_t size() const;
 ```
 
-木は辺の列か骨格 [Tree](../../ds/tree/Tree.md) で渡します。辺の列は [EdgeRange](../../ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` などです。木は $N - 1$ 本の辺を持つ 1 本の木に限ります。森は受けず、構築子の `assert` で止まります (森は [Rerooting](Rerooting.md) の側です)。
+木は辺の列か骨格 [Tree](../../ds/tree/Tree.md) で渡します。辺の列は [EdgeRange](../../core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` などです。木は $N - 1$ 本の辺を持つ 1 本の木に限ります。森は受けず、構築子の `assert` で止まります (森は [Rerooting](Rerooting.md) の側です)。
 
 - 辺の列を渡す形は、(n, edges, root) を受け、根を `root` にします。中で骨格を組んで同じ組み立てを使い、値の配列を確保する前に骨格を手放すので、構築のメモリの山は Tree を渡すときと同じです。
 - Tree を渡す形は、根を骨格の根 (位置 0) にします。別の根にしたいときは、その根で骨格を作り直してください。親、行きがけ順、部分木の大きさ、重い子、子の列は骨格から借ります。

@@ -3,7 +3,7 @@
 #include <array>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 一般グラフの最大マッチング。GeneralMatching(n, edges) は、頂点 n 個と無向辺 {u, v} の列を受けて、構築の中で解く。
 // 多重辺と自己ループも受ける (自己ループは使わない)。辺は渡した列の添字で扱う。size() は最大マッチングの辺の数、
 // mate(v) は頂点 v の相手 (いなければ -1)、matching() は使った辺の番号を昇順に返す。

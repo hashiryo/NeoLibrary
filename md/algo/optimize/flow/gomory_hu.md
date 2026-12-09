@@ -15,7 +15,7 @@ template <class Cap> struct GomoryHuTree {
 template <EdgeRange Es, class Ws> GomoryHuTree<Cap> gomory_hu(int n, const Es& es, const Ws& w);  // Cap は w の要素の型
 ```
 
-頂点 n 個と、無向辺の並び `es`、辺の番号で引く容量の並び `w` を受けます (`w[i]` が辺 i の容量)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、中の計算のために `Flow` が端点と容量を写します。`Cap` は `w` の要素の型で、64 bit までの整数の型です。容量は 0 以上です。多重辺、自己ループ (使いません)、容量 0 の辺があってもかまいません。`w` の長さが辺の数と違えば assert で止まります。連結でなくてもよく、つながっていない 2 頂点の最小カットは 0 です。各頂点に接する辺の容量の和が `Cap` と `long long` に収まる必要があります (最小カットの値はこれを超えません)。
+頂点 n 個と、無向辺の並び `es`、辺の番号で引く容量の並び `w` を受けます (`w[i]` が辺 i の容量)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、中の計算のために `Flow` が端点と容量を写します。`Cap` は `w` の要素の型で、64 bit までの整数の型です。容量は 0 以上です。多重辺、自己ループ (使いません)、容量 0 の辺があってもかまいません。`w` の長さが辺の数と違えば assert で止まります。連結でなくてもよく、つながっていない 2 頂点の最小カットは 0 です。各頂点に接する辺の容量の和が `Cap` と `long long` に収まる必要があります (最小カットの値はこれを超えません)。
 
 返す木は、頂点 0 を根とし、各頂点の親を `parent` に、辺 (v, parent[v]) の重みを `weight[v]` に持ちます。
 
@@ -23,7 +23,7 @@ template <EdgeRange Es, class Ws> GomoryHuTree<Cap> gomory_hu(int n, const Es& e
 - 木の辺 (v, parent[v]) を切ったときの v の側の頂点集合 (v の部分木) について、元のグラフで端が両側に分かれる辺の容量の和は `weight[v]` に等しくなります。つまり、道の上の最小の辺で切った集合が、そのまま u-v の最小カットになります。
 - `parent` は `HeavyLightDecomposition(par)` にそのまま渡せます。
 
-呼び出しの例です。辺は [辺の列](../../../base/ds/graph/EdgeList.md) の `EdgeList` に読み、容量は別の列に積みます。
+呼び出しの例です。辺は [辺の列](../../../base/core/graph/EdgeList.md) の `EdgeList` に読み、容量は別の列に積みます。
 
 ```cpp
 EdgeList g(n);

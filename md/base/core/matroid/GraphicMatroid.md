@@ -10,7 +10,7 @@ template <EdgeRange Es>
 GraphicMatroid(int n, const Es& edges);
 ```
 
-辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。`build` は $O(n + |I|)$、`can_add` と `can_exchange` は $O(1)$、`circuit` は道の長さ $O(|I|)$、`add` と `erase` は歩く頂点数 (下の「付け外し」) です。
+辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。`build` は $O(n + |I|)$、`can_add` と `can_exchange` は $O(1)$、`circuit` は道の長さ $O(|I|)$、`add` と `erase` は歩く頂点数 (下の「付け外し」) です。
 
 ## 中身
 

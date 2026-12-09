@@ -10,7 +10,7 @@ template <EdgeRange Es>
 std::vector<long long> four_cycles_per_edge(int n, const Es& es);
 ```
 
-頂点は 0 から n - 1 の番号で、`es` は辺 (u, v) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。同じ両端の辺 (多重辺) は何本あってもかまいませんが、自己ループは無い前提です。自己ループを入れると C4 でない 4 辺の組も数え、負の値も出ます。返す列の i 番目は、辺 i を含む 4 辺が C4 に同型な部分グラフを作るような、残り 3 辺の非順序組の数です。同じ両端の辺はどれも同じ値になります。4 辺の組合せの数なので、答えは long long が要ります。多重辺が重なると 4.2e14 ほどになります。
+頂点は 0 から n - 1 の番号で、`es` は辺 (u, v) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。同じ両端の辺 (多重辺) は何本あってもかまいませんが、自己ループは無い前提です。自己ループを入れると C4 でない 4 辺の組も数え、負の値も出ます。返す列の i 番目は、辺 i を含む 4 辺が C4 に同型な部分グラフを作るような、残り 3 辺の非順序組の数です。同じ両端の辺はどれも同じ値になります。4 辺の組合せの数なので、答えは long long が要ります。多重辺が重なると 4.2e14 ほどになります。
 
 ## 中身
 

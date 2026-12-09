@@ -3,7 +3,7 @@
 #include <cassert>
 #include <cstddef>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 // 木 (森は受けない) の直径と中心。辺の重みは骨格の決まりに合わせて、子の頂点に親への辺の重みを載せた配列で受ける (根の値は使わない)。
 //   TreeDiameter<int> d= tree_diameter(t);                   // 重みなし

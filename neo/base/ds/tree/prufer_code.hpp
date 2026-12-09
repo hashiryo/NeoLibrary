@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 // 木と Prüfer 列 (長さ n - 2 の列) の相互変換。頂点は 0 から n - 1 の番号で、n 頂点の木と長さ n - 2 の列は 1 対 1 に
 // 対応する (Cayley の公式: n 頂点の木は n^{n-2} 個)。木の数え上げを列の数え上げに変える入口になる。

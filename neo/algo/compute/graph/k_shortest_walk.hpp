@@ -8,7 +8,7 @@
 #include <ranges>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // s から t への短いほうから k 本の歩行 (walk。同じ頂点と辺を何度通ってもよい) の長さを、短い順に返す。歩行が k 本に
 // 足りなければ、あるだけ返す。歩行が 1 本も無ければ空。
 // 有向グラフ (頂点 n 個、辺の並び es、辺の番号で引く重み w) を受ける。辺 i は es[i] の [0] から [1] へ向かう。重みは 0 以上で、

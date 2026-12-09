@@ -6,7 +6,7 @@
 #include <ranges>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 最小 Steiner 木。連結な無向グラフ (頂点 n 個、辺の並び es、辺の番号で引く重み w) と、結ぶべき頂点の並び terminals を受け、
 // terminals のどの 2 頂点も連結にする部分グラフのうち、辺の重みの和が最小のものを返す。返すのは {重みの和, 選んだ辺の番号}。
 // 辺は要素を構造化束縛で 2 つの端点に分けられる並びなら何でもよい (EdgeRange)。多重辺、自己ループ (使わない)、重み 0 の辺が

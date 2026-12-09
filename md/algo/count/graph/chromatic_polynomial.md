@@ -10,7 +10,7 @@ template <class K, EdgeRange Es>
 std::vector<K> chromatic_polynomial(int n, const Es& es);
 ```
 
-頂点は 0 から n - 1 の番号で、`es` は無向辺 (u, v) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。多重辺はあってもかまいません。自己ループがあるグラフは彩色できないので、零多項式 (すべて 0) を返します。
+頂点は 0 から n - 1 の番号で、`es` は無向辺 (u, v) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。多重辺はあってもかまいません。自己ループがあるグラフは彩色できないので、零多項式 (すべて 0) を返します。
 
 係数は環 `K` の上で計算します。`K` は `ZMod<998244353>` などの法つきの数で、法が素数でなくてもかまいません。返すのは長さ n + 1 の並びで、i 番目が x^i の係数です。頂点が 0 個のグラフでは 1 を返します。
 

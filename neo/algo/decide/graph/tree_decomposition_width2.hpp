@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/ds/hash/HashMap.hpp"
 // 無向グラフの木幅が 2 以下かの判定と、2 以下なら幅 2 以下の木分解。
 // 直列・並列の縮約で、次数 0 と 1 の頂点は消し、次数 2 の頂点は消して残りの隣どうしを辺で結び、多重辺は 1 本にまとめる。

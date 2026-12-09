@@ -17,7 +17,7 @@ template <EdgeRange Es>
 std::optional<TreeDecompositionWidth2> tree_decomposition_width2(int n, const Es& edges);
 ```
 
-頂点は 0 から n - 1 の番号で、`edges` は無向辺 {a, b} の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。自己ループと多重辺は落とします (木幅に効かないため)。頂点が 0 個のときは、袋が 0 個で幅 0 の木分解を返します (nullopt にしません)。辺が無ければ、袋はどれもその頂点 1 個だけになり、幅は 0 です。連結でなくてもかまいません。各連結成分の根 (その成分で最後に消す頂点) は全体の根につなぐので、袋の木は 1 本になります。
+頂点は 0 から n - 1 の番号で、`edges` は無向辺 {a, b} の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。自己ループと多重辺は落とします (木幅に効かないため)。頂点が 0 個のときは、袋が 0 個で幅 0 の木分解を返します (nullopt にしません)。辺が無ければ、袋はどれもその頂点 1 個だけになり、幅は 0 です。連結でなくてもかまいません。各連結成分の根 (その成分で最後に消す頂点) は全体の根につなぐので、袋の木は 1 本になります。
 
 木幅が 3 以上なら `std::nullopt` を返します。木分解を返すときは、次が成り立ちます。
 

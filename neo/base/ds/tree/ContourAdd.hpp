@@ -5,8 +5,8 @@
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 #include "neo/base/ds/tree/CentroidDecomposition.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 // 重心分解で、点の値を答える。「p からの距離が l 以上 r 未満の頂点に x を足す」と「頂点 u の値を出す」を

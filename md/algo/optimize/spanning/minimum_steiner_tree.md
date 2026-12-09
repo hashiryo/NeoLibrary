@@ -11,7 +11,7 @@ std::pair<std::ranges::range_value_t<Ws>, std::vector<int>>
 minimum_steiner_tree(int n, const Es& es, const Ws& w, const std::vector<int>& terminals);
 ```
 
-頂点 n 個のグラフを、辺の並び `es` と、辺の番号で引く重みの並び `w` で渡し、結ぶべき頂点を `terminals` に並べます (`w[i]` が辺 i の重み)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもかまいません ([EdgeRange](../../../base/ds/graph/EdgeRange.md))。多重辺、自己ループ (使いません)、重み 0 の辺があってよいです。重みは 0 以上で、総和が `w` の要素の型に収まる必要があります。`terminals` の頂点は重複しないことが前提です。
+頂点 n 個のグラフを、辺の並び `es` と、辺の番号で引く重みの並び `w` で渡し、結ぶべき頂点を `terminals` に並べます (`w[i]` が辺 i の重み)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもかまいません ([EdgeRange](../../../base/core/graph/EdgeRange.md))。多重辺、自己ループ (使いません)、重み 0 の辺があってよいです。重みは 0 以上で、総和が `w` の要素の型に収まる必要があります。`terminals` の頂点は重複しないことが前提です。
 
 返すのは `{重みの和, 選んだ辺の番号の並び}` です。`terminals` が 1 個以下なら `{0, {}}` を返します。
 

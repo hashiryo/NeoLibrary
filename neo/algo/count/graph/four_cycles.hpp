@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフ (頂点 n 個、多重辺も可、自己ループは無い前提) の各辺を含む C4 (4 辺の閉路) の個数。答えの ans[i] は、4 辺
 // i, x, y, z が C4 に同型な部分グラフを作る x, y, z の非順序組の数。同じ両端の辺は重み (本数) にまとめて単純な重みつき
 // グラフにしてから数え、圧縮した辺の答えを元の辺に配る。4 辺の組合せの数なので答えは long long が要る (多重辺が重なると

@@ -8,7 +8,7 @@
 #include <ranges>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 最小直径全域木。連結な無向グラフ (頂点 n 個、辺の並び es、辺の番号で引く重み w) を受け、直径が最小の全域木を返す。
 // 返すのは {直径, 木に含まれる辺の番号 (n - 1 本)}。辺は要素を構造化束縛で 2 つの端点に分けられる並びなら何でもよい
 // (EdgeRange)。多重辺、自己ループ (使わない)、重み 0 の辺があってよい。重みは 0 以上で、距離が w の要素の型に収まること。

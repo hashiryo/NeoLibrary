@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // グラフ的マトロイド。build で森を根付き木にし、深さ、親への辺、オイラー順の入りと出を持つ。can_exchange は、y の下側の
 // 頂点の部分木に x の両端のちょうど一方が入るかで O(1)。circuit は x の両端から深いほうを親へたどる。
 // add と erase は森の辺を 1 本ずつ付け外しする。成分ごとに頂点を今の行きがけ順の双方向リスト (nxt_、prv_) で持ち、add は

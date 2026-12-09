@@ -17,7 +17,7 @@ std::vector<std::pair<int, int>> prufer_decode(const std::vector<int>& code);
 | `prufer_code(tree)` | 骨格 [Tree](Tree.md) の Prüfer 列 |
 | `prufer_decode(code)` | 列の表す木の辺。$n - 1$ 本 |
 
-辺の列は [EdgeRange](../graph/EdgeRange.md) なら何でも渡せます。木 (連結で、自己ループと多重辺がない) を前提にします。`prufer_code(tree)` は森 (根が複数) には使えません。
+辺の列は [EdgeRange](../../core/graph/EdgeRange.md) なら何でも渡せます。木 (連結で、自己ループと多重辺がない) を前提にします。`prufer_code(tree)` は森 (根が複数) には使えません。
 
 `prufer_decode` が返す辺は、葉を剥がした順に (葉, 隣) の順で、最後の 1 本が残った 2 頂点を結ぶ辺です。順序を決め打ちたいときは、呼ぶ側で各辺を (小さい方, 大きい方) に直して並べ替えてください。長さ 0 の列は $n = 1$ の木とも読めるので、復号は $n \ge 2$ のときだけ使います。
 

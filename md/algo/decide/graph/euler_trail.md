@@ -14,7 +14,7 @@ template <EdgeRange Es> std::optional<EulerTrail> euler_trail_directed(int n, co
 template <EdgeRange Es> std::optional<EulerTrail> euler_trail_undirected(int n, const Es& es);
 ```
 
-有向グラフは `euler_trail_directed` に、無向グラフは `euler_trail_undirected` に渡します。頂点は 0 から n - 1 の番号で、`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもかまいません ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。有向では辺 i は `es[i]` の `[0]` から `[1]` へ向かう辺です。多重辺と自己ループがあってよいです。
+有向グラフは `euler_trail_directed` に、無向グラフは `euler_trail_undirected` に渡します。頂点は 0 から n - 1 の番号で、`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもかまいません ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。有向では辺 i は `es[i]` の `[0]` から `[1]` へ向かう辺です。多重辺と自己ループがあってよいです。
 
 Euler 路があれば `{頂点の列 (長さ m + 1), 辺の番号の列 (長さ m)}` を返し、無ければ `std::nullopt` を返します。辺の無いグラフでは `{0}` と空の列を返します。
 

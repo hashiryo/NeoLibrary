@@ -10,7 +10,7 @@ template <EdgeRange Es>
 std::vector<int> incremental_scc_times(int n, const Es& es);
 ```
 
-頂点は 0 から n - 1 の番号で、`es` は有向辺 (a, b) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。辺 i (0 始まり) は時刻 i に足されます。返す列の i 番目は、辺 i の両端が同じ強連結成分に入る最初の時刻 j (i 以上 m 未満) で、最後まで入らなければ m です。自己ループの両端は同じ頂点なので、返す時刻は i です。自己ループや多重辺があってもかまいません。
+頂点は 0 から n - 1 の番号で、`es` は有向辺 (a, b) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。辺 i (0 始まり) は時刻 i に足されます。返す列の i 番目は、辺 i の両端が同じ強連結成分に入る最初の時刻 j (i 以上 m 未満) で、最後まで入らなければ m です。自己ループの両端は同じ頂点なので、返す時刻は i です。自己ループや多重辺があってもかまいません。
 
 返す時刻の列から、時刻ごとの答えを作れます。時刻の順に辺を見て、両端を重み (頂点ごとの値) の和を持つ union-find で合併すると、合併のたびに成分をまたぐ組の積の和が足され、時刻 j の答えがその時点の和になります。時刻 m の辺は合併しません。
 

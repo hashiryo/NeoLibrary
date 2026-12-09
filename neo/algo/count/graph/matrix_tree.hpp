@@ -3,14 +3,14 @@
 #include <utility>
 #include "neo/base/core/linalg/Matrix.hpp"
 #include "neo/algo/compute/linalg/det.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 行列木定理。辺の列からラプラシアンを作り、1 頂点の行と列を除いた行列式を det で求める。
 //   matrix_tree (無向): 全域木の数。辺 (u, v) は両向きに効く。自己ループは数えない。多重辺は本数だけ数える。
 //   matrix_tree_directed_from_root: 根から全ての頂点に到達できる全域有向木の数。辺 (u, v) は u -> v。
 //     入次数のラプラシアン (対角に入次数、辺 u -> v で (u, v) に -1) から根の行と列を除く。
 //   matrix_tree_directed_to_root: 全ての頂点から根に到達できる全域有向木の数。向きを逆にして同じことをする。
 // 頂点 1 個のグラフはどれも 1 (辺が自己ループだけでも 1)。多重辺と自己ループも渡せる。
-// 辺の列は EdgeRange (neo/base/ds/graph/EdgeRange.hpp) なら何でもよい。要素は構造化束縛で (u, v) に分けられること。
+// 辺の列は EdgeRange (neo/base/core/graph/EdgeRange.hpp) なら何でもよい。要素は構造化束縛で (u, v) に分けられること。
 namespace matrix_tree_internal {
 // 頂点 r を除いたあとの添字。x < r ならそのまま、x > r なら 1 つ前。
 [[gnu::always_inline]] inline int skip(int x, int r) { return x < r ? x : x - 1; }

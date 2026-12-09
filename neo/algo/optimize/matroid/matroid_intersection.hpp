@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/matroid/concepts.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // マトロイドの交差。台集合 [0, n) が同じ 2 つのマトロイド M1、M2 の共通独立集合を求める。
 // - matroid_intersection(m1, m2) は、要素数が最大の共通独立集合 (要素の番号の列) を返す。
 // - weighted_matroid_intersection(m1, m2, w, k) は、要素数 j ごとの重みの和の最大 best[j] (j = 0, 1, ...) と、要素数が

@@ -10,7 +10,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 一般グラフの重み付きマッチング。辺は端点の並び es と、辺の番号で引く重みの並び w で受ける (w[i] が辺 i の重み)。es は
 // 要素を構造化束縛で 2 つの端点に分けられる並びなら何でもよく (EdgeRange)、重み W は整数の型。多重辺と自己ループも受ける
 // (自己ループは使わない)。返すのは重みの和と、頂点ごとの相手 (いなければ -1)。重みの和が W に収まること。

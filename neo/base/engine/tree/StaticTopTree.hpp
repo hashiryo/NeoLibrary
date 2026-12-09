@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <span>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 // 根を固定した木の静的な top tree (static top tree)。木を HLD の重い道と軽い辺で分解し、重い道を compress、
 // 同じ頂点にぶら下がる軽い子の部分木を rake でまとめて、深さ O(log n) の二分木に組み直す。各節はクラスタ

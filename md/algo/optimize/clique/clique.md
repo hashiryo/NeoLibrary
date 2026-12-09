@@ -3,7 +3,7 @@ title: 最大クリークと最大独立集合
 documentation_of: ../../neo/algo/optimize/clique/clique.hpp
 ---
 
-無向グラフの最大クリーク、最大独立集合、最小頂点被覆、クリークの列挙をします。頂点は 0 から n - 1 の番号で、辺は 2 つの端点を構造化束縛で取り出せる並び ([EdgeRange](../../../base/ds/graph/EdgeRange.md)) で受けます。`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>`、メンバが 2 つの自前の struct の並びが渡せます。
+無向グラフの最大クリーク、最大独立集合、最小頂点被覆、クリークの列挙をします。頂点は 0 から n - 1 の番号で、辺は 2 つの端点を構造化束縛で取り出せる並び ([EdgeRange](../../../base/core/graph/EdgeRange.md)) で受けます。`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>`、メンバが 2 つの自前の struct の並びが渡せます。
 
 ```cpp
 template <EdgeRange Es>

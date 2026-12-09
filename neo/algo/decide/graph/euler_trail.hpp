@@ -4,7 +4,7 @@
 #include <optional>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // Euler 路 (オイラー路)。すべての辺をちょうど 1 回ずつ通る歩行で、始点と終点が違ってもよい (閉路でもよい)。
 // euler_trail_directed(n, es) は有向辺の並びを受け、euler_trail_undirected(n, es) は無向辺の並びを受ける。
 // どちらも、Euler 路があれば頂点の列 (長さ m + 1) と辺の番号の列 (長さ m) を返し、無ければ std::nullopt を返す。

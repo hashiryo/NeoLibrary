@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <memory>
 #include "neo/algo/decide/graph/bipartite_coloring.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフ (頂点 n 個) の彩色数 (彩色に要る色の最小数) を返す。頂点が 0 個なら 0。
 // 辺は es に (u, v) の組で渡す (要素を構造化束縛で 2 つの端点に分けられる並びなら何でもよい)。
 // 多重辺はかまわない。自己ループがあるグラフは彩色できないので n + 1 を返す (定義の外の入力の印)。

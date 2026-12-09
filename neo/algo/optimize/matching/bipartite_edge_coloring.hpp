@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 #include "neo/algo/optimize/matching/BipartiteMatching.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 二部グラフの辺彩色。bipartite_edge_coloring(l, r, edges) は、左の頂点 l 個、右の頂点 r 個と、辺 {左 a, 右 b} の列を受け、
 // 最大次数 D 色 (0 から D - 1) で、同じ頂点に接する辺の色が違うように塗った、辺ごとの色を返す。多重辺も受ける。
 //

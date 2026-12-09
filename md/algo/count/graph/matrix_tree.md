@@ -17,7 +17,7 @@ template <class Z, EdgeRange Es> Z matrix_tree_directed_to_root(int n, const Es&
 | `matrix_tree_directed_from_root<Z>(n, es, root)` | 根から全ての頂点に到達できる全域有向木の数 | u → v |
 | `matrix_tree_directed_to_root<Z>(n, es, root)` | 全ての頂点から根に到達できる全域有向木の数 | u → v |
 
-$Z$ は `ZMod` などの体です。辺の列は [EdgeRange](../../../base/ds/graph/EdgeRange.md) なら何でもよく、要素を構造化束縛で 2 つの端点に分けられる並び (`vector<std::pair<int, int>>`、`vector<std::array<int, 2>>`、メンバが 2 つの自前の struct の並びなど) を渡せます。自己ループはどの関数でも数えません。多重辺は本数だけ数えます。頂点が 1 個だけのグラフは、辺が自己ループだけでも 1 です。
+$Z$ は `ZMod` などの体です。辺の列は [EdgeRange](../../../base/core/graph/EdgeRange.md) なら何でもよく、要素を構造化束縛で 2 つの端点に分けられる並び (`vector<std::pair<int, int>>`、`vector<std::array<int, 2>>`、メンバが 2 つの自前の struct の並びなど) を渡せます。自己ループはどの関数でも数えません。多重辺は本数だけ数えます。頂点が 1 個だけのグラフは、辺が自己ループだけでも 1 です。
 
 $n$ 頂点、$m$ 辺のグラフに $O(n^3 + m)$ の時間がかかります。行列式の部分は $n - 1$ 次の正方行列の det なので、法が奇数の素数なら AVX2 の道を通ります。
 

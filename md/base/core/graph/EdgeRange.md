@@ -1,6 +1,6 @@
 ---
 title: 辺の並びの判定
-documentation_of: ../../neo/base/ds/graph/EdgeRange.hpp
+documentation_of: ../../neo/base/core/graph/EdgeRange.hpp
 ---
 
 アルゴリズムが辺の並びを受けるときの判定 (`EdgeRange`) です。辺の型を決め打ちせず、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます。
@@ -31,6 +31,6 @@ std::vector<std::array<int, 3>> x;  // 要素が 3 つ
 std::vector<std::string> s;         // 端点に分けられない
 ```
 
-辺の列と親の列の両方を受ける口 ([HeavyLightDecomposition](../tree/HeavyLightDecomposition.md) など) で、2 つを取り違えないようにするための判定です。要素の型がメンバ 2 つの struct なら `auto [u, v] = es[i];` で端点を読めます。`std::pair` を継承した型はメンバが基底にあるので、構造化束縛できず、受けません。
+辺の列と親の列の両方を受ける口 ([HeavyLightDecomposition](../../ds/tree/HeavyLightDecomposition.md) など) で、2 つを取り違えないようにするための判定です。要素の型がメンバ 2 つの struct なら `auto [u, v] = es[i];` で端点を読めます。`std::pair` を継承した型はメンバが基底にあるので、構造化束縛できず、受けません。
 
 辺の型 (`Edge`) と、入力を読むときの入れ物 (`EdgeList`) は [辺の列](EdgeList.md) にあります。アルゴリズムのヘッダはこのヘッダだけを include するので、グローバルな `Edge` を持つ別のライブラリと同じ提出に混ぜても、名前がぶつかりません。

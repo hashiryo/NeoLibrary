@@ -7,7 +7,7 @@
 #include <span>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/core/util/alloc.hpp"
 // 根付き木 (森でもよい) の骨格。頂点を、重い子を先にした行きがけ順の位置に並べ、道を O(log N) 個の位置の区間に、部分木を
 // 1 つの区間に分ける。形の基本 (親、深さ、部分木の大きさ、子、重い子、位置と頂点の対応) と、軽い問い (lca、k 個上の祖先、

@@ -12,7 +12,7 @@
 #include <sys/mman.h>
 #endif
 #include "neo/algo/decide/graph/bipartite_coloring.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 二部グラフの最大マッチング。中の表し方は「左の頂点 [0, L)、右の頂点 [0, R)、その間の辺」の 1 つで、入口が 2 つある。
 // - BipartiteMatching(l, r, edges): 左右の大きさと、辺 (左 a、右 b) の列を渡す。頂点は左 a を a、右 b を l + b の番号で扱う。
 // - BipartiteMatching(color, edges): 一般のグラフの辺の列と 2 色の塗り分け (bipartite_coloring で求める) を渡す。頂点は

@@ -1,7 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 辺の列。辺は 2 つの端点 (頂点の番号) を持つ struct で、構造化束縛で [u, v] に分けられる。辺の型を決め打ちせず、
 // 要素を構造化束縛で 2 つの端点に分けられる並びなら何でもアルゴリズムに渡せる (vector<Edge>、vector<array<int, 2>>、
 // vector<pair<int, int>>)。EdgeList は入力を読むときの入れ物で、アルゴリズムには並び (es) だけを渡す。

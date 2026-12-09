@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <numeric>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 単純無向グラフ (多重辺と自己ループは無い前提) の三角形を 1 つずつ渡す。三角形 {a, b, c} ごとに f(a, b, c) をちょうど 1 回
 // 呼ぶ。3 頂点の順は、内部で頂点を (次数, 番号) の順位に並べ、順位が最大の頂点 c の回で 1 回だけ呼ぶ決まりで、c の回の中は
 // c へ入る辺の相手 a の順位の昇順、a から出る辺の相手 b の順位の昇順 (どの三角形も a < b < c の順位になる)。f に渡すのは

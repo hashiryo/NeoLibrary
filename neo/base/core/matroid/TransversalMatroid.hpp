@@ -2,8 +2,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // 横断マトロイド。左の頂点 l 個、右の頂点 r 個の二部グラフで、左の頂点の集合のうちマッチングで覆えるものを独立とする
 // (要素は左の頂点)。build は前のマッチングのうち I に残る組を残し、I の空いた頂点から増加路を探して覆い直す。そのあと、
 // 空いた右の頂点から交互路を逆にたどって、空いた右の頂点へ届く右の頂点 (good) に印を付ける。can_add(x) は x の隣に

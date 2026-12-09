@@ -11,7 +11,7 @@ template <EdgeRange Es>
 BiconnectedComponents biconnected_components(int n, const Es& edges);
 ```
 
-頂点は 0 から n - 1 の番号で、`edges` は無向辺 {a, b} の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。自己ループは無いものとし、多重辺はあってもかまいません。返す `count` は成分の数で、成分 k の頂点は `vertex[start[k]]` から `vertex[start[k + 1] - 1]` です (`start` の長さは `count + 1`)。関節点は複数の成分に入り、辺を持たない頂点はそれだけで 1 つの成分になります。成分と頂点の並びは決めていません。頂点と辺の数の和に比例する時間で求めます。
+頂点は 0 から n - 1 の番号で、`edges` は無向辺 {a, b} の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。自己ループは無いものとし、多重辺はあってもかまいません。返す `count` は成分の数で、成分 k の頂点は `vertex[start[k]]` から `vertex[start[k + 1] - 1]` です (`start` の長さは `count + 1`)。関節点は複数の成分に入り、辺を持たない頂点はそれだけで 1 つの成分になります。成分と頂点の並びは決めていません。頂点と辺の数の和に比例する時間で求めます。
 
 ## 中身
 

@@ -11,7 +11,7 @@ template <EdgeRange Es, class Ws> WeightedMatching<W> max_weight_matching(int n,
 template <EdgeRange Es, class Ws> std::optional<WeightedMatching<W>> min_weight_perfect_matching(int n, const Es& es, const Ws& w);
 ```
 
-頂点 n 個と、無向辺の並び `es`、辺の番号で引く重みの並び `w` を受けます (`w[i]` が辺 i の重み)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、中の計算のために `long long` の辺に写します。`W` は `w` の要素の型で、整数の型です。多重辺と自己ループがあってもかまいません (自己ループは使いません)。`w` の長さが辺の数と違えば assert で止まります。返す `weight` は重みの和、`mate[v]` は頂点 v の相手 (いなければ -1) です。重みの和が `W` に収まる必要があります。
+頂点 n 個と、無向辺の並び `es`、辺の番号で引く重みの並び `w` を受けます (`w[i]` が辺 i の重み)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、中の計算のために `long long` の辺に写します。`W` は `w` の要素の型で、整数の型です。多重辺と自己ループがあってもかまいません (自己ループは使いません)。`w` の長さが辺の数と違えば assert で止まります。返す `weight` は重みの和、`mate[v]` は頂点 v の相手 (いなければ -1) です。重みの和が `W` に収まる必要があります。
 
 `max_weight_matching` は、重みの和が最大のマッチングを求めます。完全でなくてかまいません。重みが 0 以下の辺は使いません。重みの最大を W として、$8W < 2^{62}$ である必要があります。
 
@@ -19,7 +19,7 @@ template <EdgeRange Es, class Ws> std::optional<WeightedMatching<W>> min_weight_
 
 重み最大の完全マッチングと重み最小のマッチングは、重みの符号を反転して渡してください。頂点の数の 2 乗の大きさの行列を持つので、頂点は数千までが目安です。計算量は $O(n^3)$ です。
 
-呼び出しの例です。辺は [辺の列](../../../base/ds/graph/EdgeList.md) の `EdgeList` に読み、重みは別の列に積みます。
+呼び出しの例です。辺は [辺の列](../../../base/core/graph/EdgeList.md) の `EdgeList` に読み、重みは別の列に積みます。
 
 ```cpp
 EdgeList g(n);

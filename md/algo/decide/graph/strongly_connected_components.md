@@ -11,7 +11,7 @@ template <EdgeRange Es>
 StronglyConnectedComponents strongly_connected_components(int n, const Es& edges);
 ```
 
-頂点は 0 から n - 1 の番号で、`edges` は有向辺 (a, b) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。自己ループや多重辺があってもかまいません。返す `count` は成分の数、`comp[v]` は頂点 v の成分の番号 (0 以上 `count` 未満) です。番号は成分を縮めた DAG のトポロジカル順に振り、どの辺 (a, b) でも `comp[a] <= comp[b]` になります。頂点と辺の数の和に比例する時間で求めます。
+頂点は 0 から n - 1 の番号で、`edges` は有向辺 (a, b) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。自己ループや多重辺があってもかまいません。返す `count` は成分の数、`comp[v]` は頂点 v の成分の番号 (0 以上 `count` 未満) です。番号は成分を縮めた DAG のトポロジカル順に振り、どの辺 (a, b) でも `comp[a] <= comp[b]` になります。頂点と辺の数の和に比例する時間で求めます。
 
 返すのは `count` と `comp` だけです。今の Library の `StronglyConnectedComponents` が返す `dag` (成分を縮めた DAG の辺) と `block` (成分ごとの頂点の列) に当たる口はありません。縮めた DAG は、辺を 1 回走査して (comp[u], comp[v]) を集め、sort と unique すれば作れます。成分ごとの頂点の列は、`comp[i]` ごとに i を振り分ければ作れます。
 

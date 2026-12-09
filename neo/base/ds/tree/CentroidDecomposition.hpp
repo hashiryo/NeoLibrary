@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 // 重心分解。木 (森でもよい) の成分を重心で切り分け、成分を 1 つ処理するたびに visit(c, pc) を呼ぶ。
 //   CentroidDecomposition cd(t);       // 骨格 Tree から (森でもよい)

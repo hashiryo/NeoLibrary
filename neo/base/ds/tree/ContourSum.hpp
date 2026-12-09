@@ -5,8 +5,8 @@
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 #include "neo/base/ds/tree/CentroidDecomposition.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 // 重心分解で、頂点の値の点加算と「p からの距離が l 以上 r 未満の頂点の値の和」を O(log^2 N) で答える。

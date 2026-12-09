@@ -5,7 +5,7 @@
 #include <ranges>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/ds/set/UndoableUnionFind.hpp"
 // 有向グラフの、根から全頂点へ届く最小の有向全域木 (arborescence) を求める。頂点 n 個と、有向辺の並び es と、辺の番号で
 // 引く重みの並び w、根 root を受ける (w[i] が辺 i の重み、辺 i は es[i] の [0] から [1] への有向辺)。es は要素を構造化束縛

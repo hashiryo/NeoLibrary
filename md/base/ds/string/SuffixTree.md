@@ -29,7 +29,7 @@ struct SuffixTree {
 
 `occurrences(v)`、`sa_range(v)`、`depth_range(v)`、`parent(v)` は、`operator[]` の 4 つ組を名前で引く口です。`occurrences(v)` は $r - l$、`sa_range(v)` は接尾辞配列の区間 `[l, r)`、`depth_range(v)` は深さの範囲 `(h, hh]`、`parent(v)` は親の節 (根は -1) を返します。
 
-`lcp` は `lcp_array` の返す列 (長さ $n - 1$、`lcp[i]` は `sa[i]` と `sa[i + 1]` の接尾辞の LCP) です。`sa` と `lcp` を渡す形は、すでに接尾辞配列を持っているとき用です。木の辺は [EdgeRange](../graph/EdgeRange.md) の並びで持つので、そのまま [隣接](../graph/adjacency.md) などに渡せます。`tree` は辺から作った [HL 分解](../tree/HeavyLightDecomposition.md) で、節の番号がそのまま頂点の番号です。道の和や、節から根までの問い合わせに使えます。
+`lcp` は `lcp_array` の返す列 (長さ $n - 1$、`lcp[i]` は `sa[i]` と `sa[i + 1]` の接尾辞の LCP) です。`sa` と `lcp` を渡す形は、すでに接尾辞配列を持っているとき用です。木の辺は [EdgeRange](../../core/graph/EdgeRange.md) の並びで持つので、そのまま [隣接](../../core/graph/adjacency.md) などに渡せます。`tree` は辺から作った [HL 分解](../tree/HeavyLightDecomposition.md) で、節の番号がそのまま頂点の番号です。道の和や、節から根までの問い合わせに使えます。
 
 `substr(l)` は接尾辞 `s[l, n)` の葉の節です。`substr(l, n)` は部分文字列 `s[l, l + n)` に当たる節で、$h < n \le hh$ を満たす節のうち、いちばん深いものです。$n$ は接尾辞の長さ以下で使います (部分文字列がその位置に収まること)。作るのは $O(n)$ で、`substr(l)` は $O(1)$、`substr(l, n)` は $O(\log n)$ です。
 

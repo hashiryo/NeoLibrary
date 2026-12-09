@@ -2,8 +2,8 @@
 #include <array>
 #include <cstddef>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // 無向グラフを 2 色に塗り分ける。color[v] は 0 か 1 で、辺の両端は違う色になる。二部グラフでなければ (自己ループを
 // 含めて) 空を返す。連結成分ごとに、番号の最も小さい頂点を 0 にする。BipartiteMatching の 2 つ目の入口に渡す塗り分けを
 // 求めるのにも使う。

@@ -5,7 +5,7 @@
 #include <vector>
 #include "neo/algo/optimize/matching/BipartiteMatching.hpp"
 #include "neo/algo/optimize/flow/MaxFlow.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // DAG の最小パス被覆と、到達可能性の順序の鎖と反鎖 (Dilworth の定理)。頂点は 0 から n - 1 の番号で、edges は有向辺
 // {u, v} (u から v) の列。閉路と自己ループが無いこと。多重辺はあってもよい。
 // - min_path_cover(n, edges): 頂点を共有しない道で全部の頂点を覆う、本数が最小の道の列。道は頂点の列で、隣り合う頂点は

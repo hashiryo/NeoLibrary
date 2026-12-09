@@ -3,7 +3,7 @@ title: 全方位木 DP
 documentation_of: ../../neo/base/engine/tree/Rerooting.hpp
 ---
 
-木 (森でもよい) の頂点 v ごとに、v を根にしたときの v の値を $O(N)$ で求めます。関数の受け方は今の Library の Rerooting と同じで、木は辺の列で渡します。辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。
+木 (森でもよい) の頂点 v ごとに、v を根にしたときの v の値を $O(N)$ で求めます。関数の受け方は今の Library の Rerooting と同じで、木は辺の列で渡します。辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。
 
 ```cpp
 template <class T> class Rerooting;

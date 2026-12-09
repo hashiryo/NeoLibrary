@@ -32,7 +32,7 @@ template <class F> void path(int u, int v, const F& f, bool edge = false) const;
 Tree::SubtreeRange subtree(int v, int root) const;  // 根を root にしたときの v の部分木 (下の節)
 ```
 
-辺の列から作るときは、root を含む木を root を根にして位置 0 から置きます。ほかの木の根は決めません。辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。親の列から作るときは、番号の小さい根の木から順に位置を配ります。作るのは $O(N)$、`lca` と `path` は $O(\log N)$ です。`children` は初めて呼んだときだけ $O(N)$ で、そのあとと `heavy_child` は $O(1)$ です。
+辺の列から作るときは、root を含む木を root を根にして位置 0 から置きます。ほかの木の根は決めません。辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。親の列から作るときは、番号の小さい根の木から順に位置を配ります。作るのは $O(N)$、`lca` と `path` は $O(\log N)$ です。`children` は初めて呼んだときだけ $O(N)$ で、そのあとと `heavy_child` は $O(1)$ です。
 
 `children(v)` は子の CSR の範囲を返します。子は位置の順に並ぶので、先頭が重い子です。CSR は初めて `children` か `child_count` を呼んだときに組み、返す範囲はこの木が生きている間だけ有効です。`heavy_child(v)` は位置のすぐ次に置かれた頂点で、部分木が最大の子です。CSR を組まずに答えます。
 

@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフ (頂点 n 個) の彩色多項式 P(G, x) = p_0 + p_1 x + ... + p_n x^n の係数の並び (長さ n + 1) を、環 K の上で返す。
 // 辺は es に (u, v) の組で渡す (要素を構造化束縛で 2 つの端点に分けられる並びなら何でもよい)。多重辺はかまわない。
 // 自己ループがあるグラフは彩色できないので、零多項式 (すべて 0) を返す。n が 0 なら P = 1。

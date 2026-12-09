@@ -14,7 +14,7 @@ int mate(int v) const;
 std::vector<int> matching() const;
 ```
 
-頂点 n 個と、無向辺 {u, v} の列を受けます。列の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、中の計算のために `std::array<int, 2>` の列に写します。多重辺と自己ループがあってもかまいません (自己ループは使いません)。辺は、渡した列の添字で扱います。
+頂点 n 個と、無向辺 {u, v} の列を受けます。列の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、中の計算のために `std::array<int, 2>` の列に写します。多重辺と自己ループがあってもかまいません (自己ループは使いません)。辺は、渡した列の添字で扱います。
 
 マッチングは構築の中で求めます。`size()` は最大マッチングの辺の数、`mate(v)` は頂点 v の相手 (いなければ -1) です。`matching()` は、最大マッチングに使う辺の番号を昇順に返します。多重辺はどれか 1 本を返します。
 

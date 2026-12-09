@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <span>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 // 1/3 重心分解。木 (森でもよい) の成分を重心で切り、重心の周りの部分木を 2 色に塗り分けて、色の違う 2 頂点を結ぶ
 // パスを各ノードで扱う。どのパスも、ちょうど 1 つのノードの「赤と青」の組になる。

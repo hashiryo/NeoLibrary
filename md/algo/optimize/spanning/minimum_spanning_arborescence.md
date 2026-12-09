@@ -10,11 +10,11 @@ template <EdgeRange Es, class Ws> std::pair<std::ranges::range_value_t<Ws>, std:
 minimum_spanning_arborescence(int n, const Es& es, const Ws& w, int root);  // 総和は w の要素の型
 ```
 
-頂点 n 個と、有向辺の並び `es`、辺の番号で引く重みの並び `w`、根 `root` を受けます (`w[i]` が辺 i の重み、辺 i は `es[i]` の `[0]` から `[1]` への有向辺)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、辺の受け方は [global_min_cut](../cut/global_min_cut.md) と同じです。重みは 0 以上で、総和が `w` の要素の型に収まる必要があります。多重辺、自己ループ (使いません)、重み 0 の辺があってもかまいません。`w` の長さが辺の数と違えば assert で止まります。
+頂点 n 個と、有向辺の並び `es`、辺の番号で引く重みの並び `w`、根 `root` を受けます (`w[i]` が辺 i の重み、辺 i は `es[i]` の `[0]` から `[1]` への有向辺)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、辺の受け方は [global_min_cut](../cut/global_min_cut.md) と同じです。重みは 0 以上で、総和が `w` の要素の型に収まる必要があります。多重辺、自己ループ (使いません)、重み 0 の辺があってもかまいません。`w` の長さが辺の数と違えば assert で止まります。
 
 返すのは `{総和, 選んだ辺の番号の並び}` です。辺の番号は n - 1 個で、根を除く頂点の番号の順に、その頂点へ入る辺の番号が入ります。根から届かない頂点があるときは `{0, {}}` を返します。n が 1 のときも `{0, {}}` です (根だけの木で、選ぶ辺はありません)。
 
-使い方の例です。辺は [辺の列](../../../base/ds/graph/EdgeList.md) の `EdgeList` に読み、重みは別の列に積みます。
+使い方の例です。辺は [辺の列](../../../base/core/graph/EdgeList.md) の `EdgeList` に読み、重みは別の列に積みます。
 
 ```cpp
 EdgeList g(n);

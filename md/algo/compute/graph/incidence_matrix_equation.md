@@ -10,7 +10,7 @@ template <EdgeRange Es, class T>
 std::vector<T> incidence_matrix_equation(int n, const Es& es, std::vector<T> b);
 ```
 
-頂点は 0 から n - 1 の番号で、`es` は有向辺の列です。辺 i は `es[i]` の `[0]` から `[1]` への向きで、$A$ の列 i は頂点 `[1]` に +1、頂点 `[0]` に -1 を持ちます。つまり $(A x)_v$ は、v に入る辺 (v が `[1]` の辺) の x の和から、v から出る辺 (v が `[0]` の辺) の x の和を引いたものです。`es` は [EdgeRange](../../../base/ds/graph/EdgeRange.md) を満たす並びなら何でも渡せます (`std::vector<std::array<int, 2>>`、`std::vector<std::pair<int, int>>`、メンバが 2 つの自前の struct の並び)。多重辺と自己ループがあってもかまいません。
+頂点は 0 から n - 1 の番号で、`es` は有向辺の列です。辺 i は `es[i]` の `[0]` から `[1]` への向きで、$A$ の列 i は頂点 `[1]` に +1、頂点 `[0]` に -1 を持ちます。つまり $(A x)_v$ は、v に入る辺 (v が `[1]` の辺) の x の和から、v から出る辺 (v が `[0]` の辺) の x の和を引いたものです。`es` は [EdgeRange](../../../base/core/graph/EdgeRange.md) を満たす並びなら何でも渡せます (`std::vector<std::array<int, 2>>`、`std::vector<std::pair<int, int>>`、メンバが 2 つの自前の struct の並び)。多重辺と自己ループがあってもかまいません。
 
 `T` は環の元の型で、整数、`bool` (GF(2))、[ZMod](../../../base/core/algebra/ZMod.md) などを渡せます。`b` は長さ n で、関数の中で書き換えるので値で受け取ります。
 

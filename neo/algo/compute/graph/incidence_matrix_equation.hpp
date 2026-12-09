@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <type_traits>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 有向グラフの接続行列 A について A x = b を解く。辺 i は es[i] の [0] から [1] への向きで、A の列 i は頂点 [1] に +1、頂点 [0] に
 // -1 を持つ。つまり (A x)[v] は、v に入る辺の x の和から、v から出る辺の x の和を引いたもの。T は環の元の型 (整数、bool (GF(2))、
 // ZMod など)。b は長さ n で、中の計算で書き換えるので値で受ける。

@@ -10,7 +10,7 @@ template <EdgeRange Es>
 int chromatic_number(int n, const Es& es);
 ```
 
-頂点は 0 から n - 1 の番号で、`es` は無向辺 (u, v) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。多重辺はあってもかまいません。自己ループがあるグラフは彩色できないので、そのときは n + 1 を返します。頂点が 0 個なら 0 を返します。手間は O(2^n n) で、記憶域は O(2^n) です。使うのは n が 20 ほどまでのときです。
+頂点は 0 から n - 1 の番号で、`es` は無向辺 (u, v) の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。多重辺はあってもかまいません。自己ループがあるグラフは彩色できないので、そのときは n + 1 を返します。頂点が 0 個なら 0 を返します。手間は O(2^n n) で、記憶域は O(2^n) です。使うのは n が 20 ほどまでのときです。
 
 ## 中身
 

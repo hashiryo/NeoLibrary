@@ -10,7 +10,7 @@ template <EdgeRange Es>
 CographicMatroid(int n, const Es& edges);
 ```
 
-辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../ds/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。`build` は $O(n + m)$、`can_add` と `can_exchange` は $O(1)$ です。
+辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。`build` は $O(n + m)$、`can_add` と `can_exchange` は $O(1)$ です。
 
 ## 中身
 

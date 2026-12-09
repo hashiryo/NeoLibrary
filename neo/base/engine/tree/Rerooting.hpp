@@ -7,8 +7,8 @@
 #include <new>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 #ifdef __linux__
 #include <sys/mman.h>

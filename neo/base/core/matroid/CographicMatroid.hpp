@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // グラフ的マトロイドの双対。辺の集合 I のうち、G から I を取り除いても連結成分の数が変わらないものを独立とする。build は
 // G - I の DFS の森を作り、lowlink で橋を求め、オイラー順の入りと出を持つ。can_add(x) は x が G - I の橋でないこと。
 // can_exchange(y, x) は、x が橋なら、x の下側の頂点の部分木に y の両端のちょうど一方が入るか。

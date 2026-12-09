@@ -10,7 +10,7 @@ template <EdgeRange Es>
 TransversalMatroid(int l, int r, const Es& edges);
 ```
 
-辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../ds/graph/EdgeRange.md) で、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。辺は {左の頂点, 右の頂点} です。`can_add` は x の次数、`circuit` は交互路の探索 $O(E)$ です。`build` は前のマッチングを残して覆い直すので、最悪 $O(r E)$ です。
+辺の列は、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../core/graph/EdgeRange.md) で、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。辺は {左の頂点, 右の頂点} です。`can_add` は x の次数、`circuit` は交互路の探索 $O(E)$ です。`build` は前のマッチングを残して覆い直すので、最悪 $O(r E)$ です。
 
 ## 中身
 

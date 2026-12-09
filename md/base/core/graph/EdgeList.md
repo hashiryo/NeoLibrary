@@ -1,6 +1,6 @@
 ---
 title: 辺の列
-documentation_of: ../../neo/base/ds/graph/EdgeList.hpp
+documentation_of: ../../neo/base/core/graph/EdgeList.hpp
 ---
 
 辺を読むときの入れ物 (`EdgeList`) と、辺の型 (`Edge`) です。辺の並びを受ける口の判定 (`EdgeRange`) は [辺の並びの判定](EdgeRange.md) にあります。アルゴリズムには、要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます。

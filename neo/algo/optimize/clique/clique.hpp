@@ -3,7 +3,7 @@
 #include <cassert>
 #include <cstddef>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフの最大クリーク、最大独立集合、最小頂点被覆、クリークの列挙。頂点は 0 から n - 1 の番号で、es は辺 {u, v} の並び
 // (EdgeRange)。自己ループは無視し、多重辺は 1 本として扱う。
 // - max_clique(n, es): 最大クリークを 1 つ返す。

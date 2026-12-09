@@ -2,7 +2,7 @@
 #include <cassert>
 #include <cstddef>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 #include "neo/base/engine/tree/StaticTopTree.hpp"
 // 根を問いごとに変える版。空でない木を 1 つ持ち、root_at(v) で「v を根にした木全体の DP」を O(log n) で作る。

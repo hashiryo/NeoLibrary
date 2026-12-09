@@ -21,7 +21,7 @@ template <class Cost = int> class RangeToRangeGraph {
 
 区間は半開区間 $l \le x < r$ で、元の頂点の番号で渡します。辺はすべて向きがあります。重みは負でないものを想定しています (Dijkstra や 0-1 BFS で使うため)。`s` と `t` には、元の頂点だけでなく、作ったグラフのどの頂点でも渡せます。
 
-グラフは、元の頂点のほかに区間を表す頂点を持つので、頂点の数は元の頂点の数の 3 倍から始まり、`add_from_range_to_range` を呼ぶたびに 1 つ増えます。作ったグラフは `n`、`es`、`weight` で受けます。`n` は辺を張り終えてから読んでください (張る途中で読むと、`add_from_range_to_range` で増える前の頂点の数になります)。辺の並び `es` は [EdgeRange](EdgeRange.md) なので、そのまま [隣接](adjacency.md) の `adjacency_vertex` や `adjacency_arc` に渡せます。重みは辺と組にせず、辺の番号で引く `weight` に持ちます。
+グラフは、元の頂点のほかに区間を表す頂点を持つので、頂点の数は元の頂点の数の 3 倍から始まり、`add_from_range_to_range` を呼ぶたびに 1 つ増えます。作ったグラフは `n`、`es`、`weight` で受けます。`n` は辺を張り終えてから読んでください (張る途中で読むと、`add_from_range_to_range` で増える前の頂点の数になります)。辺の並び `es` は [EdgeRange](../../core/graph/EdgeRange.md) なので、そのまま [隣接](../../core/graph/adjacency.md) の `adjacency_vertex` や `adjacency_arc` に渡せます。重みは辺と組にせず、辺の番号で引く `weight` に持ちます。
 
 構築は $O(n)$ で、辺は $4n - 4$ 本です (n は元の頂点の数)。`add_from_range` と `add_to_range` は 1 回 $O(\log n)$ 本、`add_from_range_to_range` は $O(\log n)$ 本の辺を足します。
 

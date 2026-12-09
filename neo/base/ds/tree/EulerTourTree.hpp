@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/core/util/alloc.hpp"
 
 namespace euler_tour_tree_internal {

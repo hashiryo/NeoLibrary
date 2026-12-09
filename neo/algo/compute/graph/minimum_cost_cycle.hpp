@@ -10,8 +10,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include "neo/base/ds/graph/EdgeRange.hpp"
-#include "neo/base/ds/graph/adjacency.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // 重みつきのグラフの、辺の重みの和がいちばん小さい閉路を求める。自己ループ (長さ 1) も閉路とみなし、続けて通る
 // 頂点の列と辺の番号を返す。閉路は長さ 2 以上でもよい (同じ 2 頂点を結ぶ平行な辺 2 本を使う閉路も閉路)。閉路が無ければ
 // std::nullopt を返す。
