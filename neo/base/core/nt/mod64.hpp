@@ -45,7 +45,7 @@ class RuntimeMod64 {
  // 法。ZMod<0> と同じく、u32 で持つと配列への書き込みのたびに GCC が読み直すので、u64 で持つ。
  static inline u64 m_= 1;
  u64 v;  // m_ 未満
- template <class T> static constexpr u64 conv(T n) {
+ template <class T> static u64 conv(T n) {
   if constexpr (sizeof(T) > 8) {
    if constexpr (std::is_signed_v<T>) {
     const i128 r= i128(n) % i128(m_);
@@ -57,14 +57,14 @@ class RuntimeMod64 {
   } else return u64(n) % m_;
  }
  public:
- static constexpr u64 mod() { return m_; }
+ static u64 mod() { return m_; }
  // 法を決める。1 <= m < 2^63。それまでに作った値は使えなくなる。
  static void set_mod(u64 m) {
   assert(1 <= m && m < (u64(1) << 63));
   m_= m;
  }
  constexpr RuntimeMod64(): v(0) {}
- template <class T, std::enable_if_t<std::is_integral_v<T>, int> = 0> constexpr RuntimeMod64(T n): v(conv(n)) {}
+ template <class T, std::enable_if_t<std::is_integral_v<T>, int> = 0> RuntimeMod64(T n): v(conv(n)) {}
  // mod() 未満の x を、還元しないでそのまま値にする。畳み込みの核が、法で割った余りを組む所で使う。
  static constexpr RuntimeMod64 raw(u64 x) {
   RuntimeMod64 r;
@@ -72,25 +72,25 @@ class RuntimeMod64 {
   return r;
  }
  constexpr u64 val() const { return v; }
- [[gnu::always_inline]] constexpr RuntimeMod64& operator+=(RuntimeMod64 r) { return v+= r.v, v= v >= m_ ? v - m_ : v, *this; }
- [[gnu::always_inline]] constexpr RuntimeMod64& operator-=(RuntimeMod64 r) { return v= v < r.v ? v + (m_ - r.v) : v - r.v, *this; }
- [[gnu::always_inline]] constexpr RuntimeMod64& operator*=(RuntimeMod64 r) { return v= mul_mod(v, r.v, m_), *this; }
- [[gnu::always_inline]] constexpr RuntimeMod64& operator/=(RuntimeMod64 r) { return *this*= r.inv(); }
- [[gnu::always_inline]] constexpr RuntimeMod64 operator-() const { return RuntimeMod64() - *this; }
- friend constexpr RuntimeMod64 operator+(RuntimeMod64 l, RuntimeMod64 r) { return l+= r; }
- friend constexpr RuntimeMod64 operator-(RuntimeMod64 l, RuntimeMod64 r) { return l-= r; }
- friend constexpr RuntimeMod64 operator*(RuntimeMod64 l, RuntimeMod64 r) { return l*= r; }
- friend constexpr RuntimeMod64 operator/(RuntimeMod64 l, RuntimeMod64 r) { return l/= r; }
+ [[gnu::always_inline]] RuntimeMod64& operator+=(RuntimeMod64 r) { return v+= r.v, v= v >= m_ ? v - m_ : v, *this; }
+ [[gnu::always_inline]] RuntimeMod64& operator-=(RuntimeMod64 r) { return v= v < r.v ? v + (m_ - r.v) : v - r.v, *this; }
+ [[gnu::always_inline]] RuntimeMod64& operator*=(RuntimeMod64 r) { return v= mul_mod(v, r.v, m_), *this; }
+ [[gnu::always_inline]] RuntimeMod64& operator/=(RuntimeMod64 r) { return *this*= r.inv(); }
+ [[gnu::always_inline]] RuntimeMod64 operator-() const { return RuntimeMod64() - *this; }
+ friend RuntimeMod64 operator+(RuntimeMod64 l, RuntimeMod64 r) { return l+= r; }
+ friend RuntimeMod64 operator-(RuntimeMod64 l, RuntimeMod64 r) { return l-= r; }
+ friend RuntimeMod64 operator*(RuntimeMod64 l, RuntimeMod64 r) { return l*= r; }
+ friend RuntimeMod64 operator/(RuntimeMod64 l, RuntimeMod64 r) { return l/= r; }
  friend constexpr bool operator==(RuntimeMod64 l, RuntimeMod64 r) { return l.v == r.v; }
  friend constexpr bool operator!=(RuntimeMod64 l, RuntimeMod64 r) { return l.v != r.v; }
- constexpr RuntimeMod64 pow(u64 e) const {
+ RuntimeMod64 pow(u64 e) const {
   RuntimeMod64 r(1), b= *this;
   for(; e; e>>= 1, b*= b)
    if(e & 1) r*= b;
   return r;
  }
  // 法と互いに素のときだけ逆元を持つ。互いに素でなければ assert で止まる。
- constexpr RuntimeMod64 inv() const {
+ RuntimeMod64 inv() const {
   const auto [g, x]= inv_gcd(v, m_);
   assert(g == 1);
   return RuntimeMod64(x);
