@@ -4,6 +4,7 @@
 #include <type_traits>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // 有向グラフの接続行列 A について A x = b を解く。辺 i は es[i] の [0] から [1] への向きで、A の列 i は頂点 [1] に +1、頂点 [0] に
 // -1 を持つ。つまり (A x)[v] は、v に入る辺の x の和から、v から出る辺の x の和を引いたもの。T は環の元の型 (整数、bool (GF(2))、
 // ZMod など)。b は長さ n で、中の計算で書き換えるので値で受ける。
@@ -15,17 +16,11 @@ inline std::vector<T> incidence_matrix_equation(int n, const Es& es, std::vector
  const int m= int(es.size());
  assert(int(b.size()) == n);
  std::vector<T> x(m);
- // 各頂点に接する辺の番号を、辺の番号の昇順に並べた CSR を作る。
- std::vector<int> deg(n + 1, 0), dat(2 * std::size_t(m)), cur(n), it(n), pre(n, -2);
- for(int i= 0; i < m; ++i) {
-  auto [u, v]= es[i];
-  ++deg[int(u) + 1], ++deg[int(v) + 1];
- }
- for(int i= 0; i < n; ++i) deg[i + 1]+= deg[i], cur[i]= deg[i], it[i]= deg[i];
- for(int i= 0; i < m; ++i) {
-  auto [u, v]= es[i];
-  dat[cur[int(u)]++]= i, dat[cur[int(v)]++]= i;
- }
+ // 各頂点に接する辺の番号を、辺の番号の昇順に並べた CSR を作る (adjacency_edge が辺を後ろから置くので昇順)。
+ const CSR<int> csr= adjacency_edge(n, es, Dir::both);
+ const std::vector<int>& deg= csr.start;
+ const std::vector<int>& dat= csr.dat;
+ std::vector<int> it(deg.begin(), deg.end() - 1), pre(n, -2);
  // pre[v] は v に下りるのに使った辺の番号 (根は -1)、-2 はまだ訪れていない頂点。it[v] は v の隣接のうちまだ見ていない先頭。
  for(int s= 0, v; s < n; ++s)
   if(pre[s] == -2)
