@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // 最小直径全域木。連結な無向グラフ (頂点 n 個、辺の並び es、辺の番号で引く重み w) を受け、直径が最小の全域木を返す。
 // 返すのは {直径, 木に含まれる辺の番号 (n - 1 本)}。辺は要素を構造化束縛で 2 つの端点に分けられる並びなら何でもよい
 // (EdgeRange)。多重辺、自己ループ (使わない)、重み 0 の辺があってよい。重みは 0 以上で、距離が w の要素の型に収まること。
@@ -34,20 +35,7 @@ std::pair<std::ranges::range_value_t<Ws>, std::vector<int>> minimum_diameter_spa
  if(n == 1) return {W(0), {}};
  const W INF= std::numeric_limits<W>::max() / 4;
  // 隣接 (行き先, 辺の番号) の CSR。両向きに張る。
- std::vector<int> off(n + 1, 0), to(2 * m), eid(2 * m);
- for(int i= 0; i < m; ++i) {
-  const auto& [u, v]= es[i];
-  ++off[u + 1], ++off[v + 1];
- }
- for(int v= 0; v < n; ++v) off[v + 1]+= off[v];
- {
-  std::vector<int> it(off.begin(), off.end() - 1);
-  for(int i= 0; i < m; ++i) {
-   const auto& [u, v]= es[i];
-   to[it[u]]= v, eid[it[u]++]= i;
-   to[it[v]]= u, eid[it[v]++]= i;
-  }
- }
+ const CSR<Arc> csr= adjacency_arc(n, es, Dir::both);
  // s からの距離と、入ってきた辺。
  auto dijkstra= [&](int s, std::vector<W>& d, std::vector<int>& pe) {
   d.assign(n, INF), pe.assign(n, -1);
@@ -58,9 +46,10 @@ std::pair<std::ranges::range_value_t<Ws>, std::vector<int>> minimum_diameter_spa
    const auto [dv, v]= pq.top();
    pq.pop();
    if(dv != d[v]) continue;
-   for(int e= off[v]; e < off[v + 1]; ++e) {
-    const W nd= dv + w[eid[e]];
-    if(nd < d[to[e]]) d[to[e]]= nd, pe[to[e]]= eid[e], pq.emplace(nd, to[e]);
+   for(int e= csr.start[v]; e < csr.start[v + 1]; ++e) {
+    const Arc a= csr.dat[e];
+    const W nd= dv + w[a.id];
+    if(nd < d[a.to]) d[a.to]= nd, pe[a.to]= a.id, pq.emplace(nd, a.to);
    }
   }
  };
