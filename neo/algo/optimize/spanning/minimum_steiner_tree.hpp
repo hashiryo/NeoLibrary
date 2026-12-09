@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // 最小 Steiner 木。連結な無向グラフ (頂点 n 個、辺の並び es、辺の番号で引く重み w) と、結ぶべき頂点の並び terminals を受け、
 // terminals のどの 2 頂点も連結にする部分グラフのうち、辺の重みの和が最小のものを返す。返すのは {重みの和, 選んだ辺の番号}。
 // 辺は要素を構造化束縛で 2 つの端点に分けられる並びなら何でもよい (EdgeRange)。多重辺、自己ループ (使わない)、重み 0 の辺が
@@ -33,20 +34,7 @@ std::pair<std::ranges::range_value_t<Ws>, std::vector<int>> minimum_steiner_tree
  if(k <= 1) return {W(0), {}};
  const W INF= std::numeric_limits<W>::max() / 4;
  // 隣接 (行き先, 辺の番号) の CSR。両向きに張る。
- std::vector<int> off(n + 1, 0), to(2 * m), eid(2 * m);
- for(int i= 0; i < m; ++i) {
-  const auto& [u, v]= es[i];
-  ++off[u + 1], ++off[v + 1];
- }
- for(int v= 0; v < n; ++v) off[v + 1]+= off[v];
- {
-  std::vector<int> it(off.begin(), off.end() - 1);
-  for(int i= 0; i < m; ++i) {
-   const auto& [u, v]= es[i];
-   to[it[u]]= v, eid[it[u]++]= i;
-   to[it[v]]= u, eid[it[v]++]= i;
-  }
- }
+ const CSR<Arc> csr= adjacency_arc(n, es, Dir::both);
  const int full= (1 << k) - 1;
  const size_t sz= (size_t)(full + 1) * n;
  std::vector<W> dp(sz, INF);
@@ -83,9 +71,10 @@ std::pair<std::ranges::range_value_t<Ws>, std::vector<int>> minimum_steiner_tree
     if(!done[x] && d[x] < bd) bd= d[x], bv= x;
    if(bv < 0) break;
    done[bv]= 1;
-   for(int e= off[bv]; e < off[bv + 1]; ++e) {
-    const W nd= d[bv] + w[eid[e]];
-    if(nd < d[to[e]]) d[to[e]]= nd, sa[to[e]]= bv, sb[to[e]]= eid[e];
+   for(int e= csr.start[bv]; e < csr.start[bv + 1]; ++e) {
+    const Arc a= csr.dat[e];
+    const W nd= d[bv] + w[a.id];
+    if(nd < d[a.to]) d[a.to]= nd, sa[a.to]= bv, sb[a.to]= a.id;
    }
   }
  }
