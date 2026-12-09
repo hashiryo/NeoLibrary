@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // Euler 路 (オイラー路)。すべての辺をちょうど 1 回ずつ通る歩行で、始点と終点が違ってもよい (閉路でもよい)。
 // euler_trail_directed(n, es) は有向辺の並びを受け、euler_trail_undirected(n, es) は無向辺の並びを受ける。
 // どちらも、Euler 路があれば頂点の列 (長さ m + 1) と辺の番号の列 (長さ m) を返し、無ければ std::nullopt を返す。
@@ -98,21 +99,15 @@ template <EdgeRange Es> std::optional<EulerTrail> euler_trail_undirected(int n, 
  const int m= (int)es.size();
  assert(n >= 1);
  if(m == 0) return EulerTrail{{0}, {}};
- std::vector<int> deg(n, 0), head(n, -1), nxt(2 * m), to(2 * m), eid(2 * m);
- for(int i= 0; i < m; ++i) {
-  const auto& [u0, v0]= es[i];
-  assert(0 <= u0 && u0 < n && 0 <= v0 && v0 < n);
-  ++deg[u0], ++deg[v0];
-  to[2 * i]= v0, eid[2 * i]= i, nxt[2 * i]= head[u0], head[u0]= 2 * i;
-  to[2 * i + 1]= u0, eid[2 * i + 1]= i, nxt[2 * i + 1]= head[v0], head[v0]= 2 * i + 1;
- }
+ // 両向きの (行き先, 辺の番号)。次数は start の差で引く。
+ const CSR<Arc> csr= adjacency_arc(n, es, Dir::both);
  int s= -1, odd= 0;
  for(int v= 0; v < n; ++v)
-  if(deg[v] & 1) ++odd, s= v;
+  if((csr.start[v + 1] - csr.start[v]) & 1) ++odd, s= v;
  if(odd != 0 && odd != 2) return std::nullopt;
  if(odd == 0)
   for(int v= 0; v < n; ++v)
-   if(deg[v]) {
+   if(csr.start[v] != csr.start[v + 1]) {
     s= v;
     break;
    }
@@ -122,13 +117,13 @@ template <EdgeRange Es> std::optional<EulerTrail> euler_trail_undirected(int n, 
   std::vector<int> q{s};
   seen[s]= 1;
   for(size_t qi= 0; qi < q.size(); ++qi)
-   for(int e= head[q[qi]]; e != -1; e= nxt[e])
-    if(!seen[to[e]]) seen[to[e]]= 1, q.push_back(to[e]);
+   for(int k= csr.start[q[qi]]; k < csr.start[q[qi] + 1]; ++k)
+    if(const int y= csr.dat[k].to; !seen[y]) seen[y]= 1, q.push_back(y);
   for(int v= 0; v < n; ++v)
-   if(deg[v] && !seen[v]) return std::nullopt;
+   if(csr.start[v] != csr.start[v + 1] && !seen[v]) return std::nullopt;
  }
  std::vector<char> used(m, 0);
- std::vector<int> ptr= head;
+ std::vector<int> ptr(csr.start.begin(), csr.start.end() - 1);
  std::vector<std::pair<int, int>> stk;  // (頂点, その頂点へ入ってきた辺)
  stk.reserve(m + 1);
  stk.emplace_back(s, -1);
@@ -137,10 +132,10 @@ template <EdgeRange Es> std::optional<EulerTrail> euler_trail_undirected(int n, 
  while(!stk.empty()) {
   const int x= stk.back().first;
   int& p= ptr[x];
-  while(p != -1 && used[eid[p]]) p= nxt[p];
-  if(p != -1) {
-   const int e= p;
-   p= nxt[e], used[eid[e]]= 1, stk.emplace_back(to[e], eid[e]);
+  while(p < csr.start[x + 1] && used[csr.dat[p].id]) ++p;
+  if(p < csr.start[x + 1]) {
+   const Arc a= csr.dat[p];
+   ++p, used[a.id]= 1, stk.emplace_back(a.to, a.id);
   } else {
    ov.push_back(x);
    if(const int e= stk.back().second; e != -1) oe.push_back(e);
