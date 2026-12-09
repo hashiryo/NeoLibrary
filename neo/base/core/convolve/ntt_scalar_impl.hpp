@@ -1,6 +1,8 @@
 #pragma once
-// スカラーの実装 (基数 4)。ntt.hpp が、AVX2 も SIMDe も無い処理系でだけ include する。
+// スカラーの実装 (基数 4)。核のヘッダ (ntt_scalar.hpp) が読む。
 // 段のひねりは段ごとの表 (w1、w2、w3) に持ち、内側の繰り返しで ω を掛け直さない。
+#include "neo/base/core/convolve/ntt_common.hpp"
+
 namespace ntt_internal {
 
 // 1 の原始 4 乗根 ω^{(P-1)/4} とその逆。基数 4 の段の i の掛け算に使う。

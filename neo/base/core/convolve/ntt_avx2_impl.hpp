@@ -1,26 +1,17 @@
 #pragma once
-// AVX2 の実装 (procon-judge の self/ntt の 3 本目と 5 本目)。ntt.hpp が __AVX2__ か SIMDE_ENABLE_NATIVE_ALIASES の
-// ときに include する。x86 では intrinsics、それ以外は SIMDe で、同じソースが通る。
+// AVX2 の実装 (procon-judge の self/ntt の 3 本目と 5 本目)。核のヘッダ (ntt_simd.hpp) が読む。
+// x86 では intrinsics、それ以外は SIMDe で、同じソースが通る。小道具 (mc、smul、vmul、vmults など) は
+// ntt_avx2_tools.hpp にある。
 // 値は Montgomery (R = 2^32) で持ち、dft の入口で直して idft の出口で戻す (dft と idft の入出力はふつうの表現)。
 // dft は DIF で、評価点は 4 進の桁を逆にした順。idft は DIT。どちらも長さ nv の配列をベクトル (8 個の係数) で回す。
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
-#include <vector>
-#if defined(USE_SIMDE) || defined(SIMDE_ENABLE_NATIVE_ALIASES)
-#include <simde/x86/avx2.h>
-#if !defined(SIMDE_ENABLE_NATIVE_ALIASES)
-#error "SIMDe のときは SIMDE_ENABLE_NATIVE_ALIASES も定義してください"
-#endif
-#define NEO_NTT_SIMDE 1
-#elif defined(__AVX2__)
-#include <immintrin.h>
-#else
-#error "AVX2 の intrinsics か SIMDe が要ります (-march=x86-64-v3 か -DSIMDE_ENABLE_NATIVE_ALIASES)"
-#endif
 #include <cstdlib>
+#include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/naive.hpp"
+#include "neo/base/core/convolve/ntt_avx2_tools.hpp"
 
 // GCC の -O2 は段の内側の組み方が甘く、O3 と unroll-loops で self-ntt-convolution が 8% ほど速い
 // (procon-judge の核の 12 本目で測った)。clang はこの pragma を知らないので、そのまま -O2 で組まれる。
@@ -31,169 +22,6 @@
 #endif
 
 namespace neo_ntt_avx2_internal {
-using u32= unsigned;
-using u64= unsigned long long;
-using V= __m256i;
-
-// 小さい段をまとめて回すタイルの長さ (2 の冪)。4 KB から 8 KB くらい。
-constexpr int dft_tile= 2048;
-// 葉の積をまとめて回すタイルのベクトル数 (要素数では 8 倍)。
-constexpr int tile_vec= 256;
-
-// そろえた配列。表は 32 byte、作業の配列は 64 byte にそろえる (5 本目を測ったときと同じ条件)。
-template <int ALIGN> struct abuf {
- u32* p= nullptr;
- int n= 0;
- abuf()= default;
- abuf(const abuf&)= delete;
- abuf& operator=(const abuf&)= delete;
- ~abuf() { std::free(p); }
- // 長さを n_ にして先頭を返す。すでにその長さなら何もしない (中身はそのまま)。
- u32* assign(int n_) {
-  if (n == n_) return p;
-  std::free(p);
-  void* q= nullptr;
-  if (posix_memalign(&q, ALIGN, size_t(n_) * 4)) std::abort();
-  p= static_cast<u32*>(q), n= n_;
-  return p;
- }
-};
-
-// n は奇数。n^{-1} mod 2^32。
-constexpr u32 inv_mod2_32(u32 n) {
- u32 x= 1;
- for (int i= 0; i < 5; ++i) x*= 2 - n * x;
- return x;
-}
-template <unsigned P> constexpr u32 pow2_32_mod() {
- u64 r= 1;
- for (int i= 0; i < 32; ++i) r= r * 2 % P;
- return u32(r);
-}
-
-template <unsigned P> struct mc {
- static constexpr u32 p= P, p2= 2 * P;
- static constexpr u32 ni= u32(0) - inv_mod2_32(P);  // -P^{-1} mod 2^32
- static constexpr u32 r= pow2_32_mod<P>();          // 2^32 mod P
- static constexpr u32 r2= u32(u64(r) * r % P);      // 2^64 mod P
-};
-
-template <unsigned P> u32 spow(u32 a, u64 e) {  // ふつうの値のべき (a < P)
- u64 r= 1, b= a;
- for (; e; e>>= 1, b= b * b % P)
-  if (e & 1) r= r * b % P;
- return u32(r);
-}
-
-// 原始根 (ふつうの値)。ntt.hpp の primitive_root を使い回す。
-template <unsigned P> u32 groot() {
- static const u32 g= ntt_internal::primitive_root<P>().val();
- return g;
-}
-
-// Montgomery の掛け算 (スカラー)。a < 4P、b < P で、結果は P 未満。
-template <unsigned P> constexpr u32 smul(u32 a, u32 b) {
- constexpr u32 ni= mc<P>::ni;
- u64 x= u64(a) * b;
- u64 z= (x + u64(u32(x) * ni) * P) >> 32;
- return u32(z >= P ? z - P : z);
-}
-// ふつうの値を Montgomery に直す (a < P でなくてもよい。a < 4P で結果 < P)。
-template <unsigned P> u32 smont(u32 a) { return smul<P>(a, mc<P>::r2); }
-
-template <unsigned P> u32 slow(u32 x) { return x >= mc<P>::p2 ? x - mc<P>::p2 : x; }
-template <unsigned P> u32 sdiff(u32 x, u32 y) { return x + mc<P>::p2 - y; }
-
-template <unsigned P> V vsplat(u32 x) { return _mm256_set1_epi32(int(x)); }
-template <unsigned P> V vload(const u32* p) { return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p)); }
-template <unsigned P> void vstore(u32* p, V x) { _mm256_storeu_si256(reinterpret_cast<__m256i*>(p), x); }
-template <unsigned P> __m128i vload128(const u32* p) { return _mm_loadu_si128(reinterpret_cast<const __m128i*>(p)); }
-template <unsigned P> __m128i vsplat128(u32 x) { return _mm_set1_epi32(int(x)); }
-// 128 bit を 2 本つないで 1 本の 8 レーンにする。
-template <unsigned P> V vcombine128(__m128i lo, __m128i hi) { return _mm256_inserti128_si256(_mm256_castsi128_si256(lo), hi, 1); }
-template <unsigned P> V vplus(V x, V y) { return _mm256_add_epi32(x, y); }
-template <unsigned P> V vdiff(V x, V y) { return _mm256_sub_epi32(_mm256_add_epi32(x, vsplat<P>(mc<P>::p2)), y); }
-// 4P 未満の値を 2P 未満に落とす。
-template <unsigned P> V vlow(V x) { return _mm256_min_epu32(x, _mm256_sub_epi32(x, vsplat<P>(mc<P>::p2))); }
-// 2P 未満の値を P 未満に落とす (表の値を正規化する)。
-template <unsigned P> V vcanon(V x) { return _mm256_min_epu32(x, _mm256_sub_epi32(x, vsplat<P>(P))); }
-
-// Montgomery の掛け算 (8 レーン)。x < 4P、w < P。結果は 2P 未満。
-// 積 t = x w の下位 32 bit から q = t * ni mod 2^32 を作り、t + q P の上位 32 bit を取る。
-// 偶数レーンは t を右に 32 ずらし、奇数レーンは o の上位 32 bit がもともと奇数レーンにあるので混ぜる。
-// 奇数レーンは x と w を右に 32 ずらしてから掛ける (ずらさないと偶数レーンの値と混ざる)。
-template <unsigned P> V vmul(V x, V w) {
- const V pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
- const V xo= _mm256_srli_epi64(x, 32), wo= _mm256_srli_epi64(w, 32);
- const V t= _mm256_mul_epu32(x, w), to= _mm256_mul_epu32(xo, wo);
- const V qe= _mm256_mul_epu32(t, niv), qo= _mm256_mul_epu32(to, niv);
- const V e= _mm256_add_epi64(t, _mm256_mul_epu32(qe, pv));
- const V o= _mm256_add_epi64(to, _mm256_mul_epu32(qo, pv));
- return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
-}
-// w が全レーン同じとき (率や 4 乗根)。右にずらすのが 1 つ減る。
-template <unsigned P> V vmuls(V x, V w) {
- const V pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
- const V xo= _mm256_srli_epi64(x, 32);
- const V t= _mm256_mul_epu32(x, w), to= _mm256_mul_epu32(xo, w);
- const V qe= _mm256_mul_epu32(t, niv), qo= _mm256_mul_epu32(to, niv);
- const V e= _mm256_add_epi64(t, _mm256_mul_epu32(qe, pv));
- const V o= _mm256_add_epi64(to, _mm256_mul_epu32(qo, pv));
- return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
-}
-
-// ひねりを表に持ち、wi = w * (-P^{-1}) mod 2^32 を掛けて商を 1 命令 (vpmulld) で 8 レーン作る形。
-// x < 4P、w < P、wi = w * ni。結果は 2P 未満。intrinsics の vpmulld は下位 32 bit だけなので符号は問わない。
-// SIMDe の mullo は符号付きで掛けて UBSan に鳴るため、SIMDe のときは vmul / vmuls に回す。
-#ifndef NEO_NTT_SIMDE
-template <unsigned P> V vmult(V x, V w, V wi) {
- const V pv= vsplat<P>(P);
- const V xo= _mm256_srli_epi64(x, 32), wo= _mm256_srli_epi64(w, 32);
- const V q= _mm256_mullo_epi32(x, wi);
- const V t= _mm256_mul_epu32(x, w), to= _mm256_mul_epu32(xo, wo);
- const V e= _mm256_add_epi64(t, _mm256_mul_epu32(q, pv));
- const V o= _mm256_add_epi64(to, _mm256_mul_epu32(_mm256_srli_epi64(q, 32), pv));
- return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
-}
-// w が全レーン同じとき (率や 4 乗根、1/n)。
-template <unsigned P> V vmults(V x, V w, V wi) {
- const V pv= vsplat<P>(P);
- const V xo= _mm256_srli_epi64(x, 32);
- const V q= _mm256_mullo_epi32(x, wi);
- const V t= _mm256_mul_epu32(x, w), to= _mm256_mul_epu32(xo, w);
- const V e= _mm256_add_epi64(t, _mm256_mul_epu32(q, pv));
- const V o= _mm256_add_epi64(to, _mm256_mul_epu32(_mm256_srli_epi64(q, 32), pv));
- return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
-}
-#else
-template <unsigned P> V vmult(V x, V w, V) { return vmul<P>(x, w); }
-template <unsigned P> V vmults(V x, V w, V) { return vmuls<P>(x, w); }
-#endif
-
-// 1 の原始 4 乗根 (順) とその逆。段ごとに作り直さない。
-template <unsigned P> const V& im_vec() {
- static const V v= vsplat<P>(smont<P>(spow<P>(groot<P>(), u64(P - 1) / 4)));
- return v;
-}
-template <unsigned P> const V& ii_vec() {
- static const V v= vsplat<P>(smont<P>(spow<P>(groot<P>(), u64(P - 1) - u64(P - 1) / 4)));
- return v;
-}
-template <unsigned P> u32 im_scalar() {
- static const u32 v= smont<P>(spow<P>(groot<P>(), u64(P - 1) / 4));
- return v;
-}
-template <unsigned P> u32 ii_scalar() {
- static const u32 v= smont<P>(spow<P>(groot<P>(), u64(P - 1) - u64(P - 1) / 4));
- return v;
-}
-// n^{-1} mod P。n = 2^e ごとに残す。
-template <unsigned P> u32 inv_n_scalar(int n) {
- static thread_local u32 tab[26]= {};
- const int e= __builtin_ctz(unsigned(n));
- if (!tab[e]) tab[e]= spow<P>(unsigned(n), u64(P - 2));
- return tab[e];
-}
 
 // 段のひねりの表。長さ len の段では h = len/4 として、tw[j] = ω_len^j、tw[h + j] = ω_len^{2j}、tw[2h + j] = ω_len^{3j}。
 // 前半 3h が w (Montgomery)、後半 3h が wi = w * ni mod 2^32 (商を vpmulld で作るため)。

@@ -6,11 +6,12 @@
 //           係数の総次数を rank の軸に持つ。NTT を使わず、AVX2 (SIMDe) のベクトル演算で回す。
 //   split:  外の変数を学校式で回し、内の変数を grade ごとの変換で積む。見積もりが graded より小さいとき。
 //   graded: chi のクラスごとに変換する形と、grade の法で重みづけして grade ごとに 1 回畳み込む形 (fused)。
-//           fused は x86 の本物の AVX2 のときの既定で、SIMDe の道ではクラス形にする (arm では fused が遅い)。
+//           fused を既定にする (arm の SIMDe ではクラス形より 1.47 倍遅いが、x86 と同じ道にする)。
 // ランクの変数 chi[i] = Σ_j (i / (dim_0 ... dim_{j-1})) を使う。chi[i] + chi[j] ≡ chi[i+j] (mod k) で、
 // 桁上がりは chi が k だけ進むことに吸収されるので、クラスごとに長さ 2n 以上の変換をして、
 // (i, j) の組のクラス i + j (mod k) に足せば、truncated の積が戻る。
-// 変換は単独の NTT の核 (ntt.hpp の Ntt、または dft / idft を持つ同じ形の核) の dft と idft を使う。
+// 変換は単独の NTT の核 (dft / idft を持つ型。ntt.hpp の Ntt など) をテンプレート引数で受けて使う。
+// このヘッダは核を読まず、核は使う側が include する。
 // K は法がコンパイル時に決まっている ZMod (ZMod<0> は使えない)。
 // 方式の選び分けと計算量は md/base/core/convolve/multivariate.md にある。
 #include <algorithm>
@@ -20,17 +21,18 @@
 #include <cstdint>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
-#include "neo/base/core/convolve/ntt.hpp"
+#include "neo/base/core/convolve/ntt_avx2_tools.hpp"
+#include "neo/base/core/convolve/ntt_common.hpp"
 #include "neo/base/core/poly/geometric.hpp"
+#include "neo/base/core/util/simd.hpp"
 
-// AVX2 の実装 (SIMDe を含む) を読んだときだけ、ranked を組める。
-#if !defined(NEO_NTT_SCALAR) && (defined(__AVX2__) || defined(SIMDE_ENABLE_NATIVE_ALIASES))
+// ranked は 8 レーンの小道具 (ntt_avx2_tools.hpp) で回す。x86 は AVX2、ほかは SIMDe で同じ道。
+#if defined(NEO_SIMD)
 #define NEO_MULTIVARIATE_VEC 1
 #endif
 
-// graded の既定を fused にする条件。x86 の本物の AVX2 のときだけで、SIMDe で AVX2 を模す道 (arm) は
-// 葉の積の融合が効かず、クラス形より 1.47 倍遅い (同じ束の arm-gcc の値)。
-#if !defined(NEO_NTT_SCALAR) && defined(__AVX2__) && !defined(NEO_NTT_SIMDE)
+// graded の既定は fused。arm (SIMDe) でも x86 と同じ道にする。
+#if defined(NEO_SIMD)
 #define NEO_MULTIVARIATE_FUSED 1
 #endif
 
@@ -631,8 +633,8 @@ std::vector<ZMod<P>> ranked_convolve(const std::vector<int>& dim, const std::vec
 }
 #endif  // NEO_MULTIVARIATE_VEC
 
-// graded の既定。x86 の本物の AVX2 では grade ごとの畳み込み (fused) がクラス形より 2.6 倍速く、
-// SIMDe の道では fused が 1.47 倍遅い。grade の法が取れない形はクラス形に回す。
+// graded の既定。grade ごとの畳み込み (fused) を x86 でも arm (SIMDe) でも同じ道で使う
+// (arm ではクラス形より 1.47 倍遅いが、決まりどおり同じ道にする)。grade の法が取れない形はクラス形に回す。
 template <class Ntt, class K> std::vector<K> graded(const std::vector<int>& dim, const std::vector<K>& f, const std::vector<K>& g) {
 #if defined(NEO_MULTIVARIATE_FUSED)
  constexpr unsigned P= ntt_internal::static_ntt_mod<K>::mod;
