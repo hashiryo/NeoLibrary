@@ -51,6 +51,20 @@ Matrix closure_with_cycle(const Matrix<X>& a);       // 条件 3 の閉包。閉
 
 累乗は、$M$ が素数で、辺が 16 以上、指数も大きいとき (辺 200 なら $K \ge 2^{15}$ 程度) は Frobenius 標準形を経由して求めます。期待される手間は $O(n^3 + n^2 \log K)$ です。それ以外は二分累乗で、$M$ が奇数なら値を Montgomery の表現のまま掛け続けます。
 
+## GF(2) の行列
+
+要素が `ZMod<2>` のときは、`neo/base/core/linalg/BitMatrix.hpp` を include すると、中が bit を 64 bit の語に詰めた実装になります ([BitMatrix](BitMatrix.md) と同じものです)。`SegmentTree` が構造体に合わせて速い木を選ぶのと同じ作りで、`Matrix<ZMod<2>>` の特殊化が中身を替えます。`BitMatrix.hpp` を include しないで `Matrix<ZMod<2>>` を使うと、`BitMatrix.hpp` を include するように案内する `static_assert` で止まります。法を実行時に決める `ZMod<0>` は、2 にしても要素ごとの実装のままです。
+
+構築子 (`(h, w)`、`(h, w, v)`、`vector<vector<T>>`、初期化子の並び)、`identity`、`height`、`width`、`+=`、`-=`、スカラー倍と `*=`、`+`、`-`、両側からのスカラー倍、行列の積と `*=`、`vector<ZMod<2>>` との積、`pow`、`transpose`、`submatrix`、`submatrix_rm`、`==`、`!=` は、`Matrix<X>` と同じ名前と意味で使えます。足し算と引き算は XOR で、スカラー倍は 0 なら零行列、1 ならそのままです。`a[i][j]` は bit の代理を返し、`ZMod<2>` でも `bool` でも読めて、`ZMod<2>`、`bool`、整数を代入でき、`+=` と `-=` は XOR になります。この代理も読み書きのメンバが `&&` 付きなので、`auto x = a[i][j]; x = 1;` のようには使えません。
+
+`BitMatrix` にしか無い口 (各行を文字列で与える構築子、`transposed_from`、`to_strings`、`get`、`set`、`flip`、`row_words`、`words`) は、`Matrix<ZMod<2>>` からも使えます。`transitive_closure` は or と and の推移閉包で GF(2) の演算ではないので、`Matrix<ZMod<2>>` にはありません。
+
+行列式、階数、連立方程式、核、逆行列は、[det](../../../algo/compute/linalg/det.md)、[matrix_rank](../../../algo/compute/linalg/matrix_rank.md)、[solve](../../../algo/compute/linalg/solve.md) (`solve`、`solve_with_kernel`、`kernel`)、[inverse](../../../algo/compute/linalg/inverse.md) と同名の自由関数を `Matrix<ZMod<2>>` に対して呼べます。中は `BitMatrix` の同じ名前の関数です。これらのヘッダと一緒に include したときも、template の汎用の版ではなく `Matrix<ZMod<2>>` を受ける版が選ばれます。
+
+`characteristic_polynomial`、`adjugate`、`det_of_first_degree_poly_mat`、`pfaffian`、`closure`、`closure_with_cycle` は `Matrix<ZMod<2>>` では組めません (行列の中身の配列 `a` や `h` を直に読むためです)。`MinimalPolynomial` は行列を直接は受けませんが、`[&](std::vector<ZMod<2>> v) { return a * v; }` のようなラムダを渡せば使えます。
+
+`SquareMatrix<ZMod<2>, N>` は、これまでどおり要素ごとの実装です。
+
 ## 中身
 
 タイルの核は、procon-judge の yosupo-pow-of-matrix の zmod_tile の核を、実行時の法と長方形の行列に広げたものです。B を 8 列ずつの帯に詰め直し、B の行の 8 個を 1 回読んで、偶数番目はそのまま vpmuludq に渡します。奇数番目は、x86 では 4 byte ずらした番地から読み直して渡します。vpmuludq は 64 bit の各々の下の 32 bit しか見ないので、ずらす命令が要りません。yosupo-matrix-product の zmod_strassen_hpo で、Intel の 3 機種では 3% から 5% 速く、AMD では変わりませんでした。SIMDe の道では読み直すほうが遅いので、32 bit ずらします。和は u64 の 8 本 (4 行 × 偶奇) に足し、8 段ごとに、最上位の bit が立っていれば $2M \cdot 2^{32}$ を引いて $2^{63}$ 未満に保ちます。最後は、$M$ が奇数なら和を $2^{32}$ の位で 1 回畳んでから Montgomery の還元で $2^{32}$ で割り、$2^{64} \bmod M$ を掛けて戻します。$M$ が偶数なら和を 1 つずつ Barrett で還元します。

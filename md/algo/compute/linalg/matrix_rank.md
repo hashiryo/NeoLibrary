@@ -13,6 +13,8 @@ template <class T> int matrix_rank(Matrix<T> A);
 
 名前を `rank` にしないのは、`using namespace std;` のもとで型の特性 `std::rank` とぶつかり、`rank(A)` が曖昧になるためです。
 
+GF(2) の行列 (`Matrix<ZMod<2>>`) には、`neo/base/core/linalg/BitMatrix.hpp` が `int matrix_rank(Matrix<ZMod<2>>)` の多重定義を置きます。中は `BitMatrix::rank` ([BitMatrix](../../../base/core/linalg/BitMatrix.md) の bit の実装) です。`BitMatrix.hpp` を include したときは、この template の版ではなく多重定義が選ばれます。
+
 ## 中身
 
 `ZMod` は、縦長なら転置して行の数を $\min(h, w)$ にし、行を u64 で持って、要を 8 本ずつ貯めて残りの各行を 1 回だけ読み書きします (遅らせた更新)。手順は `det` と同じで、要は列の中で値が 0 でない最初の行です。最後の組の更新は、残りの行をもう読まないので足しません。要の行を貯める領域は $\min(h, w, 8)$ 行分だけ取ります ($1 \times 250000$ のような行列で 8 行分を取ると 16 MB になるためです)。$\max(h, w) \le 16$ の `ZMod` とほかの体は、素朴な掃き出しにします。

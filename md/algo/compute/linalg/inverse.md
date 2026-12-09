@@ -11,6 +11,8 @@ template <class T> std::optional<Matrix<T>> inverse(Matrix<T> A);
 
 正則でなければ `std::nullopt` を返します。`T` は体で、`ZMod` なら法は素数でなければなりません。浮動小数点数では、列の中で絶対値が最大の値を要に選び、絶対値が $10^{-8}$ 以下なら 0 とみなします。$n \times n$ の行列に $O(n^3)$ の時間がかかります。
 
+GF(2) の行列 (`Matrix<ZMod<2>>`) には、`neo/base/core/linalg/BitMatrix.hpp` が `std::optional<Matrix<ZMod<2>>> inverse(Matrix<ZMod<2>>)` の多重定義を置きます。中は `BitMatrix::inverse` ([BitMatrix](../../../base/core/linalg/BitMatrix.md) の bit の実装) です。`BitMatrix.hpp` を include したときは、この template の版ではなく多重定義が選ばれます。
+
 ## 中身
 
 $[A \mid I]$ を前進消去すると、要の行が $[T \mid Y]$ ($T$ は上三角で $YA = T$) になるので、$TX = Y$ を後退代入で解きます。`ZMod` の前進消去は `det` と同じ遅らせた更新です。
