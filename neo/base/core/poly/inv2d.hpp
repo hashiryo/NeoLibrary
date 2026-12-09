@@ -8,13 +8,14 @@
 // 2 回目の積の前に [0, len) を 0 に戻せば、読む [len, nlen) は汚れない。
 // 2 回目の積の前には、真の係数 (クラス chi[i]) だけを残してほかのクラス (y の次数が m を超えた項) を捨てる。
 // 手間は O(M(nm) log(nm))。核は dft / idft を持つ単独の NTT (ntt.hpp の Ntt など) をテンプレート引数で受ける。
+// このヘッダは核を読まず、核は使う側が include する。
 // K は法がコンパイル時に決まった ZMod。n = 1 と m = 1 は 1 変数の fps::inv に落とす。
 // 出典: Library Checker の inv_of_formal_power_series_2d の sansen の提出 (349087) の形 (2026-11-29 に参照)。
 #include <algorithm>
 #include <cassert>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
-#include "neo/base/core/convolve/ntt.hpp"
+#include "neo/base/core/convolve/ntt_common.hpp"
 #include "neo/base/core/poly/fps.hpp"
 
 // f は行優先で n * m 個。1/f を行優先で n * m 個返す。

@@ -5,7 +5,7 @@
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/naive.hpp"
-#include "neo/base/core/convolve/ntt.hpp"
+#include "neo/base/core/convolve/ntt_common.hpp"
 #include "neo/base/core/poly/poly_divmod.hpp"
 #include "neo/base/core/poly/taylor_shift.hpp"
 // 素数 p を法とする多項式 f の根を、重複なしで求める (順は決めていない)。Z は ZMod (法は素数)。f が 0 なら空を返す。
@@ -13,6 +13,7 @@
 // tangent Graeffe 変換で根を (p - 1)/2^k 次の部分群 H に落として H の上で拾う (Grenet、van der Hoeven、Lecerf)。
 // そうでない法 (10^9 + 7 など p - 1 の 2 の冪が小さいもの、実行時の法 ZMod<0>、法 2) では、今の
 // Cantor–Zassenhaus (FFT を使わない) に落とす。
+// このヘッダは核を読まず、核は使う側が include する (fps と同じ)。既定の核は Kern の既定の引数で決まる。
 
 namespace polyroots_internal {
 using u32= unsigned;
@@ -178,14 +179,14 @@ template <class K> struct PointSet {
  std::vector<u32> sigma;
 };
 
-template <class K> PointSet<K> make_points(K w, int n) {
+template <class Kern, class K> PointSet<K> make_points(K w, int n) {
  PointSet<K> ps;
  ps.n= n, ps.val.assign(n, K(1)), ps.sigma.assign(n, 0);
  if (n == 1) return ps;
  // 変換 x で点の値の並びを作る
  std::vector<K> x(n);
  x[1]= K(1);
- Ntt::dft<K::mod()>(x.data(), n);
+ Kern::template dft<K::mod()>(x.data(), n);
  ps.val= std::move(x);
  // w^i と突き合わせて sigma を出す
  std::vector<std::pair<u32, int>> by_val(n), by_exp(n);
@@ -199,7 +200,7 @@ template <class K> PointSet<K> make_points(K w, int n) {
 }
 
 // 呼び出し側が条件を満たすときだけ使う (monic、deg >= 2、f(0) != 0、法が NTT の核向き)。
-template <class K> struct GraeffeSolver {
+template <class Kern, class K> struct GraeffeSolver {
  using poly= std::vector<K>;
  static constexpr u32 P= K::mod();
  int d_= 0;
@@ -264,13 +265,13 @@ template <class K> struct GraeffeSolver {
   for (int c= 0; c < int(odd_); ++c, vc*= u) {
    prepare3(lev_a_[k_], xa, lev_b_[k_], vc, n, ra.data(), rx.data(), rb.data());
    std::vector<K> ta= ra, tx= rx, tb= rb;
-   Ntt::dft<K::mod()>(ta.data(), n);
+   Kern::template dft<K::mod()>(ta.data(), n);
    bool any= false;
    for (int q= 0; q < n; ++q)
     if (ta[q] == K()) any= true;
    if (!any) continue;
-   Ntt::dft<K::mod()>(tx.data(), n);
-   Ntt::dft<K::mod()>(tb.data(), n);
+   Kern::template dft<K::mod()>(tx.data(), n);
+   Kern::template dft<K::mod()>(tb.data(), n);
    const u64 base= (u64(1) << m_) * u64(c);
    for (int q= 0; q < n; ++q) {
     if (!(ta[q] == K())) continue;
@@ -291,14 +292,14 @@ template <class K> struct GraeffeSolver {
 
  void init_points() {
   const K w= pow_mod(root_, (u64(P) - 1) / (u64(1) << l_));
-  pts_= make_points<K>(w, 1 << l_);
+  pts_= make_points<Kern>(w, 1 << l_);
  }
 
  const PointSet<K>& stage_points(int n) {
   for (auto& ps: stage_pts_)
    if (ps.n == n) return ps;
   const K w= pow_mod(root_, (u64(P) - 1) / u64(n));
-  stage_pts_.push_back(make_points<K>(w, n));
+  stage_pts_.push_back(make_points<Kern>(w, n));
   return stage_pts_.back();
  }
 
@@ -340,7 +341,7 @@ template <class K> struct GraeffeSolver {
    const u64 base= e >> (cur - j);
    const K v= pow_mod(root_, base);  // 2^(cur-j) 乗で元の点になる代表
    prepare1(A, v, n, va.data());
-   Ntt::dft<K::mod()>(va.data(), n);
+   Kern::template dft<K::mod()>(va.data(), n);
    zeros.clear();
    for (int q= 0; q < n; ++q)
     if (va[q] == K()) zeros.push_back(q);
@@ -354,9 +355,9 @@ template <class K> struct GraeffeSolver {
     continue;
    }
    prepare1(xa, v, n, vx.data());
-   Ntt::dft<K::mod()>(vx.data(), n);
+   Kern::template dft<K::mod()>(vx.data(), n);
    prepare1(B, v, n, vb.data());
-   Ntt::dft<K::mod()>(vb.data(), n);
+   Kern::template dft<K::mod()>(vb.data(), n);
    for (int q: zeros) {
     if (!(vb[q] == K())) {
      roots_.push_back(vx[q] * pow_mod(vb[q], P - 2) + shift_);
@@ -391,9 +392,9 @@ template <class K> struct GraeffeSolver {
 
 // tangent Graeffe の道。f は monic、次数 >= 2、f(0) != 0。根を roots に足す。
 // x + t でずらした f の根を求め、t 自体が根なら取り除いてやり直す。
-template <class Z> void graeffe_roots(std::vector<Z>& f, std::vector<Z>& roots) {
+template <class Kern, class Z> void graeffe_roots(std::vector<Z>& f, std::vector<Z>& roots) {
  using namespace poly_roots_graeffe_internal;
- GraeffeSolver<Z> solver;
+ GraeffeSolver<Kern, Z> solver;
  solver.init();
  Rng rng;
  const u32 P= Z::mod();
@@ -428,7 +429,7 @@ template <class Z> void graeffe_roots(std::vector<Z>& f, std::vector<Z>& roots) 
 }
 }  // namespace poly_roots_graeffe_internal
 
-template <class Z> std::vector<Z> poly_roots(std::vector<Z> f) {
+template <class Z, class Kern= typename ntt_internal::default_ntt<Z>::type> std::vector<Z> poly_roots(std::vector<Z> f) {
  using namespace polyroots_internal;
  polydiv_internal::trim(f);
  std::vector<Z> roots;
@@ -455,7 +456,7 @@ template <class Z> std::vector<Z> poly_roots(std::vector<Z> f) {
   int l= 0;
   while(l < m && (u64(odd) << l) < 4ull * u64(d + 1)) ++l;
   if(l <= 20 && l < m && d + 1 <= (1 << 19)) {
-   poly_roots_graeffe_internal::graeffe_roots<Z>(f, roots);
+   poly_roots_graeffe_internal::graeffe_roots<Kern>(f, roots);
    return roots;
   }
  }
