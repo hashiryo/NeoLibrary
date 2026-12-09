@@ -15,9 +15,13 @@ template <class T> struct CSR {
   std::span<T> operator[](int v);
 };
 struct Arc { int to, id; };  // (隣の頂点, 辺の番号)
+struct skip_none { bool operator()(std::size_t i, int u, int v) const; };  // どの辺も飛ばさない
 // 汎用の組み立て。start に n + 1 個、dat に (both なら 2m、ほかは m) 個を書く。
 // val(i, from, to) が dat に置く値 (頂点の CSR なら to、辺の番号の CSR なら i)。
-template <Dir D, class T, EdgeRange Es, class Val> void build_csr(int n, const Es& es, Val val, int* start, T* dat);
+// I は start の型 (u32 の作業領域に書くときは unsigned)。skip(i, u, v) が真の辺は数える所でも置く所でも飛ばす。
+template <Dir D, class T, class I, EdgeRange Es, class Val, class Skip>
+void build_csr(int n, const Es& es, Val val, Skip skip, I* start, T* dat);
+template <Dir D, class T, class I, EdgeRange Es, class Val> void build_csr(int n, const Es& es, Val val, I* start, T* dat);
 template <Dir D, class T, EdgeRange Es, class Val> CSR<T> build_csr(int n, const Es& es, Val val);
 template <EdgeRange Es> CSR<int> adjacency_vertex(int n, const Es& es, Dir d);  // 隣の頂点
 template <EdgeRange Es> CSR<int> adjacency_edge(int n, const Es& es, Dir d);    // 辺の番号
@@ -45,6 +49,8 @@ for (Arc a : adjacency_arc(3, es, Dir::forward)[0]) { /* a.to と a.id */ }
 ```
 
 `build_csr` は、CSR の形を自分で決めたいとき (値の型が違う、`start` と `dat` を作業領域に置く) に使います。`adjacency_vertex` などは、`Dir` を実行時に受けて、`build_csr` を向きごとに呼び分けます。
+
+`build_csr` の `start` の型は、呼ぶ側が選べます。u32 の作業領域に書くときは `build_csr<Dir::both, unsigned>(n, es, val, start, adj)` のように `T` を u32 にして、`start` も `unsigned*` で渡します。`skip(i, u, v)` を渡す版は、返す値が真の辺を、数える所でも `dat` に置く所でも飛ばします。自己ループを除いた CSR を作るときに使い、`skip_none` を渡した 5 引数の版と同じ並びになります。飛ばした辺があると `dat` の後ろは書かれないので、上限の大きさで取っておいて、組んだあとに `start[n]` まで縮めます。
 
 ## 中身
 

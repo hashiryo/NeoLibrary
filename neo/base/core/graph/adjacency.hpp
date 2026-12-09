@@ -11,6 +11,7 @@
 //   CSR<T>:   start (n + 1 個) と dat。adj[v] が頂点 v の隣接の範囲 (span) で、size() は頂点の数。
 //   Arc:      (隣の頂点, 辺の番号)。adjacency_arc の CSR の要素。
 //   build_csr: 汎用の組み立て。start に n + 1 個、dat に (both なら 2m、ほかは m) 個を書く版と、CSR<T> を返す版。
+//              start の型と、辺を絞る述語 (skip_none 以外) を選べる。
 //   adjacency_vertex / adjacency_edge / adjacency_arc: 隣の頂点 / 辺の番号 / (隣の頂点, 辺の番号) の CSR。
 //   csr_gather: 辺ごとの値 (重みなど) を、辺の番号の CSR の並びに写した配列を作る。
 enum class Dir { both, forward, backward };
@@ -27,21 +28,33 @@ struct Arc {
 };
 // 数え上げのソートで CSR を組む。es の要素 e は構造化束縛で [u, v] に分けられる型。
 // start に n + 1 個、dat に (both なら 2m、ほかは m) 個を書く。頂点 x の隣接は start[x] 以上 start[x + 1] 未満で、
-// val(i, from, to) が dat に置く値 (頂点の CSR なら to、辺の番号の CSR なら i)。
-template <Dir D, class T, EdgeRange Es, class Val>
-void build_csr(int n, const Es& es, Val val, int* start, T* dat) {
- std::memset(start, 0, std::size_t(n + 1) * sizeof(int));
+// val(i, from, to) が dat に置く値 (頂点の CSR なら to、辺の番号の CSR なら i)。start の型 I は呼ぶ側が選ぶ
+// (u32 の作業領域に書くときは unsigned)。skip(i, u, v) が真の辺は、数える所でも置く所でも飛ばす。
+struct skip_none {
+ bool operator()(std::size_t, int, int) const { return false; }
+};
+template <Dir D, class T, class I, EdgeRange Es, class Val, class Skip>
+void build_csr(int n, const Es& es, Val val, Skip skip, I* start, T* dat) {
+ std::memset(start, 0, std::size_t(n + 1) * sizeof(I));
+ std::size_t i= 0;
  for(const auto& e: es) {
   const auto& [u, v]= e;
+  if(skip(i++, u, v)) continue;
   if constexpr(D != Dir::backward) ++start[u];
   if constexpr(D != Dir::forward) ++start[v];
  }
  for(int x= 0; x < n; ++x) start[x + 1]+= start[x];
- for(std::size_t i= es.size(); i--;) {
+ for(i= es.size(); i--;) {
   const auto& [u, v]= es[i];
+  if(skip(i, u, v)) continue;
   if constexpr(D != Dir::backward) dat[--start[u]]= val(i, u, v);
   if constexpr(D != Dir::forward) dat[--start[v]]= val(i, v, u);
  }
+}
+// 述語を渡さない版。どの辺も飛ばさない (skip_none)。
+template <Dir D, class T, class I, EdgeRange Es, class Val>
+void build_csr(int n, const Es& es, Val val, I* start, T* dat) {
+ build_csr<D, T, I, Es, Val, skip_none>(n, es, val, skip_none{}, start, dat);
 }
 // 上の CSR を vector で持つ型で返す。
 template <Dir D, class T, EdgeRange Es, class Val>
