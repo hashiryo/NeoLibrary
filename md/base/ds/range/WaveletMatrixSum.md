@@ -20,6 +20,15 @@ T kth_smallest(int l, int r, int k) const;                    // 小さい方か
 T kth_largest(int l, int r, int k) const;
 ```
 
+```cpp
+std::vector<int> a= {3, 1, 4, 1, 5};
+std::vector<long long> w= {10, 20, 30, 40, 50};
+WaveletMatrixSum<int, long long> wm(a, w);
+wm.kth_smallest(1, 4, 2);       // 4 (a[1, 4) = {1, 4, 1} の小さい方から 2 番目)
+wm.count_sum_lt(1, 4, 4);       // (2, 60) (値が 4 未満の個数と重みの和)
+wm.sum_smallest(1, 4, 2);       // 60 (小さい方から 2 個の重みの和)
+```
+
 T は整数の型で、負の値も 64 bit の値も使えます。W は足し引きのできる型です。同じ値が複数あるとき、小さい方から k 個に入るのは位置の前のものからです。計算量は、構築が $O(N \log \sigma)$、1 回の操作が $O(\log \sigma)$ です。`Compress = false` の意味は [WaveletMatrix](WaveletMatrix.md) と同じで、値 (0 以上 $2^{31}$ 未満) をそのまま順位として使います。
 
 ## 使い分け

@@ -30,33 +30,6 @@ unsigned m= rm.prod(1, 4);  // min(1, 4, 1) = 1
 - 汎用の道は結合法則だけで使え、非可換でもかまいません。積の順序は元の列のままです。
 - 中の構造を名指ししたいときは、[SparseTable](SparseTable.md) や [BlockSparseTable](BlockSparseTable.md) を直に使えます。`gcd` のような重い演算は、冪等でも SparseTable のほうが速いことがあります。
 
-## 多重集合の M
+## 多重集合の問い
 
-`monoid::Multiset<Value, Weight>` を渡すと、`prod` の代わりに `range(l, r)` が view を返します。`Weight` を省くと WaveletMatrix を、付けると WaveletMatrixSum を中で使います。
-
-```cpp
-std::vector<int> b= {3, 1, 4, 1, 5};
-StaticRangeProduct<monoid::Multiset<int>> wm(b);
-auto v= wm.range(1, 4);
-int k= v.kth(2);         // 小さい方から 3 番目 (0 始まり)。{1, 4, 1} なら 4
-int c= v.count(1);       // 1 に等しい個数。2
-int under= v.count_less(4);  // 4 未満の個数。2
-```
-
-重みを付けた形では、列だけを渡すと値そのものを重みにします。
-
-```cpp
-StaticRangeProduct<monoid::Multiset<int, long long>> ws(b, w);
-auto u= ws.range(l, r);
-u.count_sum_le(x);  // pair<int, long long>。x 以下の個数と重みの和を 1 回の下りで
-u.sum_le(x);        // x 以下の重みの和
-u.count_less(x);    // x 未満の個数
-u.kth(k);           // 小さい方から k 番目 (0 始まり)
-```
-
-- 重みなしの view の問いは `count_less`、`count_le`、`count`、`kth` です。重みつきは、これに `sum_less`、`sum_le`、`count_sum_less`、`count_sum_le` が加わります。
-- view は `T` にも数にも暗黙に変わりません。`int x = v;` はコンパイルが止まります。
-- view は構造への参照を持つので、構造より長くは持ちません。静的な構造なので、構造が生きている間は何度問いても同じ答えです。
-- 多重集合の `M` に `prod` はありません。呼ぶと static_assert が `range(l, r)` を使うよう案内して止まります。
-
-同じ束の yosupo の 5 問で測ると、この口を通した提出は、WaveletMatrix や RangeMin を直に呼ぶ提出と同じ速さでした (ケースごとの比の中央値が 0.995〜1.023)。`Min<int>` だけは、unsigned への写しを作る分だけ重くなります。
+区間の $k$ 番目、値の範囲に入る個数と和は、[WaveletMatrix](WaveletMatrix.md) と [WaveletMatrixSum](WaveletMatrixSum.md) を直に使います。この型は区間の積だけを答えます。

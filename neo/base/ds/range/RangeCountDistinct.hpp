@@ -45,6 +45,4 @@ public:
  template <class T> explicit RangeCountDistinct(const std::vector<T>& a): wm_(prev_plus_one(a)) {}
  // [l, r) の相異なる値の数。0 <= l <= r <= size()。
  [[gnu::always_inline]] std::size_t query(int l, int r) const { return wm_.count_lt(l, r, l + 1); }
- // 移行のための別名。消す予定。
- [[gnu::always_inline]] std::size_t count(int l, int r) const { return query(l, r); }
 };

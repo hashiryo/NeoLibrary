@@ -21,6 +21,13 @@ std::optional<T> min_ge(int l, int r, T x) const; // x 以上の最小
 std::optional<T> min_gt(int l, int r, T x) const; // x より大きい最小
 ```
 
+```cpp
+std::vector<int> a= {3, 1, 4, 1, 5};
+WaveletMatrix<int> wm(a);
+wm.kth_smallest(1, 4, 2);  // 4 (a[1, 4) = {1, 4, 1} の小さい方から 2 番目)
+wm.count(1, 4, 2, 5);      // 1 (2 以上 5 未満の個数)
+```
+
 T は整数の型で、負の値も 64 bit の値も使えます。区間は $0 \le l \le r \le N$ で使います。空の区間を渡すと、個数が 0、前後の値が nullopt になります。計算量は、構築が $O(N \log \sigma)$、1 回の操作が $O(\log \sigma)$ です ($\sigma$ は異なる値の数)。前後の値は、個数と k 番目を 1 回ずつ引いて求めます。
 
 `Compress = false` のときは、値を詰めず、そのまま順位として使います。値はどれも 0 以上 $2^{31}$ 未満にしてください。$\sigma$ は値の最大 + 1 になり、段の数もこれで決まります。前に同じ値が出た位置の列のように、値がもともと 0 以上 $N$ 以下の列で使うと、作るときに値を詰める手間と、クエリのたびに値から順位を引く手間が省けます。procon-judge の yosupo-static-range-count-distinct では、前に出た位置 + 1 の列をこの形で渡す提出が、EPYC 9V45 の x64-gcc で 52.7 ms ほどでした。同じ回の 4 分の形の提出 (wm4) は 65.4 ms です。値を詰め直す形では、wm4 の 1.3 倍ほどかかっていました。
