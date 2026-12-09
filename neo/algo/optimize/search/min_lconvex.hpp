@@ -17,6 +17,3 @@ template <class TD, class TR, class F> std::pair<TR, std::vector<TD>> min_lconve
  }
  return {f1, std::move(x)};
 }
-
-// 移行のための古い名前。消す予定
-template <class TD, class TR, class F> inline std::pair<TR, std::vector<TD>> min_Lconvex(const F& f, std::vector<TD> x, TD alpha) { return min_lconvex(f, std::move(x), alpha); }

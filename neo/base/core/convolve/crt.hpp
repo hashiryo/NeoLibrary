@@ -225,8 +225,6 @@ template <class Ntt> struct CrtEngine {
 };
 
 using Crt= CrtEngine<Ntt>;
-// 移行のための古い名前。消す予定
-template <class Ntt> using crt_engine= CrtEngine<Ntt>;
 
 // 既定の核。Ntt に使える素数は ntt_friendly の付いた宣言 (ntt.hpp) が優先される。
 template <unsigned M> Crt default_kernel(const ZMod<M>*);

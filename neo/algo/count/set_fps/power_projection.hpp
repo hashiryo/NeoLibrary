@@ -43,9 +43,6 @@ template <class T> std::vector<T> egf_transposed(const std::vector<T>& f, const 
  for(std::size_t s= 0; s < N; ++s) w[s]= g[(N - 1) ^ s];
  return sps_pp_internal::egf_proj(f, w);
 }
-// 移行のための古い名前。消す予定
-template <class T> std::vector<T> egf_T(const std::vector<T>& f) { return egf_transposed(f); }
-template <class T> std::vector<T> egf_T(const std::vector<T>& f, const std::vector<T>& g) { return egf_transposed(f, g); }
 template <class T> std::vector<T> power_projection(const std::vector<T>& f, const std::vector<T>& w, int M) {
  assert(f.size() == w.size());
  const std::vector<T> V= sps_pp_internal::egf_proj(f, w);

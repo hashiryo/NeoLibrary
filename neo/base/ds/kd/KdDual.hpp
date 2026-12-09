@@ -3,7 +3,6 @@
 #include <array>
 #include <cstdlib>
 #include <numeric>
-#include <type_traits>
 #include <vector>
 // K 次元の KD 木で、点の集合に直方体の作用を積み、点の値を読む (双対の形)。1 点につき 1 ノードを
 // 置く形 (点を節に置き、左右の部分木に残りを分ける)。深さを K で割った余りで軸を選ぶ。
@@ -19,14 +18,9 @@
 // 環は構造体 M で渡す。
 //   using T、static T mul(T a, T b)、static T add(T a, T b)、static T one()、static T zero()
 // 加算だけのときは a = 1 を渡す。
-namespace kd_dual_internal {
-// 移行のための形。値の型は T で受ける (移行の間だけ、古い W も受ける)。
-template <class M, class= void> struct value_type { using type= typename M::W; };
-template <class M> struct value_type<M, std::void_t<typename M::T>> { using type= typename M::T; };
-}  // namespace kd_dual_internal
 template <class M, int K> class KdDual {
  public:
-  using T = typename kd_dual_internal::value_type<M>::type;
+  using T = typename M::T;
   using Pos = std::array<int, K>;
 
   KdDual() {}
