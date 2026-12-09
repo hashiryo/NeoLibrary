@@ -43,7 +43,7 @@ std::vector<T> dump();
 
 どの操作も、木の深さと塊の大きさの和に比例する手間です。同じ型の木は節と塊の置き場を共有するので、別の木どうしで切り貼りできます。木の値を写すと同じ木を指すだけになるので、切ったりつなげたりしたあとは元の値を使わないでください。
 
-`monoid::AffineSum<ZMod<P>>` (法が定数の 1 次関数と区間和、[segtree/Affine.hpp](segtree/Affine.md)) を渡すと、塊の大きさが 512 になり、塊の中の和と作用を AVX2 で回します。
+`monoid::AffineSum<ZMod<P>>` (法が定数の 1 次関数と区間和、[monoid/Affine](../../core/algebra/monoid/Affine.md)) を渡すと、塊の大きさが 512 になり、塊の中の和と作用を AVX2 で回します。
 
 ## 使い分け
 

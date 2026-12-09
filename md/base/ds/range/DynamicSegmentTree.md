@@ -36,7 +36,7 @@ template <class C> long long min_left(long long r, const C& check);
 
 どちらも節は配列に置いて子を添字で持ち、1 MB 以上の配列は 2 MB 境界に置いて huge page を頼みます (Linux のみ)。
 
-標準の構造体 `monoid::AffineSum<ZMod<P>>` (P は奇数) を渡すと、区間の 1 次関数と区間の和だけを扱う形へ中身を替えます。使うときは neo/base/core/algebra/ZMod.hpp と neo/base/ds/range/segtree/Affine.hpp も読みます。子の無い節は「区間の値がすべて等しい」ことを表してその値を持ち、作用は値をそのまま書き換えます。値は Montgomery で持ち、長さ $2^h$ の節の和は $2^h$ の表から引きます。
+標準の構造体 `monoid::AffineSum<ZMod<P>>` (P は奇数) を渡すと、区間の 1 次関数と区間の和だけを扱う形へ中身を替えます。使うときは neo/base/core/algebra/ZMod.hpp を読みます。子の無い節は「区間の値がすべて等しい」ことを表してその値を持ち、作用は値をそのまま書き換えます。値は Montgomery で持ち、長さ $2^h$ の節の和は $2^h$ の表から引きます。
 
 方式は procon-judge の次の 2 問で比べて選びました。どちらも N は $10^9$ までで、クエリを 1 つずつ渡します。
 
