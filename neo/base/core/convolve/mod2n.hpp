@@ -42,7 +42,7 @@ struct Mod2N {
    const u32 q= PRIMES[t];
    for (int i= 0; i < n; ++i) xa[i]= u32(a[i] % q);
    for (int i= 0; i < m; ++i) xb[i]= u32(b[i] % q);
-   crt_engine<Ntt>::conv_at(t, xa.data(), n, xb.data(), m, sz, rs.data() + std::size_t(t) * sz);
+   CrtEngine<Ntt>::conv_at(t, xa.data(), n, xb.data(), m, sz, rs.data() + std::size_t(t) * sz);
   }
   // Garner: x = Σ_t c_t W_t (W_t = q_0 ... q_{t-1}) を 2^64 で計算する。真の和は Π q_t 未満なので一意。
   u32 r[MAX_PRIMES], c[MAX_PRIMES];

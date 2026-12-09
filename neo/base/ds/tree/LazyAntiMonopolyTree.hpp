@@ -2,7 +2,7 @@
 // 増加最小全域森 (辺を 1 本ずつ足し、そのつど最小全域森から外れる辺を答える) を、頂点 1 個 1 節の森で持つ。
 // Ding, Gu, Sun の遅延反対独占木 (ACDA 2025、arXiv 2504.04619) の stitch 方針で、Library Checker の
 // graph/incremental_minimum_spanning_forest の提出 403010 (nandhagk の canard の実装) と同じ形にした。
-// 同じ論文のオフラインの部分木加算・部分木和は AntiMonopolyTree.hpp (FoldableAntiMonopolyTree) にある。
+// 同じ論文のオフラインの部分木加算・部分木和は anti_monopoly_tree.hpp (FoldableAntiMonopolyTree) にある。
 // splay を使わず、回転の代わりに近道 (promote) だけで木を 2/3 平衡に保ち、1 辺あたり probe_steps 歩までの
 // 読み取りだけの probe で、改善しない辺を木に触らずに捨てる。辺を切る操作も任意の link も持たないので、
 // LinkCutTree の置き換えにはならない (挿入だけの森専用)。

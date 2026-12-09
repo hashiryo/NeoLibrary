@@ -7,12 +7,12 @@ documentation_of: ../../neo/algo/count/set_fps/power_projection.hpp
 
 ```cpp
 template <class T> std::vector<T> sps::power_projection(const std::vector<T>& f, const std::vector<T>& w, int M);
-template <class T> std::vector<T> sps::egf_T(const std::vector<T>& f);
-template <class T> std::vector<T> sps::egf_T(const std::vector<T>& f, const std::vector<T>& g);
+template <class T> std::vector<T> sps::egf_transposed(const std::vector<T>& f);
+template <class T> std::vector<T> sps::egf_transposed(const std::vector<T>& f, const std::vector<T>& g);
 ```
 
 - `power_projection` は $\mathrm{ans}_m = \sum_S w[S]\, [S] f^m$ ($m = 0, \ldots, M-1$) を返します。$f[\emptyset]$ は何でもかまいません。
-- `egf_T(f)` は全体集合の係数 $[X^{\text{全体}}] f^k / k!$ ($k = 0, \ldots, n$) を、`egf_T(f, g)` は $[X^{\text{全体}}] (f^k / k!)\, g$ を返します。どちらも $f[\emptyset]$ を 0 とみなします。
+- `egf_transposed(f)` は全体集合の係数 $[X^{\text{全体}}] f^k / k!$ ($k = 0, \ldots, n$) を、`egf_transposed(f, g)` は $[X^{\text{全体}}] (f^k / k!)\, g$ を返します。どちらも $f[\emptyset]$ を 0 とみなします。
 
 次の値を使います。
 

@@ -19,7 +19,7 @@
 // 2^32 mod M に掛けて畳む。要を探す列の値は、貯めている分をその場で足してから M 未満に直す。
 // n <= 16 では準備をせず、行を u64 で持って要の行を足すだけにする。1 行に足すのは 15 回以下なので、畳まなくても u64 に収まる。
 // 浮動小数点数は絶対値が最大の要を選ぶ。ほかの体は 0 でない最初の要で割る。
-// 法が奇数の素数なら、要を探す列、要の行、行ごとの掛ける数を AVX2 で 4 個ずつ求める (large_v、neo/algo/compute/linalg/rank.hpp の
+// 法が奇数の素数なら、要を探す列、要の行、行ごとの掛ける数を AVX2 で 4 個ずつ求める (large_v、neo/algo/compute/linalg/matrix_rank.hpp の
 // eliminate_v と同じ形)。行列は 2 MB 境界の mmap に置いて huge page を頼む (hvec)。
 // procon-judge の yosupo-matrix-det と yosupo-matrix-det-arbitrary-mod で書き比べた zmod_det_blk8 を写し、行列を huge page に
 // 置いた zmod_det_hp と、要を探す列をベクトル化した zmod_det_hpv の形にしたもの。

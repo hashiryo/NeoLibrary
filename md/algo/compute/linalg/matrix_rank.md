@@ -1,6 +1,6 @@
 ---
 title: 階数
-documentation_of: ../../neo/algo/compute/linalg/rank.hpp
+documentation_of: ../../neo/algo/compute/linalg/matrix_rank.hpp
 ---
 
 行列の階数を求めます。

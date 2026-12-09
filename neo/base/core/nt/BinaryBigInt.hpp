@@ -5,7 +5,7 @@
 // 10 進の入出力は基数の変換が要るので、10^9 の塊に分け、塊の数が 2 の冪になるよう上を 0 で埋めて、
 // (10^9)^{2^j} を掛けて足す分割統治 (from_decimal) と、同じ冪で割って上と下に分ける分割統治 (to_decimal) で
 // O(M(n) log n) にする。(10^9)^{2^j} の表は変換の中で作り、使い回す。
-// 積は 3 素数の NTT (crt.hpp の crt_engine<Ntt>::conv_at) と Garner で求める。係数の上界
+// 積は 3 素数の NTT (crt.hpp の CrtEngine<Ntt>::conv_at) と Garner で求める。係数の上界
 // min(n, m) (2^32 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、2^32 進法では
 // min(n, m) が 2^25 桁 (16 進で 2^28 文字) まで覆うので、実際の大きさでは気にしなくてよい。
 // 割り算は、除数か商が短いときは Knuth の D。長いときは除数の逆数の近似を倍々に詰めて作り、
@@ -296,7 +296,7 @@ inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b
  auto conv= [&]<u32 P>(u32* out) {
   for (int i= 0; i < n; ++i) xa[i]= a[i] % P;
   for (int i= 0; i < m; ++i) xb[i]= b[i] % P;
-  crt_engine<Ntt>::template conv_at<P>(xa.data(), n, xb.data(), m, sz, out);
+  CrtEngine<Ntt>::template conv_at<P>(xa.data(), n, xb.data(), m, sz, out);
  };
  conv.template operator()<Q0>(rs.data());
  conv.template operator()<Q1>(rs.data() + sz);

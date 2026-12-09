@@ -7,7 +7,7 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/linalg/Matrix.hpp"
-#include "neo/algo/compute/linalg/rank.hpp"
+#include "neo/algo/compute/linalg/matrix_rank.hpp"
 // 線形マトロイドのパリティ (matroid parity)。台集合は 0 から 2m-1 の番号で、2i と 2i+1 が組 i になっている。
 // 要素 x のベクトルは r 次元で、体は ZMod の法 (奇素数) の Z/MZ。
 // 組の集合 S が独立とは、S の組のベクトル 2|S| 本が線形独立なこと。独立になる組の数の最大を求める。
@@ -17,7 +17,7 @@
 // 種を渡さなければ固定の種を使うので、同じ入力には同じ答えを返す。
 // 作られた入力が来るかもしれない場面では、種を実行時に選ぶ (時刻など) と安全。
 // 組そのものは、組を 1 つずつ外して大きさが変わらないかを試す素朴な方法で返す (組の数だけ rank を回す)。
-// 交代行列の rank は neo/algo/compute/linalg/rank.hpp の matrix_rank で求める。
+// 交代行列の rank は neo/algo/compute/linalg/matrix_rank.hpp の matrix_rank で求める。
 namespace linear_matroid_parity_internal {
 using u64= std::uint64_t;
 // splitmix64。種から 64 bit の乱数を 1 つずつ作る。

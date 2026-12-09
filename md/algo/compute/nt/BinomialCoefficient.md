@@ -1,6 +1,6 @@
 ---
 title: 二項係数 (合成数の法)
-documentation_of: ../../neo/algo/compute/nt/binomial.hpp
+documentation_of: ../../neo/algo/compute/nt/BinomialCoefficient.hpp
 ---
 
 法 $m \le 10^6$ (合成数でもよい) の二項係数を返します。

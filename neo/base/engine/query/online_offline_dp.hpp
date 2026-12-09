@@ -12,7 +12,7 @@
 // dp[..m) には触らないこと。呼び出しは n - 1 回で、順は中順 (左の部分木、induce、右の部分木)。
 // 再帰はせず、明示的なスタックでたどる。スタックの深さは O(log n)。
 // cdq (neo/base/engine/query/cdq.hpp) と同じ形の枠組みで、違うのは左半分の答えを右半分が読めること。
-// cross の独立は前提にしない。Monge の min の形だけなら larsch_dp (neo/algo/optimize/monge/larsch.hpp) の
+// cross の独立は前提にしない。Monge の min の形だけなら larsch_dp (neo/algo/optimize/monge/larsch_dp.hpp) の
 // ほうが速い (w の評価が O(n log n) 回。こちらは O(n log^2 n) 回)。
 template <class F> void online_offline_dp(int n, const F& induce) {
  assert(0 <= n);

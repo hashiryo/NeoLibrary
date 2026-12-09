@@ -3,8 +3,8 @@
 #include "neo/base/core/set_fps/ranked_xor.hpp"
 // power projection と、合成の転置。f の長さは 2 冪 (2^n)。
 //   power_projection(f, w, M): ans_m = sum_S w[S] [S] f^m (m = 0..M-1)。f[∅] は何でもよい。
-//   egf_T(f): [X^{全体}] f^k / k! (k = 0..n)。f[∅] は 0 とみなす。
-//   egf_T(f, g): [X^{全体}] f^k / k! g (k = 0..n)。f[∅] は 0 とみなす。
+//   egf_transposed(f): [X^{全体}] f^k / k! (k = 0..n)。f[∅] は 0 とみなす。
+//   egf_transposed(f, g): [X^{全体}] f^k / k! g (k = 0..n)。f[∅] は 0 とみなす。
 //   c0 = f[∅]、g = f - c0、V_k = sum_S w[S] (g^k / k!)[S] とすると ans_m = sum_k (m)_k c0^{m-k} V_k ((m)_k は下降階乗) で、
 //   V は合成 (composite.hpp) の転置を w に当てて求める。ans は u_k(m+1) = c0 u_k(m) + k u_{k-1}(m) で進めるので、c0 は何でもよい。
 //   法が奇数の ZMod (5 <= n <= 22) は rank 付きの XOR 変換の速い核、ほかの環はランク付きのゼータ変換。V は O(n^2 2^n)、ans は O(n M)。
@@ -24,25 +24,28 @@ template <class T> std::vector<T> egf_proj(const std::vector<T>& g, const std::v
   }
  }
  const std::size_t N= g.size();
- if(N == 1) return {w[0]};  // 今の Library の egf_T(f, g) は n = 0 で g[1] を読むので、ここで返す
+ if(N == 1) return {w[0]};  // 今の Library の同じ形 (2 引数) は n = 0 で g[1] を読むので、ここで返す
  std::vector<T> f(g), wr(N);
  f[0]= T();
  for(std::size_t s= 0; s < N; ++s) wr[s]= w[(N - 1) ^ s];
  return sps_generic::egf_T(f, wr);
 }
 }  // namespace sps_pp_internal
-template <class T> std::vector<T> egf_T(const std::vector<T>& f) {
+template <class T> std::vector<T> egf_transposed(const std::vector<T>& f) {
  std::vector<T> w(f.size());
  w.back()= T(1);
  return sps_pp_internal::egf_proj(f, w);
 }
-template <class T> std::vector<T> egf_T(const std::vector<T>& f, const std::vector<T>& g) {
+template <class T> std::vector<T> egf_transposed(const std::vector<T>& f, const std::vector<T>& g) {
  const std::size_t N= f.size();
  assert(N == g.size());
  std::vector<T> w(N);
  for(std::size_t s= 0; s < N; ++s) w[s]= g[(N - 1) ^ s];
  return sps_pp_internal::egf_proj(f, w);
 }
+// 移行のための古い名前。消す予定
+template <class T> std::vector<T> egf_T(const std::vector<T>& f) { return egf_transposed(f); }
+template <class T> std::vector<T> egf_T(const std::vector<T>& f, const std::vector<T>& g) { return egf_transposed(f, g); }
 template <class T> std::vector<T> power_projection(const std::vector<T>& f, const std::vector<T>& w, int M) {
  assert(f.size() == w.size());
  const std::vector<T> V= sps_pp_internal::egf_proj(f, w);

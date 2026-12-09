@@ -1,6 +1,6 @@
 ---
 title: LARSCH (オンラインの行最小)
-documentation_of: ../../neo/algo/optimize/monge/larsch.hpp
+documentation_of: ../../neo/algo/optimize/monge/larsch_dp.hpp
 ---
 
 `dp[i] = min_{j < i} (dp[j] + w(i, j))` を、w が Monge (行の最小の列が行について単調) のときに解きます。`dp[0] = 0` で、返すのは `dp[0..n]` です。w の評価は O(n log n) 回です。

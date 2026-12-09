@@ -3,7 +3,7 @@ title: 半環
 documentation_of: ../../neo/base/core/algebra/semiring.hpp
 ---
 
-行列 ([Matrix](../linalg/Matrix.md)、[SquareMatrix](../linalg/SquareMatrix.md)) のテンプレート引数と、集合冪級数の半環の道 ([sps::convolve](../set_fps/convolve.md)、[sps::exp](../set_fps/exp.md)) に渡す半環の構造です。値の型 `T` と static 関数を持ち、値は持ちません。
+行列 ([Matrix](../linalg/Matrix.md)、[SquareMatrix](../linalg/SquareMatrix.md)) のテンプレート引数と、集合冪級数の半環の道 ([sps::convolve](../set_fps/subset_convolve.md)、[sps::exp](../set_fps/exp.md)) に渡す半環の構造です。値の型 `T` と static 関数を持ち、値は持ちません。
 
 ```cpp
 template <class X> struct MinPlus;   // 和は min、積は +。0 は INF、1 は 0

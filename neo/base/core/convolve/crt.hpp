@@ -103,7 +103,7 @@ constexpr int usable(int len) {
 }  // namespace crt_internal
 
 // Ntt は単独の NTT の核 (convolve_range<K> と、P を受ける形の conv_at を持つ)。
-template <class Ntt> struct crt_engine {
+template <class Ntt> struct CrtEngine {
  using u32= crt_internal::u32;
  static constexpr int max_primes= crt_internal::MAX_PRIMES;
  static constexpr u32 prime(int t) { return crt_internal::PRIMES[t]; }
@@ -224,7 +224,9 @@ template <class Ntt> struct crt_engine {
  }
 };
 
-using Crt= crt_engine<Ntt>;
+using Crt= CrtEngine<Ntt>;
+// 移行のための古い名前。消す予定
+template <class Ntt> using crt_engine= CrtEngine<Ntt>;
 
 // 既定の核。Ntt に使える素数は ntt_friendly の付いた宣言 (ntt.hpp) が優先される。
 template <unsigned M> Crt default_kernel(const ZMod<M>*);

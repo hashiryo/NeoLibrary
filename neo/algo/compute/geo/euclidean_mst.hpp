@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <utility>
 #include <vector>
-#include "neo/algo/compute/geo/delaunay.hpp"
+#include "neo/algo/compute/geo/delaunay_edges.hpp"
 #include "neo/base/core/geo/Point.hpp"
 #include "neo/base/ds/set/UnionFind.hpp"
 // ユークリッド距離の MST。最小全域木の辺はドロネー三角形分割の辺に入るので、ドロネーの辺だけを

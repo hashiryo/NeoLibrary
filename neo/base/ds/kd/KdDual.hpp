@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdlib>
 #include <numeric>
+#include <type_traits>
 #include <vector>
 // K 次元の KD 木で、点の集合に直方体の作用を積み、点の値を読む (双対の形)。1 点につき 1 ノードを
 // 置く形 (点を節に置き、左右の部分木に残りを分ける)。深さを K で割った余りで軸を選ぶ。
@@ -15,17 +16,22 @@
 // KdBall の数え上げと同じで、外接直方体との距離の下限が r2 を超える節を打ち切り、
 // 上限が r2 以下なら節にまとめて積む。
 //
-// 環は構造体 Ring で渡す。
-//   using W、static W mul(W a, W b)、static W add(W a, W b)、static W one()、static W zero()
+// 環は構造体 M で渡す。
+//   using T、static T mul(T a, T b)、static T add(T a, T b)、static T one()、static T zero()
 // 加算だけのときは a = 1 を渡す。
-template <class Ring, int K> class KdDual {
+namespace kd_dual_internal {
+// 移行のための形。値の型は T で受ける (移行の間だけ、古い W も受ける)。
+template <class M, class= void> struct value_type { using type= typename M::W; };
+template <class M> struct value_type<M, std::void_t<typename M::T>> { using type= typename M::T; };
+}  // namespace kd_dual_internal
+template <class M, int K> class KdDual {
  public:
-  using W = typename Ring::W;
+  using T = typename kd_dual_internal::value_type<M>::type;
   using Pos = std::array<int, K>;
 
   KdDual() {}
   // pt[i] の初期値を init[i] とする。
-  KdDual(const std::vector<Pos>& pt, const std::vector<W>& init) {
+  KdDual(const std::vector<Pos>& pt, const std::vector<T>& init) {
     n_ = (int)pt.size();
     pt_ = pt;
     init_ = init;
@@ -40,7 +46,7 @@ template <class Ring, int K> class KdDual {
   int size() const { return n_; }
 
   // [lo[0], hi[0]) × … の点に v -> a v + b を当てる。
-  void apply(const Pos& lo, const Pos& hi, W a, W b) {
+  void apply(const Pos& lo, const Pos& hi, T a, T b) {
     for (int k = 0; k < K; ++k)
       if (!(lo[k] < hi[k])) return;
     if (n_ == 0) return;
@@ -48,13 +54,13 @@ template <class Ring, int K> class KdDual {
   }
 
   // 中心 c、半径の 2 乗 r2 の球に入る点に v -> a v + b を当てる。
-  void apply_ball(const Pos& c, long long r2, W a, W b) {
+  void apply_ball(const Pos& c, long long r2, T a, T b) {
     if (n_ == 0) return;
     apply_ball_(root_, c, r2, a, b);
   }
 
   // 点 i の値。根からその節まで作用を配ってから読む。
-  W get(int i) {
+  T get(int i) {
     int path[64];
     int len = 0;
     for (int v = pos_[i]; v >= 0; v = t_[v].par) path[len++] = v;
@@ -68,33 +74,33 @@ template <class Ring, int K> class KdDual {
     Pos p;         // 自分の点
     int ch[2];     // 子。無ければ -1
     int par;       // 親。根は -1
-    W a, b;        // 作用。恒等は (1, 0)
-    W own;         // 自分の点の値
+    T a, b;        // 作用。恒等は (1, 0)
+    T own;         // 自分の点の値
   };
 
   int n_ = 0, root_ = -1;
   std::vector<Node> t_;
   std::vector<Pos> pt_;
   std::vector<int> pos_;
-  std::vector<W> init_;
+  std::vector<T> init_;
 
-  [[gnu::always_inline]] void apply_node(int v, W a, W b) {
+  [[gnu::always_inline]] void apply_node(int v, T a, T b) {
     Node& p = t_[v];
-    p.own = Ring::add(Ring::mul(a, p.own), b);
-    p.a = Ring::mul(a, p.a);
-    p.b = Ring::add(Ring::mul(a, p.b), b);
+    p.own = M::add(M::mul(a, p.own), b);
+    p.a = M::mul(a, p.a);
+    p.b = M::add(M::mul(a, p.b), b);
   }
 
   [[gnu::always_inline]] void push(int v) {
     Node& p = t_[v];
-    if (p.a == Ring::one() && p.b == Ring::zero()) return;
+    if (p.a == M::one() && p.b == M::zero()) return;
     if (p.ch[0] >= 0) apply_node(p.ch[0], p.a, p.b);
     if (p.ch[1] >= 0) apply_node(p.ch[1], p.a, p.b);
-    p.a = Ring::one();
-    p.b = Ring::zero();
+    p.a = M::one();
+    p.b = M::zero();
   }
 
-  void apply_(int v, const Pos& lo, const Pos& hi, W a, W b) {
+  void apply_(int v, const Pos& lo, const Pos& hi, T a, T b) {
     const Node& p = t_[v];
     bool out = false, all = true;
     for (int k = 0; k < K; ++k) {
@@ -110,7 +116,7 @@ template <class Ring, int K> class KdDual {
     bool in = true;
     for (int k = 0; k < K; ++k)
       if (!(lo[k] <= p.p[k] && p.p[k] < hi[k])) in = false;
-    if (in) t_[v].own = Ring::add(Ring::mul(a, t_[v].own), b);
+    if (in) t_[v].own = M::add(M::mul(a, t_[v].own), b);
     if (p.ch[0] >= 0) apply_(p.ch[0], lo, hi, a, b);
     if (p.ch[1] >= 0) apply_(p.ch[1], lo, hi, a, b);
   }
@@ -147,7 +153,7 @@ template <class Ring, int K> class KdDual {
   }
 
   // 外接直方体との距離の下限が r2 を超える節を打ち切り、上限が r2 以下なら節にまとめて積む。
-  void apply_ball_(int v, const Pos& c, long long r2, W a, W b) {
+  void apply_ball_(int v, const Pos& c, long long r2, T a, T b) {
     const Node& p = t_[v];
     if (min_dist2(p, c) > r2) return;
     if (max_dist2(p, c) <= r2) {
@@ -155,7 +161,7 @@ template <class Ring, int K> class KdDual {
       return;
     }
     push(v);
-    if (dist2(p.p, c) <= r2) t_[v].own = Ring::add(Ring::mul(a, t_[v].own), b);
+    if (dist2(p.p, c) <= r2) t_[v].own = M::add(M::mul(a, t_[v].own), b);
     if (p.ch[0] >= 0) apply_ball_(p.ch[0], c, r2, a, b);
     if (p.ch[1] >= 0) apply_ball_(p.ch[1], c, r2, a, b);
   }
@@ -177,8 +183,8 @@ template <class Ring, int K> class KdDual {
     p.ch[0] = ia;
     p.ch[1] = ib;
     p.par = par;
-    p.a = Ring::one();
-    p.b = Ring::zero();
+    p.a = M::one();
+    p.b = M::zero();
     p.own = init_[i];
     for (int k = 0; k < K; ++k) p.lo[k] = p.p[k], p.hi[k] = p.p[k] + 1;
     for (int c = 0; c < 2; ++c) {
@@ -193,22 +199,22 @@ template <class Ring, int K> class KdDual {
 
 // 64 bit の整数環。作用は v -> a v + b。
 struct KdRingI64 {
-  using W = long long;
-  static W mul(W a, W b) { return a * b; }
-  static W add(W a, W b) { return a + b; }
-  static W one() { return 1; }
-  static W zero() { return 0; }
+  using T = long long;
+  static T mul(T a, T b) { return a * b; }
+  static T add(T a, T b) { return a + b; }
+  static T one() { return 1; }
+  static T zero() { return 0; }
 };
 
 // mod 998244353 の環。
 struct KdRingMod998 {
-  using W = unsigned;
-  static constexpr W MOD = 998244353;
-  static W mul(W a, W b) { return (W)((unsigned long long)a * b % MOD); }
-  static W add(W a, W b) {
-    const W s = a + b;
+  using T = unsigned;
+  static constexpr T MOD = 998244353;
+  static T mul(T a, T b) { return (T)((unsigned long long)a * b % MOD); }
+  static T add(T a, T b) {
+    const T s = a + b;
     return s >= MOD ? s - MOD : s;
   }
-  static W one() { return 1; }
-  static W zero() { return 0; }
+  static T one() { return 1; }
+  static T zero() { return 0; }
 };

@@ -5,14 +5,14 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/set_fps/composite.hpp"
-#include "neo/base/core/set_fps/convolve.hpp"
+#include "neo/base/core/set_fps/subset_convolve.hpp"
 #include "neo/base/core/set_fps/digraph_simd.hpp"
 #include "neo/base/core/set_fps/exp.hpp"
 #include "neo/base/core/set_fps/inv.hpp"
 #include "neo/base/core/set_fps/log.hpp"
 #include "neo/algo/count/set_fps/power_projection.hpp"
 #include "neo/base/core/set_fps/zeta.hpp"
-#include "neo/base/ds/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフ (頂点 n 個、多重辺と自己ループも可) の、頂点の部分集合 S ごとの数え上げ。返す列の S 番目は、S が誘導する部分グラフ
 // (の辺の部分集合) についての値。辺は es に (u, v) の組で渡す (どの口も Es で受け、要素を構造化束縛で 2 つの端点に分けられる並びなら
 // 何でもよい)。今の Library の UndirectedGraphSetPowerSeries のメンバ関数を、
@@ -271,7 +271,7 @@ template <class T, EdgeRange Es> std::vector<T> colorings_using_exactly_k_colors
  auto k= connected_component_num(n, es);
  std::vector<T> indep(k.size(), T());
  for(std::size_t s= k.size(); --s;) indep[s]= T(k[s] == __builtin_popcount(s));
- return sps::egf_T(indep);
+ return sps::egf_transposed(indep);
 }
 template <class T, EdgeRange Es> std::vector<T> chromatic_polynomial(int n, const Es& es) {
  auto e= colorings_using_exactly_k_colors_num<T>(n, es);
@@ -337,7 +337,7 @@ template <class T, EdgeRange Es> T all_matching(int n, const Es& es) {
 }
 template <class T, EdgeRange Es> std::vector<T> k_matching(int n, const Es& es) {
  auto [cyc, pth]= sps_graph_internal::G(n, es).cyc_pth<T>();
- auto r= sps::egf_T(pth, sps::exp(cyc));
+ auto r= sps::egf_transposed(pth, sps::exp(cyc));
  std::reverse(r.begin(), r.end()), r.resize(n / 2 + 1);
  return r;
 }

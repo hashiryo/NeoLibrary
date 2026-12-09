@@ -1,6 +1,6 @@
 ---
 title: Knuth の最適化 (区間 DP)
-documentation_of: ../../neo/algo/optimize/monge/knuth.hpp
+documentation_of: ../../neo/algo/optimize/monge/knuth_dp.hpp
 ---
 
 区間 DP $dp[l][r] = \min_{l \le k < r} (dp[l][k] + dp[k+1][r]) + w(l, r)$、$dp[i][i] = 0$ を、$O(n^2)$ で解きます。

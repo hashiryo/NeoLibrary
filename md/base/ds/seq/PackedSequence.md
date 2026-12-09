@@ -159,6 +159,6 @@ template <int CAP> static std::pair<T, T> split_leaf(const E* p, int n, const Le
 template <int CAP> static T take_leaf(const E* p, int n, const LeafAux<CAP>& from, int k, LeafAux<CAP>& out);
 ```
 
-[PolyHash61](../range/segtree/PolyHash61.md) の `PolyHash61Char` がこの口を持ちます。葉に 8 文字ごとのハッシュの表を置くので、D = 32 でも葉の一部の積が軽く、比べる口が遅くなりません。`LeafAux` を持つと葉がその分大きくなるので、置き場と相談して `D` を選びます (D = 32 で 1 文字 8.75 byte)。
+[PolyHash61](../string/PolyHash61.md) の `PolyHash61Char` がこの口を持ちます。葉に 8 文字ごとのハッシュの表を置くので、D = 32 でも葉の一部の積が軽く、比べる口が遅くなりません。`LeafAux` を持つと葉がその分大きくなるので、置き場と相談して `D` を選びます (D = 32 で 1 文字 8.75 byte)。
 
 `split_leaf` と `take_leaf` があると、葉を割るときに親の表を区切りごとに写せます。`PolyHash61Char` は、左の葉の先頭からの表と右の葉の末尾からの表を親から写し、残りの 2 つだけ畳むので、表を作り直すときの掛け算が半分で済みます。持たない `M` は、割った 2 つの葉の表を作り直します。

@@ -1,6 +1,6 @@
 ---
 title: 部分木加算と部分木和 (オフライン)
-documentation_of: ../../neo/base/ds/tree/AntiMonopolyTree.hpp
+documentation_of: ../../neo/base/ds/tree/anti_monopoly_tree.hpp
 ---
 
 頂点 1 個 1 節のクラスタ木で、成分全体への加算と成分の和を答える、オフラインの構造です。2/3 の大きさ平衡 (anti-monopoly) を保ち、splay を使いません。部分木は辺 (v, p) を切った成分で、イベント列の再生で切る・足す・聞く・戻します。

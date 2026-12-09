@@ -18,7 +18,7 @@
 // 2^62 + 2^32 未満の値に 8 本足しても u64 に収まり、足したあとは 2^32 の位を 2^32 mod M に掛けて畳む。後退代入は下から 8 行ずつの
 // 組にして、組より下の行の分を 8 行まとめて足す。max(h, w) <= 16 の ZMod とほかの体は、素朴な掃き出し (浮動小数点数は絶対値が
 // 最大の要を選ぶ) で簡約した階段の形にする。
-// 法が奇数なら、前進消去の要を探す列、要の行、行ごとの掛ける数を AVX2 で 4 個ずつ求める (Elim::run_v、neo/algo/compute/linalg/rank.hpp の
+// 法が奇数なら、前進消去の要を探す列、要の行、行ごとの掛ける数を AVX2 で 4 個ずつ求める (Elim::run_v、neo/algo/compute/linalg/matrix_rank.hpp の
 // eliminate_v と同じ形)。要の行と要の値は本当の値の 2^{-32} 倍になるが、T の各行と Y の行が同じ倍率なので、T X = Y の解は
 // 変わらない。行列と要の行は 2 MB 境界の mmap に置いて huge page を頼む (hvec)。
 // procon-judge の yosupo-system-of-linear-equations で書き比べた zmod_sle_blk8t を写し、前進消去を zmod_sle_hpv の形にしたもの。

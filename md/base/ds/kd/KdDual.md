@@ -6,15 +6,15 @@ documentation_of: ../../neo/base/ds/kd/KdDual.hpp
 K 次元の点の集合に、直方体か球の範囲への作用 `v -> a v + b` を積み、点の値を読めます。
 
 ```cpp
-template <class Ring, int K> class KdDual;
-KdDual(const std::vector<std::array<int, K>>& pt, const std::vector<W>& init);  // 点 pt[i] の初期値 init[i]
+template <class M, int K> class KdDual;
+KdDual(const std::vector<std::array<int, K>>& pt, const std::vector<T>& init);  // 点 pt[i] の初期値 init[i]
 int size() const;
-void apply(const std::array<int, K>& lo, const std::array<int, K>& hi, W a, W b);  // [lo, hi) に作用
-void apply_ball(const std::array<int, K>& c, long long r2, W a, W b);  // 中心 c、半径の 2 乗 r2 の球に作用
-W get(int i);  // 点 i の値
+void apply(const std::array<int, K>& lo, const std::array<int, K>& hi, T a, T b);  // [lo, hi) に作用
+void apply_ball(const std::array<int, K>& c, long long r2, T a, T b);  // 中心 c、半径の 2 乗 r2 の球に作用
+T get(int i);  // 点 i の値
 ```
 
-環は構造体 `Ring` で渡します (`using W`、`static W mul`、`static W add`、`static W one`、`static W zero`)。64 bit の整数なら `KdRingI64`、mod 998244353 なら `KdRingMod998` を使います。足すだけのときは `a = 1` を渡します。球の距離は各軸の差の 2 乗の和です。作用は順序を持つので、`get` は根からその節まで作用を配ってから読みます。
+環は構造体 `M` で渡します (`using T`、`static T mul`、`static T add`、`static T one`、`static T zero`)。64 bit の整数なら `KdRingI64`、mod 998244353 なら `KdRingMod998` を使います。足すだけのときは `a = 1` を渡します。球の距離は各軸の差の 2 乗の和です。作用は順序を持つので、`get` は根からその節まで作用を配ってから読みます。
 
 ```cpp
 // 円に入る点に 2 倍して 1 を足す (yuki 2342 の球の作用の形)

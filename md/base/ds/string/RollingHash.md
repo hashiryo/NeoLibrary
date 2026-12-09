@@ -42,7 +42,7 @@ int lcp(const Sub& a, const Sub& b);       // 最長共通接頭辞の長さ
 - `lcp(l1, r1, l2, r2)` は `lcp(a, b)` と同じ倍と二分探索を、`r1` と `r2` で打ち切って行います。$O(\log L)$ です。
 - `compare(l1, r1, l2, r2)` は `lcp` の次の 1 文字を比べます。$O(\log L)$ です。値は $2^{61} - 1$ で割った余りで比べるので、char と unsigned char の列では元の値の順と同じです。
 - `concat(x, y, len_y)` は、ハッシュ `x` の列の後ろに、ハッシュ `y` で長さ `len_y` の列をつないだもののハッシュを返します。$O(\log \mathit{len}_y)$ です。
-- `base()` は基数 B を返します。モノイドの [monoid::PolyHash61](../range/segtree/PolyHash61.md) が、`get` と同じ基数を使うために呼びます。
+- `base()` は基数 B を返します。モノイドの [monoid::PolyHash61](PolyHash61.md) が、`get` と同じ基数を使うために呼びます。
 
 $h_i$ を `s[0, i)` のハッシュ、$p_i$ を基数の $i$ 乗として持ちます。`s[l, r)` のハッシュは $h_r - h_l p_{r - l}$ です。2 つの部分列が等しいかは、$h_{a + \mathit{len}} - h_{b + \mathit{len}} = (h_a - h_b) p_{\mathit{len}}$ で見ます。表は 2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼みます。$h$ は 512 個ごとに 1 つずらして置きます。2 MB 境界から置いた $h$ と $p$ の同じ添字の項や、2 の冪おきの項が、キャッシュの同じ組へ集まるのを防ぐためです。
 
@@ -59,7 +59,7 @@ $h_i$ を `s[0, i)` のハッシュ、$p_i$ を基数の $i$ 乗として持ち�
 
 `size()`、`lcp(i, j)`、`equal(l1, r1, l2, r2)`、`compare(l1, r1, l2, r2)` は、[SuffixLCP](SuffixLCP.md) と同じ名前と同じ意味です。部分列を比べるコードを型についてテンプレートにしておけば、`RollingHash` と `SuffixLCP` を型を替えるだけで切り替えられます。`lcp(i, j)` はどちらも接尾辞 `s[i, n)` と `s[j, n)` の最長共通接頭辞、4 引数の `lcp` は `r1` と `r2` で打ち切った部分列どうしの最長共通接頭辞です。
 
-どちらの型も、作ったあとに文字列を変えることはできません。1 文字を書き換えながら部分列を比べるときは、[monoid::PolyHash61](../range/segtree/PolyHash61.md) を [SegmentTree](../range/SegmentTree.md) に載せます。
+どちらの型も、作ったあとに文字列を変えることはできません。1 文字を書き換えながら部分列を比べるときは、[monoid::PolyHash61](PolyHash61.md) を [SegmentTree](../range/SegmentTree.md) に載せます。
 
 ## 2 つの型の選び方
 

@@ -35,7 +35,7 @@ online_offline_dp(n + 1, [&](int l, int m, int r) {
 });
 ```
 
-この形は、[LARSCH](../../../algo/optimize/monge/larsch.md) の `larsch_dp` のほうが速いです。$w$ の評価が `larsch_dp` は $O(n \log n)$ 回、こちらは $O(n \log^2 n)$ 回です。こちらを使うのは、下のように核が monotone minima でないときです。
+この形は、[LARSCH](../../../algo/optimize/monge/larsch_dp.md) の `larsch_dp` のほうが速いです。$w$ の評価が `larsch_dp` は $O(n \log n)$ 回、こちらは $O(n \log^2 n)$ 回です。こちらを使うのは、下のように核が monotone minima でないときです。
 
 ## 使い方 (和の畳み込み)
 
@@ -59,7 +59,7 @@ $j - l$ 次の係数が、左半分から $j$ への寄与の和です。この�
 
 ## 使うときの目安
 
-- `dp[j] = min_{i < j} (dp[i] + w(i, j))` で $w$ が Monge なら [LARSCH](../../../algo/optimize/monge/larsch.md) を使います。こちらの出番は、核が monotone minima でも Toeplitz の畳み込みでもないときです (問題ごとのバッチ処理など)。
+- `dp[j] = min_{i < j} (dp[i] + w(i, j))` で $w$ が Monge なら [LARSCH](../../../algo/optimize/monge/larsch_dp.md) を使います。こちらの出番は、核が monotone minima でも Toeplitz の畳み込みでもないときです (問題ごとのバッチ処理など)。
 - 和の畳み込みが Toeplitz ($g$ が位置によらない) なら [relaxed の畳み込み](../../core/poly/relaxed.md) を使います。
 - 左半分の答えを右半分が読まない (cross どうしが独立な) 数え上げなら、[CDQ 分割統治](cdq.md) を使います。こちらは dp の確定順を守って `induce` を呼びます。
 - `induce` 1 回の計算量が、節の幅 $s$ について $O(s \log s)$ なら、全体で $O(n \log^2 n)$ です。$O(s)$ なら $O(n \log n)$ です。

@@ -1,9 +1,9 @@
 ---
 title: 多項式ハッシュ (monoid::PolyHash61)
-documentation_of: ../../../neo/base/ds/range/segtree/PolyHash61.hpp
+documentation_of: ../../neo/base/ds/string/PolyHash61.hpp
 ---
 
-連結した列の多項式ハッシュのモノイド `monoid::PolyHash61` です。値は前向きのハッシュ $h$、後ろ向きのハッシュ $h_r$、基数の長さ乗 $p$ を持ちます。法は $2^{61} - 1$ で、基数は [RollingHash](../../string/RollingHash) と同じプロセスごとの乱択の値です。[SegmentTree](../SegmentTree) に載せると、1 文字を書き換えながら部分列のハッシュと回文を $O(\log n)$ で見られます。
+連結した列の多項式ハッシュのモノイド `monoid::PolyHash61` です。値は前向きのハッシュ $h$、後ろ向きのハッシュ $h_r$、基数の長さ乗 $p$ を持ちます。法は $2^{61} - 1$ で、基数は [RollingHash](RollingHash) と同じプロセスごとの乱択の値です。[SegmentTree](../range/SegmentTree) に載せると、1 文字を書き換えながら部分列のハッシュと回文を $O(\log n)$ で見られます。
 
 ```cpp
 struct T { std::uint64_t h, hr, p; };  // 前向き、後ろ向き、基数の長さ乗 (== を持つ)
@@ -26,7 +26,7 @@ v.p;   // 基数の r - l 乗
 - `op` は掛け算 3 回です。`h1 p2 + h2`、`hr2 p1 + hr1`、`p1 p2` を、法 $2^{61} - 1$ の掛け算と足し算で計算します。法の計算 (`MOD`、`mul`、`add`) はこのヘッダに持ち、基数だけ `RollingHash::base()` から借ります。
 - 1 点の書き換えと `prod` は $O(\log n)$ です。値が 24 byte なので、SegmentTree は二分木の汎用の形で受けます。
 - 部分列が等しいかは、同じ長さの区間の `h` と `p` を比べます。`p` が同じなら長さも同じです。
-- 値の型 `T` は `==` を持つので、[PackedSequence](../../seq/PackedSequence.md) の `equal`、`compare` にそのまま載せられます。
+- 値の型 `T` は `==` を持つので、[PackedSequence](../seq/PackedSequence.md) の `equal`、`compare` にそのまま載せられます。
 - 区間 `s[l, r)` が回文かは、長さを $\ell = r - l$、$k = \lfloor \ell / 2 \rfloor$ として、`s[l, l + k)` の `h` と `s[r - k, r)` の `hr` を比べます。$O(\log n)$ です。
 
 ```cpp
@@ -39,7 +39,7 @@ bool palindrome = seg.prod(l, l + k).h == seg.prod(r - k, r).hr;
 
 ## 葉に文字を詰める列の木に載せる (`PolyHash61Char`)
 
-[PackedSequence](../../seq/PackedSequence.md) は、`M` が型 `E` を持つと葉に `E` を、節に `T` を置きます。値の型 `T` を要素の型にすると 1 文字 24 byte になりますが、`PolyHash61Char` を載せると葉は文字 (1 byte) で済みます。
+[PackedSequence](../seq/PackedSequence.md) は、`M` が型 `E` を持つと葉に `E` を、節に `T` を置きます。値の型 `T` を要素の型にすると 1 文字 24 byte になりますが、`PolyHash61Char` を載せると葉は文字 (1 byte) で済みます。
 
 ```cpp
 struct PolyHash61Char {

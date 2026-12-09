@@ -1,6 +1,6 @@
 ---
 title: ドロネー三角形分割
-documentation_of: ../../neo/algo/compute/geo/delaunay.hpp
+documentation_of: ../../neo/algo/compute/geo/delaunay_edges.hpp
 ---
 
 点の集合のドロネー三角形分割の辺を返します。

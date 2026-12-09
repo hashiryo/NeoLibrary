@@ -1,6 +1,6 @@
 ---
 title: 部分集合畳み込み
-documentation_of: ../../neo/base/core/set_fps/convolve.hpp
+documentation_of: ../../neo/base/core/set_fps/subset_convolve.hpp
 ---
 
 部分集合畳み込み $h[S] = \sum_{T \subseteq S} f[T]\, g[S \setminus T]$ を求めます。

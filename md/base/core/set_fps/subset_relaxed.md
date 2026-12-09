@@ -1,6 +1,6 @@
 ---
 title: オンラインの部分集合畳み込みとゼータ変換
-documentation_of: ../../neo/base/core/set_fps/relaxed.hpp
+documentation_of: ../../neo/base/core/set_fps/subset_relaxed.hpp
 ---
 
 値が真の部分集合の値で決まる部分集合畳み込みとゼータ変換を求めます。

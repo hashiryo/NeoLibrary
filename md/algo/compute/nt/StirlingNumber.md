@@ -1,6 +1,6 @@
 ---
 title: スターリング数 (小さい p、大きい n)
-documentation_of: ../../neo/algo/compute/nt/stirling.hpp
+documentation_of: ../../neo/algo/compute/nt/StirlingNumber.hpp
 ---
 
 小さい素数 $p < 2^{15}$ を法とする第 1 種・第 2 種のスターリング数を、$n \le 10^{18}$ の範囲で返します。

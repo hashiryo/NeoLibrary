@@ -1,6 +1,6 @@
 #pragma once
 // 多倍長整数。桁は u32 で 10^9 進法に持ち (下位の桁から並べる)、符号は別に持つ。
-// 積は 3 素数の NTT (crt.hpp の crt_engine<Ntt>::conv_at) で求め、Garner で u128 に戻してから桁上げする。
+// 積は 3 素数の NTT (crt.hpp の CrtEngine<Ntt>::conv_at) で求め、Garner で u128 に戻してから桁上げする。
 // 割り算は、除数が短いか商が短いときは Knuth の D、大きいときは Newton 法:
 // 正規化した除数の、BASE^(m+K) / b の近似 I を倍々に詰め、q = floor(a I / BASE^(m+K)) を最後に 2、3 回直す。
 // 近似は常に真の値を下から押さえるので、直す回数は定数で済む。
@@ -263,7 +263,7 @@ inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b
  auto conv= [&]<u32 P>(u32* out) {
   for (int i= 0; i < n; ++i) xa[i]= a[i] >= P ? a[i] - P : a[i];
   for (int i= 0; i < m; ++i) xb[i]= b[i] >= P ? b[i] - P : b[i];
-  crt_engine<Ntt>::template conv_at<P>(xa.data(), n, xb.data(), m, sz, out);
+  CrtEngine<Ntt>::template conv_at<P>(xa.data(), n, xb.data(), m, sz, out);
  };
  conv.template operator()<Q0>(rs.data());
  conv.template operator()<Q1>(rs.data() + sz);
