@@ -5,6 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
@@ -89,18 +90,7 @@ inline std::vector<int> st_numbering(int n, const Es& edges, int s, int t) {
  // nxt と prv はリストの前後、bef は次の挿入が前 (1) か後ろ (0) か。
  u32 *start= take(N + 1), *adj= take(2 * m), *pre= take(N), *par= take(N), *low= take(N), *it= take(N), *ord= take(N), *nxt= take(N), *prv= take(N), *bef= take(N);
  // 隣接の CSR。数え上げのソートで組み、自己ループはそのまま入れて DFS で読み飛ばす。
- std::memset(start, 0, std::size_t(N + 1) * sizeof(u32));
- for(std::size_t i= 0; i < m; ++i) {
-  const auto& [a0, b0]= edges[i];
-  const u32 a= a0, b= b0;
-  ++start[a], ++start[b];
- }
- for(u32 v= 0; v < N; ++v) start[v + 1]+= start[v];
- for(std::size_t i= m; i--;) {
-  const auto& [a0, b0]= edges[i];
-  const u32 a= a0, b= b0;
-  adj[--start[a]]= b, adj[--start[b]]= a;
- }
+ build_csr<Dir::both, unsigned>(N, edges, [](std::size_t, int, int to) { return unsigned(to); }, start, adj);
  // t から DFS する。s は訪問済みのまま探索しない (s を t の親として木の外に置く)。親への辺も後ろ向きの辺として数える。
  std::memset(pre, 0xFF, std::size_t(N) * sizeof(u32));
  pre[S]= low[S]= 0, pre[T]= 1, low[T]= 0, par[T]= S, ord[0]= S, ord[1]= T;
