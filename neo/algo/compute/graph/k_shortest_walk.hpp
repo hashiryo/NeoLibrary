@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/graph/adjacency.hpp"
 // s から t への短いほうから k 本の歩行 (walk。同じ頂点と辺を何度通ってもよい) の長さを、短い順に返す。歩行が k 本に
 // 足りなければ、あるだけ返す。歩行が 1 本も無ければ空。
 // 有向グラフ (頂点 n 個、辺の並び es、辺の番号で引く重み w) を受ける。辺 i は es[i] の [0] から [1] へ向かう。重みは 0 以上で、
@@ -75,16 +76,14 @@ std::vector<std::ranges::range_value_t<Ws>> k_shortest_walks(int n, int s, int t
  if(k <= 0) return {};
  const W INF= std::numeric_limits<W>::max() / 4;
  // 逆向きの Dijkstra。辺 e を、行き先 eb[e] の側から集めた CSR で持つ。
- std::vector<int> off(n + 1, 0), ea(m), eb(m), from(m);
+ std::vector<int> ea(m), eb(m);
  for(int e= 0; e < m; ++e) {
   const auto& [a, b]= es[e];
-  ea[e]= a, eb[e]= b, ++off[b + 1];
+  ea[e]= a, eb[e]= b;
  }
- for(int v= 0; v < n; ++v) off[v + 1]+= off[v];
- {
-  std::vector<int> it(off.begin(), off.end() - 1);
-  for(int e= 0; e < m; ++e) from[it[eb[e]]++]= e;
- }
+ const CSR<int> csr= adjacency_edge(n, es, Dir::backward);
+ const std::vector<int>& off= csr.start;
+ const std::vector<int>& from= csr.dat;
  std::vector<W> d(n, INF);
  std::vector<int> te(n, -1);  // v の木の辺 (v から t へ向かう)
  {
