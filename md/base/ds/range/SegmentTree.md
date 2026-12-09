@@ -48,8 +48,8 @@ seg.build();
 
 中身は、次を順に見て選びます。口はどれも同じです (上の `unsafe_set` と `build()` だけは 3. の二分木にだけあります)。
 
-1. [segtree/](segtree/) の標準の構造体 (`monoid::Sum`、`monoid::AddMin`、`monoid::AffineSum` など) は、そのヘッダが中身を子を 8〜16 個持つ AVX2 の木に替えます。そのヘッダを読んでいないと、1. の構造体は 3. の二分木ではなく static_assert で止まります (速い木があるのに黙って二分木にしないため)。二分木でよいときは `BinarySegmentTree<M>` と書いてください。
-2. `inv` (逆元) と `commute` (可換の印) を持ち、作用を持たないモノイドは、[segtree/Group](segtree/Group) の 8 個ずつの接頭辞積の木で受けます。
+1. segtree/ の標準の構造体 (`monoid::Sum`、`monoid::AddMin`、`monoid::AffineSum` など) は、そのヘッダが中身を子を 8〜16 個持つ AVX2 の木に替えます。そのヘッダを読んでいないと、1. の構造体は 3. の二分木ではなく static_assert で止まります (速い木があるのに黙って二分木にしないため)。二分木でよいときは `BinarySegmentTree<M>` と書いてください。
+2. `inv` (逆元) と `commute` (可換の印) を持ち、作用を持たないモノイドは、[segtree/Group](segtree/Group.md) の 8 個ずつの接頭辞積の木で受けます。
 3. どれでもなければ、このヘッダの二分木で受けます。
 
 2 の条件には、`M::T` が浮動小数点の型でないことも入ります。`monoid::Additive<PlusTimes<double>>` も `inv` と `commute` を持つので、外さないと二分木から接頭辞の差に変わって、`0.1 + 0.2` のような値で桁が落ちます。作用を持つ M (遅延セグ木と Beats) と、可換でない群も二分木のままです。
@@ -63,15 +63,15 @@ seg.build();
 | 名前 | 中身 | 使える型 |
 | --- | --- | --- |
 | `BinarySegmentTree<M>` | 二分木 (汎用の形) | モノイド、作用、その両方 |
-| `WideSumTree<V>` | [monoid::Sum](segtree/Sum) の 8 分の接頭辞和の木 | 64 bit 以下の整数 (bool を除く) |
-| `WideAddSumTree<V>` | [monoid::AddSum](segtree/AddSum) の接頭辞和の木 2 本 | 64 bit 以下の整数 (bool を除く) |
-| `WideMinTree<V>`、`WideMaxTree<V>` | [monoid::Min](segtree/Min)、`monoid::Max` の 16 分の木 | 64 bit 以下の符号付き整数 |
-| `WideAddMinTree<V>`、`WideAddMaxTree<V>` | [monoid::AddMin](segtree/AddMin)、`monoid::AddMax` の 16 分の木 | 64 bit 以下の符号付き整数 |
-| `WideAssignSumTree<V>`、`WideAssignMinTree<V>`、`WideAssignMaxTree<V>` | [monoid::AssignSum](segtree/assign)、`monoid::AssignMin`、`monoid::AssignMax` の 16 分の木 | 64 bit 以下の符号付き整数 |
-| `AffineSumTree<Z>`、`AffineDualTree<Z>` | [monoid::AffineSum](segtree/Affine)、`monoid::Affine` の中身 | 法が定数の `ZMod` なら 16 分の木、ほかの `Z` は二分木 |
-| `AssignProdTree<M>` | [monoid::AssignProd](segtree/AssignProd) の二分木 | 任意のモノイド |
-| `ChminChmaxAddSumTree<V>` | [monoid::ChminChmaxAddSum](segtree/ChminChmaxAddSum) の Beats | 64 bit 以下の符号付き整数 |
-| `WideGroupTree<M>` | [segtree/Group](segtree/Group) の 8 分の接頭辞積の木 | `inv` と `commute` を持つ可換な群で、作用を持たず、`M::T` が浮動小数点でない `M` |
+| `WideSumTree<V>` | [monoid::Sum](segtree/Sum.md) の 8 分の接頭辞和の木 | 64 bit 以下の整数 (bool を除く) |
+| `WideAddSumTree<V>` | [monoid::AddSum](segtree/AddSum.md) の接頭辞和の木 2 本 | 64 bit 以下の整数 (bool を除く) |
+| `WideMinTree<V>`、`WideMaxTree<V>` | [monoid::Min](segtree/Min.md)、`monoid::Max` の 16 分の木 | 64 bit 以下の符号付き整数 |
+| `WideAddMinTree<V>`、`WideAddMaxTree<V>` | [monoid::AddMin](segtree/AddMin.md)、`monoid::AddMax` の 16 分の木 | 64 bit 以下の符号付き整数 |
+| `WideAssignSumTree<V>`、`WideAssignMinTree<V>`、`WideAssignMaxTree<V>` | [monoid::AssignSum](segtree/assign.md)、`monoid::AssignMin`、`monoid::AssignMax` の 16 分の木 | 64 bit 以下の符号付き整数 |
+| `AffineSumTree<Z>`、`AffineDualTree<Z>` | [monoid::AffineSum](segtree/Affine.md)、`monoid::Affine` の中身 | 法が定数の `ZMod` なら 16 分の木、ほかの `Z` は二分木 |
+| `AssignProdTree<M>` | [monoid::AssignProd](segtree/AssignProd.md) の二分木 | 任意のモノイド |
+| `ChminChmaxAddSumTree<V>` | [monoid::ChminChmaxAddSum](segtree/ChminChmaxAddSum.md) の Beats | 64 bit 以下の符号付き整数 |
+| `WideGroupTree<M>` | [segtree/Group](segtree/Group.md) の 8 分の接頭辞積の木 | `inv` と `commute` を持つ可換な群で、作用を持たず、`M::T` が浮動小数点でない `M` |
 
 表の型の条件の外では、`SegmentTree<M>` は二分木になります。そのときの中身は `BinarySegmentTree<M>` です。`Wide...` の名前は、表の型の条件の外の型では static_assert で組めません。
 

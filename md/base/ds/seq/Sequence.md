@@ -3,7 +3,7 @@ title: 列の木 (塊の形)
 documentation_of: ../../neo/base/ds/seq/Sequence.hpp
 ---
 
-列を切り貼りしながら、区間の積、区間への作用、区間の反転を扱う木です。1 つの節に連続する値の配列 (塊) を持たせ、木が扱う節の数を値の数の塊の大きさ分の 1 ほどにします。構造体 `M` は [SegmentTree](SegmentTree.md) と同じ決まりで渡します。
+列を切り貼りしながら、区間の積、区間への作用、区間の反転を扱う木です。1 つの節に連続する値の配列 (塊) を持たせ、木が扱う節の数を値の数の塊の大きさ分の 1 ほどにします。構造体 `M` は [SegmentTree](../range/SegmentTree.md) と同じ決まりで渡します。
 
 - モノイド: `using T`、`static T ti()`、`static T op(T a, T b)`
 - 作用: `using E`、`static void mp(T& v, E x)` か `mp(T& v, E x, int len)` (len は区間の長さ)、`static void cp(E& pre, E suf)`

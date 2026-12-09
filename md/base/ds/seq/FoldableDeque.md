@@ -3,7 +3,7 @@ title: 積を取れる両端キュー
 documentation_of: ../../neo/base/ds/seq/FoldableDeque.hpp
 ---
 
-両端に足し、両端から消し、列の全体の積を返す両端キューです (両端のスライド窓の集約)。モノイドは [SegmentTree](SegmentTree.md) と同じ構造体 `M` (`using T`、`static T ti()`、`static T op(T a, T b)`) で渡し、可換でなくてかまいません。
+両端に足し、両端から消し、列の全体の積を返す両端キューです (両端のスライド窓の集約)。モノイドは [SegmentTree](../range/SegmentTree.md) と同じ構造体 `M` (`using T`、`static T ti()`、`static T op(T a, T b)`) で渡し、可換でなくてかまいません。
 
 ```cpp
 template <class M> class FoldableDeque;

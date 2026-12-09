@@ -3,7 +3,7 @@ title: 積を取れるキュー (SWAG)
 documentation_of: ../../neo/base/ds/seq/FoldableQueue.hpp
 ---
 
-末尾に足し、先頭から消し、列の全体の積を返すキューです (スライド窓の集約、SWAG)。モノイドは [SegmentTree](SegmentTree.md) と同じ構造体 `M` (`using T`、`static T ti()`、`static T op(T a, T b)`) で渡し、可換でなくてかまいません。
+末尾に足し、先頭から消し、列の全体の積を返すキューです (スライド窓の集約、SWAG)。モノイドは [SegmentTree](../range/SegmentTree.md) と同じ構造体 `M` (`using T`、`static T ti()`、`static T op(T a, T b)`) で渡し、可換でなくてかまいません。
 
 ```cpp
 template <class M> class FoldableQueue;

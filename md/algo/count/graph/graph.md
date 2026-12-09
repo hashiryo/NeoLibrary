@@ -34,7 +34,7 @@ auto x = sps::only_biconnected(c);            // 連結なものの重みから�
 | `only_biconnected(f)`、`articulation_union(f)` | 連結なものの重みと、点双連結な塊の重みを互いに変換する |
 | `only_2edge_connected(f, n, es)`、`bridge_union(f, n, es)` | 連結なものの重みと、二辺連結な塊の重みを互いに変換する |
 
-完全マッチングの数 (辺の重みの積の和) は [hafnian](hafnian.md) を使います。集合冪級数の演算 (log、exp、部分集合畳み込み、逆元、$f^k/k!$ の表) は `sps` の関数を呼ぶので、法が奇数の `ZMod` なら速い核を通ります。
+完全マッチングの数 (辺の重みの積の和) は [hafnian](../../compute/set_fps/hafnian.md) を使います。集合冪級数の演算 (log、exp、部分集合畳み込み、逆元、$f^k/k!$ の表) は `sps` の関数を呼ぶので、法が奇数の `ZMod` なら速い核を通ります。
 
 ## 有向グラフ
 

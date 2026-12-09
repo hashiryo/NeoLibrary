@@ -15,4 +15,4 @@ seg.set(i, {c, d});                  // f[i] = (x -> c x + d)
 Z y= CM::eval(seg.prod(l, r), x);    // f[r - 1](...f[l](x)...)
 ```
 
-[SegmentTree](../SegmentTree) に渡しても中身は二分木の汎用の形のままで、区間の積は覆う節を分岐なしで集めてから 2 本の鎖で畳みます。procon-judge の yosupo-point-set-range-composite では、この形が Montgomery で書いた書き比べの首位と並びました。区間代入と合わせるときは [AssignProd](AssignProd) に渡します。
+[SegmentTree](../SegmentTree.md) に渡しても中身は二分木の汎用の形のままで、区間の積は覆う節を分岐なしで集めてから 2 本の鎖で畳みます。procon-judge の yosupo-point-set-range-composite では、この形が Montgomery で書いた書き比べの首位と並びました。区間代入と合わせるときは [AssignProd](AssignProd.md) に渡します。

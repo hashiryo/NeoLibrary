@@ -3,7 +3,7 @@ title: 多項式ハッシュ (monoid::PolyHash61)
 documentation_of: ../../neo/base/ds/string/PolyHash61.hpp
 ---
 
-連結した列の多項式ハッシュのモノイド `monoid::PolyHash61` です。値は前向きのハッシュ $h$、後ろ向きのハッシュ $h_r$、基数の長さ乗 $p$ を持ちます。法は $2^{61} - 1$ で、基数は [RollingHash](RollingHash) と同じプロセスごとの乱択の値です。[SegmentTree](../range/SegmentTree) に載せると、1 文字を書き換えながら部分列のハッシュと回文を $O(\log n)$ で見られます。
+連結した列の多項式ハッシュのモノイド `monoid::PolyHash61` です。値は前向きのハッシュ $h$、後ろ向きのハッシュ $h_r$、基数の長さ乗 $p$ を持ちます。法は $2^{61} - 1$ で、基数は [RollingHash](RollingHash.md) と同じプロセスごとの乱択の値です。[SegmentTree](../range/SegmentTree.md) に載せると、1 文字を書き換えながら部分列のハッシュと回文を $O(\log n)$ で見られます。
 
 ```cpp
 struct T { std::uint64_t h, hr, p; };  // 前向き、後ろ向き、基数の長さ乗 (== を持つ)

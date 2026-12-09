@@ -3,7 +3,7 @@ title: 葉に要素を詰めた列の木 (永続も選べる)
 documentation_of: ../../../neo/base/ds/seq/PackedSequence.hpp
 ---
 
-要素を葉にまとめて詰めた列の木です。切り貼り、区間の積、1 点の書き換え、先頭の切り捨てを扱い、永続にすると版の写しが $O(1)$ になります。構造体 `M` は [SegmentTree](SegmentTree.md) と同じ決まりで渡します。
+要素を葉にまとめて詰めた列の木です。切り貼り、区間の積、1 点の書き換え、先頭の切り捨てを扱い、永続にすると版の写しが $O(1)$ になります。構造体 `M` は [SegmentTree](../range/SegmentTree.md) と同じ決まりで渡します。
 
 - モノイド: `using T`、`static T ti()`、`static T op(T a, T b)`
 - `M` が型 `E` を持つとき: 葉の要素の型が `E` になり、`static T from_range(const E*, int)` も要ります (下の「葉の要素の型と積の型を分ける」)。

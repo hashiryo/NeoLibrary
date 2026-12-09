@@ -3,7 +3,7 @@ title: 区間の 1 次関数 (monoid::AffineSum、monoid::Affine)
 documentation_of: ../../../neo/base/ds/range/segtree/Affine.hpp
 ---
 
-区間の 1 次関数と区間和の `monoid::AffineSum<Z>` (遅延)、区間の 1 次関数と 1 点取得の `monoid::Affine<Z>` (双対) と、それを渡したときの [SegmentTree](../SegmentTree) の中身です。作用 `{b, c}` は $x \mapsto bx + c$ で、`b = 0` なら代入、`b = 1` なら加算になります。
+区間の 1 次関数と区間和の `monoid::AffineSum<Z>` (遅延)、区間の 1 次関数と 1 点取得の `monoid::Affine<Z>` (双対) と、それを渡したときの [SegmentTree](../SegmentTree.md) の中身です。作用 `{b, c}` は $x \mapsto bx + c$ で、`b = 0` なら代入、`b = 1` なら加算になります。
 
 定義は core の [monoid/Affine](../../../core/algebra/monoid/Affine.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
 
@@ -23,4 +23,4 @@ procon-judge の yosupo-range-affine-range-sum ($N = Q = 5 \times 10^5$) で、�
 
 ## 実装の名前
 
-`SegmentTree<monoid::AffineSum<Z>>` と `SegmentTree<monoid::Affine<Z>>` の中身です。順に `AffineSumTree<Z>` と `AffineDualTree<Z>` で、`Z` が法を定数にした `ZMod` なら 16 分木、ほかの `Z` なら [BinarySegmentTree](../SegmentTree) の二分木になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。
+`SegmentTree<monoid::AffineSum<Z>>` と `SegmentTree<monoid::Affine<Z>>` の中身です。順に `AffineSumTree<Z>` と `AffineDualTree<Z>` で、`Z` が法を定数にした `ZMod` なら 16 分木、ほかの `Z` なら [BinarySegmentTree](../SegmentTree.md) の二分木になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。

@@ -3,7 +3,7 @@ title: 有向グラフの数え上げの核 (内部)
 documentation_of: ../../neo/base/core/set_fps/digraph_simd.hpp
 ---
 
-[graph.hpp](graph.md) の `strongly_connected_digraph` と `acyclic_digraph` が呼ぶ内部の核です。直接は使いません。どちらも、頂点の集合 $S$ ごとの値を
+[graph.hpp](../../../algo/count/graph/graph.md) の `strongly_connected_digraph` と `acyclic_digraph` が呼ぶ内部の核です。直接は使いません。どちらも、頂点の集合 $S$ ごとの値を
 
 $$h[S] = c[S] - \sum_{T \subsetneq S} h[T]\, X(S \setminus T)\, F(T \to S \setminus T) \quad (h[\emptyset] = h_0)$$
 

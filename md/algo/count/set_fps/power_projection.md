@@ -18,7 +18,7 @@ template <class T> std::vector<T> sps::egf_transposed(const std::vector<T>& f, c
 
 - $c_0 = f[\emptyset]$、$g = f - c_0$、$V_k = \sum_S w[S]\, (g^k / k!)[S]$ とおく。
 - $\mathrm{ans}_m = \sum_k (m)_k\, c_0^{m-k} V_k$ ($(m)_k$ は下降階乗)。
-- $V$ は、合成 ([composite.hpp](composite.md)) の転置を $w$ に当てて求める。
+- $V$ は、合成 ([composite.hpp](../../../base/core/set_fps/composite.md)) の転置を $w$ に当てて求める。
 - 答えは $u_k(m+1) = c_0 u_k(m) + k\, u_{k-1}(m)$ で $m$ を 1 つずつ進めるので、$c_0$ に逆元が無くてもよい。
 
-法が奇数の `ZMod` で $5 \le n \le 22$ なら速い核 ([ranked_xor.hpp](ranked_xor.md)) を使い、ほかの環はランク付きのゼータ変換です。時間は $V$ が $O(n^2 2^n)$、答えが $O(nM)$ です。
+法が奇数の `ZMod` で $5 \le n \le 22$ なら速い核 ([ranked_xor.hpp](../../../base/core/set_fps/ranked_xor.md)) を使い、ほかの環はランク付きのゼータ変換です。時間は $V$ が $O(n^2 2^n)$、答えが $O(nM)$ です。

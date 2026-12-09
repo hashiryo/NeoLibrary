@@ -3,7 +3,7 @@ title: 列の重み平衡木 (永続も選べる)
 documentation_of: ../../neo/base/ds/seq/WeightBalancedTree.hpp
 ---
 
-列を切り貼りしながら、区間の積、区間への作用、区間の反転を扱う重み平衡木です。中身は今の Library の WeightBalancedTree を写したもので、永続にもできます。構造体 `M` は [SegmentTree](SegmentTree.md) と同じ決まりで渡します。永続が要らず `op` が軽い列には、塊の形の [Sequence](Sequence.md) のほうが速いことが多いです。
+列を切り貼りしながら、区間の積、区間への作用、区間の反転を扱う重み平衡木です。中身は今の Library の WeightBalancedTree を写したもので、永続にもできます。構造体 `M` は [SegmentTree](../range/SegmentTree.md) と同じ決まりで渡します。永続が要らず `op` が軽い列には、塊の形の [Sequence](Sequence.md) のほうが速いことが多いです。
 
 - モノイド: `using T`、`static T ti()`、`static T op(T a, T b)`
 - 作用: `using E`、`static void mp(T& v, E x)` か `mp(T& v, E x, int len)` (len は区間の長さ)、`static void cp(E& pre, E suf)`

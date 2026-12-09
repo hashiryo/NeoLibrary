@@ -3,7 +3,7 @@ title: 区間をソートできる列
 documentation_of: ../../neo/base/ds/seq/RangeSortSequence.hpp
 ---
 
-列の要素にキーとモノイドの元を持たせ、区間をキーで昇順か降順に並べ替える問い、区間の積、1 点の置き換えを扱います。構造体 `M` の決まりは [SegmentTree](SegmentTree.md) と同じで、モノイドは `using T`、`static T ti()`、`static T op(T a, T b)` です。`M` に `using commute = void;` を書くと、キーの降順の積を持たずに済みます。キーの型は 2 つ目のテンプレート引数で、比べられる型なら何でもよく、既定は `long long` です。
+列の要素にキーとモノイドの元を持たせ、区間をキーで昇順か降順に並べ替える問い、区間の積、1 点の置き換えを扱います。構造体 `M` の決まりは [SegmentTree](../range/SegmentTree.md) と同じで、モノイドは `using T`、`static T ti()`、`static T op(T a, T b)` です。`M` に `using commute = void;` を書くと、キーの降順の積を持たずに済みます。キーの型は 2 つ目のテンプレート引数で、比べられる型なら何でもよく、既定は `long long` です。
 
 ```cpp
 template <class M, class K = long long> class RangeSortSequence;

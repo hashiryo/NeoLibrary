@@ -36,7 +36,7 @@ template <class M> void sps::supset_zeta(std::vector<typename M::T>& f, int k);
 
 ## モノイドのゼータ
 
-`subset_zeta<M>` と `supset_zeta<M>` は、和の代わりにモノイドの演算で畳むゼータ変換です。`M` は [SegmentTree](../data_structure/SegmentTree.md) と同じ決まりの構造体で、`using T` と `static T op(T a, T b)` を使います (`ti` は使いません)。`op` は結合的で可換なものにします。メビウス変換は逆元が要るので、モノイドの形にはありません。
+`subset_zeta<M>` と `supset_zeta<M>` は、和の代わりにモノイドの演算で畳むゼータ変換です。`M` は [SegmentTree](../../ds/range/SegmentTree.md) と同じ決まりの構造体で、`using T` と `static T op(T a, T b)` を使います (`ti` は使いません)。`op` は結合的で可換なものにします。メビウス変換は逆元が要るので、モノイドの形にはありません。
 
 標準の構造体 `monoid::Sum<V>`、`monoid::Min<V>`、`monoid::Max<V>` の定義は、neo/base/core/algebra/monoid/Sum.hpp と Min.hpp にあります。`V` が 32 bit か 64 bit の整数なら、これらは AVX2 の核で行います。`monoid::Sum<ZMod<P>>` も同じです。ほかの構造体は、`op` を 1 つずつ呼ぶ汎用の道で行います。
 

@@ -3,7 +3,7 @@ title: 区間加算と区間最小・最大 (monoid::AddMin、monoid::AddMax)
 documentation_of: ../../../neo/base/ds/range/segtree/AddMin.hpp
 ---
 
-区間加算と区間最小の `monoid::AddMin<T>`、区間加算と区間最大の `monoid::AddMax<T>` と、それを渡したときの [SegmentTree](../SegmentTree) の中身です。口は SegmentTree と同じで、`apply(l, r, x)` が区間の加算です。
+区間加算と区間最小の `monoid::AddMin<T>`、区間加算と区間最大の `monoid::AddMax<T>` と、それを渡したときの [SegmentTree](../SegmentTree.md) の中身です。口は SegmentTree と同じで、`apply(l, r, x)` が区間の加算です。
 
 定義は core の [monoid/AddMin](../../../core/algebra/monoid/AddMin.md) にあります。このヘッダは、その定義を読んだうえで速い木を足すヘッダです。速い木を使うにはこのヘッダを読んでください。
 
@@ -17,10 +17,10 @@ int r2= seg.max_right(l, Ge<long long>{k});  // 同じ答えを、塊ごとに�
 
 `T` が 64 bit 以下の符号付き整数なら、子を 16 個持つ、作用を子へ配らない木になります。段 h ≥ 1 の塊は、子の部分木全体に足した量 t と、子の最小に t を足した s を子 16 個ぶん並べて持ちます。加算は最小と可換なので配らずに済みます。区間の加算は、下から全部掛かるレーンの s と t に AVX2 でまとめて足し、両端の道の s を取り直します。区間の最小は、l と r - 1 が同じ子にある間は t を足しながら下ります。分かれたら左右の道を下りて、全部掛かるレーンの最小にそこまでの t を足して比べます。値は i64 で持ちます。`max_right` と `min_left` は、端から塊を広げて最小を集め、条件が崩れる子へ下ります。それ以外の `T` は二分木の汎用の形になります。
 
-`max_right` と `min_left` には、形の決まった述語 [Ge](../../../core/util/predicate) も渡せます。`AddMin` は `Ge` (値が x 以上)、`AddMax` は `Le` (値が x 以下) を受けて、道の上で足した量を引いた境目で、段ごとに 16 個の子を AVX2 の 1 回の比較と movemask で見ます。境目が i64 に収まらないほど極端な x でも、すべての値が外れるか 1 つも外れないかで決めるので、あふれて違う答えにはなりません。述語の値の型は、木の値の型に収まる符号付き整数 (木が `long long` なら `Ge<long long>` か `Ge<int>`) にしてください。
+`max_right` と `min_left` には、形の決まった述語 [Ge](../../../core/util/predicate.md) も渡せます。`AddMin` は `Ge` (値が x 以上)、`AddMax` は `Le` (値が x 以下) を受けて、道の上で足した量を引いた境目で、段ごとに 16 個の子を AVX2 の 1 回の比較と movemask で見ます。境目が i64 に収まらないほど極端な x でも、すべての値が外れるか 1 つも外れないかで決めるので、あふれて違う答えにはなりません。述語の値の型は、木の値の型に収まる符号付き整数 (木が `long long` なら `Ge<long long>` か `Ge<int>`) にしてください。
 
 procon-judge の yosupo-range-add-range-min ($N = Q = 5 \times 10^5$) で測ると、同じ中身の wide3 は最大 21.97 ms でした。今の Library の SegmentTree の 10.4 分の 1 です (EPYC 9V45 の x64-gcc)。
 
 ## 実装の名前
 
-`SegmentTree<monoid::AddMin<V>>` と `SegmentTree<monoid::AddMax<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら最小が `WideAddMinTree<V>`、最大が `WideAddMaxTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。`WideAddMinTree<V>` と `WideAddMaxTree<V>` は、型の条件の外の `V` では static_assert で組めません。
+`SegmentTree<monoid::AddMin<V>>` と `SegmentTree<monoid::AddMax<V>>` の中身です。`V` が 64 bit 以下の符号付き整数なら最小が `WideAddMinTree<V>`、最大が `WideAddMaxTree<V>`、それ以外は [BinarySegmentTree](../SegmentTree.md) が中身になります。`SegmentTree` を通さずに直接使いたいときは、この名前で名指しできます。`WideAddMinTree<V>` と `WideAddMaxTree<V>` は、型の条件の外の `V` では static_assert で組めません。

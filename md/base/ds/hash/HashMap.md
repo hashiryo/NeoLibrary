@@ -22,7 +22,7 @@ void swap(HashMap& o);
 
 キーは u64 の全域を使えます。int や long long のキーは u64 に直して渡します (負の値も別のキーになります)。`V` は、0 の bit 列が `V()` と等しい、trivially copyable な型に限ります (整数、浮動小数点数、それらの pair や配列など)。コピーはできず、move と swap はできます。1 回の操作は期待値で $O(1)$ です。
 
-キーの順序 (前後の要素や k 番目) が要るなら [OrderedSet](OrderedSet.md) を使います。キーが 0 以上 n 未満の整数 (n は $10^7$ ほどまで) で、入っているかと前後の要素だけを見るなら、[FastSet](FastSet.md) の方が速く動きます。
+キーの順序 (前後の要素や k 番目) が要るなら [OrderedSet](../set/OrderedSet.md) を使います。キーが 0 以上 n 未満の整数 (n は $10^7$ ほどまで) で、入っているかと前後の要素だけを見るなら、[FastSet](../set/FastSet.md) の方が速く動きます。
 
 ## 中身
 
