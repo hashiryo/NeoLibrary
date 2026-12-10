@@ -47,10 +47,10 @@ template <EdgeRange Es>
 inline BlockCutTree block_cut_tree(int n, const Es& es) {
  // 自己ループは塊を作らない。自己ループだけを持つ頂点は、辺があるので孤立点にしない (今の Library と同じ)。
  std::vector<char> has(n, 0);
+ char* hp= has.data();
  bool loop= false;
- for(std::size_t i= 0; i < es.size(); ++i) {
-  const auto& [u, v]= es[i];
-  has[u]= 1, has[v]= 1;
+ for(const auto& [u, v]: es) {
+  hp[u]= 1, hp[v]= 1;
   loop|= (u == v);
  }
  if(!loop) return block_cut_tree_internal::build(n, es, has);
