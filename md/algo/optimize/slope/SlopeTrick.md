@@ -80,12 +80,12 @@ L は (座標, 重み) の最大ヒープ、R は最小ヒープで、それぞ�
 
 定義域が空になる `add_inf` は `assert` で止めます。定義域の外の `operator()` と `min()` は nullopt を返します。
 
-`argmin` は、L の最大と R の最小を定義域の両端で挟んだ区間を返します。区間が定義域の端の無い側へ伸びるときは {1, 0} を返します。定義域の全体で関数が平らなときは、`PiecewiseLinearConvex` と同じく {bx0, bx1} を返します。
+`argmin` は、L の最大と R の最小を定義域の両端で挟んだ区間を返します。区間が定義域の端の無い側へ伸びるときは {1, 0} を返します。定義域の全体で関数が平らなときは、`PiecewiseLinearConvex` と同じく {bd0, bd1} を返します。片側にだけ定義域があるときの {bd0, bd1} は、定義域の端と、最後に平行移動で動かした既定の値です。
 
 ## PiecewiseLinearConvex との違い
 
 - `subtract_max`、`subtract_ramp`、`subtract_abs`、`conjugate`、`inf_convolve` と、ramps のコンストラクタは持ちません。
 - `add_inf` は壁で表すので、上の条件の下でだけ正しく動きます。`PiecewiseLinearConvex` は定義域を木から切り落とすので、この条件はありません。
-- 定義域の全体で関数が平らで、かつ定義域が片側だけのとき、`argmin` の返す区間が `PiecewiseLinearConvex` と違うことがあります。`PiecewiseLinearConvex` は内部の bx[0]、bx[1] を返し、こちらは {1, 0} を返します (最小を取る点の集合は半直線なので、こちらの答えのほうが意味に合います)。
+- 定義域の全体で関数が平らで、かつ定義域が片側だけのとき、`argmin` が {1, 0} を返すか {bd0, bd1} を返すかが `PiecewiseLinearConvex` と違うことがあります。最小を取る点の集合は半直線なので、どちらの答えもその全体を表してはいません。
 
 名前は仮です。書き比べの記録は、algo-notes の notes/dp-optimization.md にあります。
