@@ -59,7 +59,7 @@ L は (座標, 重み) の最大ヒープ、R は最小ヒープで、それぞ�
 | --- | --- |
 | `add_const` | O(1) |
 | `add_abs`、`add_ramp`、`add_max` | ならし O(log n) |
-| `add_linear` | 移す折れ点の数 k に対して O(k log n)。壁の重みに比べて \|a\| が小さいときは k = O(1) |
+| `add_linear` | 移す折れ点の数 k に対して O(k log n)。k は、前の最小の位置と新しい最小の位置の間にある折れ点の数 |
 | `add_inf` | ならし O(log n) |
 | `shift`、`chmin_slide_win` | O(1) |
 | `chmin_cum` | O(1) |
@@ -68,7 +68,7 @@ L は (座標, 重み) の最大ヒープ、R は最小ヒープで、それぞ�
 | `operator()` | O(折れ点の数) |
 | `operator+=` | 小さい方の折れ点を大きい方へ 1 つずつ押し込むので O(s log L) |
 
-`add_linear` の重さは、`PiecewiseLinearConvex` が傾きを変数に足すだけなのに対する代金です。int の T では壁の重みが 2^30 です。10^9 の傾きを何度も足す共役の形では、移す折れ点が増えて重くなります。cses-2132 の共役の形は n = 2×10^4 で 1.9 秒かかり、同じ形の主形式は 2.6 ms です。long long の T では壁が 2^62 なので、この形も軽いままです。
+`add_linear` の重さは、`PiecewiseLinearConvex` が傾きを変数に足すだけなのに対する代金です。毎回 10^9 規模の傾きを足して戻す共役の形では、最小の位置が毎回 Θ(n) 個の折れ点をまたぐので、全体で O(n^2) になります。cses-2132 の共役の形 (`add_inf`、`add_linear(-a_i)`、`chmin_slide_win(-1, 1)`、`add_linear(a_i)`) は、n = 2×10^4 で 1.9 秒かかり、n = 2×10^5 は 1 分で終わりません。T が int でも long long でも同じです。同じ問題の主形式は、n = 2×10^5 で 31 ms です。傾きの大きい `add_linear` を繰り返す形には、`PiecewiseLinearConvex` を使ってください。
 
 ## 定義域の制限
 
