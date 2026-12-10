@@ -15,6 +15,7 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/nt/pow_mod.hpp"
 
 namespace hurwitz_internal {
 using u32= unsigned;
@@ -80,13 +81,6 @@ struct barrett_dyn {
   return u32(r >= m ? r - m : r);
  }
 };
-// m を法とする a^e (Garner の W_t の逆元を作るだけに使う)。
-inline u32 pow_mod(u64 a, u64 e, u64 m) {
- u64 r= 1;
- for (a%= m; e; e>>= 1, a= a * a % m)
-  if (e & 1) r= r * a % m;
- return u32(r);
-}
 
 // 二項畳み込みの素朴な形。min(n, m) が小さいときと、素数の積で上界を覆えないときに使う。
 // 二項係数は C(k, j) = C(k-1, j) + C(k-1, j-1) で足し算だけから作る (割り算が要らない)。
@@ -256,7 +250,7 @@ template <class Crt, class K> std::vector<K> convolve_composite(const std::vecto
   bq[t]= barrett_dyn(qs[t]);
   u64 w= 1;
   for (int s= 0; s < t; ++s) wmt[t][s]= u32(w % qs[t]), w= w * qs[s] % qs[t];
-  iwt[t]= pow_mod(w, u64(qs[t]) - 2, qs[t]);
+  iwt[t]= u32(pow_mod_internal::pow_mod(w, u64(qs[t]) - 2, qs[t]));
  }
  {
   u64 w= 1;

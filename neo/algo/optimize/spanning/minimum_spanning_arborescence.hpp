@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/ds/set/UnionFind.hpp"
 #include "neo/base/ds/set/UndoableUnionFind.hpp"
 // 有向グラフの、根から全頂点へ届く最小の有向全域木 (arborescence) を求める。頂点 n 個と、有向辺の並び es と、辺の番号で
 // 引く重みの並び w、根 root を受ける (w[i] が辺 i の重み、辺 i は es[i] の [0] から [1] への有向辺)。es は要素を構造化束縛
@@ -21,19 +22,6 @@
 // 取った時刻まで rollback(t) で戻して、縮めた頂点に選んだ辺を配り直す。1 回の併合と取り出しは O(log m) の償却で、
 // 全体は O(m log n)。
 namespace minimum_spanning_arborescence_internal {
-// 素集合の合併。合併は大きさの大きいほうに寄せ、leader で経路を縮める。
-struct UnionFind {
- std::vector<int> parent;
- explicit UnionFind(int n): parent(n, -1) {}
- int leader(int u) { return parent[u] < 0 ? u : parent[u]= leader(parent[u]); }
- [[gnu::always_inline]] bool unite(int a, int b) {
-  a= leader(a), b= leader(b);
-  if(a == b) return false;
-  if(parent[a] > parent[b]) std::swap(a, b);
-  parent[a]+= parent[b], parent[b]= a;
-  return true;
- }
-};
 // 辺の番号を鍵にした、併合できるヒープ (skew heap)。鍵 key[e] と、子へまだ配っていない減算 lazy[e] を持ち、根から下りる
 // ときに配る。頂点ごとに、その頂点へ入る辺のヒープを持つ。根は -1 で、辺の番号は 0 以上。
 template <class Cost> class Heap {
@@ -93,7 +81,7 @@ template <EdgeRange Es, class Ws> std::pair<std::ranges::range_value_t<Ws>, std:
   if(s == d) continue;  // 自己ループは全域木に入らない
   top[d]= heap.merge(top[d], i);
  }
- internal::UnionFind uf(n);
+ ::UnionFind uf(n);
  UndoableUnionFind uf2(n);
  Cost sum= 0;
  for(int i= n; i--;) {

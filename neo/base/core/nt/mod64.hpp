@@ -6,6 +6,7 @@
 #include <string_view>
 #include <type_traits>
 #include "neo/base/core/nt/inv_gcd.hpp"
+#include "neo/base/core/nt/pow_mod.hpp"
 // 1 <= M < 2^63 の任意の法 (偶数も合成数もよい) の掛け算 mul_mod と累乗 pow_mod、と実行時に法を決める薄い型。
 // 法の上限 2^63 は、値どうしの和 (2M - 2) が u64 に収まり、値が i64 にも収まることから来る。
 // mul_mod は 128 bit の積を 1 回の割り算で還元する。速さはほぼ効かない場面 (行列の累乗、CRT の合成、乱択) 向けで、
@@ -27,15 +28,10 @@ inline constexpr unsigned long long mul_mod(unsigned long long a, unsigned long 
  using u128= mod64_internal::u128;
  return (unsigned long long)(u128(a) * b % m);
 }
-// a^e mod m。0^0 = 1 で、m = 1 ならいつも 0。
+// a^e mod m。0^0 = 1 で、m = 1 ならいつも 0。中身は pow_mod.hpp の 1 か所。
 inline constexpr unsigned long long pow_mod(unsigned long long a, unsigned long long e, unsigned long long m) {
  assert(m >= 1);
- if(m == 1) return 0;
- a%= m;
- unsigned long long r= 1;
- for(; e; e>>= 1, a= mul_mod(a, a, m))
-  if(e & 1) r= mul_mod(r, a, m);
- return r;
+ return pow_mod_internal::pow_mod(a, e, m);
 }
 class RuntimeMod64 {
  using u64= mod64_internal::u64;
