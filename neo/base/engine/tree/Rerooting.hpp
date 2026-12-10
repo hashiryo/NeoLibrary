@@ -8,11 +8,9 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/graph/adjacency.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 // 全方位木 DP。木 (森でもよい) の頂点 v ごとに、v を根にしたときの v の値を O(N) で求める。関数の受け方は今の Library と同じ。
 //   Rerooting<T> dp(n, edges, put_edge, op, ui, put_vertex);
 //   Rerooting<T> dp(tree, edges, put_edge, op, ui, put_vertex);  // 骨格 Tree の親と子の CSR を借りる。Tree をほかの道具と共有するときはこちら
@@ -27,29 +25,7 @@
 // 呼んだときに内部の根で見た行きがけ順の番号を作って、root を含む v の子を兄弟の中から二分探索で探す。procon-judge の yosupo-tree-path-composite-sum で書き比べた形 (記録は algo-notes の notes/tree-queries.md)。
 namespace rerooting_internal {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。resize で値を埋めない (どの項目も読む前に書く)。
-template <class T> struct Alloc {
- using value_type= T;
- Alloc()= default;
- template <class U> Alloc(const Alloc<U>&) {}
- T* allocate(std::size_t n) {
-  const std::size_t want= n * sizeof(T);
-  if(want < (std::size_t(1) << 20)) return static_cast<T*>(::operator new(want, std::align_val_t(64)));
-  const std::size_t H= std::size_t(1) << 21, bytes= (want + H - 1) & ~(H - 1);
-  T* p= static_cast<T*>(::operator new(bytes, std::align_val_t(H)));
-#ifdef __linux__
-  madvise(p, bytes, MADV_HUGEPAGE);
-#endif
-  return p;
- }
- void deallocate(T* p, std::size_t n) {
-  if(n * sizeof(T) < (std::size_t(1) << 20)) ::operator delete(p, std::align_val_t(64));
-  else ::operator delete(p, std::align_val_t(std::size_t(1) << 21));
- }
- template <class U> bool operator==(const Alloc<U>&) const { return true; }
- template <class U> void construct(U* p) noexcept(noexcept(U())) { ::new(static_cast<void*>(p)) U; }
- template <class U, class... A> void construct(U* p, A&&... a) { ::new(static_cast<void*>(p)) U(std::forward<A>(a)...); }
-};
-template <class T> using Vec= std::vector<T, Alloc<T>>;
+template <class T> using Vec= std::vector<T, alloc_internal::AllocNoInit<T>>;
 // 値の配列。T が bool でも 1 要素 1 個の T を持つよう (std::vector<bool> は詰めて持ち、T& を返せない)、new T[n] で持つ。
 template <class T> class Buf {
  std::unique_ptr<T[]> p_;

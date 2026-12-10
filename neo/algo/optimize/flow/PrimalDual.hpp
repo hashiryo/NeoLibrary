@@ -8,9 +8,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 逐次最短路の最小費用流 (primal-dual)。ACL の mcf_graph と同じく、add_edge で辺を足し、flow(s, t, limit) か
 // slope(s, t, limit) で s から t へ流す。slope は、流す量 x ごとの費用の最小の折れ線 (下に凸) の折れ点を返す。ACL と違い、
 // 呼ぶたびに今の流れから続けて流し (s と t は呼ぶたびに変えてよい)、流したあとにも頂点と辺を足せて、費用が負の辺も張れる。
@@ -30,45 +28,8 @@
 // Flow と Cost は整数の型。(頂点の数) × (費用の絶対値の最大) が 2^62 に収まり、流した量と費用の和が Flow と Cost に収まること。
 // 2 MB 以上の配列 (辺、弧、頂点ごとの配列) は、Linux では 2 MB の区画 (huge page) に置き、先頭を配列ごとにずらす。
 namespace primal_dual_internal {
-// 2 MB 以上の確保を、Linux では 2 MB 境界の mmap に置いて MADV_HUGEPAGE を頼み、先頭を確保ごとに 2 KB + 64 byte の倍数だけ
-// ずらす allocator (k 回目は k mod 16 倍)。辺が数百万本あると、4 KB のページに初めて触るたびに OS がページを割り当てる手間と、
-// 配列を飛び飛びに読むたびのページの表の引き直しが大きい。同じ添字で引く配列 (頂点ごとの高さと余り、弧ごとの行き先と容量
-// など) がどれも 2 MB 境界から始まると、同じ添字の要素がキャッシュの同じ組を取り合って Xeon 6975P-C で遅くなるので、ずらす。
-// ずらした分は 2 MB 未満なので、返すときは 2 MB 境界へ切り下げて先頭に戻す。
-inline unsigned big_alloc_count= 0;
-template <class T> struct BigAlloc {
- using value_type= T;
- static constexpr std::size_t H= std::size_t(1) << 21, STEP= 2048 + 64;
- BigAlloc()= default;
- template <class U> BigAlloc(const BigAlloc<U>&) {}
- T* allocate(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   const std::size_t off= (big_alloc_count++ % 16) * STEP, len= (n * sizeof(T) + off + H - 1) & ~(H - 1);
-   void* m= mmap(nullptr, len + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + H - 1) & ~(H - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + len, p + H - a);
-   madvise(a, len, MADV_HUGEPAGE);
-   return reinterpret_cast<T*>(a + off);
-  }
-#endif
-  return static_cast<T*>(::operator new(n * sizeof(T)));
- }
- void deallocate(T* p, [[maybe_unused]] std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   char* a= reinterpret_cast<char*>(reinterpret_cast<std::uintptr_t>(p) & ~std::uintptr_t(H - 1));
-   munmap(a, (n * sizeof(T) + (reinterpret_cast<char*>(p) - a) + H - 1) & ~(H - 1));
-   return;
-  }
-#endif
-  ::operator delete(p);
- }
- template <class U> bool operator==(const BigAlloc<U>&) const { return true; }
-};
-template <class T> using BigVec= std::vector<T, BigAlloc<T>>;
+struct AllocTag {};
+template <class T> using BigVec= std::vector<T, alloc_internal::StaggerAlloc<T, AllocTag>>;
 }  // namespace primal_dual_internal
 template <class Flow, class Cost> class PrimalDual {
  static_assert(std::is_integral_v<Flow> && std::is_integral_v<Cost>, "流量と費用は整数の型");

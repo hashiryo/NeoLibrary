@@ -9,9 +9,7 @@
 #include <random>
 #include <string>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 法 2^61 - 1 の多項式のローリングハッシュ。基数 B はプロセスごとに乱択し、すべてのインスタンスで同じものを使う (別の文字列の部分文字列
 // どうしも比べられる)。h[i] を s[0, i) のハッシュ、pw[i] を B^i として持ち、s[l, r) のハッシュは h[r] - h[l] B^(r - l)。2 つの部分文字列が
 // 等しいかは、h[a + len] - h[b + len] = (h[a] - h[b]) B^len で見る (掛け算 1 回)。表は 2 MB 以上なら Linux では 2 MB 境界の mmap に置いて
@@ -47,44 +45,11 @@ inline u64 power(u64 k) {
   if(k & 1) r= mul(r, b);
  return r;
 }
-// 2 MB 以上を Linux では 2 MB 境界の mmap に置いて MADV_HUGEPAGE を頼む allocator。
-template <class T> struct HugeAlloc {
- using value_type= T;
- static constexpr std::size_t H= std::size_t(1) << 21, P= 4096;
- HugeAlloc()= default;
- template <class U> HugeAlloc(const HugeAlloc<U>&) {}
- T* allocate(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   const std::size_t bytes= (n * sizeof(T) + P - 1) & ~(P - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + H - 1) & ~(H - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + bytes, p + H - a);
-   madvise(a, bytes, MADV_HUGEPAGE);
-   return reinterpret_cast<T*>(a);
-  }
-#endif
-  return std::allocator<T>().allocate(n);
- }
- void deallocate(T* p, std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   munmap(p, (n * sizeof(T) + P - 1) & ~(P - 1));
-   return;
-  }
-#endif
-  std::allocator<T>().deallocate(p, n);
- }
- template <class U> bool operator==(const HugeAlloc<U>&) const { return true; }
- template <class U> bool operator!=(const HugeAlloc<U>&) const { return false; }
-};
 }
 class RollingHash {
  using u64= std::uint64_t;
  int n= 0;
- std::vector<u64, rolling_hash_internal::HugeAlloc<u64>> h, pw;
+ std::vector<u64, alloc_internal::MmapAlloc<u64>> h, pw;
  static std::size_t at(int i) { return std::size_t(i) + (std::size_t(i) >> 9); }
  template <class F> void build(F&& val) {
   using namespace rolling_hash_internal;

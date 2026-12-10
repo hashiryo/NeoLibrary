@@ -21,9 +21,7 @@
 #include <vector>
 #include "neo/base/core/util/sort_unique.hpp"
 #include "neo/base/ds/hash/HashMap.hpp"
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 有限オートマトン (DFA) と、受理される長さ n の記号の列の上の DP。今の Library の Automaton (mylib/counting/Automaton.hpp)
 // の作り直しで、口 (遷移の関数から作る、NFA と ε 遷移、&、DP の op と f(値, 記号, 位置)) は同じにしてある。
 // 構築は、初期状態から幅優先にたどって状態に番号を振り、状態の数 × 記号の数の表にする。番号を引く表は、状態の型が
@@ -43,41 +41,7 @@
 // 表にするかは、積を幅優先で作りながら組の増え方から見積もる (product_table)。
 namespace dfa_internal {
 using u64= unsigned long long;
-// 2 MB 以上の確保を、Linux では 2 MB 境界の mmap に置いて MADV_HUGEPAGE を頼む allocator。状態が数百万ある DFA の表
-// (procon-judge の abc155-e で 152 MB) は vector を倍々に伸ばすたびに新しい領域のページに初めて触るので、4 KB のページ
-// では OS がページを割り当てる手間が大きい。表、番号付けの配列、DP の置き場所の配列に使う。
-template <class T> struct BigAlloc {
- using value_type= T;
- static constexpr std::size_t H= std::size_t(1) << 21;
- BigAlloc()= default;
- template <class U> BigAlloc(const BigAlloc<U>&) {}
- T* allocate(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   const std::size_t len= (n * sizeof(T) + H - 1) & ~(H - 1);
-   void* m= mmap(nullptr, len + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + H - 1) & ~(H - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + len, p + H - a);
-   madvise(a, len, MADV_HUGEPAGE);
-   return reinterpret_cast<T*>(a);
-  }
-#endif
-  return static_cast<T*>(::operator new(n * sizeof(T)));
- }
- void deallocate(T* p, [[maybe_unused]] std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   munmap(p, (n * sizeof(T) + H - 1) & ~(H - 1));
-   return;
-  }
-#endif
-  ::operator delete(p);
- }
- template <class U> bool operator==(const BigAlloc<U>&) const { return true; }
-};
-template <class T> using BigVec= std::vector<T, BigAlloc<T>>;
+template <class T> using BigVec= std::vector<T, alloc_internal::MmapAlloc<T>>;
 template <class T> struct is_pair: std::false_type {};
 template <class A, class B> struct is_pair<std::pair<A, B>>: std::true_type {};
 template <class T> struct is_tuple: std::false_type {};

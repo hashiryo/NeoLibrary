@@ -6,9 +6,7 @@
 #include <new>
 #include <utility>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 増加路を 1 本ずつ探して大きくしていく二部マッチング。左の頂点 [0, L)、右の頂点 [0, R) と、その間の辺を持つ。頂点の番号は
 // BipartiteMatching と同じく、左 a を a、右 b を L + b とする (mate)。マッチングは空で始め、augment を呼んだときだけ 1 本ずつ
 // 増やす。左の頂点を足す順で答えが決まる問題 (値を小さい順に足し、増加路が見つかった値を採る貪欲法など) のための型。
@@ -27,57 +25,11 @@
 // problems/_shared/kuhn/inc_matching.hpp) を写し、配列の置き方を lib-neo-hp (problems/_shared/kuhn/neo_hp.hpp) で試して
 // 入れたもの。記録は algo-notes の notes/network-flow.md にある。
 namespace incremental_bipartite_matching_internal {
-// 2 MB 以上の確保を、Linux では 2 MB 境界の mmap に置いて MADV_HUGEPAGE を頼み、先頭を確保ごとに 2 KB + 64 byte の倍数だけ
-// ずらす allocator (k 回目は k mod 16 倍)。値が 10^6 個のように左の頂点が多いと、4 KB のページに初めて触るたびに OS が
-// ページを割り当てる手間が大きい。同じ添字で引く頂点ごとの配列がどれも 2 MB 境界から始まると、同じ添字の要素がキャッシュの
-// 同じ組を取り合うので、ずらす。返すときは 2 MB 境界へ切り下げて先頭に戻す。
-inline unsigned big_alloc_count= 0;
-template <class T> struct BigAlloc {
- using value_type= T;
- static constexpr std::size_t H= std::size_t(1) << 21, STEP= 2048 + 64;
- BigAlloc()= default;
- template <class U> BigAlloc(const BigAlloc<U>&) {}
- T* allocate(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   const std::size_t off= (big_alloc_count++ % 16) * STEP, len= (n * sizeof(T) + off + H - 1) & ~(H - 1);
-   void* m= mmap(nullptr, len + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + H - 1) & ~(H - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + len, p + H - a);
-   madvise(a, len, MADV_HUGEPAGE);
-   return reinterpret_cast<T*>(a + off);
-  }
-#endif
-  return static_cast<T*>(::operator new(n * sizeof(T)));
- }
- void deallocate(T* p, [[maybe_unused]] std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   char* a= reinterpret_cast<char*>(reinterpret_cast<std::uintptr_t>(p) & ~std::uintptr_t(H - 1));
-   munmap(a, (n * sizeof(T) + (reinterpret_cast<char*>(p) - a) + H - 1) & ~(H - 1));
-   return;
-  }
-#endif
-  ::operator delete(p);
- }
- template <class U> bool operator==(const BigAlloc<U>&) const { return true; }
-};
-// construct を既定の初期化にして、std::vector<int, NoInit<int>>(n) が 0 で埋めないようにする。
-template <class T> struct NoInit: BigAlloc<T> {
- template <class U> struct rebind {
-  using other= NoInit<U>;
- };
- NoInit()= default;
- template <class U> NoInit(const NoInit<U>&) {}
- template <class U> void construct(U* p) { ::new(static_cast<void*>(p)) U; }
- template <class U, class... A> void construct(U* p, A&&... a) { ::new(static_cast<void*>(p)) U(std::forward<A>(a)...); }
-};
+struct AllocTag {};
 }  // namespace incremental_bipartite_matching_internal
 class IncrementalBipartiteMatching {
- template <class T> using Vec= std::vector<T, incremental_bipartite_matching_internal::BigAlloc<T>>;
- template <class T> using Raw= std::vector<T, incremental_bipartite_matching_internal::NoInit<T>>;
+ template <class T> using Vec= std::vector<T, alloc_internal::StaggerAlloc<T, incremental_bipartite_matching_internal::AllocTag>>;
+ template <class T> using Raw= std::vector<T, alloc_internal::StaggerAllocNoInit<T, incremental_bipartite_matching_internal::AllocTag>>;
 public:
  IncrementalBipartiteMatching(int l, int r, const std::vector<std::array<int, 2>>& edges= {}): L(l), beg_(l + 1, 0), len_(l, 0), adj_(edges.size()), ml_(l, -1), mr_(r, -1), pre_(l), q_(l), vis_(l, 0) {
   for(auto& e: edges) ++len_[e[0]];

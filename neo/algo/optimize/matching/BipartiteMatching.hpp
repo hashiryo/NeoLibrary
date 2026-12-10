@@ -8,9 +8,7 @@
 #include <numeric>
 #include <utility>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/algo/decide/graph/bipartite_coloring.hpp"
 #include "neo/base/core/graph/EdgeRange.hpp"
 // 二部グラフの最大マッチング。中の表し方は「左の頂点 [0, L)、右の頂点 [0, R)、その間の辺」の 1 つで、入口が 2 つある。
@@ -28,37 +26,6 @@
 namespace bipartite_matching_internal {
 // 2 MB 以上の確保を、Linux では 2 MB 境界の mmap に置いて MADV_HUGEPAGE を頼む allocator。辺が数百万本あると、4 KB の
 // ページに初めて触るたびに OS がページを割り当てる手間が大きい。
-template <class T> struct BigAlloc {
- using value_type= T;
- static constexpr std::size_t H= std::size_t(1) << 21;
- BigAlloc()= default;
- template <class U> BigAlloc(const BigAlloc<U>&) {}
- T* allocate(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   const std::size_t len= (n * sizeof(T) + H - 1) & ~(H - 1);
-   void* m= mmap(nullptr, len + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + H - 1) & ~(H - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + len, p + H - a);
-   madvise(a, len, MADV_HUGEPAGE);
-   return reinterpret_cast<T*>(a);
-  }
-#endif
-  return static_cast<T*>(::operator new(n * sizeof(T)));
- }
- void deallocate(T* p, [[maybe_unused]] std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   munmap(p, (n * sizeof(T) + H - 1) & ~(H - 1));
-   return;
-  }
-#endif
-  ::operator delete(p);
- }
- template <class U> bool operator==(const BigAlloc<U>&) const { return true; }
-};
 }  // namespace bipartite_matching_internal
 class BipartiteMatching {
 public:
@@ -190,7 +157,7 @@ public:
   K= -1, fst.clear(), bst.clear();
  }
 private:
- using Big= std::vector<int, bipartite_matching_internal::BigAlloc<int>>;
+ using Big= std::vector<int, alloc_internal::MmapAlloc<int>>;
  int L, R, M, sz= 0, K= -1;
  std::vector<int> vid, org;  // 2 つ目の入口だけ。元の番号から中の番号 (左 a は a、右 b は L + b) へと、その逆
  std::vector<int> sl, sr, ml, mr;

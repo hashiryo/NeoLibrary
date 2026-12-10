@@ -6,49 +6,13 @@
 #include <new>
 #include <string>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 接尾辞オートマトン。文字を 1 つずつ末尾に足して作り、状態ごとに suffix link、最長の長さ、遷移を持つ。遷移の持ち方は遷移の数で変える
 // (adaptive radix tree の Node4 と Node256 の考え方)。状態は 32 byte で、4 本までの遷移を、文字 4 つを詰めた 1 語と行き先 4 つで持ち、
 // 文字は語の中の byte の一致で探す。5 本目の遷移が来たら、K 個の欄の表を別の列に取ってそこへ移す。状態の遷移はほとんど 1〜2 本なので、
 // K 個の欄を全部の状態に持つ形より表がずっと小さい。異なる部分文字列の数は、文字を足すたびに len[cur] - len[link[cur]] だけ増える。
 // 列は 2 MB 以上なら Linux で huge page を頼む。add で文字列ごとに根から足し直すと、複数の文字列の広義の接尾辞オートマトンになる。
 // procon-judge の self-string-online-distinct-substrings で書き比べた sam_art を写したもの。
-namespace suffix_automaton_internal {
-template <class T> struct HugeAlloc {
- using value_type= T;
- static constexpr std::size_t H= std::size_t(1) << 21, P= 4096;
- HugeAlloc()= default;
- template <class U> HugeAlloc(const HugeAlloc<U>&) {}
- T* allocate(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   const std::size_t bytes= (n * sizeof(T) + P - 1) & ~(P - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + H - 1) & ~(H - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + bytes, p + H - a);
-   madvise(a, bytes, MADV_HUGEPAGE);
-   return reinterpret_cast<T*>(a);
-  }
-#endif
-  return std::allocator<T>().allocate(n);
- }
- void deallocate(T* p, std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   munmap(p, (n * sizeof(T) + P - 1) & ~(P - 1));
-   return;
-  }
-#endif
-  std::allocator<T>().deallocate(p, n);
- }
- template <class U> bool operator==(const HugeAlloc<U>&) const { return true; }
- template <class U> bool operator!=(const HugeAlloc<U>&) const { return false; }
-};
-}
 // 文字は Base から Base + K - 1 まで (K <= 255)。
 template <int K= 26, char Base= 'a'> class SuffixAutomaton {
  static_assert(1 <= K && K <= 255);
@@ -59,7 +23,7 @@ template <int K= 26, char Base= 'a'> class SuffixAutomaton {
   int to[4];
   int big;  // K 個の欄の表の番号 (無ければ -1)
  };
- template <class T> using Vec= std::vector<T, suffix_automaton_internal::HugeAlloc<T>>;
+ template <class T> using Vec= std::vector<T, alloc_internal::MmapAlloc<T>>;
  Vec<St> st;
  Vec<std::array<int, K>> bigs;
  int lst= 0;

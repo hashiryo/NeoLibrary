@@ -9,9 +9,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/compress.hpp"
 // 静的な整数の列の wavelet matrix。区間の k 番目、値が x 未満の個数、[lo, hi) の個数、ちょうど x の個数、
 // x 未満の最大と x 以上の最小を引く。値は内部で順位に詰める (neo/base/core/util/compress.hpp の compress)。Compress = false なら、
@@ -28,39 +26,7 @@
 namespace wavelet_matrix_internal {
 using u32= unsigned;
 using u64= unsigned long long;
-template <class T> struct HugeAlloc {
- using value_type= T;
- static constexpr std::size_t H= std::size_t(1) << 21, P= 4096;
- HugeAlloc()= default;
- template <class U> HugeAlloc(const HugeAlloc<U>&) {}
- T* allocate(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   const std::size_t bytes= (n * sizeof(T) + P - 1) & ~(P - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + H - 1) & ~(H - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + bytes, p + H - a);
-   madvise(a, bytes, MADV_HUGEPAGE);
-   return reinterpret_cast<T*>(a);
-  }
-#endif
-  return std::allocator<T>().allocate(n);
- }
- void deallocate(T* p, std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= H) {
-   munmap(p, (n * sizeof(T) + P - 1) & ~(P - 1));
-   return;
-  }
-#endif
-  std::allocator<T>().deallocate(p, n);
- }
- template <class U> bool operator==(const HugeAlloc<U>&) const { return true; }
- template <class U> bool operator!=(const HugeAlloc<U>&) const { return false; }
-};
-template <class T> using Vec= std::vector<T, HugeAlloc<T>>;
+template <class T> using Vec= std::vector<T, alloc_internal::MmapAlloc<T>>;
 // c が真なら全部の bit が 1 のマスク。GCC は同じ条件の選択をまとめて分岐に戻すので、空の asm で出どころを隠す。
 [[gnu::always_inline]] inline int mask(bool c) {
  int m= -int(c);
