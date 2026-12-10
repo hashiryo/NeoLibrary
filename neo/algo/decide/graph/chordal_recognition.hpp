@@ -69,6 +69,7 @@ inline ChordalRecognition chordal_recognition(int n, const Es& edges) {
 
  // x より前に選ばれた隣接のうち最も遅いもの z を取り、z より前の隣接 y が z に隣接して
  // いなければ (y, x, z) が証人になる。
+ std::vector<int> que(n);
  for(int x: ord) {
   int prev_pos= -1;
   for(int k= st[x]; k < st[x + 1]; ++k)
@@ -80,17 +81,22 @@ inline ChordalRecognition chordal_recognition(int n, const Es& edges) {
    if(pos[y] >= pos[z] || adjacent(z, y)) continue;
    // y から z へ、x と N(x)\{z} を避けた幅優先。見つけた道 z..y に y-x を足す。
    std::vector<char> banned(n, 0);
-   banned[x]= 1;
-   for(int j= st[x]; j < st[x + 1]; ++j)
-    if(const int v= to[j]; v != z) banned[v]= 1;
-   std::vector<int> from(n, -1), que;
-   que.reserve(n);
-   from[y]= y, que.push_back(y);
-   for(std::size_t head_i= 0; head_i < que.size(); ++head_i) {
-    const int u= que[head_i];
+   char* bnp= banned.data();
+   const int* stp= st.data();
+   const int* top= to.data();
+   bnp[x]= 1;
+   for(int j= stp[x]; j < stp[x + 1]; ++j)
+    if(const int v= top[j]; v != z) bnp[v]= 1;
+   std::vector<int> from(n, -1);
+   int* fromp= from.data();
+   int* quep= que.data();
+   std::size_t qs= 0, qe= 0;
+   fromp[y]= y, quep[qe++]= y;
+   while(qs < qe) {
+    const int u= quep[qs++];
     if(u == z) break;
-    for(int j= st[u]; j < st[u + 1]; ++j)
-     if(const int v= to[j]; !banned[v] && from[v] < 0) from[v]= u, que.push_back(v);
+    for(int j= stp[u]; j < stp[u + 1]; ++j)
+     if(const int v= top[j]; !bnp[v] && fromp[v] < 0) fromp[v]= u, quep[qe++]= v;
    }
    if(from[z] < 0) continue;
    res.chordal= false;
