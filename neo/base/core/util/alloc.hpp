@@ -84,6 +84,18 @@ struct AllocPopulate: AllocNoInit<T, OFF> {
 // 0 で埋めない領域は Linux では mmap に置き、2 MB 未満と mmap に失敗したときは new T[n] にする。
 constexpr std::size_t HPAGE= std::size_t(1) << 21, PG= 4096;
 template <std::size_t THRESH> constexpr std::size_t raw_round= THRESH < HPAGE ? HPAGE : PG;
+#ifdef __linux__
+// 2 MB 余分に mmap して 2 MB 境界に揃え、前後を munmap で切り、huge page を頼む。失敗したら nullptr を返す。
+[[gnu::always_inline]] inline void* mmap_hpage(std::size_t len) {
+ void* m= mmap(nullptr, len + HPAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+ if(m == MAP_FAILED) return nullptr;
+ char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + HPAGE - 1) & ~(HPAGE - 1));
+ if(a != q) munmap(q, a - q);
+ munmap(a + len, q + HPAGE - a);
+ madvise(a, len, MADV_HUGEPAGE);
+ return a;
+}
+#endif
 // 1 本の mmap を切り分けて使う、T の n 個分の生の領域。先頭は 2 MB 境界に揃える。
 template <class T= unsigned, bool ZERO= false, bool POPULATE= false, std::size_t THRESH= HPAGE>
 class RawRegion {
@@ -112,12 +124,7 @@ public:
   if(bytes >= THRESH) {
    constexpr std::size_t R= raw_round<THRESH>;
    const std::size_t b= (bytes + R - 1) & ~(R - 1);
-   void* m= mmap(nullptr, b + HPAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + HPAGE - 1) & ~(HPAGE - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + b, q + HPAGE - a);
-    madvise(a, b, MADV_HUGEPAGE);
+   if(void* a= mmap_hpage(b)) {
     if constexpr(POPULATE) madvise(a, b, 23);  // MADV_POPULATE_WRITE (Linux 5.14 から。古い kernel では何もしない)
     p= reinterpret_cast<T*>(a), mapped= b;
     return;
@@ -162,12 +169,8 @@ template <class T, std::size_t THRESH= HPAGE> struct MmapAlloc {
   if(n * sizeof(T) >= THRESH) {
    constexpr std::size_t R= raw_round<THRESH>;
    const std::size_t bytes= (n * sizeof(T) + R - 1) & ~(R - 1);
-   void* m= mmap(nullptr, bytes + HPAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + HPAGE - 1) & ~(HPAGE - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + bytes, p + HPAGE - a);
-   madvise(a, bytes, MADV_HUGEPAGE);
+   void* a= mmap_hpage(bytes);
+   if(!a) throw std::bad_alloc();
    return reinterpret_cast<T*>(a);
   }
 #endif
@@ -214,13 +217,9 @@ template <class T, class Tag= void> struct StaggerAlloc {
 #ifdef __linux__
   if(n * sizeof(T) >= HPAGE) {
    const std::size_t off= (stagger_count<Tag>++ % 16) * STEP, len= (n * sizeof(T) + off + HPAGE - 1) & ~(HPAGE - 1);
-   void* m= mmap(nullptr, len + HPAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + HPAGE - 1) & ~(HPAGE - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + len, p + HPAGE - a);
-   madvise(a, len, MADV_HUGEPAGE);
-   return reinterpret_cast<T*>(a + off);
+   void* a= mmap_hpage(len);
+   if(!a) throw std::bad_alloc();
+   return reinterpret_cast<T*>(static_cast<char*>(a) + off);
   }
 #endif
   return static_cast<T*>(::operator new(n * sizeof(T)));
@@ -255,12 +254,7 @@ inline void* alloc_zero(std::size_t bytes, bool& mapped) {
  mapped= false;
 #ifdef __linux__
  if(bytes >= HPAGE) {
-  void* m= mmap(nullptr, bytes + HPAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if(m != MAP_FAILED) {
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + HPAGE - 1) & ~(HPAGE - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + bytes, p + HPAGE - a);
-   madvise(a, bytes, MADV_HUGEPAGE);
+  if(void* a= mmap_hpage(bytes)) {
    mapped= true;
    return a;
   }
@@ -277,6 +271,16 @@ inline void free_zero(void* p, [[maybe_unused]] std::size_t bytes, [[maybe_unuse
 #endif
  std::free(p);
 }
+#ifdef __linux__
+// [p, p + bytes) の内側にある 2 MB の区切りに huge page を頼み、ページの区切りをまとめて用意させる。
+[[gnu::always_inline]] inline void madvise_huge_populate(void* p, std::size_t bytes) {
+ const std::uintptr_t s= reinterpret_cast<std::uintptr_t>(p), e= s + bytes;
+ const std::uintptr_t hs= (s + HPAGE - 1) & ~(HPAGE - 1), he= e & ~(HPAGE - 1);
+ if(hs < he) madvise(reinterpret_cast<void*>(hs), he - hs, MADV_HUGEPAGE);
+ const std::uintptr_t ps= (s + PG - 1) & ~(PG - 1), pe= e & ~(PG - 1);
+ if(ps < pe) madvise(reinterpret_cast<void*>(ps), pe - ps, 23);  // MADV_POPULATE_WRITE
+}
+#endif
 // v に n 個分の領域を取り (中身はまだ書かない)、Linux ではその領域のページに huge page を頼む。vector の領域は 2 MB 境界から始まるとは
 // 限らないので、huge page に載るのは領域の内側にある 2 MB の区切りだけになる。
 template <class T> inline void reserve_huge(std::vector<T>& v, std::size_t n) {
@@ -293,11 +297,7 @@ template <class T> std::vector<T> make_huge_vector(std::size_t n) {
 #ifdef __linux__
  if(n * sizeof(T) >= (std::size_t(1) << 19)) {
   v.reserve(n);
-  const std::uintptr_t s= reinterpret_cast<std::uintptr_t>(v.data()), e= s + n * sizeof(T);
-  const std::uintptr_t hs= (s + HPAGE - 1) & ~(HPAGE - 1), he= e & ~(HPAGE - 1);
-  if(hs < he) madvise(reinterpret_cast<void*>(hs), he - hs, MADV_HUGEPAGE);
-  const std::uintptr_t ps= (s + PG - 1) & ~(PG - 1), pe= e & ~(PG - 1);
-  if(ps < pe) madvise(reinterpret_cast<void*>(ps), pe - ps, 23);  // MADV_POPULATE_WRITE
+  madvise_huge_populate(v.data(), n * sizeof(T));
  }
 #endif
  v.resize(n);
@@ -309,13 +309,7 @@ template <class T> std::vector<T> make_huge_reserved(std::size_t n) {
  std::vector<T> v;
  v.reserve(n);
 #ifdef __linux__
- if(n * sizeof(T) >= (std::size_t(1) << 19)) {
-  const std::uintptr_t s= reinterpret_cast<std::uintptr_t>(v.data()), e= s + n * sizeof(T);
-  const std::uintptr_t hs= (s + HPAGE - 1) & ~(HPAGE - 1), he= e & ~(HPAGE - 1);
-  if(hs < he) madvise(reinterpret_cast<void*>(hs), he - hs, MADV_HUGEPAGE);
-  const std::uintptr_t ps= (s + PG - 1) & ~(PG - 1), pe= e & ~(PG - 1);
-  if(ps < pe) madvise(reinterpret_cast<void*>(ps), pe - ps, 23);  // MADV_POPULATE_WRITE
- }
+ if(n * sizeof(T) >= (std::size_t(1) << 19)) madvise_huge_populate(v.data(), n * sizeof(T));
 #endif
  return v;
 }
