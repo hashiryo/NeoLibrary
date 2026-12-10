@@ -1,4 +1,5 @@
 #pragma once
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/simd.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -8,9 +9,6 @@
 #include <new>
 #include <type_traits>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 // 整数の列を昇順に並べ替える。4 byte と 8 byte の整数は、長さと CPU で道を選ぶ。ほかの型は std::sort に任せる。
 //   4 byte で 64 個以下: AVX2 の bitonic のソーティングネットワーク (8 / 16 / 32 / 64 個)。最後の 8 個をふつうに読み書きして端の
 //     ベクタの lane を回し、vpmaskmovd を使わない。8 個未満は挿入ソート。
@@ -30,40 +28,7 @@ using u32= unsigned;
 using u64= unsigned long long;
 // n 個の T の作業用の領域。0 では埋めない。2^19 byte 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼み、触る前に
 // まとめて用意させる (MADV_POPULATE_WRITE)。振り分けは書き先が散らばるので、4 KB のページでは TLB を外しやすい。
-template <class T> struct Buf {
- T* p;
- std::size_t mapped= 0;
- explicit Buf(std::size_t n) {
-#ifdef __linux__
-  constexpr std::size_t H= std::size_t(1) << 21;
-  if(n * sizeof(T) >= (std::size_t(1) << 19)) {
-   const std::size_t bytes= (n * sizeof(T) + H - 1) & ~(H - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + bytes, q + H - a);
-    madvise(a, bytes, MADV_HUGEPAGE);
-    madvise(a, bytes, 23);  // MADV_POPULATE_WRITE (Linux 5.14 から。古い kernel では何もしない)
-    p= reinterpret_cast<T*>(a), mapped= bytes;
-    return;
-   }
-  }
-#endif
-  p= static_cast<T*>(::operator new(n * sizeof(T)));
- }
- ~Buf() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  ::operator delete(p);
- }
- Buf(const Buf&)= delete;
- Buf& operator=(const Buf&)= delete;
-};
+template <class T> using Buf= alloc_internal::RawRegion<T, false, true, std::size_t(1) << 19>;
 // Intel の CPU か。4 byte の長い列は、Intel ならクイックソート、ほかは LSD で並べる。
 inline bool is_intel() {
 #if defined(__GNUC__) && defined(__x86_64__)

@@ -1,4 +1,5 @@
 #pragma once
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/simd.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -7,9 +8,6 @@
 #include <numeric>
 #include <type_traits>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 // 列 a について、a[p[0]] <= a[p[1]] <= ... となる添字の列 p を返す。等しい値は添字の小さい順 (安定な並べ方)。
 // 4 byte の整数は、値と添字を u64 に詰めて値の上の桁で振り分け、塊の中を u32 の鍵 (桁より下の bit を上に、塊の中の位置を下の 6 bit
 // に詰めたもの) の AVX2 のネットワークで並べ、鍵の下の 6 bit で詰めた u64 を引いて添字を書く。振り分けは元の順を保つので、塊の中の
@@ -25,40 +23,7 @@ using u32= unsigned;
 using u64= unsigned long long;
 // n 個の T の作業用の領域。0 では埋めない。2^19 byte 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼み、触る前に
 // まとめて用意させる (MADV_POPULATE_WRITE)。
-template <class T> struct Buf {
- T* p;
- std::size_t mapped= 0;
- explicit Buf(std::size_t n) {
-#ifdef __linux__
-  constexpr std::size_t H= std::size_t(1) << 21;
-  if(n * sizeof(T) >= (std::size_t(1) << 19)) {
-   const std::size_t bytes= (n * sizeof(T) + H - 1) & ~(H - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + bytes, q + H - a);
-    madvise(a, bytes, MADV_HUGEPAGE);
-    madvise(a, bytes, 23);  // MADV_POPULATE_WRITE (Linux 5.14 から。古い kernel では何もしない)
-    p= reinterpret_cast<T*>(a), mapped= bytes;
-    return;
-   }
-  }
-#endif
-  p= static_cast<T*>(::operator new(n * sizeof(T)));
- }
- ~Buf() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  ::operator delete(p);
- }
- Buf(const Buf&)= delete;
- Buf& operator=(const Buf&)= delete;
-};
+template <class T> using Buf= alloc_internal::RawRegion<T, false, true, std::size_t(1) << 19>;
 // Intel の CPU か。
 inline bool is_intel() {
 #if defined(__GNUC__) && defined(__x86_64__)
@@ -70,24 +35,6 @@ inline bool is_intel() {
 #else
  return false;
 #endif
-}
-// 長さ n の返す列。2^19 byte 以上なら、確保だけしてから 2 MB 境界に揃った中の部分に huge page を頼み、ページの境界に揃った中の部分を
-// まとめて用意させてから 0 で埋める (返す vector は std::allocator で確保するしかないので、この順にする)。
-template <class I> std::vector<I> make_result(std::size_t n) {
- std::vector<I> p;
-#ifdef __linux__
- if(n * sizeof(I) >= (std::size_t(1) << 19)) {
-  p.reserve(n);
-  constexpr std::uintptr_t H= std::uintptr_t(1) << 21, P= 4096;
-  const std::uintptr_t s= reinterpret_cast<std::uintptr_t>(p.data()), e= s + n * sizeof(I);
-  const std::uintptr_t hs= (s + H - 1) & ~(H - 1), he= e & ~(H - 1);
-  if(hs < he) madvise(reinterpret_cast<void*>(hs), he - hs, MADV_HUGEPAGE);
-  const std::uintptr_t ps= (s + P - 1) & ~(P - 1), pe= e & ~(P - 1);
-  if(ps < pe) madvise(reinterpret_cast<void*>(ps), pe - ps, 23);  // MADV_POPULATE_WRITE
- }
-#endif
- p.resize(n);
- return p;
 }
 // u32 の bitonic のソーティングネットワーク。stepD<MASK> は距離 D の lane どうしを比べ、MASK の bit が立つ lane に大きい方を置く。
 namespace net_internal {
@@ -306,7 +253,7 @@ template <class I, class T> inline std::vector<I> argsort4(const T* a, std::size
   for(std::size_t i= 0; i < n; ++i) p[i]= I(u32(b[i]));
   return p;
  }
- std::vector<I> p= make_result<I>(n);
+ std::vector<I> p= alloc_internal::make_huge_vector<I>(n);
  I* q= p.data();
  u32 o= 0, e= ~0u, mn= ~0u, mx= 0;
  for(std::size_t i= 0; i < n; ++i) {
