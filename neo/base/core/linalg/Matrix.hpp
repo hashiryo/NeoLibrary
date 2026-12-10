@@ -13,15 +13,13 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/algebra/structure.hpp"
 #include "neo/base/core/linalg/closure.hpp"
-// 行列。大きさを実行時に決め、行優先の 1 本の配列 a に持つ (a[i * w + j] が i 行 j 列)。a は 2 MB 以上なら、Linux では
-// 2 MB 境界の mmap に置いて huge page を頼む (linalg_internal::HugeAlloc)。テンプレート引数 X は構造の場所で、
+#include "neo/base/core/util/alloc.hpp"
+// 行列。大きさを実行時に決め、行優先の 1 本の配列 a に持つ (a[i * w + j] が i 行 j 列)。a は 2^19 byte 以上なら、Linux では
+// 2 MB 境界の mmap に置いて huge page を頼む (linalg_internal::hvec)。テンプレート引数 X は構造の場所で、
 // neo/base/core/algebra/structure.hpp の読み替えで構造 M を決める。X が値の型 T を持てば X が構造 (要素の型は X::T)、
 // 持たなければ PlusTimes<X> で、要素の型は X (int、double、ZMod など)。構造は値の型 T と static 関数 add、mul、zero、one
 // を持てばよい (半環)。引き算 (sub) とスカラー倍は、構造がそれを持つときだけ使える。
@@ -30,79 +28,13 @@
 // 無駄の少ない大きい積 (法が奇数) は Strassen の再帰 (Winograd の形) にする。累乗は、法が素数で辺と指数が大きければ Frobenius 標準形を経由し、
 // それ以外は二分累乗。
 namespace linalg_internal {
-// vector の allocator。2^19 byte 以上なら、Linux では 2 MB 境界の mmap (2 MB の倍数に切り上げる) に置いて MADV_HUGEPAGE を
-// 頼む。頼まない領域を 4 KB のページに置く判定機では、大きな行列を初めて触るときのページ 1 枚ごとの費用 (1 枚 1.7 us ほど) が
-// 重いため (n = 500 の u64 の行列で 0.85 ms)。
-template <class T> struct HugeAlloc {
- using value_type= T;
- static constexpr std::size_t H= std::size_t(1) << 21, L= std::size_t(1) << 19;
- HugeAlloc()= default;
- template <class U> HugeAlloc(const HugeAlloc<U>&) {}
- T* allocate(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= L) {
-   const std::size_t bytes= (n * sizeof(T) + H - 1) & ~(H - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m == MAP_FAILED) throw std::bad_alloc();
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + H - 1) & ~(H - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + bytes, p + H - a);
-   madvise(a, bytes, MADV_HUGEPAGE);
-   return reinterpret_cast<T*>(a);
-  }
-#endif
-  return std::allocator<T>().allocate(n);
- }
- void deallocate(T* p, std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(T) >= L) {
-   munmap(p, (n * sizeof(T) + H - 1) & ~(H - 1));
-   return;
-  }
-#endif
-  std::allocator<T>().deallocate(p, n);
- }
- template <class U> bool operator==(const HugeAlloc<U>&) const { return true; }
- template <class U> bool operator!=(const HugeAlloc<U>&) const { return false; }
-};
-// 大きな作業の配列 (掃き出しの行列など) に使う vector。
-template <class T> using hvec= std::vector<T, HugeAlloc<T>>;
-// n 個の u32 の作業の領域。0 では埋めない。Linux で 2^19 byte 以上なら、2 MB 境界の mmap に置いて huge page を頼み、先に
+// 大きな作業の配列 (掃き出しの行列など) に使う vector。2^19 byte 以上なら、Linux では 2 MB 境界の mmap (2 MB の倍数に切り上げる)
+// に置いて MADV_HUGEPAGE を頼む。頼まない領域を 4 KB のページに置く判定機では、大きな行列を初めて触るときのページ 1 枚ごとの
+// 費用 (1 枚 1.7 us ほど) が重いため (n = 500 の u64 の行列で 0.85 ms)。
+template <class T> using hvec= std::vector<T, alloc_internal::MmapAlloc<T, std::size_t(1) << 19>>;
+// n 個の u32 の作業の領域。0 では埋めない。2^19 byte 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼み、先に
 // ページを用意させる (MADV_POPULATE_WRITE、Linux 5.14 から。古い kernel では何もしない)。
-struct Region {
- unsigned* p= nullptr;
- std::size_t mapped= 0;
- explicit Region(std::size_t n) {
-#ifdef __linux__
-  constexpr std::size_t H= std::size_t(1) << 21;
-  if(n * sizeof(unsigned) >= (std::size_t(1) << 19)) {
-   const std::size_t bytes= (n * sizeof(unsigned) + H - 1) & ~(H - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + bytes, q + H - a);
-    madvise(a, bytes, MADV_HUGEPAGE);
-    madvise(a, bytes, 23);
-    p= reinterpret_cast<unsigned*>(a), mapped= bytes;
-    return;
-   }
-  }
-#endif
-  p= static_cast<unsigned*>(::operator new(n * sizeof(unsigned)));
- }
- ~Region() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  ::operator delete(p);
- }
- Region(const Region&)= delete;
- Region& operator=(const Region&)= delete;
-};
+using Region= alloc_internal::RawRegion<unsigned, false, true, std::size_t(1) << 19>;
 template <class T> constexpr T zero() {
  if constexpr(requires { T::zero(); }) return T::zero();
  else return T(0);
@@ -842,16 +774,16 @@ template <class Z> void pow(const Z* A, int n, u64 K, Z* R) {
 }
 }
 }
-// GF(2) の行列 (ZMod<2>) は neo/base/core/linalg/BitMatrix.hpp の特殊化が受ける。Matrix.hpp は BitMatrix.hpp を
+// GF(2) の行列 (ZMod<2>) は neo/base/core/linalg/gf2_matrix.hpp の特殊化が受ける。Matrix.hpp は gf2_matrix.hpp を
 // 読まないので、ZMod は前方宣言で名指しする。特殊化が見えないまま Matrix<ZMod<2>> を使うと、下の static_assert で止まる。
 template <unsigned MOD> class ZMod;
 template <class X> struct Matrix {
  using M= structure_of<X>;
  static_assert(Semiring<M>, "M には半環 (using T、static T zero()、one()、add(T, T)、mul(T, T)) が要る");
- static_assert(!std::is_same_v<X, ZMod<2>>, "Matrix<ZMod<2>> は bit の実装 (neo/base/core/linalg/BitMatrix.hpp) を使います。BitMatrix.hpp を include してください");
+ static_assert(!std::is_same_v<X, ZMod<2>>, "Matrix<ZMod<2>> は bit の実装 (neo/base/core/linalg/gf2_matrix.hpp) を使います。gf2_matrix.hpp を include してください");
  using T= typename M::T;
  int h= 0, w= 0;
- std::vector<T, linalg_internal::HugeAlloc<T>> a;
+ linalg_internal::hvec<T> a;
  Matrix()= default;
  Matrix(int h, int w): h(h), w(w), a((size_t)h * w, M::zero()) {}
  Matrix(int h, int w, const T& v): h(h), w(w), a((size_t)h * w, v) {}
