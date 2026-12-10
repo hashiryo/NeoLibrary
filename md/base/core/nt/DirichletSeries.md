@@ -66,3 +66,8 @@ auto p = phi.pow(3);              // phi の 3 重の畳み込み
 ```
 
 procon-judge の 3 問に、この型を使う `lib-neo-dirichlet-series.hpp` を足しました。手元 (Apple M2 Max、Apple clang) の全ケース AC で、algo 時間の合計は yuki-1573 が 616 ms、loj-6686 が 1619 ms、yosupo-sum-of-totient-function が 3037 ms です。同じ問題の今の Library の版は 749 ms、2887 ms、4296 ms でした。
+
+## 単独の n の D(n)
+
+単独の $n$ の $D(n)$ を速く出したいときは [divisor_count_sum](../../../algo/count/nt/divisor_count_sum.md) ($O(n^{1/3} \log n)$) を、$\lfloor N/q \rfloor$ の上の $D$ の値がすべて要るときはこの型の `get_d` を使ってください。
+
