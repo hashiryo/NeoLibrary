@@ -5,9 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 無向グラフの三辺連結成分分解。comp[v] は頂点 v の成分の番号 (0 以上 count 未満)。自己ループと多重辺があってもよい。
 // DFS の前に次数 1 以下の頂点を待ち行列で剥がす (剥がした頂点の辺は橋なので、どれも 1 頂点の成分)。頂点ごとに次数と残っている隣接の
 // 番号の XOR を 1 つの配列に並べて持ち、隣接を組まずに辺の列だけで、分岐なしに剥がす。剥がしたあとの 2-core の頂点に 0 から番号を
@@ -24,54 +22,7 @@ struct ThreeEdgeConnectedComponents {
 };
 namespace three_edge_connected_components_internal {
 using u32= unsigned;
-constexpr u32 NIL= ~u32(0), CM= NIL - 1;  // CM: 歩いた鎖の端の頂点の in
-// u32 の n 個分の作業領域。0 では埋めない。
-class Buffer {
- static constexpr std::size_t H= std::size_t(1) << 21, P= 4096;
- u32* p= nullptr;
-#ifdef __linux__
- std::size_t mapped= 0;  // mmap で取った大きさ
-#endif
-public:
- explicit Buffer(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(u32) >= H) {
-   const std::size_t bytes= (n * sizeof(u32) + P - 1) & ~(P - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + bytes, q + H - a);
-    madvise(a, bytes, MADV_HUGEPAGE);
-    p= reinterpret_cast<u32*>(a), mapped= bytes;
-    return;
-   }
-  }
-#endif
-  p= new u32[n];
- }
- ~Buffer() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  delete[] p;
- }
- Buffer(const Buffer&)= delete;
- Buffer& operator=(const Buffer&)= delete;
- u32* get() const { return p; }
-};
-// v に n 個分の領域を取り、Linux ではその領域のページに huge page を頼む (領域の内側にある 2 MB の区切りだけが載る)。
-template <class T> inline void reserve_huge(std::vector<T>& v, std::size_t n) {
- v.reserve(n);
-#ifdef __linux__
- const std::uintptr_t b= reinterpret_cast<std::uintptr_t>(v.data()) & ~std::uintptr_t(4095), e= (reinterpret_cast<std::uintptr_t>(v.data() + n) + 4095) & ~std::uintptr_t(4095);
- if(b < e) madvise(reinterpret_cast<void*>(b), e - b, MADV_HUGEPAGE);
-#endif
-}
-}
+constexpr u32 NIL= ~u32(0), CM= NIL - 1;  }
 template <EdgeRange Es>
 inline ThreeEdgeConnectedComponents three_edge_connected_components(int n, const Es& edges) {
  using namespace three_edge_connected_components_internal;
@@ -90,7 +41,7 @@ inline ThreeEdgeConnectedComponents three_edge_connected_components(int n, const
  const u32 N= n;
  const std::size_t m= edges.size();
  auto W= [](std::size_t x) { return (x + 15) & ~std::size_t(15); };
- Buffer buf(W(2 * std::size_t(N + 1)) + 4 * W(N + 10) + W(2 * m + 2) + W(4 * std::size_t(N) + 4) + W(8 * std::size_t(N) + 8) + W(4 * std::size_t(N) + 4));
+ alloc_internal::RawRegion<unsigned> buf(W(2 * std::size_t(N + 1)) + 4 * W(N + 10) + W(2 * m + 2) + W(4 * std::size_t(N) + 4) + W(8 * std::size_t(N) + 8) + W(4 * std::size_t(N) + 4));
  u32* cur= buf.get();
  auto take= [&](std::size_t x) {
   u32* r= cur;
@@ -230,7 +181,7 @@ inline ThreeEdgeConnectedComponents three_edge_connected_components(int n, const
  }
  cn[n2]= 0;
  ThreeEdgeConnectedComponents res;
- reserve_huge(res.comp, N);
+ alloc_internal::reserve_huge(res.comp, N);
  res.comp.assign(N, 0);
  for(u32 v= 0; v < N; ++v) {
   const u32 x= id[v], c= -u32(x == NIL);

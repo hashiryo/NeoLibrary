@@ -5,10 +5,8 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/graph/adjacency.hpp"
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 // 無向グラフの st 順序付け (st-numbering)。Lempel–Even–Cederbaum の方法。
 // 頂点 s, t (s != t) に対し、s が 0 番、t が n - 1 番で、ほかの頂点はどれも前の番号の隣と後の番号の隣を両方持つ番号付けを返す。
 // 返すのは頂点ごとの番号 (0 始まり) で、問題の出力の形に合わせる。st 順序が無ければ空を返す。
@@ -29,44 +27,6 @@
 namespace st_numbering_internal {
 using u32= unsigned;
 constexpr u32 NIL= ~u32(0);
-// u32 の n 個分の作業領域。0 では埋めない。
-class Buffer {
- static constexpr std::size_t H= std::size_t(1) << 21, P= 4096;
- u32* p= nullptr;
-#ifdef __linux__
- std::size_t mapped= 0;  // mmap で取った大きさ
-#endif
-public:
- explicit Buffer(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(u32) >= H) {
-   const std::size_t bytes= (n * sizeof(u32) + P - 1) & ~(P - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + bytes, q + H - a);
-    madvise(a, bytes, MADV_HUGEPAGE);
-    p= reinterpret_cast<u32*>(a), mapped= bytes;
-    return;
-   }
-  }
-#endif
-  p= new u32[n];
- }
- ~Buffer() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  delete[] p;
- }
- Buffer(const Buffer&)= delete;
- Buffer& operator=(const Buffer&)= delete;
- u32* get() const { return p; }
-};
 }  // namespace st_numbering_internal
 template <EdgeRange Es>
 inline std::vector<int> st_numbering(int n, const Es& edges, int s, int t) {
@@ -78,7 +38,7 @@ inline std::vector<int> st_numbering(int n, const Es& edges, int s, int t) {
  const u32 N= n, S= s, T= t;
  const std::size_t m= edges.size();
  auto W= [](std::size_t x) { return (x + 15) & ~std::size_t(15); };
- Buffer buf(W(N + 1) + W(2 * m) + 8 * W(N));
+ alloc_internal::RawRegion<unsigned> buf(W(N + 1) + W(2 * m) + 8 * W(N));
  u32* cur= buf.get();
  auto take= [&](std::size_t x) {
   u32* r= cur;

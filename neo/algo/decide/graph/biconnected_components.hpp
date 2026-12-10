@@ -5,9 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 無向グラフの二重連結成分 (関節点で分けた成分) 分解。成分 k の頂点は vertex[start[k]] から vertex[start[k + 1] - 1]。関節点は
 // 複数の成分に入り、辺を持たない頂点はそれだけで 1 つの成分。自己ループは無く、多重辺はあってもよい。
 // DFS の前に次数 1 の頂点を待ち行列で剥がす。剥がした頂点 v と、そのとき残っていた唯一の隣接 u は、それだけで 1 つの成分 {v, u}
@@ -26,44 +24,6 @@ struct BiconnectedComponents {
 namespace biconnected_components_internal {
 using u32= unsigned;
 constexpr u32 NIL= ~u32(0);
-// u32 の n 個分の作業領域。0 では埋めない。
-class Buffer {
- static constexpr std::size_t H= std::size_t(1) << 21, P= 4096;
- u32* p= nullptr;
-#ifdef __linux__
- std::size_t mapped= 0;  // mmap で取った大きさ
-#endif
-public:
- explicit Buffer(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(u32) >= H) {
-   const std::size_t bytes= (n * sizeof(u32) + P - 1) & ~(P - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + bytes, q + H - a);
-    madvise(a, bytes, MADV_HUGEPAGE);
-    p= reinterpret_cast<u32*>(a), mapped= bytes;
-    return;
-   }
-  }
-#endif
-  p= new u32[n];
- }
- ~Buffer() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  delete[] p;
- }
- Buffer(const Buffer&)= delete;
- Buffer& operator=(const Buffer&)= delete;
- u32* get() const { return p; }
-};
 }
 template <EdgeRange Es>
 inline BiconnectedComponents biconnected_components(int n, const Es& edges) {
@@ -77,7 +37,7 @@ inline BiconnectedComponents biconnected_components(int n, const Es& edges) {
  const u32 N= n;
  const std::size_t m= edges.size();
  auto W= [](std::size_t x) { return (x + 15) & ~std::size_t(15); };
- Buffer buf(W(2 * std::size_t(N + 1)) + 4 * W(N + 1) + W(N + 10) + W(2 * m + 2) + 2 * W(N + m + 2) + W(5 * std::size_t(N)) + W(4 * std::size_t(N)));
+ alloc_internal::RawRegion<unsigned> buf(W(2 * std::size_t(N + 1)) + 4 * W(N + 1) + W(N + 10) + W(2 * m + 2) + 2 * W(N + m + 2) + W(5 * std::size_t(N)) + W(4 * std::size_t(N)));
  u32* cur= buf.get();
  auto take= [&](std::size_t x) {
   u32* r= cur;

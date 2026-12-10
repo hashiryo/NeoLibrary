@@ -71,7 +71,7 @@ template <class symbol_t> class AhoCorasickAutomaton {
   std::size_t total= 0;
   for(const Seq& p: ps) total+= p.size();
   const std::size_t cap= total + 1;
-  tab.clear(), reserve_huge(tab, cap * std::size_t(w_)), tab.assign(cap * std::size_t(w_), 0);
+  tab.clear(), alloc_internal::reserve_huge(tab, cap * std::size_t(w_)), tab.assign(cap * std::size_t(w_), 0);
   ord.assign(cap, 0);
   std::vector<int> par;  // 使わない
   std::vector<int> term(ps.size());
@@ -82,7 +82,7 @@ template <class symbol_t> class AhoCorasickAutomaton {
   ord.resize(std::size_t(tail));
   if(cap != std::size_t(n_)) {  // 上界の分をそのまま持たないよう、実際の状態の数に切り詰める
    std::vector<int> t;
-   reserve_huge(t, std::size_t(n_) * w_), t.assign(tab.begin(), tab.begin() + std::size_t(n_) * w_), tab.swap(t);
+   alloc_internal::reserve_huge(t, std::size_t(n_) * w_), t.assign(tab.begin(), tab.begin() + std::size_t(n_) * w_), tab.swap(t);
   }
   // 各状態で終わるパターンの番号 (CSR) と、状態ごとの一致の数 (suffix link をたどった分を含む)。
   own_off.assign(n_ + 1, 0);

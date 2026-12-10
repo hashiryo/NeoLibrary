@@ -5,9 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 有向グラフの支配木。s を根とし、返す列の v 番目は頂点 v の直接支配点 (v = s なら s、s から届かなければ -1)。自己ループと多重辺が
 // あってもよい。SEMI-NCA で求める。s から反復の DFS で届く頂点に行きがけ順の番号を振り、以後は番号の上で計算する。DFS の隣接は、
 // 頂点ごとに最初の出辺の行き先と残りの出辺の連結リストの先頭を別々の配列に置き、辺の列を 1 回なめて組む (DFS が下りる 1 歩が
@@ -19,52 +17,6 @@
 namespace dominator_tree_internal {
 using u32= unsigned;
 constexpr u32 NIL= ~u32(0);
-// u32 の n 個分の作業領域。0 では埋めない。
-class Buffer {
- static constexpr std::size_t H= std::size_t(1) << 21, P= 4096;
- u32* p= nullptr;
-#ifdef __linux__
- std::size_t mapped= 0;  // mmap で取った大きさ
-#endif
-public:
- explicit Buffer(std::size_t n) {
-#ifdef __linux__
-  if(n * sizeof(u32) >= H) {
-   const std::size_t bytes= (n * sizeof(u32) + P - 1) & ~(P - 1);
-   void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + bytes, q + H - a);
-    madvise(a, bytes, MADV_HUGEPAGE);
-    p= reinterpret_cast<u32*>(a), mapped= bytes;
-    return;
-   }
-  }
-#endif
-  p= new u32[n];
- }
- ~Buffer() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  delete[] p;
- }
- Buffer(const Buffer&)= delete;
- Buffer& operator=(const Buffer&)= delete;
- u32* get() const { return p; }
-};
-// v に n 個分の領域を取り、Linux ではその領域のページに huge page を頼む (領域の内側にある 2 MB の区切りだけが載る)。
-template <class T> inline void reserve_huge(std::vector<T>& v, std::size_t n) {
- v.reserve(n);
-#ifdef __linux__
- const std::uintptr_t b= reinterpret_cast<std::uintptr_t>(v.data()) & ~std::uintptr_t(4095), e= (reinterpret_cast<std::uintptr_t>(v.data() + n) + 4095) & ~std::uintptr_t(4095);
- if(b < e) madvise(reinterpret_cast<void*>(b), e - b, MADV_HUGEPAGE);
-#endif
-}
 struct AL {
  u32 anc, lab;  // 森の親と、道の上の sdom の最小の値
 };
@@ -87,7 +39,7 @@ inline std::vector<int> dominator_tree(int n, int s, const Es& edges) {
  const u32 N= n;
  const std::size_t m= edges.size();
  auto W= [](std::size_t x) { return (x + 15) & ~std::size_t(15); };
- Buffer buf(9 * W(N + 2) + 2 * W(2 * m + 2) + W(m + 1) + W(3 * std::size_t(N)) + W(2 * std::size_t(N) + 2));
+ alloc_internal::RawRegion<unsigned> buf(9 * W(N + 2) + 2 * W(2 * m + 2) + W(m + 1) + W(3 * std::size_t(N)) + W(2 * std::size_t(N) + 2));
  u32* cur= buf.get();
  auto take= [&](std::size_t x) {
   u32* r= cur;
@@ -154,7 +106,7 @@ inline std::vector<int> dominator_tree(int n, int s, const Es& edges) {
   idom[w]= d;
  }
  std::vector<int> res;
- reserve_huge(res, N);
+ alloc_internal::reserve_huge(res, N);
  res.assign(N, -1);
  for(u32 k= 0; k < R; ++k) res[vert[k]]= int(vert[idom[k]]);
  return res;
