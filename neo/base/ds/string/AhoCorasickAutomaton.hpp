@@ -6,6 +6,7 @@
 #include <type_traits>
 #include <vector>
 #include "neo/base/ds/string/aho_corasick.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // パターンの列から作る Aho–Corasick のオートマトン。状態 0 が根で、状態の番号は文字列を 0 番から順にトライへ入れたときにできる順。
 // 遷移の表は幅 (使う記号の種類 + 1) で全部の状態に持ち、欄 0 はパターンに出てこない記号の行き先 (根) に使う。記号は構築のときに
 // 詰めた番号へ直し、遷移は表を 1 回引くだけで、パターンに無い記号は根へ移る。トライと suffix link と表の埋め方は aho_corasick.hpp の

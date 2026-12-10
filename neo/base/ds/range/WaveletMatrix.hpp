@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 #include "neo/base/core/util/compress.hpp"
 // 静的な整数の列の wavelet matrix。区間の k 番目、値が x 未満の個数、[lo, hi) の個数、ちょうど x の個数、
 // x 未満の最大と x 以上の最小を引く。値は内部で順位に詰める (neo/base/core/util/compress.hpp の compress)。Compress = false なら、

@@ -6,7 +6,7 @@
 #include <new>
 #include <string>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 接尾辞オートマトン。文字を 1 つずつ末尾に足して作り、状態ごとに suffix link、最長の長さ、遷移を持つ。遷移の持ち方は遷移の数で変える
 // (adaptive radix tree の Node4 と Node256 の考え方)。状態は 32 byte で、4 本までの遷移を、文字 4 つを詰めた 1 語と行き先 4 つで持ち、
 // 文字は語の中の byte の一致で探す。5 本目の遷移が来たら、K 個の欄の表を別の列に取ってそこへ移す。状態の遷移はほとんど 1〜2 本なので、

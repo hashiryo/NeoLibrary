@@ -5,7 +5,7 @@
 #include <new>
 #include <type_traits>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 #include "neo/base/core/algebra/ZMod.hpp"
 // 素朴な畳み込み c_k = Σ_{i+j=k} a_i b_j (O(nm))。T は掛け算と足し算を持つ型で、ZMod (法は定数でも実行時でもよい) なら
 // AVX2 の核で求める。

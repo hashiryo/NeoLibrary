@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include "neo/base/core/nt/log_table.hpp"
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 素数 p と原始根 g を固定して、g^x ≡ a (mod p) となる 0 ≤ x < p - 1 を表で引く (maspy の 1 問 O(1) の方法)。
 // a ≡ num / den (mod p) で |num| ≤ L、den < 2^16 となる分数を、a / p を NB 個に区切った区画ごとの Farey の表で
 // 引き、log a = log |num| + [num < 0] (p - 1) / 2 - log den とする。Farey の表と log の表の作り方は

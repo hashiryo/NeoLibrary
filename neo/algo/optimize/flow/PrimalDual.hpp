@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 逐次最短路の最小費用流 (primal-dual)。ACL の mcf_graph と同じく、add_edge で辺を足し、flow(s, t, limit) か
 // slope(s, t, limit) で s から t へ流す。slope は、流す量 x ごとの費用の最小の折れ線 (下に凸) の折れ点を返す。ACL と違い、
 // 呼ぶたびに今の流れから続けて流し (s と t は呼ぶたびに変えてよい)、流したあとにも頂点と辺を足せて、費用が負の辺も張れる。

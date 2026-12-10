@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 列の空でない相異なる部分列の数。空も含めた a[0, i) の相異なる部分列の数を dp[i] とすると、dp[i + 1] = 2 dp[i] - dp[j] (j は i より
 // 前で a[i] と同じ値が最後に出た位置、無ければ引かない) で、答えは dp[n] - 1。値の幅 (最大 - 最小 + 1) が要素の数の 2 倍か 2^16 の
 // 大きい方以下なら、値から直接引く表に、その値が最後に出たときの dp の値 + 1 を持って 1 回の走査で済ませる。幅が広ければ (値 - 最小,

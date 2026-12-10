@@ -17,7 +17,7 @@
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/algebra/structure.hpp"
 #include "neo/base/core/linalg/closure.hpp"
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 行列。大きさを実行時に決め、行優先の 1 本の配列 a に持つ (a[i * w + j] が i 行 j 列)。a は 2^19 byte 以上なら、Linux では
 // 2 MB 境界の mmap に置いて huge page を頼む (linalg_internal::hvec)。テンプレート引数 X は構造の場所で、
 // neo/base/core/algebra/structure.hpp の読み替えで構造 M を決める。X が値の型 T を持てば X が構造 (要素の型は X::T)、

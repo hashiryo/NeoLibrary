@@ -9,7 +9,7 @@
 #include <optional>
 #include <type_traits>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // int の順序付き集合。B+ 木で、葉はキーを 63 個まで昇順に持って前後の葉とつなぎ、内部の節点は子を 63 個まで持って、子ごとに
 // 部分木のキーの最大を持つ。キーで下りるときは、最大の列のうち x 未満 (または x 以下) のものの数を AVX2 で 8 個ずつ比べて
 // 数え、子を選ぶ。入れて 64 個になった節点は半分に割り、除いて空になった節点は親から外す (隣と併せることはしない)。

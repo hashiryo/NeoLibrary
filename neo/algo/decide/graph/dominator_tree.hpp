@@ -5,7 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 有向グラフの支配木。s を根とし、返す列の v 番目は頂点 v の直接支配点 (v = s なら s、s から届かなければ -1)。自己ループと多重辺が
 // あってもよい。SEMI-NCA で求める。s から反復の DFS で届く頂点に行きがけ順の番号を振り、以後は番号の上で計算する。DFS の隣接は、
 // 頂点ごとに最初の出辺の行き先と残りの出辺の連結リストの先頭を別々の配列に置き、辺の列を 1 回なめて組む (DFS が下りる 1 歩が

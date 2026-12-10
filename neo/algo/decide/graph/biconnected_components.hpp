@@ -5,7 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 無向グラフの二重連結成分 (関節点で分けた成分) 分解。成分 k の頂点は vertex[start[k]] から vertex[start[k + 1] - 1]。関節点は
 // 複数の成分に入り、辺を持たない頂点はそれだけで 1 つの成分。自己ループは無く、多重辺はあってもよい。
 // DFS の前に次数 1 の頂点を待ち行列で剥がす。剥がした頂点 v と、そのとき残っていた唯一の隣接 u は、それだけで 1 つの成分 {v, u}

@@ -8,7 +8,7 @@
 #include <numeric>
 #include <utility>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 #include "neo/algo/decide/graph/bipartite_coloring.hpp"
 #include "neo/base/core/graph/EdgeRange.hpp"
 // 二部グラフの最大マッチング。中の表し方は「左の頂点 [0, L)、右の頂点 [0, R)、その間の辺」の 1 つで、入口が 2 つある。

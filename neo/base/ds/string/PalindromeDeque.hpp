@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 両端に文字を足し引きできる列の回文木 (Wang、Yang、Zhu の double-ended eertree、arXiv 2210.02292 の表面を記録する方法)。回文の頂点
 // ごとに、長さ、suffix link、親 (両端を除いた回文)、末尾の文字、cnt (最長の回文接尾辞として現れる位置の数)、suffix link の木での子の数、
 // 文字ごとの遷移と direct link (自分の真の回文接尾辞のうち、自分の中で直前が c である最長のもの。Rubinchik と Shur) を持つ。列の各位置

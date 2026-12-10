@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 文字列の列のトライと suffix link を求める。2 つの作りを入力の形で選ぶ。(a) 遷移の表を幅 k (使われている文字の種類) で全部持ち、幅優先
 // の順に、取り出した頂点の子の欄を待ち行列に積んでから、空いた欄を suffix link の行で埋める (子の有無で分岐しないよう、子の無い欄でも
 // 待ち行列の末尾に書いて末尾は子のときだけ進める)。(b) 1 つ目の子を頂点に直接持ち、枝分かれする頂点にだけ幅 k の行を割り当てる。行の

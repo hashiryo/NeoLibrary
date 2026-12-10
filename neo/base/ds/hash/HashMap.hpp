@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <type_traits>
 #include <utility>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // u64 のキーから V への連想配列。開番地法の線形探索で、{キー, 値} の組を 2 の冪の個数だけ並べ、埋まりが半分を超えたら
 // 2 倍にする。キーは bit を反転して持ち、0 を空きの印にするので、calloc や mmap の 0 がそのまま空きになり、表を埋める
 // 手間が要らない。反転すると 0 になるキー 2^64 - 1 だけは表の外に置く。位置は、表を作るときに steady_clock から取った

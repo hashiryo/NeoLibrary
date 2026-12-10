@@ -5,7 +5,7 @@
 #include <new>
 #include <string>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 文字列の多重集合を持つトライ。頂点ごとに、その頂点を通る要素の数と、その頂点で終わる要素の数を持つ。頂点の大きさは子の数で変える
 // (adaptive radix tree の Node4 と Node256 の考え方)。子が 4 つまでの頂点は 32 byte で、子の文字 4 つを 1 語に詰めて、語の中の byte の
 // 一致で探す。5 つ目の子が来たら K 個の子の欄を持つ頂点に替えて、親の欄を書き換える。根は初めから K 個の欄。深い頂点はほとんど子が

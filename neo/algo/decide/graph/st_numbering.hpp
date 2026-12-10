@@ -5,7 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 #include "neo/base/core/graph/adjacency.hpp"
 // 無向グラフの st 順序付け (st-numbering)。Lempel–Even–Cederbaum の方法。
 // 頂点 s, t (s != t) に対し、s が 0 番、t が n - 1 番で、ほかの頂点はどれも前の番号の隣と後の番号の隣を両方持つ番号付けを返す。

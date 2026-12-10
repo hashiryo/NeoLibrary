@@ -5,7 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 無向グラフの三辺連結成分分解。comp[v] は頂点 v の成分の番号 (0 以上 count 未満)。自己ループと多重辺があってもよい。
 // DFS の前に次数 1 以下の頂点を待ち行列で剥がす (剥がした頂点の辺は橋なので、どれも 1 頂点の成分)。頂点ごとに次数と残っている隣接の
 // 番号の XOR を 1 つの配列に並べて持ち、隣接を組まずに辺の列だけで、分岐なしに剥がす。剥がしたあとの 2-core の頂点に 0 から番号を

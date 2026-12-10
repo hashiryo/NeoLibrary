@@ -5,7 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 有向グラフの強連結成分分解。comp[v] は頂点 v の成分の番号で、成分を縮めた DAG のトポロジカル順に振る (どの辺 (a, b) でも
 // comp[a] <= comp[b])。DFS の前に入次数 0 の頂点を待ち行列で剥がす。剥がした頂点はどれも 1 頂点の成分で、剥がした順が
 // トポロジカル順の先頭に来る。剥がされない頂点から剥がした頂点への辺は無いので、残りは剥がした頂点に触れずに、path-based

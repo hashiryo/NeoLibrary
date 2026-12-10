@@ -5,7 +5,7 @@
 #include <cstring>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 2-SAT。n 個の変数と節 a ∨ b の列を受け、すべての節を満たす値を求める。節の列は、辺の列と同じく、要素を構造化束縛で 2 つの
 // リテラルに分けられる並び (EdgeRange) で受ける (節に to(v) の意味は無いので、辺ではなく節として読む)。リテラルは、変数 i (0 から n - 1) の肯定が i、否定が
 // ~i (= -1 - i)。満たせるなら各変数の値 (0 か 1) の列を、満たせなければ空の列を返す。

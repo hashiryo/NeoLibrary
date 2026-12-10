@@ -7,7 +7,7 @@
 #include <numeric>
 #include <string>
 #include <vector>
-#include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 回文木 (Rubinchik と Shur の eertree、2015) を左から作る。位置 i の文字 x について、直前の最長の回文接尾辞から suffix link をたどり、
 // s[i - len - 1] = x となる回文 u を見つける。u の x の遷移が無ければ頂点を作り、その suffix link は u の suffix link から同じように
 // たどった回文の x の遷移 (長さ 1 なら長さ 0 の根)。たどる回数は全体で 2n 以下。遷移は、文字の種類 k が 32 以下なら頂点ごとの幅 k の
