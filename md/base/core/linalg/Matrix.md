@@ -3,14 +3,14 @@ title: 行列
 documentation_of: ../../neo/base/core/linalg/Matrix.hpp
 ---
 
-大きさを実行時に決める行列です。行優先の 1 本の配列 `a` に持ち、`a[i * w + j]` が i 行 j 列です。`a` は $2^{19}$ byte 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼みます (allocator の `linalg_internal::HugeAlloc`)。
+大きさを実行時に決める行列です。行優先の 1 本の配列 `a` に持ち、`a[i * w + j]` が i 行 j 列です。`a` は $2^{19}$ byte 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼みます (allocator の `linalg_internal::hvec`)。
 
 ```cpp
 template <class X> struct Matrix {
  using M= structure_of<X>;           // 構造
  using T= typename M::T;             // 要素の型
  int h, w;
- std::vector<T, linalg_internal::HugeAlloc<T>> a;
+ linalg_internal::hvec<T> a;
  Matrix(int h, int w);               // 0 で埋める
  Matrix(int h, int w, const T& v);
  Matrix(const std::vector<std::vector<T>>& v);
@@ -53,13 +53,13 @@ Matrix closure_with_cycle(const Matrix<X>& a);       // 条件 3 の閉包。閉
 
 ## GF(2) の行列
 
-要素が `ZMod<2>` のときは、`neo/base/core/linalg/BitMatrix.hpp` を include すると、中が bit を 64 bit の語に詰めた実装になります ([BitMatrix](BitMatrix.md) と同じものです)。`SegmentTree` が構造体に合わせて速い木を選ぶのと同じ作りで、`Matrix<ZMod<2>>` の特殊化が中身を替えます。`BitMatrix.hpp` を include しないで `Matrix<ZMod<2>>` を使うと、`BitMatrix.hpp` を include するように案内する `static_assert` で止まります。法を実行時に決める `ZMod<0>` は、2 にしても要素ごとの実装のままです。
+要素が `ZMod<2>` のときは、`neo/base/core/linalg/gf2_matrix.hpp` を include すると、中が bit を 64 bit の語に詰めた実装になります ([BitMatrix](BitMatrix.md) と同じものです)。`SegmentTree` が構造体に合わせて速い木を選ぶのと同じ作りで、`gf2_matrix.hpp` の特殊化が中身を替えます。`gf2_matrix.hpp` を include しないで `Matrix<ZMod<2>>` を使うと、`gf2_matrix.hpp` を include するように案内する `static_assert` で止まります。法を実行時に決める `ZMod<0>` は、2 にしても要素ごとの実装のままです。
 
-構築子 (`(h, w)`、`(h, w, v)`、`vector<vector<T>>`、初期化子の並び)、`identity`、`height`、`width`、`+=`、`-=`、スカラー倍と `*=`、`+`、`-`、両側からのスカラー倍、行列の積と `*=`、`vector<ZMod<2>>` との積、`pow`、`transpose`、`submatrix`、`submatrix_rm`、`==`、`!=` は、`Matrix<X>` と同じ名前と意味で使えます。足し算と引き算は XOR で、スカラー倍は 0 なら零行列、1 ならそのままです。`a[i][j]` は bit の代理を返し、`ZMod<2>` でも `bool` でも読めて、`ZMod<2>`、`bool`、整数を代入でき、`+=` と `-=` は XOR になります。この代理も読み書きのメンバが `&&` 付きなので、`auto x = a[i][j]; x = 1;` のようには使えません。
+構築子 (`(h, w)`、`(h, w, v)`、`vector<vector<T>>`、初期化子の並び)、`identity`、`height`、`width`、`+=`、`-=`、スカラー倍と `*=`、`+`、`-`、両側からのスカラー倍、行列の積と `*=`、`vector<ZMod<2>>` との積、`pow`、`transpose`、`submatrix`、`submatrix_rm`、`==`、`!=` は、`Matrix<X>` と同じ名前と意味で使えます。足し算と引き算は XOR で、スカラー倍は 0 なら零行列、1 ならそのままです。`a[i][j]` は bit の代理を返し、`ZMod<2>` でも `bool` でも読めて、`ZMod<2>`、`bool`、整数を代入でき、`+=` と `-=` は XOR になります。代理どうしと、代理と `ZMod<2>`、代理と整数 (bool を含む) の `+`、`-`、`*` は `ZMod<2>` を返し、単項の `-` も `ZMod<2>` を返します。要素ごとの実装で `a[i][j]` を `ZMod<2>` の値として使ったときと同じ値になります。この代理も読み書きのメンバが `&&` 付きなので、`auto x = a[i][j]; x = 1;` のようには使えません。
 
 `BitMatrix` にしか無い口 (各行を文字列で与える構築子、`transposed_from`、`to_strings`、`get`、`set`、`flip`、`row_words`、`words`) は、`Matrix<ZMod<2>>` からも使えます。`transitive_closure` は or と and の推移閉包で GF(2) の演算ではないので、`Matrix<ZMod<2>>` にはありません。
 
-行列式、階数、連立方程式、核、逆行列は、[det](../../../algo/compute/linalg/det.md)、[matrix_rank](../../../algo/compute/linalg/matrix_rank.md)、[solve](../../../algo/compute/linalg/solve.md) (`solve`、`solve_with_kernel`、`kernel`)、[inverse](../../../algo/compute/linalg/inverse.md) と同名の自由関数を `Matrix<ZMod<2>>` に対して呼べます。中は `BitMatrix` の同じ名前の関数です。これらのヘッダと一緒に include したときも、template の汎用の版ではなく `Matrix<ZMod<2>>` を受ける版が選ばれます。
+行列式、階数、連立方程式、核、逆行列は、[det](../../../algo/compute/linalg/det.md)、[matrix_rank](../../../algo/compute/linalg/matrix_rank.md)、[solve](../../../algo/compute/linalg/solve.md) (`solve`、`solve_with_kernel`、`kernel`)、[inverse](../../../algo/compute/linalg/inverse.md) と同名の自由関数を `Matrix<ZMod<2>>` に対して呼べます。中は `BitMatrix` の同じ名前の関数で、これらの多重定義は [gf2_matrix](gf2_matrix.md) が置きます。これらのヘッダと一緒に include したときも、template の汎用の版ではなく `Matrix<ZMod<2>>` を受ける版が選ばれます。
 
 `characteristic_polynomial`、`adjugate`、`det_of_first_degree_poly_mat`、`pfaffian`、`closure`、`closure_with_cycle` は `Matrix<ZMod<2>>` では組めません (行列の中身の配列 `a` や `h` を直に読むためです)。`MinimalPolynomial` は行列を直接は受けませんが、`[&](std::vector<ZMod<2>> v) { return a * v; }` のようなラムダを渡せば使えます。
 

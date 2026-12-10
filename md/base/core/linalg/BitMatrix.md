@@ -59,7 +59,7 @@ n 次の正方行列の積、行列式、逆行列は、どれも $O(n^3 / 64)$ 
 
 ## Matrix から使う
 
-`neo/base/core/linalg/Matrix.hpp` の `Matrix<ZMod<2>>` は、このヘッダを include すると中がこの行列になります ([Matrix](Matrix.md))。積、累乗、転置、掃き出しは、このファイルの実装をそのまま使います。行列式、階数、連立方程式、核、逆行列は `det(a)`、`matrix_rank(a)`、`solve(a, b)`、`solve_with_kernel(a, b)`、`kernel(a)`、`inverse(a)` の形で呼べます。このヘッダが `Matrix<ZMod<2>>` を受ける多重定義を置くので、`Matrix.hpp` の自由関数より先に選ばれます。`transitive_closure` は or と and の推移閉包で GF(2) の演算ではないため、`Matrix<ZMod<2>>` には出していません。`BitMatrix` の名前では、これまでどおりすべて使えます。
+`neo/base/core/linalg/Matrix.hpp` の `Matrix<ZMod<2>>` の中身は、この行列です ([Matrix](Matrix.md))。[gf2_matrix](gf2_matrix.md) を include すると、`Matrix<ZMod<2>>` の特殊化と、`det`、`matrix_rank`、`solve`、`solve_with_kernel`、`kernel`、`inverse` の多重定義が使えます。積、累乗、転置、掃き出しは、このファイルの実装をそのまま使います。`transitive_closure` は or と and の推移閉包で GF(2) の演算ではないため、`Matrix<ZMod<2>>` には出していません。`BitMatrix` の名前では、これまでどおりすべて使えます。
 
 ## 中身
 

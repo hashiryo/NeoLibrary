@@ -13,7 +13,7 @@ template <class T> int matrix_rank(Matrix<T> A);
 
 名前を `rank` にしないのは、`using namespace std;` のもとで型の特性 `std::rank` とぶつかり、`rank(A)` が曖昧になるためです。
 
-GF(2) の行列 (`Matrix<ZMod<2>>`) には、`neo/base/core/linalg/BitMatrix.hpp` が `int matrix_rank(Matrix<ZMod<2>>)` の多重定義を置きます。中は `BitMatrix::rank` ([BitMatrix](../../../base/core/linalg/BitMatrix.md) の bit の実装) です。`BitMatrix.hpp` を include したときは、この template の版ではなく多重定義が選ばれます。
+GF(2) の行列 (`Matrix<ZMod<2>>`) には、`neo/base/core/linalg/gf2_matrix.hpp` が `int matrix_rank(Matrix<ZMod<2>>)` の多重定義を置きます。中は `BitMatrix::rank` ([BitMatrix](../../../base/core/linalg/BitMatrix.md) の bit の実装) です。`gf2_matrix.hpp` を include したときは、この template の版ではなく多重定義が選ばれます。
 
 ## 中身
 

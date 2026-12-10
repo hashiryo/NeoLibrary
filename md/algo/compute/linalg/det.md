@@ -13,7 +13,7 @@ template <class T> T det(Matrix<T> A);
 
 `T` は `ZMod`、浮動小数点数、割り算を持つ体 (`GF2p64` など) のどれかです。`ZMod` の法は合成数でも偶数でもかまいません。$n \times n$ の行列に $O(n^3)$ の時間がかかり、合成数の法で単元のない列があるときだけ、その列に $O(n^2 \log M)$ が加わります。浮動小数点数では、列の中で絶対値が最大の値を要に選びます。
 
-GF(2) の行列 (`Matrix<ZMod<2>>`) には、`neo/base/core/linalg/BitMatrix.hpp` が `ZMod<2> det(Matrix<ZMod<2>>)` の多重定義を置きます。中は `BitMatrix::det` ([BitMatrix](../../../base/core/linalg/BitMatrix.md) の bit の実装) です。`BitMatrix.hpp` を include したときは、この template の版ではなく多重定義が選ばれます。
+GF(2) の行列 (`Matrix<ZMod<2>>`) には、`neo/base/core/linalg/gf2_matrix.hpp` が `ZMod<2> det(Matrix<ZMod<2>>)` の多重定義を置きます。中は `BitMatrix::det` ([BitMatrix](../../../base/core/linalg/BitMatrix.md) の bit の実装) です。`gf2_matrix.hpp` を include したときは、この template の版ではなく多重定義が選ばれます。
 
 ## 中身
 
