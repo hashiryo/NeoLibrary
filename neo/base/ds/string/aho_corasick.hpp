@@ -6,9 +6,7 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 文字列の列のトライと suffix link を求める。2 つの作りを入力の形で選ぶ。(a) 遷移の表を幅 k (使われている文字の種類) で全部持ち、幅優先
 // の順に、取り出した頂点の子の欄を待ち行列に積んでから、空いた欄を suffix link の行で埋める (子の有無で分岐しないよう、子の無い欄でも
 // 待ち行列の末尾に書いて末尾は子のときだけ進める)。(b) 1 つ目の子を頂点に直接持ち、枝分かれする頂点にだけ幅 k の行を割り当てる。行の
@@ -19,53 +17,6 @@
 // AhoCorasickAutomaton も同じ関数でトライと suffix link を求める (欄 0 を空けた幅で呼び、表を残す)。作業の配列は huge page を頼んだ
 // 1 つの領域に置き、答えの列は領域を取ってから huge page を頼む。procon-judge の yosupo-aho-corasick で書き比べた ac_mix5 を写したもの。
 namespace aho_corasick_internal {
-// bytes byte の 0 で埋まった領域。2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む。
-class Zeroed {
- void* p= nullptr;
-#ifdef __linux__
- std::size_t mapped= 0;
-#endif
-public:
- explicit Zeroed(std::size_t bytes) {
-#ifdef __linux__
-  constexpr std::size_t H= std::size_t(1) << 21;
-  if(bytes >= H) {
-   const std::size_t b= (bytes + 4095) & ~std::size_t(4095);
-   void* m= mmap(nullptr, b + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + b, q + H - a);
-    madvise(a, b, MADV_HUGEPAGE);
-    p= a, mapped= b;
-    return;
-   }
-  }
-#endif
-  p= std::calloc(bytes ? bytes : 1, 1);
- }
- ~Zeroed() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  std::free(p);
- }
- Zeroed(const Zeroed&)= delete;
- Zeroed& operator=(const Zeroed&)= delete;
- void* get() const { return p; }
-};
-// v に n 個分の領域を取り (中身はまだ書かない)、Linux ではその領域のページに huge page を頼む。vector の領域は 2 MB 境界から始まるとは
-// 限らないので、huge page に載るのは領域の内側にある 2 MB の区切りだけになる。
-template <class T> inline void reserve_huge(std::vector<T>& v, std::size_t n) {
- v.reserve(n);
-#ifdef __linux__
- const std::uintptr_t b= reinterpret_cast<std::uintptr_t>(v.data()) & ~std::uintptr_t(4095), e= (reinterpret_cast<std::uintptr_t>(v.data() + n) + 4095) & ~std::uintptr_t(4095);
- if(b < e) madvise(reinterpret_cast<void*>(b), e - b, MADV_HUGEPAGE);
-#endif
-}
 struct Coded {
  std::array<unsigned char, 256> code;
  int k;
@@ -115,7 +66,7 @@ inline bool repetitive(const std::vector<std::string>& ss, const Coded& cd) {
 template <class Seq, class Mapper> [[gnu::always_inline]] inline int dense(const std::vector<Seq>& ss, std::size_t total, int w, const Mapper& mp, int* tab, int* q, std::vector<int>& par, std::vector<int>& link, std::vector<int>& word) {
  const std::size_t cap= total + 1;
  // push_back は末尾の位置を読み書きする待ちが要素ごとに連なるので、先に 0 で埋めて添字で書く
- reserve_huge(par, cap), reserve_huge(word, ss.size());
+ alloc_internal::reserve_huge(par, cap), alloc_internal::reserve_huge(word, ss.size());
  par.resize(cap), word.resize(ss.size());
  int n= 1;
  for(std::size_t i= 0; i < ss.size(); ++i) {
@@ -128,7 +79,7 @@ template <class Seq, class Mapper> [[gnu::always_inline]] inline int dense(const
   word[i]= v;
  }
  par.resize(n);
- reserve_huge(link, n);
+ alloc_internal::reserve_huge(link, n);
  link.assign(n, 0);
  int head= 0, tail= 0;
  for(int c= 0; c < w; ++c) {  // 根の子の suffix link は 0 のまま
@@ -154,8 +105,8 @@ template <class Seq, class Mapper> [[gnu::always_inline]] inline int dense(const
 // (a) 遷移の表を全部持つ作り。表と待ち行列は 1 つの領域に置く。
 inline void full(const std::vector<std::string>& ss, const Coded& cd, std::vector<int>& par, std::vector<int>& link, std::vector<int>& word) {
  const std::size_t cap= cd.total + 1;
- Zeroed buf((cap * cd.k + cap) * sizeof(int));  // 遷移の表 (cap 行、幅 k) と幅優先の待ち行列 (cap 個)
- int* ch= static_cast<int*>(buf.get());
+ alloc_internal::RawRegion<char, true> buf((cap * cd.k + cap) * sizeof(int));  // 遷移の表 (cap 行、幅 k) と幅優先の待ち行列 (cap 個)
+ int* ch= reinterpret_cast<int*>(buf.get());
  dense(ss, cd.total, cd.k, cd, ch, ch + cap * cd.k, par, link, word);
 }
 // (b) 1 つ目の子を頂点に直接持つ作り。ow は 1 つ目の子、oc はその文字 (255 なら子が無い)、rb は行の先頭 (0 なら行が無く、0 の行を指す)、
@@ -169,10 +120,10 @@ inline void hybrid(const std::vector<std::string>& ss, const Coded& cd, std::vec
  const int k= cd.k;
  const std::size_t cap= cd.total + 1;
  const std::size_t rows_cap= (ss.size() + 3) * std::size_t(k);  // 0 の行、根の行、枝分かれする頂点 (文字列の本数未満) の行
- Zeroed buf(cap * sizeof(Node) + (rows_cap + cap) * sizeof(int));
- Node* nd= static_cast<Node*>(buf.get());
+ alloc_internal::RawRegion<char, true> buf(cap * sizeof(Node) + (rows_cap + cap) * sizeof(int));
+ Node* nd= reinterpret_cast<Node*>(buf.get());
  int *rows= reinterpret_cast<int*>(nd + cap), *q= rows + rows_cap;
- reserve_huge(par, cap), reserve_huge(word, ss.size());
+ alloc_internal::reserve_huge(par, cap), alloc_internal::reserve_huge(word, ss.size());
  par.resize(cap), word.resize(ss.size());
  constexpr unsigned char NONE= 255;
  nd[0].oc= NONE, nd[0].rb= k;
@@ -238,7 +189,7 @@ inline void hybrid(const std::vector<std::string>& ss, const Coded& cd, std::vec
    nd[w].lk= delta(lv, nd[v].oc), q[tail++]= w;
   }
  }
- reserve_huge(link, n);
+ alloc_internal::reserve_huge(link, n);
  link.resize(n);
  link[0]= 0;
  for(int v= 1; v < n; ++v) link[v]= nd[v].lk;

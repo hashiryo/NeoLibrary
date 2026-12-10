@@ -3,10 +3,8 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 #include "neo/base/core/nt/log_table.hpp"
+#include "neo/base/core/util/alloc.hpp"
 // 素数 p と原始根 g を固定して、g^x ≡ a (mod p) となる 0 ≤ x < p - 1 を表で引く (maspy の 1 問 O(1) の方法)。
 // a ≡ num / den (mod p) で |num| ≤ L、den < 2^16 となる分数を、a / p を NB 個に区切った区画ごとの Farey の表で
 // 引き、log a = log |num| + [num < 0] (p - 1) / 2 - log den とする。Farey の表と log の表の作り方は
@@ -20,46 +18,6 @@ using i32= int;
 using u64= unsigned long long;
 using u128= unsigned __int128;
 constexpr u32 M0= 2000000;
-// 0 で埋めた bytes の領域。2 MB 以上なら Linux では 2 MB 境界の mmap に置いて huge page を頼む。
-class Zeroed {
- void* p= nullptr;
-#ifdef __linux__
- size_t mapped= 0;
-#endif
-public:
- Zeroed()= default;
- explicit Zeroed(size_t bytes) { alloc(bytes); }
- void alloc(size_t bytes) {
-#ifdef __linux__
-  constexpr size_t H= size_t(1) << 21;
-  if(bytes >= H) {
-   const size_t b= (bytes + 4095) & ~size_t(4095);
-   void* m= mmap(nullptr, b + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + b, q + H - a);
-    madvise(a, b, MADV_HUGEPAGE);
-    p= a, mapped= b;
-    return;
-   }
-  }
-#endif
-  p= calloc(bytes ? bytes : 1, 1);
- }
- ~Zeroed() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  free(p);
- }
- Zeroed(const Zeroed&)= delete;
- Zeroed& operator=(const Zeroed&)= delete;
- u32* get() const { return static_cast<u32*>(p); }
-};
 }  // namespace discrete_log_table_internal
 class DiscreteLogTable {
  using u32= discrete_log_table_internal::u32;
@@ -69,7 +27,7 @@ class DiscreteLogTable {
  u32 p, pm1, halfp;
  bool small;
  u64 bk= 0;  // floor(2^64 NB / p)
- discrete_log_table_internal::Zeroed dmem, fmem;
+ alloc_internal::RawRegion<char, true> dmem, fmem;
  log_table_internal::FareyTable ft;
  u32 *dl, *fa;
  static u32 lim(u32 p) { return std::max<u32>(1300000, (u32)((u64)p * 13 / 10000 + 1)); }
@@ -79,11 +37,11 @@ public:
  DiscreteLogTable(unsigned p_, unsigned g): p(p_), pm1(p_ - 1), halfp(p_ / 2), small(p_ < discrete_log_table_internal::M0), dl(nullptr), fa(nullptr) {
   assert(2 <= p && p < (1u << 30));
   if(small) {
-   dmem.alloc(4 * (size_t)p), dl= dmem.get();
+   dmem.allocate(4 * (size_t)p), dl= reinterpret_cast<u32*>(dmem.get());
   } else {
-   fmem.alloc(4 * (size_t)log_table_internal::NB), fa= fmem.get();  // Zeroed なので 0 で埋まっている
+   fmem.allocate(4 * (size_t)log_table_internal::NB), fa= reinterpret_cast<u32*>(fmem.get());  // RawRegion なので 0 で埋まっている
    ft.build(p, fa, lim(p), false), bk= ft.bk;  // L は十分大きいので空きの確認はしない
-   dmem.alloc(4 * (size_t)(ft.lim + 1)), dl= dmem.get();
+   dmem.allocate(4 * (size_t)(ft.lim + 1)), dl= reinterpret_cast<u32*>(dmem.get());
   }
   build(g % p);
  }

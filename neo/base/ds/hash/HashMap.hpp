@@ -5,9 +5,7 @@
 #include <cstdlib>
 #include <type_traits>
 #include <utility>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // u64 のキーから V への連想配列。開番地法の線形探索で、{キー, 値} の組を 2 の冪の個数だけ並べ、埋まりが半分を超えたら
 // 2 倍にする。キーは bit を反転して持ち、0 を空きの印にするので、calloc や mmap の 0 がそのまま空きになり、表を埋める
 // 手間が要らない。反転すると 0 になるキー 2^64 - 1 だけは表の外に置く。位置は、表を作るときに steady_clock から取った
@@ -17,34 +15,6 @@
 // procon-judge の yosupo-associative-array で書き比べた lp_hp を写したもの。
 namespace hash_map_internal {
 using u64= unsigned long long;
-constexpr std::size_t H= std::size_t(1) << 21;
-// 0 で埋まった領域を取る。mmap で取ったら mapped を true にする。
-inline void* alloc_zero(std::size_t bytes, bool& mapped) {
- mapped= false;
-#ifdef __linux__
- if(bytes >= H) {
-  void* m= mmap(nullptr, bytes + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if(m != MAP_FAILED) {
-   char *p= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(p) + H - 1) & ~(H - 1));
-   if(a != p) munmap(p, a - p);
-   munmap(a + bytes, p + H - a);
-   madvise(a, bytes, MADV_HUGEPAGE);
-   mapped= true;
-   return a;
-  }
- }
-#endif
- return std::calloc(bytes, 1);
-}
-inline void free_zero(void* p, [[maybe_unused]] std::size_t bytes, [[maybe_unused]] bool mapped) {
-#ifdef __linux__
- if(mapped) {
-  munmap(p, bytes);
-  return;
- }
-#endif
- std::free(p);
-}
 }
 template <class V> class HashMap {
  static_assert(std::is_trivially_copyable_v<V>, "V must be trivially copyable (a zero-filled V must equal V())");
@@ -68,7 +38,7 @@ template <class V> class HashMap {
   Slot* old= t;
   const std::size_t oc= mask + 1;
   const bool old_mapped= mapped;
-  t= static_cast<Slot*>(hash_map_internal::alloc_zero(cap * sizeof(Slot), mapped));
+  t= static_cast<Slot*>(alloc_internal::alloc_zero(cap * sizeof(Slot), mapped));
   mask= cap - 1, shift= 64 - __builtin_ctzll(cap);
   for(std::size_t j= 0; j < oc; ++j)
    if(old[j].k) {
@@ -76,7 +46,7 @@ template <class V> class HashMap {
     while(t[i].k) i= (i + 1) & mask;
     t[i]= old[j];
    }
-  hash_map_internal::free_zero(old, oc * sizeof(Slot), old_mapped);
+  alloc_internal::free_zero(old, oc * sizeof(Slot), old_mapped);
  }
  // キーの組の位置。無ければ、入れるならここに置く空きの位置。
  std::size_t find(u64 c, u64 key) const {
@@ -85,9 +55,9 @@ template <class V> class HashMap {
   return i;
  }
  void release() {
-  if(t) hash_map_internal::free_zero(t, (mask + 1) * sizeof(Slot), mapped), t= nullptr;
+  if(t) alloc_internal::free_zero(t, (mask + 1) * sizeof(Slot), mapped), t= nullptr;
  }
- void reset() { t= static_cast<Slot*>(hash_map_internal::alloc_zero(16 * sizeof(Slot), mapped)), shift= 60, mask= 15, n= 0, has_top= false, top= V(); }
+ void reset() { t= static_cast<Slot*>(alloc_internal::alloc_zero(16 * sizeof(Slot), mapped)), shift= 60, mask= 15, n= 0, has_top= false, top= V(); }
 public:
  HashMap(): seed(std::chrono::steady_clock::now().time_since_epoch().count()) { reset(); }
  ~HashMap() { release(); }

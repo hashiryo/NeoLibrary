@@ -1,4 +1,5 @@
 #pragma once
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/simd.hpp"
 #include <bit>
 #include <cstddef>
@@ -6,9 +7,6 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 // s の接頭辞と t の部分文字列の最長共通部分列の長さを、Tiskin の seaweed の組み替えで求める。s の行を 1 つずつ足しながら、t の各列の
 // 下端に出る糸の出どころ h[j] (上端の列 x から入った糸なら x、左端から入った糸なら -1) を求める。行 i では左端から -1 の糸を入れ、列を
 // 左から順に見て、s[i] = t[j] か h[j] が今の横の糸より小さければ 2 本を入れ替える。a 行のあとで、s[0, a) と t[b, c) の答えは
@@ -19,44 +17,6 @@
 // 控えごとに比べてまとめる。表は 1 つの 0 で埋まった領域 (2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む) に
 // 置く。procon-judge の yosupo-prefix-substring-lcs で書き比べた psl_ckpt を写し、行の幅と控えの数を t の長さで決めるようにしたもの。
 namespace prefix_substring_lcs_internal {
-// bytes byte の 0 で埋まった領域。2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む。
-class Zeroed {
- void* p= nullptr;
-#ifdef __linux__
- std::size_t mapped= 0;
-#endif
-public:
- explicit Zeroed(std::size_t bytes) {
-#ifdef __linux__
-  constexpr std::size_t H= std::size_t(1) << 21;
-  if(bytes >= H) {
-   const std::size_t b= (bytes + 4095) & ~std::size_t(4095);
-   void* m= mmap(nullptr, b + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + b, q + H - a);
-    madvise(a, b, MADV_HUGEPAGE);
-    p= a, mapped= b;
-    return;
-   }
-  }
-#endif
-  p= std::calloc(bytes ? bytes : 1, 1);
- }
- ~Zeroed() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  std::free(p);
- }
- Zeroed(const Zeroed&)= delete;
- Zeroed& operator=(const Zeroed&)= delete;
- void* get() const { return p; }
-};
 struct Entry {
  std::uint64_t word;
  std::uint32_t cum, pad;
@@ -69,7 +29,7 @@ class PrefixSubstringLCS {
  static constexpr std::int16_t BIG= 32767;
  int m, n, nk, pw;  // nk は控えの数 (各控えの語の数も同じ)、pw は pos の行の幅
  std::size_t ck_row;
- prefix_substring_lcs_internal::Zeroed buf;
+ alloc_internal::RawRegion<char, true> buf;
  std::int16_t* pos;
  Entry* ck;
  template <class T> void build(const T* s, const T* t) {
@@ -111,12 +71,12 @@ class PrefixSubstringLCS {
  static std::size_t bytes(int m, int nk, int pw) { return std::size_t(m + 1) * (std::size_t(pw) * sizeof(std::int16_t) + std::size_t(nk) * nk * sizeof(Entry)); }
 public:
  template <class T> PrefixSubstringLCS(const std::vector<T>& s, const std::vector<T>& t): m(s.size()), n(t.size()), nk((n >> 6) + 1), pw((nk + 1) * 64), ck_row(std::size_t(nk) * nk), buf(bytes(m, nk, pw)) {
-  pos= static_cast<std::int16_t*>(buf.get());
+  pos= reinterpret_cast<std::int16_t*>(buf.get());
   ck= reinterpret_cast<Entry*>(pos + std::size_t(m + 1) * pw);
   build(s.data(), t.data());
  }
  PrefixSubstringLCS(const std::string& s, const std::string& t): m(s.size()), n(t.size()), nk((n >> 6) + 1), pw((nk + 1) * 64), ck_row(std::size_t(nk) * nk), buf(bytes(m, nk, pw)) {
-  pos= static_cast<std::int16_t*>(buf.get());
+  pos= reinterpret_cast<std::int16_t*>(buf.get());
   ck= reinterpret_cast<Entry*>(pos + std::size_t(m + 1) * pw);
   build(s.data(), t.data());
  }

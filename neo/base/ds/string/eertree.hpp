@@ -7,9 +7,7 @@
 #include <numeric>
 #include <string>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 回文木 (Rubinchik と Shur の eertree、2015) を左から作る。位置 i の文字 x について、直前の最長の回文接尾辞から suffix link をたどり、
 // s[i - len - 1] = x となる回文 u を見つける。u の x の遷移が無ければ頂点を作り、その suffix link は u の suffix link から同じように
 // たどった回文の x の遷移 (長さ 1 なら長さ 0 の根)。たどる回数は全体で 2n 以下。遷移は、文字の種類 k が 32 以下なら頂点ごとの幅 k の
@@ -18,53 +16,6 @@
 // 答えの列は領域を取ってから huge page を頼む。procon-judge の yosupo-eertree で書き比べた eer_lean4 を写し、文字の種類が多いときの
 // 持ち方を足したもの。
 namespace eertree_internal {
-// bytes byte の 0 で埋まった領域。2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む。
-class Zeroed {
- void* p= nullptr;
-#ifdef __linux__
- std::size_t mapped= 0;
-#endif
-public:
- explicit Zeroed(std::size_t bytes) {
-#ifdef __linux__
-  constexpr std::size_t H= std::size_t(1) << 21;
-  if(bytes >= H) {
-   const std::size_t b= (bytes + 4095) & ~std::size_t(4095);
-   void* m= mmap(nullptr, b + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + b, q + H - a);
-    madvise(a, b, MADV_HUGEPAGE);
-    p= a, mapped= b;
-    return;
-   }
-  }
-#endif
-  p= std::calloc(bytes ? bytes : 1, 1);
- }
- ~Zeroed() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  std::free(p);
- }
- Zeroed(const Zeroed&)= delete;
- Zeroed& operator=(const Zeroed&)= delete;
- void* get() const { return p; }
-};
-// v に n 個分の領域を取り (中身はまだ書かない)、Linux ではその領域のページに huge page を頼む。vector の領域は 2 MB 境界から始まるとは
-// 限らないので、huge page に載るのは領域の内側にある 2 MB の区切りだけになる。
-template <class T> inline void reserve_huge(std::vector<T>& v, std::size_t n) {
- v.reserve(n);
-#ifdef __linux__
- const std::uintptr_t b= reinterpret_cast<std::uintptr_t>(v.data()) & ~std::uintptr_t(4095), e= (reinterpret_cast<std::uintptr_t>(v.data() + n) + 4095) & ~std::uintptr_t(4095);
- if(b < e) madvise(reinterpret_cast<void*>(b), e - b, MADV_HUGEPAGE);
-#endif
-}
 struct Out {
  std::vector<int> par, link, last;
 };
@@ -74,8 +25,8 @@ struct DenseNode {
 };
 template <class T, class Code> void dense(const T* t, int n, int k, Code code, Out& out) {
  const int cap= n + 2;
- Zeroed buf(std::size_t(cap) * sizeof(DenseNode) + std::size_t(cap) * k * sizeof(int));  // 頂点の列と遷移の表 (cap 行、幅 k)
- DenseNode* nd= static_cast<DenseNode*>(buf.get());
+ alloc_internal::RawRegion<char, true> buf(std::size_t(cap) * sizeof(DenseNode) + std::size_t(cap) * k * sizeof(int));  // 頂点の列と遷移の表 (cap 行、幅 k)
+ DenseNode* nd= reinterpret_cast<DenseNode*>(buf.get());
  int* nx= reinterpret_cast<int*>(nd + cap);
  nd[0]= {-1, 0}, nd[1]= {0, 0};
  int cnt= 2, last= 1;
@@ -121,8 +72,8 @@ template <class T, class Code> void sparse(const T* t, int n, Code code, Out& ou
  int bits= 1;
  while((std::size_t(1) << bits) < 2 * std::size_t(cap)) ++bits;
  const std::size_t hcap= std::size_t(1) << bits;
- Zeroed buf(std::size_t(cap) * sizeof(SparseNode) + hcap * (sizeof(std::uint64_t) + sizeof(int)));
- SparseNode* nd= static_cast<SparseNode*>(buf.get());
+ alloc_internal::RawRegion<char, true> buf(std::size_t(cap) * sizeof(SparseNode) + hcap * (sizeof(std::uint64_t) + sizeof(int)));
+ SparseNode* nd= reinterpret_cast<SparseNode*>(buf.get());
  std::uint64_t* key= reinterpret_cast<std::uint64_t*>(nd + cap);  // (頂点 + 1) << 32 | 文字。0 は空き
  int* val= reinterpret_cast<int*>(key + hcap);
  auto slot= [&](int u, unsigned c) {
@@ -179,7 +130,7 @@ template <class T, class Code> void sparse(const T* t, int n, Code code, Out& ou
 }
 template <class T, class Code> void run(const T* t, int n, int k, Code code, Out& out) {
  const std::size_t cap= std::size_t(n) + 2;
- reserve_huge(out.par, cap), reserve_huge(out.link, cap), reserve_huge(out.last, n);
+ alloc_internal::reserve_huge(out.par, cap), alloc_internal::reserve_huge(out.link, cap), alloc_internal::reserve_huge(out.last, n);
  out.par= {0, 0}, out.link= {0, 0};
  out.last.resize(n);
  if(k <= 32) dense(t, n, std::max(k, 1), code, out);

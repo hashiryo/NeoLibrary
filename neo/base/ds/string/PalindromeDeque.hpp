@@ -3,9 +3,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 両端に文字を足し引きできる列の回文木 (Wang、Yang、Zhu の double-ended eertree、arXiv 2210.02292 の表面を記録する方法)。回文の頂点
 // ごとに、長さ、suffix link、親 (両端を除いた回文)、末尾の文字、cnt (最長の回文接尾辞として現れる位置の数)、suffix link の木での子の数、
 // 文字ごとの遷移と direct link (自分の真の回文接尾辞のうち、自分の中で直前が c である最長のもの。Rubinchik と Shur) を持つ。列の各位置
@@ -15,44 +13,6 @@
 // 1 つの 0 で埋まった領域 (2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む) に置き、EVEN を 0 番にして、表面の
 // 初めの値 (EVEN) を埋める手間を省く。procon-judge の yosupo-palindromes-in-deque で書き比べた dq_tk2 を写したもの。
 namespace palindrome_deque_internal {
-// bytes byte の 0 で埋まった領域。2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む。
-class Zeroed {
- void* p= nullptr;
-#ifdef __linux__
- std::size_t mapped= 0;
-#endif
-public:
- explicit Zeroed(std::size_t bytes) {
-#ifdef __linux__
-  constexpr std::size_t H= std::size_t(1) << 21;
-  if(bytes >= H) {
-   const std::size_t b= (bytes + 4095) & ~std::size_t(4095);
-   void* m= mmap(nullptr, b + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + b, q + H - a);
-    madvise(a, b, MADV_HUGEPAGE);
-    p= a, mapped= b;
-    return;
-   }
-  }
-#endif
-  p= std::calloc(bytes ? bytes : 1, 1);
- }
- ~Zeroed() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  std::free(p);
- }
- Zeroed(const Zeroed&)= delete;
- Zeroed& operator=(const Zeroed&)= delete;
- void* get() const { return p; }
-};
 struct Node {
  int len, link, par, cnt, linkcnt, ch;
 };
@@ -66,7 +26,7 @@ template <int K= 26> class PalindromeDeque {
   const std::size_t cap= std::size_t(n) + 2, P= 2 * std::size_t(n) + 3;
   return cap * K * 2 * sizeof(int) + cap * sizeof(Node) + 2 * P * sizeof(int) + P;
  }
- palindrome_deque_internal::Zeroed buf;
+ alloc_internal::RawRegion<char, true> buf;
  int *nxt, *dlt, *pre, *suf;  // 遷移、direct link、各位置から始まる表面、各位置で終わる表面
  Node* nd;
  unsigned char* data;
@@ -95,7 +55,7 @@ template <int K= 26> class PalindromeDeque {
 public:
  explicit PalindromeDeque(int n): buf(bytes(n)) {
   const std::size_t cap= std::size_t(n) + 2, P= 2 * std::size_t(n) + 3;
-  nxt= static_cast<int*>(buf.get()), dlt= nxt + cap * K;
+  nxt= reinterpret_cast<int*>(buf.get()), dlt= nxt + cap * K;
   nd= reinterpret_cast<Node*>(dlt + cap * K);
   pre= reinterpret_cast<int*>(nd + cap), suf= pre + P;
   data= reinterpret_cast<unsigned char*>(suf + P);

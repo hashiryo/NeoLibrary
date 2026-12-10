@@ -9,9 +9,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/alloc.hpp"
 // 列の空でない相異なる部分列の数。空も含めた a[0, i) の相異なる部分列の数を dp[i] とすると、dp[i + 1] = 2 dp[i] - dp[j] (j は i より
 // 前で a[i] と同じ値が最後に出た位置、無ければ引かない) で、答えは dp[n] - 1。値の幅 (最大 - 最小 + 1) が要素の数の 2 倍か 2^16 の
 // 大きい方以下なら、値から直接引く表に、その値が最後に出たときの dp の値 + 1 を持って 1 回の走査で済ませる。幅が広ければ (値 - 最小,
@@ -20,44 +18,6 @@
 // 側でない組の列の領域に置く。幅が 2^32 以上 (64 bit の値) なら std::sort で番号を振り直す。procon-judge の
 // yosupo-number-of-subsequences で書き比べた nos_adapt2 を写したもの (幅の狭い列の表は nos_adapt と同じ vector)。
 namespace distinct_subsequences_internal {
-// bytes byte の 0 で埋まった領域。2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む。
-class Zeroed {
- void* p= nullptr;
-#ifdef __linux__
- std::size_t mapped= 0;
-#endif
-public:
- explicit Zeroed(std::size_t bytes) {
-#ifdef __linux__
-  constexpr std::size_t H= std::size_t(1) << 21;
-  if(bytes >= H) {
-   const std::size_t b= (bytes + 4095) & ~std::size_t(4095);
-   void* m= mmap(nullptr, b + H, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-   if(m != MAP_FAILED) {
-    char *q= static_cast<char*>(m), *a= reinterpret_cast<char*>((reinterpret_cast<std::uintptr_t>(q) + H - 1) & ~(H - 1));
-    if(a != q) munmap(q, a - q);
-    munmap(a + b, q + H - a);
-    madvise(a, b, MADV_HUGEPAGE);
-    p= a, mapped= b;
-    return;
-   }
-  }
-#endif
-  p= std::calloc(bytes ? bytes : 1, 1);
- }
- ~Zeroed() {
-#ifdef __linux__
-  if(mapped) {
-   munmap(p, mapped);
-   return;
-  }
-#endif
-  std::free(p);
- }
- Zeroed(const Zeroed&)= delete;
- Zeroed& operator=(const Zeroed&)= delete;
- void* get() const { return p; }
-};
 // v(i) = a[i] - 最小 (0 以上 range 未満、range <= 2^32) の列から答えを求める。
 template <class V> unsigned solve(V v, int n, std::uint64_t range, unsigned mod) {
  using u64= std::uint64_t;
@@ -83,8 +43,8 @@ template <class V> unsigned solve(V v, int n, std::uint64_t range, unsigned mod)
   all_or|= x, all_and&= x;
  }
  const unsigned diff= all_or ^ all_and;  // 立っている桁だけが並べる意味を持つ
- Zeroed buf(std::size_t(n) * 2 * sizeof(u64));
- u64 *p= static_cast<u64*>(buf.get()), *q= p + n;  // 上位 32 bit が値 - 最小、下位 32 bit が添字
+ alloc_internal::RawRegion<char, true> buf(std::size_t(n) * 2 * sizeof(u64));
+ u64 *p= reinterpret_cast<u64*>(buf.get()), *q= p + n;  // 上位 32 bit が値 - 最小、下位 32 bit が添字
  std::array<std::array<int, 2048>, 3> cnt{};
  for(int i= 0; i < n; ++i) {
   const unsigned x= v(i);
