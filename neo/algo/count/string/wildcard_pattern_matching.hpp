@@ -1,0 +1,47 @@
+#pragma once
+#include <string>
+#include <vector>
+#include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/convolve/ntt.hpp"
+// ワイルドカード一致。'*' は任意の 1 文字に一致する。
+// s の各位置 i について、s[i, i + |t|) が t に一致するかを返す。
+// 返す配列は長さ |s| - |t| + 1 で、一致する位置が 1、しない位置が 0。
+// t が空なら |s| + 1 個の 1 を返し、|t| > |s| なら空を返す。
+// 文字は 'a' から 'z' と '*' だけを想定する (それ以外の文字は値が変わる)。
+// 一致の判定は、法 998244353 で
+//   F(i) = Σ_j p_j q_{i+j} (s_{i+j} - t_j)^2
+// を 3 本の相関で求め、F(i) = 0 かで見る。
+// p_j は t[j] が '*' でない印、q_k は s[k] が '*' でない印で、文字は 1 から 26 の値。
+// 展開すると F(i) = Σ q s^2 p - 2 Σ q s p t + Σ q p t^2 になる。
+// p か q が 0 の項は 0 なので、'*' の位置の差は F に寄与しない。
+// |t| < 1.5×10^6 なら 25^2 * |t| が法 998244353 より小さく、mod で 0 かをそのまま一致の判定に使える。
+inline std::vector<char> wildcard_pattern_matching(const std::string& s, const std::string& t) {
+ using Z= ZMod<998244353>;
+ const int n= int(s.size()), m= int(t.size());
+ if(m == 0) return std::vector<char>(n + 1, 1);
+ if(n < m) return {};
+ // S 側 (位置 k): q s^2、q s、q。T 側 (位置 j): p、2 p t、p t^2。
+ std::vector<Z> s_sq(n), s_s(n), s_mask(n);
+ for(int k= 0; k < n; ++k) {
+  if(s[k] == '*') continue;
+  const unsigned v= unsigned(s[k] - 'a' + 1);
+  s_mask[k]= Z::raw(1);
+  s_s[k]= Z::raw(v);
+  s_sq[k]= Z::raw(v * v);
+ }
+ std::vector<Z> t_mask(m), t_twice(m), t_sq(m);
+ for(int j= 0; j < m; ++j) {
+  if(t[j] == '*') continue;
+  const unsigned v= unsigned(t[j] - 'a' + 1);
+  t_mask[j]= Z::raw(1);
+  t_twice[j]= Z::raw(2 * v);
+  t_sq[j]= Z::raw(v * v);
+ }
+ const std::vector<Z> c1= middle_product(s_sq, t_mask);
+ const std::vector<Z> c2= middle_product(s_s, t_twice);
+ const std::vector<Z> c3= middle_product(s_mask, t_sq);
+ std::vector<char> ans(n - m + 1);
+ for(int i= 0; i <= n - m; ++i) ans[i]= (c1[i] - c2[i] + c3[i]) == Z() ? 1 : 0;
+ return ans;
+}
