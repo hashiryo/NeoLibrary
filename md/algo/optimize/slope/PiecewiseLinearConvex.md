@@ -3,7 +3,7 @@ title: 区分線形な凸関数 (slope trick)
 documentation_of: ../../neo/algo/optimize/slope/PiecewiseLinearConvex.hpp
 ---
 
-区分線形な凸関数 f を持ち、足し算、平行移動、累積最小、窓の最小、最小値と argmin の問いを載せます。
+区分線形な凸関数 f を持ち、足し算、平行移動、累積最小、窓の最小、inf-convolution、最小値と argmin の問いを載せます。
 
 ```cpp
 template <class T = long long> class PiecewiseLinearConvex {
@@ -21,10 +21,11 @@ template <class T = long long> class PiecewiseLinearConvex {
   void shift(T x0);                     // f(x) <- f(x-x0)
   void chmin_cum(bool rev = false);     // f(x) <- min_{y<=x} f(y)、rev=true で min_{x<=y}
   void chmin_slide_win(T lb, T ub);     // f(x) <- min_{lb<=y<=ub} f(x-y)
+  void inf_convolve(PiecewiseLinearConvex g);  // f(x) <- min_{y+z=x} f(y) + g(z)
   std::optional<D> operator()(T x);     // f(x)。定義域の外は nullopt
   std::optional<D> min();               // 最小値。下に有界でなければ nullopt
   std::array<T, 2> argmin();            // 最小を取る x の区間。端の無い側へ伸びるときと解が無いときは {1, 0}
-  PiecewiseLinearConvex& operator+=(const PiecewiseLinearConvex& g);
+  PiecewiseLinearConvex& operator+=(PiecewiseLinearConvex g);
   PiecewiseLinearConvex operator+(PiecewiseLinearConvex g) const;
 };
 ```
@@ -43,9 +44,30 @@ for (long long v : a) {
 long long ans = (long long)f.min().value();
 ```
 
+## inf-convolution
+
+`inf_convolve` は、2 つの凸関数の inf-convolution
+
+$$(f \square g)(x) = \min_{y+z=x} f(y) + g(z)$$
+
+を f に代入します。和 (`operator+=`) が「同じ流量を 2 つの関数で分けずに足す」のに対して、inf-convolution は「流量 x を y と z に分け、2 つの関数の費用の和を最小にする」操作です。直並列の網の最小費用流では、直列が和、並列が inf-convolution になります ([直並列の最小費用 b-flow](../flow/SeriesParallelMinCostFlow.md))。
+
+定義域はどちらも空でない区間で、片側だけ無限でも、両側とも無限でもかまいません。左端 (片側だけ無限なら最初の折れ点) を 0 とした相対座標で、小さい方の関数の区間を x の順にたどり、区間 (幅 d, 傾き a) ごとに `add_linear(-a)`、`chmin_slide_win(0, d)`、`add_linear(a)` を呼びます。半直線は窓の代わりに `chmin_cum` を使います。最後に 1 回 `shift` して座標を戻し、左端の値を足します。
+
+計算量は O(s log L) です (s は小さい方の関数の区間の数、L は大きい方のノードの数)。和の併合が O(s log(L/s)) なのと同程度で、定数は 4 倍ほど大きくなります。inf-convolution は可換 (f □ g = g □ f) で、結合します。
+
+答えが下に有界でない組 (共役の定義域に 0 が入らないとき) は `assert` で止めます。片側だけ無限の定義域を持つ関数どうしを畳んで、下に有界でなくなる場合です (f が左に無限で右端の傾きが負、g が右に無限で左端の傾きが正、など)。直並列の最小費用流のように定義域が両側とも有限なら、この `assert` は動きません。
+
+```cpp
+// 辺の遷移 f <- f □ (y >= 0 で |y - C|)
+PiecewiseLinearConvex<long long> h;
+h.add_abs(1, C), h.add_inf(false, 0);
+f.inf_convolve(std::move(h));
+```
+
 ## 中身
 
-折れ点と、そこで傾きが増える量を treap に載せ、最小を取る折れ点の左の部分木と右の部分木に分けて持ちます。各部分木は x に足す遅延を持ちます。足し算は 2 つの treap の併合 (`unite`) です。
+折れ点と、そこで傾きが増える量を WBT (部分木の大きさの比が 4 倍を超えると join で釣り合いを取り直す二分探索木) に載せ、最小を取る折れ点の左の部分木と右の部分木に分けて持ちます。各部分木は x に足す遅延を持ちます。足し算は 2 つの WBT の併合 (`unite`) です。今の Library の PiecewiseLinearConvex も同じ木です (移植で木は変わっていません)。
 
 今の Library の PiecewiseLinearConvex から、永続 (`persistent`) とクラス static のノードプールを外したものです。ノードはインスタンスごとの配列に置くので、`reset` や `rebuild` は要りません。操作の範囲は、procon-judge の 33 問の提出が使うものに合わせています。
 

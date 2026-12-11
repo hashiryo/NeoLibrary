@@ -7,13 +7,15 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-// 区分線形な凸関数 f を持つ。折れ点と、そこで傾きが増える量を treap に載せ、最小を取る折れ点 (mn) の
+// 区分線形な凸関数 f を持つ。折れ点と、そこで傾きが増える量を WBT (部分木の大きさの比が 4 倍を超えると
+// join で釣り合いを取り直す二分探索木) に載せ、最小を取る折れ点 (mn) の
 // 左の部分木と右の部分木に分けて持つ。各部分木は x に足す遅延 z を持つ。ノードはインスタンスごとの
 // 配列に置き、0 番を番兵にする。
 // 主な操作: add_abs (a|x-x0|)、add_ramp (max(0, a(x-x0)))、add_max (max(a(x-x0), b(x-x0)))、
 // add_const、add_linear (a x)、add_inf (定義域の制限)、shift (f(x) <- f(x-x0))、
 // chmin_cum (f(x) <- min_{y<=x} f(y)、引数 true で min_{x<=y})、
-// chmin_slide_win (f(x) <- min_{lb<=y<=ub} f(x-y))、min、argmin、f(x)、operator+= (凸関数どうしの和)。
+// chmin_slide_win (f(x) <- min_{lb<=y<=ub} f(x-y))、inf_convolve (凸関数どうしの inf-convolution)、
+// min、argmin、f(x)、operator+= (凸関数どうしの和)。
 // remove 系は subtract_max、subtract_ramp、subtract_abs。
 // 今の Library の PiecewiseLinearConvex から、永続 (persistent) とクラス static のプールを外したもの。
 // T は 32 bit か 64 bit の符号付き整数 (計算は 64 bit か 128 bit で行う)。
@@ -227,6 +229,12 @@ template <class T= long long> class PiecewiseLinearConvex {
  void prop(T x) {
   n_[mn].x+= x;
  }
+ // 下に有界か。定義域が片側に無限のとき、その側の端の傾きが下がり続ける向きなら下に有界でない。
+ bool bounded_below() const {
+  if(!bf[0] && lt(0, rem - o[0] - n_[lr[0]].a)) return false;
+  if(!bf[1] && lt(rem + o[1] + n_[lr[1]].a, 0)) return false;
+  return true;
+ }
 public:
  // f(x) := 0
  PiecewiseLinearConvex() {}
@@ -339,6 +347,83 @@ public:
    } else n_[mn].d= o[rev];
   }
   bf[!rev]= false, lr[!rev]= 0, o[!rev]= 0;
+ }
+ // f <- f □ g。(f □ g)(x) = min_{y+z=x} f(y) + g(z)。
+ // 定義域はどちらも空でない区間で、片側だけ無限でもよい (両側とも無限でもよい)。
+ // 小さい方の区間を x の順にたどり、区間ごとに窓の最小 (半直線なら累積の最小) を取る。
+ // O(s log L) (s は小さい方の区間の数、L は大きい方のノードの数)。
+ // 下に有界でない関数は受けない (共役の定義域に 0 が入らないと、答えが下に有界にならない)。
+ void inf_convolve(PiecewiseLinearConvex g) {
+  assert(bounded_below());
+  assert(g.bounded_below());
+  if(g.size() > size()) std::swap(*this, g);
+  // 折れ点の無い直線 g(x) = y + rem x は、定義域の形で場合分けする。
+  if(!g.mn) {
+   const T a= g.rem;
+   if(!g.bf[0] && !g.bf[1]) {  // (-inf, inf)。下に有界なので a = 0
+    add_linear(-a), chmin_cum(), chmin_cum(true), add_linear(a), add_const(g.y);
+    return;
+   }
+   if(!g.bf[0]) {  // (-inf, bx[1]]
+    const T x0= g.bx[1];
+    const D c= g(x0).value();
+    add_linear(-a), chmin_cum(true), add_linear(a), shift(x0), add_const(c);
+    return;
+   }
+   if(!g.bf[1]) {  // [bx[0], inf)
+    const T x0= g.bx[0];
+    const D c= g(x0).value();
+    add_linear(-a), chmin_cum(), add_linear(a), shift(x0), add_const(c);
+    return;
+   }
+   // 有限区間 [bx[0], bx[1]]
+   const T x0= g.bx[0], w= g.bx[1] - g.bx[0];
+   const D c= g(x0).value();
+   if(lt(0, w)) add_linear(-a), chmin_slide_win(0, w), add_linear(a);
+   shift(x0), add_const(c);
+   return;
+  }
+  // g の区間を x の順にたどり、幅だけを使って畳み込む。g の左端 (片側だけ無限なら最初の折れ点) を
+  // 0 とした相対座標で、区間 (幅, 傾き) は「0 から幅のぶん傾き a で伸びる」項の inf-convolution に当たる。
+  // 半直線は窓の代わりに累積の最小を使う。最後に 1 回 shift して座標を戻し、g の左端の値を足す。
+  T slope= g.rem - g.o[0] - g.n_[g.lr[0]].a, prev= 0, anchor= 0;
+  bool started= false;
+  D cst= 0;
+  auto visit= [&](T x, T d) {
+   if(!started) {
+    started= true, anchor= g.bf[0] ? g.bx[0] : x, cst= g(anchor).value();
+    if(!g.bf[0]) {  // 左に無限の半直線 (-inf, 0]
+     const T a= slope;
+     add_linear(-a), chmin_cum(true), add_linear(a);
+    }
+   }
+   if(const T rel= x - anchor; lt(prev, rel)) {
+    const T a= slope, w= rel - prev;
+    add_linear(-a), chmin_slide_win(0, w), add_linear(a);
+    prev= rel;
+   }
+   slope+= d;
+  };
+  auto dfs= [&](auto&& self, int t) -> void {
+   if(!t) return;
+   g.push(t);
+   self(self, g.n_[t].ch[0]);
+   visit(g.n_[t].x, g.n_[t].d);
+   self(self, g.n_[t].ch[1]);
+  };
+  dfs(dfs, g.lr[0]);
+  visit(g.n_[g.mn].x, g.n_[g.mn].d);
+  dfs(dfs, g.lr[1]);
+  if(g.bf[1]) {
+   if(const T rel= g.bx[1] - anchor; lt(prev, rel)) {
+    const T a= slope, w= rel - prev;
+    add_linear(-a), chmin_slide_win(0, w), add_linear(a);
+   }
+  } else {  // 右に無限の半直線 [0, inf)
+   const T a= slope;
+   add_linear(-a), chmin_cum(), add_linear(a);
+  }
+  shift(anchor), add_const(cst);
  }
  // f(x) <- min_{lb<=y<=ub} f(x-y)。(lb <= ub)
  void chmin_slide_win(T lb, T ub) {
