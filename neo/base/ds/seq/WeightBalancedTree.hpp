@@ -8,8 +8,9 @@
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
-// 列の重み平衡木 (今の Library の WeightBalancedTree の中身を写したもの)。値は葉にだけ持ち、左右の葉の数の比を 4 以下に保つ。
-// split と併合は、重い方の背を下りて回転 1 回で直す join で書く。構造体 M の決まりは SegmentTree と同じで、モノイドは T、ti、op、
+// 列の重み平衡木。値は葉にだけ持ち、左右の葉の数の比を 4 以下に保つ。join は戻りで外側とつないだ側の釣り合いを見て、
+// そのまま・1 回転・2 回転の 3 通りに直す (Blelloch, Ferizovic, Sun "Just Join for Parallel Ordered Sets" の重み平衡の join)。
+// split と併合は、重い方の背を下りて join で直す。構造体 M の決まりは SegmentTree と同じで、モノイドは T、ti、op、
 // 作用は E、mp、cp (mp は区間の長さを受けてもよい)。M の代わりに int などの型を渡すと値を並べるだけの列になる。REV で反転を
 // 選び、可換でないモノイドを反転するときは逆順の積も持つ (M に using commute = void を書くと省く)。
 // PERSIST が真なら永続で、どの操作も道の上の節を写して新しい根を作るので、木の値を写せば版の写しになる。永続しないときは節を
@@ -145,19 +146,52 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
    t.ch[0]= l, t.ch[1]= r, t.sz= f & SZ;
   }
  }
+  // 左右の葉の数の比が RATIO 以下か。
+ static constexpr unsigned RATIO= 4;
+ [[gnu::always_inline]] static bool like(unsigned a, unsigned b) { return a <= b * RATIO && b <= a * RATIO; }
  // a が重い側。R が偽なら a の右の背を下りて b をつなぎ、真なら a の左の背を下りて b をつなぐ。t はつなぎ目に使う節。
+ // 戻りでは 3 通りに直す。a の外側とつないだ側が釣り合っていればそのまま、1 回転で新しい両側が釣り合えば 1 回転、
+ // どちらでもなければ内側の節の根を新しい根にする 2 回転 (Blelloch ら "Just Join for Parallel Ordered Sets" の重み平衡の join)。
  template <bool R> static int join_(int t, int a, int b) {
   if constexpr(FL) push(a);
-  if constexpr(R) b= join(b, t, nm[a].ch[0]);
-  else b= join(nm[a].ch[1], t, b);
+  const int outer= nm[a].ch[R];
+  int tp;
+  if constexpr(R) tp= join(b, t, nm[a].ch[0]);
+  else tp= join(nm[a].ch[1], t, b);
+  const unsigned os= size(outer), ts= msize(tp);
   if constexpr(PERSIST) a= copy_node(a);
-  if(size(nm[a].ch[R]) * 4 >= msize(b)) return nm[a].ch[!R]= b, update(a), a;
-  return nm[a].ch[!R]= nm[b].ch[R], update(a), nm[b].ch[R]= a, update(b), b;
+  if(like(os, ts)) return nm[a].ch[!R]= tp, update(a), a;
+  const int tl= nm[tp].ch[0], tr= nm[tp].ch[1];
+  const unsigned tls= size(tl), trs= size(tr);
+  const bool single= R ? (like(trs, os) && like(tls, trs + os)) : (like(os, tls) && like(os + tls, trs));
+  if(single) {
+   if constexpr(R) nm[a].ch[0]= tr, nm[a].ch[1]= outer;
+   else nm[a].ch[0]= outer, nm[a].ch[1]= tl;
+   update(a);
+   if constexpr(R) nm[tp].ch[1]= a;
+   else nm[tp].ch[0]= a;
+   update(tp);
+   return tp;
+  }
+  // 2 回転。内側の節 (R が偽なら tl、真なら tr) の根を新しい根にして、その子を両側に振り分ける。
+  int m= R ? tr : tl;
+  if constexpr(FL) push(m);
+  const int ml= nm[m].ch[0], mr= nm[m].ch[1];
+  if constexpr(PERSIST) m= copy_node(m);
+  if constexpr(R) {
+   nm[a].ch[0]= mr, nm[a].ch[1]= outer, update(a);
+   nm[tp].ch[0]= tl, nm[tp].ch[1]= ml, update(tp);
+   nm[m].ch[0]= tp, nm[m].ch[1]= a, update(m);
+  } else {
+   nm[a].ch[0]= outer, nm[a].ch[1]= ml, update(a);
+   nm[tp].ch[0]= mr, nm[tp].ch[1]= tr, update(tp);
+   nm[m].ch[0]= a, nm[m].ch[1]= tp, update(m);
+  }
+  return m;
  }
  static int join(int l, int t, int r) {
   const unsigned lsz= size(l), rsz= size(r);
-  if(lsz > rsz * 4) return join_<0>(t, l, r);
-  if(rsz > lsz * 4) return join_<1>(t, r, l);
+  if(!like(lsz, rsz)) return lsz > rsz ? join_<0>(t, l, r) : join_<1>(t, r, l);
   nm[t].ch[0]= l, nm[t].ch[1]= r, update(t);
   return t;
  }

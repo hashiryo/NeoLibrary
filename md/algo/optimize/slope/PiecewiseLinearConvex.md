@@ -67,7 +67,7 @@ f.inf_convolve(std::move(h));
 
 ## 中身
 
-折れ点と、そこで傾きが増える量を WBT (部分木の大きさの比が 4 倍を超えると join で釣り合いを取り直す二分探索木) に載せ、最小を取る折れ点の左の部分木と右の部分木に分けて持ちます。各部分木は x に足す遅延を持ちます。足し算は 2 つの WBT の併合 (`unite`) です。今の Library の PiecewiseLinearConvex も同じ木です (移植で木は変わっていません)。
+折れ点と、そこで傾きが増える量を WBT (左右の部分木の重みの比を 4 以下に保つ二分探索木) に載せ、最小を取る折れ点の左の部分木と右の部分木に分けて持ちます。重みは部分木の節の数に 1 を足したもので、空の番兵も 1 と数えます。join は、つないだあとの外側とつないだ側の比を見て、そのまま・1 回転・2 回転の 3 通りに直します (Blelloch, Ferizovic, Sun "Just Join for Parallel Ordered Sets" の重み平衡の join)。各部分木は x に足す遅延を持ち、2 回転で内側の節を動かす前にこれを配ります。足し算は 2 つの WBT の併合 (`unite`) です。今の Library の PiecewiseLinearConvex も同じ木です (移植で木は変わっていません)。
 
 今の Library の PiecewiseLinearConvex から、永続 (`persistent`) とクラス static のノードプールを外したものです。ノードはインスタンスごとの配列に置くので、`reset` や `rebuild` は要りません。操作の範囲は、procon-judge の 33 問の提出が使うものに合わせています。
 

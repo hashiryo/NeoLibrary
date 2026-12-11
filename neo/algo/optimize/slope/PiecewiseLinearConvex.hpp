@@ -53,17 +53,51 @@ template <class T= long long> class PiecewiseLinearConvex {
  void push(int t) {
   if(n_[t].z != 0) prop(n_[t].ch[0], n_[t].z), prop(n_[t].ch[1], n_[t].z), n_[t].z= 0;
  }
+ // 釣り合いの重みは部分木の節の数に 1 を足したもの。空の番兵 (0 番) は 1 になり、節 1 つの側と空の側が釣り合う。
+ [[gnu::always_inline]] unsigned wt(int t) const { return (unsigned)n_[t].sz + 1; }
+ [[gnu::always_inline]] static bool like(unsigned a, unsigned b) { return a <= b * 4 && b <= a * 4; }
+ // a が重い側。r が偽なら a の右の背を下りて b をつなぎ、真なら a の左の背を下りて b をつなぐ。t はつなぎ目に使う節。
+ // 戻りでは 3 通りに直す。a の外側とつないだ側が釣り合っていればそのまま、1 回転で新しい両側が釣り合えば 1 回転、
+ // どちらでもなければ内側の節の根を新しい根にする 2 回転 (Blelloch ら "Just Join for Parallel Ordered Sets" の重み平衡の join)。
  template <bool r> int join_(int t, int a, int b) {
   push(a);
-  if constexpr(r) b= join<0>(b, t, n_[a].ch[0]);
-  else b= join<0>(n_[a].ch[1], t, b);
-  if(n_[n_[a].ch[r]].sz * 4 >= n_[b].sz) return n_[a].ch[!r]= b, update(a), a;
-  return n_[a].ch[!r]= n_[b].ch[r], update(a), n_[b].ch[r]= a, update(b), b;
+  const int outer= n_[a].ch[r];
+  int tp;
+  if constexpr(r) tp= join<0>(b, t, n_[a].ch[0]);
+  else tp= join<0>(n_[a].ch[1], t, b);
+  const unsigned os= wt(outer), ts= wt(tp);
+  if(like(os, ts)) return n_[a].ch[!r]= tp, update(a), a;
+  const int tl= n_[tp].ch[0], tr= n_[tp].ch[1];
+  const unsigned tls= wt(tl), trs= wt(tr);
+  const bool single= r ? (like(trs, os) && like(tls, trs + os)) : (like(os, tls) && like(os + tls, trs));
+  if(single) {
+   if constexpr(r) n_[a].ch[0]= tr, n_[a].ch[1]= outer;
+   else n_[a].ch[0]= outer, n_[a].ch[1]= tl;
+   update(a);
+   if constexpr(r) n_[tp].ch[1]= a;
+   else n_[tp].ch[0]= a;
+   update(tp);
+   return tp;
+  }
+  // 2 回転。内側の節 (r が偽なら tl、真なら tr) の根を新しい根にして、その子を両側に振り分ける。z は動かす前に配る。
+  int m= r ? tr : tl;
+  push(m);
+  const int ml= n_[m].ch[0], mr= n_[m].ch[1];
+  if constexpr(r) {
+   n_[a].ch[0]= mr, n_[a].ch[1]= outer, update(a);
+   n_[tp].ch[0]= tl, n_[tp].ch[1]= ml, update(tp);
+   n_[m].ch[0]= tp, n_[m].ch[1]= a, update(m);
+  } else {
+   n_[a].ch[0]= outer, n_[a].ch[1]= ml, update(a);
+   n_[tp].ch[0]= mr, n_[tp].ch[1]= tr, update(tp);
+   n_[m].ch[0]= a, n_[m].ch[1]= tp, update(m);
+  }
+  return m;
  }
  template <bool b= 1> int join(int l, int t, int r) {
   if constexpr(!b) (void)0;
-  if(n_[l].sz > n_[r].sz * 4) return join_<0>(t, l, r);
-  if(n_[r].sz > n_[l].sz * 4) return join_<1>(t, r, l);
+  const unsigned lw= wt(l), rw= wt(r);
+  if(!like(lw, rw)) return lw > rw ? join_<0>(t, l, r) : join_<1>(t, r, l);
   return n_[t].ch[0]= l, n_[t].ch[1]= r, update(t), t;
  }
  std::array<int, 3> split(int t, T x) {
