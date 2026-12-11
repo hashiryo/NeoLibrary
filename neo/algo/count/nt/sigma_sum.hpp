@@ -26,9 +26,17 @@
 //   F0(m) = F0(u) + F0(v) + b·c
 //   F1(m) = F1(u) + F1(v) + a·F0(v) + c·(b(b+1)/2 + a·b)
 //   F2(m) = F2(u) + F2(v) + 2c·F0(v) + c²·b
-// v = (0,1) のときは u = (1,c) に限るので、m = (1,c+1) の値を直に置く。スタックに
-// (dx, dy, F0, F1, F2) を積むので、台形 1 つあたりの手間は O(1)。台形ごとに FloorSumPower を
-// 呼ぶ形は 1 台形あたり 3.8 µs かかり、この形の 300 倍遅い (n = 10^18 で 57 秒)。
+// v = (0,1) のときは u = (1,c) に限るので、m = (1,c+1) の値を直に置く。台形 1 つあたりの
+// 手間は O(1)。台形ごとに FloorSumPower を呼ぶ形は 1 台形あたり 3.8 µs かかり、この形の
+// 300 倍遅い (n = 10^18 で 57 秒)。
+//
+// (1, c) の方向はスタックに積まない。x = x0 では曲線の傾きが n^{1/3} ほどなので、中央値の
+// 探索が (1,1)、(1,2)、…と 1 つずつ狭まり、そのまま積むと n = 2^63-1 で 132 万個
+// (1 つ 64 byte) になる。スタックには族 (1,1)、(1,2)、…、(1,family) を 1 つの数 family で
+// 表し、(0,1) と組む中央値では歩が外側である限り c を上げ、族の所まで降りたときは前回の
+// 先頭から歩が外側でなくなるまで c を下ろす。c は族の歩 (x+1, y-c) の判定だけで進み、
+// 上げ下げの合計は族の長さほどになる。
+//
 // - 座標 y と傾きの差 dy は符号付きで持つ。y - dy が負になる場面があり、その点は曲線の内側として
 //   扱う。u64 で持つと回り込んで、内側のループが止まらない。
 // - x·y、dx·y、dx·dy の比較と積は 128 bit で取る。Σσ は 2^63-1 で 6.99×10^37 になり、u128 に収まる。
@@ -54,6 +62,8 @@ struct Dir {
  u64 dx, dy;
  u128 f0, f1, f2;  // Σ⌊i·dy/dx⌋, Σ i·⌊i·dy/dx⌋, Σ⌊i·dy/dx⌋² (i = 1..dx)
 };
+// (1, c) の方向。dx = 1 なので F0 = F1 = c、F2 = c²。
+[[gnu::always_inline]] inline Dir ladder(u64 c) { return {1, c, c, c, (u128)c * c}; }
 // u が浅い方 (a·d - b·c = 1)、v が深い方。v = (0,1) なら u = (1,c)。
 [[gnu::always_inline]] inline Dir mediant(const Dir& u, const Dir& v) {
  Dir m{u.dx + v.dx, u.dy + v.dy, 0, 0, 0};
@@ -69,7 +79,7 @@ struct Dir {
  return m;
 }
 }
-// Σ_{i=1}^{n} σ(i)。0 ≤ n < 2^63。O(n^{1/3} log n) 時間、O(n^{1/3}) の場所。
+// Σ_{i=1}^{n} σ(i)。0 ≤ n < 2^63。O(n^{1/3} log n) 時間、O(n^{1/3}) の場所 (2^63-1 で 32768 個)。
 inline unsigned __int128 sigma_sum(unsigned long long n) {
  using namespace sigma_sum_internal;
  assert(n < (1ull << 63));
@@ -84,12 +94,13 @@ inline unsigned __int128 sigma_sum(unsigned long long n) {
  if(x0 < x1) {
   std::vector<Dir> st;
   st.push_back({1, 0, 0, 0, 0});
-  st.push_back({0, 1, 0, 0, 0});
+  u64 family= 0;  // スタックに積まない族 (1,1)、(1,2)、…、(1,family) の最大の c。0 なら族は無い。
   u64 x= x0;
   i64 y= (i64)(n / x0) + 1;
+  Dir cur= {0, 1, 0, 0, 0};  // (0,1) から始める。これはスタックに積まない。
+  bool cur_family= false;  // cur が族の先頭 (スタックに無い) か
   while(true) {
-   Dir d1= st.back();
-   st.pop_back();
+   const Dir d1= cur;
    while(x + d1.dx <= x1 && !(y - (i64)d1.dy < 0 || (u128)(x + d1.dx) * (u64)(y - (i64)d1.dy) <= n)) {
     assert(d1.dx >= 1);
     hx+= (u128)y * ((u128)d1.dx * x + (u128)d1.dx * (d1.dx + 1) / 2) - (u128)x * d1.f0 - d1.f1;
@@ -99,24 +110,66 @@ inline unsigned __int128 sigma_sum(unsigned long long n) {
    }
    if(y == 0) break;
    Dir d2= d1;
-   while(!st.empty()) {
-    d1= st.back();
-    if(x + d1.dx <= x1 && !(y - (i64)d1.dy < 0 || (u128)(x + d1.dx) * (u64)(y - (i64)d1.dy) <= n)) break;
+   // スタックを降りて、次に使う方向を探す。
+   while(true) {
+    if(st.empty()) break;
+    if(family && st.back().dx == 1 && st.back().dy == 0) {
+     // 族の所まで降りた。前回の先頭から、歩が外側でなくなるまで c を下ろす。
+     u64 c= (x < x1) ? family : 0;
+     while(c && (y < (i64)c || (u128)(x + 1) * (u64)(y - (i64)c) <= n)) --c;
+     if(c != 0) {
+      if(c < family) d2= ladder(c + 1);
+      family= c;
+      cur= ladder(c);
+      cur_family= true;
+      break;
+     }
+     family= 0;
+     d2= ladder(1);
+     continue;
+    }
+    cur= st.back();
+    if(x + cur.dx <= x1 && !(y - (i64)cur.dy < 0 || (u128)(x + cur.dx) * (u64)(y - (i64)cur.dy) <= n)) {
+     cur_family= false;
+     break;
+    }
     st.pop_back();
-    d2= d1;
+    d2= cur;
    }
    if(st.empty()) break;
-   while(true) {
-    const Dir m= mediant(d1, d2);
-    const i64 yy= y - (i64)m.dy;
-    if(x + m.dx <= x1 && !(yy < 0 || (u128)(x + m.dx) * (u64)yy <= n)) {
-     d1= m;
-     st.push_back(m);
-    } else {
-     if(x + m.dx > x1 || (yy >= 0 && (i128)d1.dx * yy <= (i128)d1.dy * (x + m.dx))) break;
-     d2= m;
+   // 中央値で狭めて、この点での方向を決める。(0,1) と組むのは最初の 1 回だけなので、
+   // そこで (1,c) を 1 つずつ作らずに c を上げ、先に済ませる。
+   bool skip= false;
+   if(d2.dx == 0) {
+    u64 c= cur.dy;
+    while(x + 1 <= x1 && !(y - (i64)(c + 1) < 0 || (u128)(x + 1) * (u64)(y - (i64)(c + 1)) <= n)) ++c;
+    if(c > cur.dy) {
+     assert(family == 0);
+     family= c;
+     cur= ladder(c);
+     cur_family= true;
     }
+    const Dir m= mediant(cur, d2);  // (1, cur.dy + 1)
+    const i64 yy= y - (i64)m.dy;
+    if(x + m.dx > x1 || (yy >= 0 && (i128)cur.dx * yy <= (i128)cur.dy * (x + m.dx))) skip= true;
+    else d2= m;
    }
+   if(!skip)
+    while(true) {
+     const Dir m= mediant(cur, d2);
+     const i64 yy= y - (i64)m.dy;
+     if(x + m.dx <= x1 && !(yy < 0 || (u128)(x + m.dx) * (u64)yy <= n)) {
+      cur= m;
+      cur_family= false;
+      st.push_back(m);
+     } else {
+      if(x + m.dx > x1 || (yy >= 0 && (i128)cur.dx * yy <= (i128)cur.dy * (x + m.dx))) break;
+      d2= m;
+     }
+    }
+   // 次の回で使う方向を、スタックから外しておく。
+   if(cur_family) family= cur.dy - 1;
+   else st.pop_back();
   }
  }
  const u128 hull= hx + hy - (u128)(x1 + 1) * (tri(x1) - tri(x0)) - (u128)(x1 - x0) * tri(x1);
