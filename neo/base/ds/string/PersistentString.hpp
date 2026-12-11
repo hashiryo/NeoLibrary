@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1023,6 +1024,15 @@ class PersistentString {
   const int lim= std::min(size() - i, o.size() - j);
   return Tree::lcp_range(root, unsigned(i), o.root, unsigned(j), unsigned(lim));
  }
+ // 全体のハッシュ (前向き、法 2^61 - 1、文字は unsigned char の値)。基数は RollingHash::base() と同じ。
+ std::uint64_t hash() const { return Tree::all_prod(root).h; }
+ // [pos, pos + len) のハッシュ。len の丸めは substr と同じ (負か末尾を超えるときは末尾まで)。
+ std::uint64_t hash(int pos, int len) const {
+  const int n= size();
+  if(len < 0 || pos + len > n) len= n - pos;
+  if(len <= 0) return 0;
+  return Tree::prod_of(root, unsigned(pos), unsigned(pos + len)).h;
+ }
  bool starts_with(const PersistentString& o) const {
   return o.size() <= size() && Tree::same_value(Tree::prod_of(root, 0, unsigned(o.size())), Tree::all_prod(o.root));
  }
@@ -1065,3 +1075,10 @@ class PersistentString {
   return s;
  }
 };
+namespace std {
+// PersistentString を std::unordered_set と std::unordered_map の鍵に使えるようにする。
+// == は長さも見るので、値は hash() をそのまま返してよい。
+template <> struct hash<PersistentString> {
+ std::size_t operator()(const PersistentString& s) const noexcept { return std::size_t(s.hash()); }
+};
+}

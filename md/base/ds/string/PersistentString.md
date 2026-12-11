@@ -38,6 +38,8 @@ int lcp(const PersistentString& o) const;      // 最長共通接頭辞の長さ
 int compare(int pos1, int len1, const PersistentString& o, int pos2, int len2) const;  // 範囲どうしを比べる
 int compare(int pos1, int len1, const PersistentString& o) const;  // o の全体と比べる
 int lcp(int i, const PersistentString& o, int j) const;  // 自分の [i, size()) と o の [j, o.size()) の最長共通接頭辞
+std::uint64_t hash() const;  // 全体のハッシュ
+std::uint64_t hash(int pos, int len) const;  // [pos, pos + len) のハッシュ (len の丸めは substr と同じ)
 bool starts_with(const PersistentString& o) const;
 bool starts_with(std::string_view v) const;
 bool ends_with(const PersistentString& o) const;
@@ -61,6 +63,8 @@ template <class... Rest> static void gc(PersistentString& v, Rest&... rest);
 | `substr`、`insert`、`erase`、`operator+`、`operator+=` | $O(\log n)$ |
 | `compare`、`lcp` | 全体のハッシュが一致すれば $O(1)$、食い違えば $O(\log n)$ |
 | 範囲を受ける `compare`、`lcp` | 先頭の葉が一致しなければ $O(\log n)$。全体のハッシュが一致すれば $O(\log n)$、食い違えば $O(\log n)$ (刻みが合わないときは $O(\log^2 n)$) |
+| `hash` | $O(1)$ |
+| `hash(pos, len)` | $O(\log n)$ |
 | `starts_with(PersistentString)`、`ends_with(PersistentString)`、`is_palindrome` | $O(\log n)$ |
 | `starts_with(std::string_view)`、`ends_with(std::string_view)` | $O(\lvert v\rvert + \log n)$ |
 | `to_string` | $O(n)$ |
@@ -75,6 +79,23 @@ template <class... Rest> static void gc(PersistentString& v, Rest&... rest);
 ハッシュの衝突を除けば、答えは `std::string` の比べと同じです。法が $2^{61} - 1$ で基数をプロセスごとに乱択するので、長さ $L$ の 2 つの文字列を比べたときに誤る確率は $L / 2^{61}$ ほどです。$L = 10^6$ でも $10^{-12}$ 未満です。同じハッシュでも長さが違えば別の文字列として扱います。
 
 `is_palindrome(l, r)` は、前半の前向きのハッシュと、後半を逆から読んだハッシュを比べます。長さが奇数のときの真ん中の文字は、どちらの半分にも入れないので結果に影響しません。
+
+## ハッシュの値
+
+`hash()` と `hash(pos, len)` は、木が持っている法 $2^{61} - 1$ の多項式ハッシュのうち、前向きの値をそのまま返します。基数は [RollingHash](RollingHash.md) の `base()` と同じで、文字は `unsigned char` の値として入れます。同じ中身なら、`RollingHash` の `get(l, r)` と、[PolyHash61](PolyHash61.md) を区間に畳んだ値に一致します。
+
+- 基数はプロセスごとに乱択するので、値は実行をまたいで比べられません。保存したり、別の実行の値と比べたりはできません。
+- 2 つの違う文字列の値が一致する確率は、長さを $L$ として $L / 2^{61}$ ほどです。
+- 先頭に `'\0'` が並ぶと、長さの違う文字列が同じ値になります (`"\0"` と `""` はどちらも 0 です)。値だけで文字列を見分けるときは、長さと組にしてください。
+- `hash(pos, len)` は節も葉も作りません。`len` が負のときと末尾を超えるときは `substr` と同じく末尾までにします。
+
+`std::hash<PersistentString>` も `hash()` を返すようにしてあるので、`std::unordered_set` と `std::unordered_map` の鍵に使えます。`==` は長さも見るので、同じ文字列の値は必ず一致します。長さが違えば `==` は偽なので、値が同じでも別の鍵になります。
+
+```cpp
+// 長さ L の部分文字列のハッシュを集合に入れる。長さが同じなので、値だけで見分けられる
+std::unordered_set<std::uint64_t> seen;
+for (int i = 0; i + L <= n; ++i) seen.insert(s.hash(i, L));
+```
 
 ## 永続と gc
 
