@@ -10,29 +10,69 @@
 // を q の昇順で返す。tuple は (q, l, r) で、i in (l, r] のとき floor(N/i) = q。
 // 区間の数は floor(2 sqrt(N)) ほど。小さい q の側は q を 1 から上げて N/q で区切り、残りの 1 個ずつの区間は
 // l を sqrt(N) から下げて N/l で区切る。区間 1 つあたりの割り算は 1 回で、割り算は double で取る。
-// N < 2^53 なら、丸めの誤差は 1/(q+1) より小さいので floor は正しく出る (N = 10^12 までで使う)。
-inline std::vector<std::tuple<unsigned long long, unsigned long long, unsigned long long>>
-enumerate_quotients(unsigned long long N) {
- std::vector<std::tuple<unsigned long long, unsigned long long, unsigned long long>> ret;
- if(!N) return ret;
- unsigned long long s= std::sqrt((long double)N);
- while(s > 0 && s * s > N) --s;
+// N < 2^53 なら、丸めの誤差は 1/(q+1) より小さいので floor は正しく出る。2^53 <= N < 2^63 では同じ区切りを
+// 整数の割り算で取る (double の割り算より遅いので、2^53 未満は double の道のまま)。区間の数は 2√N 個なので、
+// N >= 2^63 では 2^32 個を超えてメモリに載らない (2^63 未満を受ける範囲とする)。
+//
+// 2 つの N の版は、(⌊X/d⌋, ⌊Y/d⌋, l, r) を d の昇順で返す。d in (l, r] のとき 2 つの商がどちらも一定で、
+// d は 1 から min(X, Y) までを隙間なく覆う。1 つの N の版は q の昇順 (d の降順) なので向きが逆だが、
+// d を 1 から進めて使う側 (商の区間をまとめて足すループ) にそのまま合う方を選んだ。
+namespace quotient_internal {
+using u64= unsigned long long;
+using Interval= std::tuple<u64, u64, u64>;
+using Interval2= std::tuple<u64, u64, u64, u64>;
+// floor(sqrt(N))。u64 の全域で正しく出す (s * s のあふれを避ける)。
+inline u64 isqrt(u64 N) {
+ u64 s= (u64)std::sqrt((long double)N);
+ while(s > 0 && s > N / s) --s;
  while((s + 1) <= N / (s + 1)) ++s;
+ return s;
+}
+// 1 つの N の区間。EXACT なら端を整数の割り算で出す。
+template <bool EXACT> std::vector<Interval> enumerate_quotients_single(u64 N) {
+ std::vector<Interval> ret;
+ const u64 s= isqrt(N);
  ret.reserve(2 * s + 1);
- // 小さい q は 1 .. floor(N/(s+1)) で、区間は (floor(N/(q+1)), floor(N/q)]。
- const unsigned long long n= N / (s + 1);
- unsigned long long prev= N;
- for(unsigned long long q= 1; q <= n; ++q) {
-  const unsigned long long x= (unsigned long long)((double)N / (q + 1));
+ const u64 n= N / (s + 1);
+ u64 prev= N;
+ for(u64 q= 1; q <= n; ++q) {
+  const u64 x= EXACT ? N / (q + 1) : (u64)((double)N / (q + 1));
   ret.emplace_back(q, x, prev);
   prev= x;
  }
- // 残りは i = 1 .. s の 1 個ずつの区間で、q = floor(N/i)、区間は (i-1, i]。
- for(unsigned long long l= s; l >= 1; --l) {
-  ret.emplace_back((unsigned long long)((double)N / l), l - 1, l);
+ for(u64 l= s; l >= 1; --l) {
+  ret.emplace_back(EXACT ? N / l : (u64)((double)N / l), l - 1, l);
   if(l == 1) break;
  }
  return ret;
+}
+// 2 つの N の区間。d <= floor(sqrt(min(X, Y))) はどちらの商も毎回変わるので 1 個ずつ、その上は両方の
+// 切れ目が重なる所まで飛ばす。EXACT なら飛ばす端を整数の割り算で出す。
+template <bool EXACT> std::vector<Interval2> enumerate_quotients_pair(u64 X, u64 Y) {
+ std::vector<Interval2> ret;
+ const u64 L= X < Y ? X : Y, s= isqrt(L);
+ ret.reserve(2 * s + 1);
+ for(u64 l= 1; l <= s; ++l) ret.emplace_back(X / l, Y / l, l - 1, l);
+ for(u64 l= s + 1, r; l <= L; l= r + 1) {
+  const u64 qx= X / l, qy= Y / l;
+  r= EXACT ? std::min(X / qx, Y / qy) : std::min((u64)((double)X / qx), (u64)((double)Y / qy));
+  ret.emplace_back(qx, qy, l - 1, r);
+ }
+ return ret;
+}
+}  // namespace quotient_internal
+inline std::vector<std::tuple<unsigned long long, unsigned long long, unsigned long long>>
+enumerate_quotients(unsigned long long N) {
+ if(!N) return {};
+ if(N < (1ull << 53)) return quotient_internal::enumerate_quotients_single<false>(N);
+ return quotient_internal::enumerate_quotients_single<true>(N);
+}
+// floor(X/d) と floor(Y/d) がどちらも変わらない d の区間を、d の昇順で返す。
+inline std::vector<std::tuple<unsigned long long, unsigned long long, unsigned long long, unsigned long long>>
+enumerate_quotients(unsigned long long X, unsigned long long Y) {
+ if(!X || !Y) return {};
+ if(X < (1ull << 53) && Y < (1ull << 53)) return quotient_internal::enumerate_quotients_pair<false>(X, Y);
+ return quotient_internal::enumerate_quotients_pair<true>(X, Y);
 }
 // F(n) = sum_{i=1}^n f(i) を、n in S = {floor(N/x) | 1 <= x <= N} の所だけ持つ配列。
 // i <= K = floor(sqrt(N)) は X[i]、i > K は X[K + N/i] に置く (S の要素は K 以下と、N/j の形の 2 種類しかない)。
