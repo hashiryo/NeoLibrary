@@ -1031,6 +1031,7 @@ a:hover { text-decoration: underline; }
 .sidebar li { margin: 0.15rem 0; }
 .sidebar a { display: block; padding: 0.15rem 0; }
 .sidebar summary { cursor: pointer; font-weight: 600; padding: 0.15rem 0; }
+.sidebar summary a { display: inline; padding: 0; }
 .sidebar-dir { color: var(--c-text-2); font-size: 0.75em; font-weight: 400; margin-left: 0.5em; }
 
 /* 行が長くなりすぎないよう、本文の幅は前の中央寄せのとき (1400px - サイドバー) と同じにする。 */
