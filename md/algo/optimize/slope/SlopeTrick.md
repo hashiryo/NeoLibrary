@@ -19,7 +19,7 @@ template <class T = long long> class SlopeTrick {
   void chmin_slide_win(T lb, T ub);      // f(x) <- min_{lb<=y<=ub} f(x-y)
   std::optional<D> operator()(T x) const; // f(x)。定義域の外は nullopt
   std::optional<D> min() const;          // 最小値。下に有界でなければ nullopt
-  std::array<T, 2> argmin() const;       // 最小を取る x の区間。端の無い側へ伸びるときは {1, 0}
+  std::array<T, 2> argmin() const;       // 最小を取る x の区間。端の無い側へ伸びるときと解が無いときは {1, 0}
   void operator+=(SlopeTrick g);         // f += g。g のヒープを移す (破壊的)
 };
 ```
@@ -64,7 +64,7 @@ L は (座標, 重み) の最大ヒープ、R は最小ヒープで、それぞ�
 | `shift`、`chmin_slide_win` | O(1) |
 | `chmin_cum` | O(1) |
 | `min` | O(1) |
-| `argmin` | O(1)。`add_inf` を使ったときだけ、定義域の端に折れ点が全部あるかを調べるので O(n) |
+| `argmin` | O(1) |
 | `operator()` | O(折れ点の数) |
 | `operator+=` | 小さい方の折れ点を大きい方へ 1 つずつ押し込むので O(s log L) |
 
@@ -80,12 +80,10 @@ L は (座標, 重み) の最大ヒープ、R は最小ヒープで、それぞ�
 
 定義域が空になる `add_inf` は `assert` で止めます。定義域の外の `operator()` と `min()` は nullopt を返します。
 
-`argmin` は、L の最大と R の最小を定義域の両端で挟んだ区間を返します。区間が定義域の端の無い側へ伸びるときは {1, 0} を返します。定義域の全体で関数が平らなときは、`PiecewiseLinearConvex` と同じく {bd0, bd1} を返します。片側にだけ定義域があるときの {bd0, bd1} は、定義域の端と、最後に平行移動で動かした既定の値です。
+`argmin` は、L の最大と R の最小を定義域の両端で挟んだ区間を返します。区間が定義域の端の無い側へ伸びるときは、関数が平らなときも含めて {1, 0} を返します。`PiecewiseLinearConvex` も同じ規則です。
 
 ## PiecewiseLinearConvex との違い
 
 - `subtract_max`、`subtract_ramp`、`subtract_abs`、`conjugate`、`inf_convolve` と、ramps のコンストラクタは持ちません。
 - `add_inf` は壁で表すので、上の条件の下でだけ正しく動きます。`PiecewiseLinearConvex` は定義域を木から切り落とすので、この条件はありません。
-- 定義域の全体で関数が平らで、かつ定義域が片側だけのとき、`argmin` が {1, 0} を返すか {bd0, bd1} を返すかが `PiecewiseLinearConvex` と違うことがあります。最小を取る点の集合は半直線なので、どちらの答えもその全体を表してはいません。
-
 名前は仮です。書き比べの記録は、algo-notes の notes/dp-optimization.md にあります。

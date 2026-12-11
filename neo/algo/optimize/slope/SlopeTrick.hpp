@@ -206,25 +206,15 @@ public:
   return c_;
  }
  // 最小を取る x の区間 [l, r]。区間が端の無い側へ伸びるときと、解が無いときは {1, 0}
- // 定義域の全体で平らなときは、PiecewiseLinearConvex と同じく {bd_[0], bd_[1]} を返す。
  std::array<T, 2> argmin() const {
   if(lin_ != 0) return {1, 0};
-  bool le= l_.empty(), re= r_.empty();
-  if(le && re) return {bd_[0], bd_[1]};  // 定数関数。PiecewiseLinearConvex と同じ答え
-  if(hb_[0] || hb_[1]) {  // 定義域の全体で平ら (壁だけ) か調べる
-   bool flat= (!hb_[0] && le) || (hb_[0] && (le || lx(l_.front()) <= bd_[0]));
-   for(auto& p: l_)
-    if(flat && !(lx(p) <= bd_[0])) { flat= false; break; }
-   if(flat) {
-    flat= (!hb_[1] && re) || (hb_[1] && (re || bd_[1] <= rx(r_.front())));
-    for(auto& q: r_)
-     if(flat && !(bd_[1] <= rx(q))) { flat= false; break; }
-   }
-   if(flat) return {bd_[0], bd_[1]};
-  }
-  if(le && !hb_[0]) return {1, 0};
-  if(re && !hb_[1]) return {1, 0};
-  T lo= le ? bd_[0] : lx(l_.front()), hi= re ? bd_[1] : rx(r_.front());
+  T lo, hi;
+  if(!l_.empty()) lo= lx(l_.front());
+  else if(hb_[0]) lo= bd_[0];
+  else return {1, 0};
+  if(!r_.empty()) hi= rx(r_.front());
+  else if(hb_[1]) hi= bd_[1];
+  else return {1, 0};
   if(hb_[0] && lo < bd_[0]) lo= bd_[0];
   if(hb_[1] && bd_[1] < hi) hi= bd_[1];
   return {lo, hi};

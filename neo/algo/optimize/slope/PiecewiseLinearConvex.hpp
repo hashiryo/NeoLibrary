@@ -389,7 +389,7 @@ public:
   }
   return slope_eval(r), y;
  }
- // 最小を取る x の区間 [l, r]。解が無ければ {1, 0}
+ // 最小を取る x の区間 [l, r]。区間が端の無い側へ伸びるときと、解が無いときは {1, 0}
  std::array<T, 2> argmin() {
   if(bool r= lt(rem, 0); r || lt(0, rem)) {
    if(lt(o[r] + n_[lr[r]].a, (r ? -rem : rem))) {
@@ -400,7 +400,7 @@ public:
   }
   std::array<T, 2> ret= {bx[0], bx[1]};
   int t= mn;
-  if(!t) return ret;
+  if(!t) return bf[0] && bf[1] ? ret : std::array<T, 2>{1, 0};  // 折れ点の無い定数関数
   bool r= lt(0, o[0]);
   if(r && lt(0, o[1])) ret[0]= ret[1]= n_[t].x;
   else if(ret[!r]= n_[t].x, t= lr[r]; t) {
