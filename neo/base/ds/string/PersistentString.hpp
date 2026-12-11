@@ -249,28 +249,46 @@ struct StringTree {
   update(l);
   return l;
  }
- // 葉の数の比が 4 を超えた節 i (自分が持っている) を回転で直す。子は写してから触る。
- // 左の子の内側 (右) が外側 (左) の 1/3 より重いときは二重回転にする。
+ static constexpr unsigned RATIO= 4;
+ // 左右の葉の数の比が RATIO 以下か。
+ [[gnu::always_inline]] static bool like(unsigned a, unsigned b) { return a <= b * RATIO && b <= a * RATIO; }
+ // 葉の数の比が RATIO を超えた節 i (自分が持っている) を回転で直す。子は写してから触る。
+ // 1 回転したあとの両側 (内側の節と新しい根) が釣り合うかを確かめ、釣り合わなければ内側の節の根を
+ // 新しい根にする 2 回転にする (Blelloch らの重み平衡の join の直し方と同じ)。
  static int rebalance(int i) {
   const int l= nd[i].ch[0], r= nd[i].ch[1];
   const unsigned ll= ilc(l), rl= ilc(r);
-  if(ll > rl * 4) {
-   int nl= copy_node(l);
-   if(ilc(nd[l].ch[1]) * 3 > ilc(nd[l].ch[0])) {  // 左の子の内側が重い: 二重回転
-    const int nr= copy_node(nd[l].ch[1]);
-    nl= rot_left(nl, nr);
-    nd[i].ch[0]= nl, update(i);
+  if(ll > rl * RATIO) {
+   const int a= nd[l].ch[0], b= nd[l].ch[1];
+   const unsigned as= ilc(a), bs= ilc(b);
+   if(like(as, bs + rl) && like(bs, rl)) {  // 1 回転 (右)
+    const int nl= copy_node(l);
+    nd[i].ch[0]= b, nd[i].ch[1]= r, update(i);
+    nd[nl].ch[0]= a, nd[nl].ch[1]= i, update(nl);
+    return nl;
    }
-   return rot_right(i, nl);
+   const int bl= nd[b].ch[0], br= nd[b].ch[1];  // 2 回転 (右)
+   const int nl= copy_node(l), nm2= copy_node(b);
+   nd[i].ch[0]= br, nd[i].ch[1]= r, update(i);
+   nd[nl].ch[0]= a, nd[nl].ch[1]= bl, update(nl);
+   nd[nm2].ch[0]= nl, nd[nm2].ch[1]= i, update(nm2);
+   return nm2;
   }
-  if(rl > ll * 4) {
-   int nr= copy_node(r);
-   if(ilc(nd[r].ch[0]) * 3 > ilc(nd[r].ch[1])) {  // 右の子の内側が重い: 二重回転
-    const int nl= copy_node(nd[r].ch[0]);
-    nr= rot_right(nr, nl);
-    nd[i].ch[1]= nr, update(i);
+  if(rl > ll * RATIO) {
+   const int c= nd[r].ch[0], d= nd[r].ch[1];
+   const unsigned cs= ilc(c), ds= ilc(d);
+   if(like(ll, cs) && like(ll + cs, ds)) {  // 1 回転 (左)
+    const int nr= copy_node(r);
+    nd[i].ch[1]= c, update(i);
+    nd[nr].ch[0]= i, update(nr);
+    return nr;
    }
-   return rot_left(i, nr);
+   const int cl= nd[c].ch[0], cr= nd[c].ch[1];  // 2 回転 (左)
+   const int nr= copy_node(r), nm2= copy_node(c);
+   nd[i].ch[1]= cl, update(i);
+   nd[nr].ch[0]= cr, nd[nr].ch[1]= d, update(nr);
+   nd[nm2].ch[0]= i, nd[nm2].ch[1]= nr, update(nm2);
+   return nm2;
   }
   return i;
  }
@@ -593,6 +611,161 @@ struct StringTree {
    } else b.off+= m, b.len-= m;
   }
  }
+ // 木 i の位置 k を含む葉と、葉の中の位置を返す。
+ [[gnu::always_inline]] static void leaf_pos(int i, unsigned k, int& leaf, unsigned& off) {
+  while(i > 0) {
+   const int l= nd[i].ch[0];
+   const unsigned ls= isz(l);
+   if(k < ls) i= l;
+   else k-= ls, i= nd[i].ch[1];
+  }
+  leaf= -i, off= k;
+ }
+ // 区間を節と葉の列に分けるための 1 切れ。c が正なら節 (off は 0)、負なら葉の [off, off + len)。
+ struct Piece {
+  int c;
+  unsigned off, len;
+ };
+ // 範囲 [l, r) を、左から順に取り出せるよう右の切れから積む (st[--n] で左から出る)。
+ static void push_pieces(int i, unsigned l, unsigned r, Piece* st, int& n) {
+  while(true) {
+   if(i == 0) return;
+   if(l == 0 && r == isz(i)) {
+    st[n++]= {i, 0, r};
+    return;
+   }
+   if(i < 0) {
+    st[n++]= {i, l, r - l};
+    return;
+   }
+   const int a= nd[i].ch[0];
+   const unsigned asz= isz(a);
+   if(r <= asz) {
+    i= a;
+    continue;
+   }
+   if(asz <= l) {
+    l-= asz, r-= asz, i= nd[i].ch[1];
+    continue;
+   }
+   push_pieces(nd[i].ch[1], 0, r - asz, st, n);
+   r= asz, i= a;
+  }
+ }
+ // 葉 c の [off, off + len) の積。
+ [[gnu::always_inline]] static T leaf_piece(int c, unsigned off, unsigned len) {
+  return Hash61Char::leaf_prod<CAP>(lf[-c].a, lf[-c].aux, lf[-c].len, (int)off, (int)(off + len));
+ }
+ // 2 本の木の区間 [oa, oa + lim) と [ob, ob + lim) の最長共通接頭辞。ハッシュは食い違っていること。
+ // 区間を節と葉の列に分け、左から長さをそろえて比べる。そろった節はハッシュ 1 回で飛ばし、食い違う節は
+ // 子に降りる。節の長さは 64 以上で葉は 64 以下なので、長さが違えば長い方の節を割ればよい。
+ // budget を使い切ったら -1 を返し、そこまで一致した長さを matched に入れる (呼ぶ側が二分探索に切り替える)。
+ static int lcp_walk(int a, unsigned oa, int b, unsigned ob, unsigned lim, int budget, unsigned& matched) {
+  Piece sa[320], sb[320];
+  int na= 0, nb= 0;
+  push_pieces(a, oa, oa + lim, sa, na), push_pieces(b, ob, ob + lim, sb, nb);
+  Piece A= sa[--na], B= sb[--nb];
+  matched= 0;
+  while(budget-- > 0) {
+   if(A.len > B.len && A.c > 0) {  // A の節を割る
+    const int r= nd[A.c].ch[1];
+    sa[na++]= {r, 0, isz(r)};
+    const int l= nd[A.c].ch[0];
+    A= {l, 0, isz(l)};
+    continue;
+   }
+   if(B.len > A.len && B.c > 0) {  // B の節を割る
+    const int r= nd[B.c].ch[1];
+    sb[nb++]= {r, 0, isz(r)};
+    const int l= nd[B.c].ch[0];
+    B= {l, 0, isz(l)};
+    continue;
+   }
+   const unsigned m= std::min(A.len, B.len);
+   bool eq;
+   if(A.c > 0 && B.c > 0) eq= same_value(isum(A.c), isum(B.c));
+   else if(A.c > 0) eq= same_value(isum(A.c), leaf_piece(B.c, B.off, B.len));
+   else if(B.c > 0) eq= same_value(leaf_piece(A.c, A.off, A.len), isum(B.c));
+   else {
+    const char* X= lf[-A.c].a + A.off;
+    const char* Y= lf[-B.c].a + B.off;
+    if(std::memcmp(X, Y, m) != 0) {
+     unsigned t= 0;
+     while(X[t] == Y[t]) ++t;
+     return int(matched + t);
+    }
+    eq= true;
+   }
+   if(!eq) {  // 食い違う: 節を子に降りる (葉はそのまま)。どちらかは必ず節。
+    if(A.c > 0) {
+     const int r= nd[A.c].ch[1];
+     sa[na++]= {r, 0, isz(r)};
+     const int l= nd[A.c].ch[0];
+     A= {l, 0, isz(l)};
+    }
+    if(B.c > 0) {
+     const int r= nd[B.c].ch[1];
+     sb[nb++]= {r, 0, isz(r)};
+     const int l= nd[B.c].ch[0];
+     B= {l, 0, isz(l)};
+    }
+    continue;
+   }
+   matched+= m;
+   if(m == A.len) {
+    if(na == 0) return int(matched);
+    A= sa[--na];
+   } else A.off+= m, A.len-= m;
+   if(m == B.len) {
+    if(nb == 0) return int(matched);
+    B= sb[--nb];
+   } else B.off+= m, B.len-= m;
+  }
+  return -1;
+ }
+ // 2 本の木の、oa からと ob からの最長共通接頭辞 (lim 文字まで)。木を写さずに比べる
+ // (同じ木の 2 つの区間でもよい)。先頭の葉を直接比べ、残りの全体のハッシュが一致すればそこで終わる。
+ // 食い違うときは節と葉の列を左から比べて最初の食い違いまで降り、位置がずれて刻みが合わずに
+ // 回数が伸びるときは、一致した長さからハッシュの倍探索と二分探索に切り替える。
+ static int lcp_range(int a, unsigned oa, int b, unsigned ob, unsigned lim) {
+  if(lim == 0) return 0;
+  if(a == b && oa == ob) return int(lim);
+  int xa, xb;
+  unsigned pa, pb;
+  leaf_pos(a, oa, xa, pa), leaf_pos(b, ob, xb, pb);
+  const unsigned m0= std::min(lim, std::min<unsigned>(lf[xa].len - pa, lf[xb].len - pb));
+  const char* X= lf[xa].a + pa;
+  const char* Y= lf[xb].a + pb;
+  if(std::memcmp(X, Y, m0) != 0) {
+   unsigned t= 0;
+   while(X[t] == Y[t]) ++t;
+   return int(t);
+  }
+  if(m0 == lim) return int(lim);
+  const unsigned oa2= oa + m0, ob2= ob + m0, rem= lim - m0;
+  // 残りの全体のハッシュが一致すれば、そこまで等しい。
+  if(same_value(prod_of(a, oa2, oa2 + rem), prod_of(b, ob2, ob2 + rem))) return int(lim);
+  unsigned lg= 0;
+  for(unsigned t= rem; t > 1; t>>= 1) ++lg;
+  unsigned matched= 0;
+  if(int got= lcp_walk(a, oa2, b, ob2, rem, int(16 * lg + 64), matched); got >= 0) return int(m0 + got);
+  // 予算を使い切った: 残りをハッシュの倍探索と二分探索で求める (残りの全体は一致しない)。
+  const unsigned base= m0 + matched, rest= lim - base;
+  auto eq= [&](unsigned m) { return same_value(prod_of(a, oa + base, oa + base + m), prod_of(b, ob + base, ob + base + m)); };
+  unsigned ok= 0, ng= rest;
+  for(unsigned m= 1; m < rest; m<<= 1) {
+   if(!eq(m)) {
+    ng= m;
+    break;
+   }
+   ok= m;
+  }
+  while(ng - ok > 1) {
+   const unsigned m= (ok + ng) / 2;
+   (eq(m) ? ok : ng)= m;
+  }
+  return int(base + ok);
+ }
  // 2 本の木の最長共通接頭辞。形がそろっている所は節ごとに飛ばし、そろわない所は先頭の積の二分探索で求める。
  // 左の部分木の大きさが同じときは、まず積 (ハッシュ) を比べて、一致すれば左を丸ごと飛ばす。
  static int lcp_pair(int i, int j) {
@@ -831,6 +1004,25 @@ class PersistentString {
  }
  // 最長共通接頭辞の長さ。2 本の木を同時に降りる。
  int lcp(const PersistentString& o) const { return Tree::lcp_of(root, o.root); }
+ // 辞書順の大小を範囲で比べる。std::string::compare(pos1, len1, o, pos2, len2) と同じ形で、
+ // 自分の [pos1, pos1 + len1) と o の [pos2, pos2 + len2) を比べる (len が末尾を超えるときは末尾まで)。
+ // 木を切り出さないので、問いごとに substr を作るより速く、置き場も伸びない。
+ int compare(int pos1, int len1, const PersistentString& o, int pos2, int len2) const {
+  const int n1= size(), n2= o.size();
+  const int l1= len1 < 0 || pos1 + len1 > n1 ? n1 - pos1 : len1;
+  const int l2= len2 < 0 || pos2 + len2 > n2 ? n2 - pos2 : len2;
+  const int m= std::min(l1, l2);
+  const int k= Tree::lcp_range(root, unsigned(pos1), o.root, unsigned(pos2), unsigned(m));
+  if(k == m) return (l1 > l2) - (l1 < l2);
+  return Tree::element_at(root, pos1 + k) < Tree::element_at(o.root, pos2 + k) ? -1 : 1;
+ }
+ // 自分の [pos1, pos1 + len1) と o の全体を比べる (std::string::compare(pos1, len1, str) と同じ形)。
+ int compare(int pos1, int len1, const PersistentString& o) const { return compare(pos1, len1, o, 0, o.size()); }
+ // 自分の [i, size()) と o の [j, o.size()) の最長共通接頭辞の長さ。
+ int lcp(int i, const PersistentString& o, int j) const {
+  const int lim= std::min(size() - i, o.size() - j);
+  return Tree::lcp_range(root, unsigned(i), o.root, unsigned(j), unsigned(lim));
+ }
  bool starts_with(const PersistentString& o) const {
   return o.size() <= size() && Tree::same_value(Tree::prod_of(root, 0, unsigned(o.size())), Tree::all_prod(o.root));
  }

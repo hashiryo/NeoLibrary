@@ -35,6 +35,9 @@ bool operator>(const PersistentString& a, const PersistentString& b);
 bool operator>=(const PersistentString& a, const PersistentString& b);
 int compare(const PersistentString& o) const;  // 前が小さければ -1、等しければ 0、大きければ 1
 int lcp(const PersistentString& o) const;      // 最長共通接頭辞の長さ
+int compare(int pos1, int len1, const PersistentString& o, int pos2, int len2) const;  // 範囲どうしを比べる
+int compare(int pos1, int len1, const PersistentString& o) const;  // o の全体と比べる
+int lcp(int i, const PersistentString& o, int j) const;  // 自分の [i, size()) と o の [j, o.size()) の最長共通接頭辞
 bool starts_with(const PersistentString& o) const;
 bool starts_with(std::string_view v) const;
 bool ends_with(const PersistentString& o) const;
@@ -57,6 +60,7 @@ template <class... Rest> static void gc(PersistentString& v, Rest&... rest);
 | `operator[]`、`push_back`、`push_front`、`pop_back`、`pop_front`、`truncate` | $O(\log n)$ |
 | `substr`、`insert`、`erase`、`operator+`、`operator+=` | $O(\log n)$ |
 | `compare`、`lcp` | 全体のハッシュが一致すれば $O(1)$、食い違えば $O(\log n)$ |
+| 範囲を受ける `compare`、`lcp` | 先頭の葉が一致しなければ $O(\log n)$。全体のハッシュが一致すれば $O(\log n)$、食い違えば $O(\log n)$ (刻みが合わないときは $O(\log^2 n)$) |
 | `starts_with(PersistentString)`、`ends_with(PersistentString)`、`is_palindrome` | $O(\log n)$ |
 | `starts_with(std::string_view)`、`ends_with(std::string_view)` | $O(\lvert v\rvert + \log n)$ |
 | `to_string` | $O(n)$ |
@@ -65,6 +69,8 @@ template <class... Rest> static void gc(PersistentString& v, Rest&... rest);
 ## 一致と大小
 
 `==` は長さと全体のハッシュで比べるので $O(1)$ です。`compare` はまず短い方の長さ全体のハッシュを比べ、一致すればそこまで等しいと決めます。食い違うときは 2 本の木を同時に降りて、最初に食い違う文字を探します。`lcp` も同じく、一致する所は節ごとに飛ばします。
+
+範囲を受ける `compare(pos1, len1, o, pos2, len2)` と `lcp(i, o, j)` は、木を切り出さずに 2 本の木 (同じ木の 2 つの区間でもよい) を同時に比べます。まず先頭の葉を直接比べ、残りの全体のハッシュが一致すればそこで終わります。食い違うときは、区間を節と葉の列に左から分けて対応させ、そろった節はハッシュ 1 回で飛ばして最初の食い違いまで降ります。位置がずれて刻みが合わないときは、一致した長さからハッシュの倍探索と二分探索に切り替えます。`substr` で 2 本を切り出してから比べると、問いごとに道の節を写して置き場が伸びますが、この形は節も葉も作りません。`len` が末尾を超えるときと `len` に負の値を渡したときは、末尾までとして扱います。
 
 ハッシュの衝突を除けば、答えは `std::string` の比べと同じです。法が $2^{61} - 1$ で基数をプロセスごとに乱択するので、長さ $L$ の 2 つの文字列を比べたときに誤る確率は $L / 2^{61}$ ほどです。$L = 10^6$ でも $10^{-12}$ 未満です。同じハッシュでも長さが違えば別の文字列として扱います。
 
@@ -91,7 +97,7 @@ PersistentString::gc(live);
 
 ## 中身
 
-文字を葉に詰めた重み平衡の木です。葉は 64 文字 (目安 32 文字の 2 倍) まで入り、隣り合う 2 枚の葉の長さの和は 64 以上になるように保ちます。内側の節は左右の子、部分木の要素数と葉の数、両端の葉の長さ、部分木のハッシュを持ちます。釣り合いは左右の葉の数の比を 4 以下に保ちます。永続では写す節の数が木の高さに比例するので、高さを葉の数で抑えるほうが、葉に詰めた文字数のばらつきに左右されません。
+文字を葉に詰めた重み平衡の木です。葉は 64 文字 (目安 32 文字の 2 倍) まで入り、隣り合う 2 枚の葉の長さの和は 64 以上になるように保ちます。内側の節は左右の子、部分木の要素数と葉の数、両端の葉の長さ、部分木のハッシュを持ちます。釣り合いは左右の葉の数の比を 4 以下に保ちます。永続では写す節の数が木の高さに比例するので、高さを葉の数で抑えるほうが、葉に詰めた文字数のばらつきに左右されません。回転したあとに両側が釣り合うかを確かめ、釣り合わなければ 2 回転にして、比が崩れないようにします (Blelloch らの重み平衡の join と同じ 3 通り)。
 
 葉には 8 文字ごとのハッシュの表を持ち、葉の一部の区間のハッシュを、要素を畳まずに引き算で作ります。節には前向きのハッシュ、後ろ向きのハッシュ、基数の長さ乗 (24 byte) を持ちます。基数は [PolyHash61](PolyHash61.md) と同じで、[RollingHash](RollingHash.md) の `base()` を共有します。1 文字あたりの置き場は 9 byte ほどです。
 
@@ -100,18 +106,20 @@ PersistentString::gc(live);
 文字列のアルゴリズムを、専用の前処理を書かずに素直に書けます。速さは特化したアルゴリズムに負けます。
 
 ```cpp
-// Z 配列: z[i] = lcp(s, s[i..))
+// Z 配列: z[i] = lcp(s, s[i..))。区間を受ける lcp は木を切り出さない。
 PersistentString s(str);
 std::vector<int> z(n);
-for (int i = 1; i < n; ++i) z[i] = s.lcp(s.substr(i));
+for (int i = 1; i < n; ++i) z[i] = s.lcp(0, s, i);
 ```
 
 ```cpp
-// 接尾辞配列: 接尾辞どうしを compare で並べ替える
+// 接尾辞配列: 接尾辞どうしを範囲の compare で並べ替える
 std::vector<int> sa(n);
 std::iota(sa.begin(), sa.end(), 0);
-std::sort(sa.begin(), sa.end(), [&](int i, int j) { return s.substr(i) < s.substr(j); });
+std::sort(sa.begin(), sa.end(), [&](int i, int j) { return s.compare(i, n - i, s, j, n - j) < 0; });
 ```
+
+`substr` で接尾辞を切り出してから比べると、問いごとに道の節を写して置き場が伸びます。範囲を受ける `compare` と `lcp` なら、木を切り出さずに同じ木の 2 つの区間を降りるので、速く、置き場も伸びません。
 
 回文の判定と両端への追加と削除を使うと、両端から文字を出し入れしながら回文を問う問題も、そのまま書けます。
 
