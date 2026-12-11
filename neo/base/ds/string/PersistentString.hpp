@@ -657,77 +657,74 @@ struct StringTree {
  [[gnu::always_inline]] static T leaf_piece(int c, unsigned off, unsigned len) {
   return Hash61Char::leaf_prod<CAP>(lf[-c].a, lf[-c].aux, lf[-c].len, (int)off, (int)(off + len));
  }
- // 2 本の木の区間 [oa, oa + lim) と [ob, ob + lim) の最長共通接頭辞。ハッシュは食い違っていること。
- // 区間を節と葉の列に分け、左から長さをそろえて比べる。そろった節はハッシュ 1 回で飛ばし、食い違う節は
- // 子に降りる。節の長さは 64 以上で葉は 64 以下なので、長さが違えば長い方の節を割ればよい。
- // budget を使い切ったら -1 を返し、そこまで一致した長さを matched に入れる (呼ぶ側が二分探索に切り替える)。
- static int lcp_walk(int a, unsigned oa, int b, unsigned ob, unsigned lim, int budget, unsigned& matched) {
-  Piece sa[320], sb[320];
-  int na= 0, nb= 0;
-  push_pieces(a, oa, oa + lim, sa, na), push_pieces(b, ob, ob + lim, sb, nb);
-  Piece A= sa[--na], B= sb[--nb];
-  matched= 0;
-  while(budget-- > 0) {
-   if(A.len > B.len && A.c > 0) {  // A の節を割る
-    const int r= nd[A.c].ch[1];
-    sa[na++]= {r, 0, isz(r)};
-    const int l= nd[A.c].ch[0];
-    A= {l, 0, isz(l)};
-    continue;
+ // 葉 c の [off, off + len) と、別の木 b の [ob, ob + len) を先頭から比べ、最初に食い違う位置を返す。
+ // len は CAP 以下の葉 1 枚に収まる長さで、b の区間は葉の切れ端に分けて写してから memcmp する。
+ static int diff_leaf(int c, unsigned off, unsigned len, int b, unsigned ob) {
+  char buf[CAP];
+  Piece st[128];
+  int n= 0;
+  push_pieces(b, ob, ob + len, st, n);
+  unsigned p= 0;
+  while(n > 0) {
+   Piece q= st[--n];
+   while(q.c > 0) {  // 長さ 64 以下の節は、子に分けると葉になる
+    const int r= nd[q.c].ch[1];
+    st[n++]= {r, 0, isz(r)};
+    const int l= nd[q.c].ch[0];
+    q= {l, 0, isz(l)};
    }
-   if(B.len > A.len && B.c > 0) {  // B の節を割る
-    const int r= nd[B.c].ch[1];
-    sb[nb++]= {r, 0, isz(r)};
-    const int l= nd[B.c].ch[0];
-    B= {l, 0, isz(l)};
-    continue;
-   }
-   const unsigned m= std::min(A.len, B.len);
-   bool eq;
-   if(A.c > 0 && B.c > 0) eq= same_value(isum(A.c), isum(B.c));
-   else if(A.c > 0) eq= same_value(isum(A.c), leaf_piece(B.c, B.off, B.len));
-   else if(B.c > 0) eq= same_value(leaf_piece(A.c, A.off, A.len), isum(B.c));
-   else {
-    const char* X= lf[-A.c].a + A.off;
-    const char* Y= lf[-B.c].a + B.off;
-    if(std::memcmp(X, Y, m) != 0) {
-     unsigned t= 0;
-     while(X[t] == Y[t]) ++t;
-     return int(matched + t);
-    }
-    eq= true;
-   }
-   if(!eq) {  // 食い違う: 節を子に降りる (葉はそのまま)。どちらかは必ず節。
-    if(A.c > 0) {
-     const int r= nd[A.c].ch[1];
-     sa[na++]= {r, 0, isz(r)};
-     const int l= nd[A.c].ch[0];
-     A= {l, 0, isz(l)};
-    }
-    if(B.c > 0) {
-     const int r= nd[B.c].ch[1];
-     sb[nb++]= {r, 0, isz(r)};
-     const int l= nd[B.c].ch[0];
-     B= {l, 0, isz(l)};
-    }
-    continue;
-   }
-   matched+= m;
-   if(m == A.len) {
-    if(na == 0) return int(matched);
-    A= sa[--na];
-   } else A.off+= m, A.len-= m;
-   if(m == B.len) {
-    if(nb == 0) return int(matched);
-    B= sb[--nb];
-   } else B.off+= m, B.len-= m;
+   std::memcpy(buf + p, lf[-q.c].a + q.off, q.len);
+   p+= q.len;
   }
-  return -1;
+  const char* X= lf[c].a + off;
+  unsigned t= 0;
+  while(t < len && X[t] == buf[t]) ++t;
+  return int(t);
+ }
+ // 節 c の全体と、木 b の [ob, ob + size(c)) を比べ、最初に食い違う位置を返す (全体は食い違っている)。
+ // 左の子のハッシュがそろえば右へ進み、食い違えば左へ降りる。
+ static int diff_node(int c, int b, unsigned ob) {
+  unsigned matched= 0;
+  while(c > 0) {
+   const int l= nd[c].ch[0];
+   const unsigned sl= isz(l);
+   if(same_value(isum(l), prod_of(b, ob + matched, ob + matched + sl))) {
+    matched+= sl;
+    c= nd[c].ch[1];
+   } else c= l;
+  }
+  return int(matched) + diff_leaf(-c, 0, lf[-c].len, b, ob + matched);
+ }
+ // 2 本の木の区間 [oa, oa + lim) と [ob, ob + lim) の最長共通接頭辞。ハッシュは食い違っていること。
+ // a の区間を節と葉の列に左から分け、節はそのハッシュをそのまま使い、b の同じ長さの区間のハッシュを
+ // 根から降りて計算して比べる (片側だけ計算する)。食い違う節 (か葉) は子に降りて最初の食い違いまで下る。
+ // 節も葉も作らない。
+ static int lcp_walk(int a, unsigned oa, int b, unsigned ob, unsigned lim) {
+  Piece st[320];
+  int n= 0;
+  push_pieces(a, oa, oa + lim, st, n);
+  unsigned matched= 0;
+  while(n > 0) {
+   const Piece pc= st[--n];
+   const T hb= prod_of(b, ob + matched, ob + matched + pc.len);
+   if(pc.c > 0) {
+    if(same_value(isum(pc.c), hb)) {
+     matched+= pc.len;
+     continue;
+    }
+    return int(matched) + diff_node(pc.c, b, ob + matched);
+   }
+   if(same_value(leaf_piece(pc.c, pc.off, pc.len), hb)) {
+    matched+= pc.len;
+    continue;
+   }
+   return int(matched) + diff_leaf(-pc.c, pc.off, pc.len, b, ob + matched);
+  }
+  return int(matched);
  }
  // 2 本の木の、oa からと ob からの最長共通接頭辞 (lim 文字まで)。木を写さずに比べる
  // (同じ木の 2 つの区間でもよい)。先頭の葉を直接比べ、残りの全体のハッシュが一致すればそこで終わる。
- // 食い違うときは節と葉の列を左から比べて最初の食い違いまで降り、位置がずれて刻みが合わずに
- // 回数が伸びるときは、一致した長さからハッシュの倍探索と二分探索に切り替える。
+ // 食い違うときは、a の区間の節ごとに b の同じ長さの区間のハッシュを比べ、食い違う節を子に降りる。
  static int lcp_range(int a, unsigned oa, int b, unsigned ob, unsigned lim) {
   if(lim == 0) return 0;
   if(a == b && oa == ob) return int(lim);
@@ -746,26 +743,7 @@ struct StringTree {
   const unsigned oa2= oa + m0, ob2= ob + m0, rem= lim - m0;
   // 残りの全体のハッシュが一致すれば、そこまで等しい。
   if(same_value(prod_of(a, oa2, oa2 + rem), prod_of(b, ob2, ob2 + rem))) return int(lim);
-  unsigned lg= 0;
-  for(unsigned t= rem; t > 1; t>>= 1) ++lg;
-  unsigned matched= 0;
-  if(int got= lcp_walk(a, oa2, b, ob2, rem, int(16 * lg + 64), matched); got >= 0) return int(m0 + got);
-  // 予算を使い切った: 残りをハッシュの倍探索と二分探索で求める (残りの全体は一致しない)。
-  const unsigned base= m0 + matched, rest= lim - base;
-  auto eq= [&](unsigned m) { return same_value(prod_of(a, oa + base, oa + base + m), prod_of(b, ob + base, ob + base + m)); };
-  unsigned ok= 0, ng= rest;
-  for(unsigned m= 1; m < rest; m<<= 1) {
-   if(!eq(m)) {
-    ng= m;
-    break;
-   }
-   ok= m;
-  }
-  while(ng - ok > 1) {
-   const unsigned m= (ok + ng) / 2;
-   (eq(m) ? ok : ng)= m;
-  }
-  return int(base + ok);
+  return int(m0) + lcp_walk(a, oa2, b, ob2, rem);
  }
  // 2 本の木の最長共通接頭辞。形がそろっている所は節ごとに飛ばし、そろわない所は先頭の積の二分探索で求める。
  // 左の部分木の大きさが同じときは、まず積 (ハッシュ) を比べて、一致すれば左を丸ごと飛ばす。
