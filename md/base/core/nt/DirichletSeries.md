@@ -71,3 +71,5 @@ procon-judge の 3 問に、この型を使う `lib-neo-dirichlet-series.hpp` �
 
 単独の $n$ の $D(n)$ を速く出したいときは [divisor_count_sum](../../../algo/count/nt/divisor_count_sum.md) ($O(n^{1/3} \log n)$) を、$\lfloor N/q \rfloor$ の上の $D$ の値がすべて要るときはこの型の `get_d` を使ってください。
 
+単独の $n$ の $\Sigma\sigma(n) = \sum_{i \le n} \sigma(i)$ を速く出したいときは [sigma_sum](../../../algo/count/nt/sigma_sum.md) ($O(n^{1/3} \log n)$、$n < 2^{63}$) を使ってください。
+
