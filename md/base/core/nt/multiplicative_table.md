@@ -21,7 +21,7 @@ template <class T = int> std::vector<T> totient_table(int N);
 
 表を作る 4 つの関数は、添字 0 を使わず、$1 \le n \le N$ の値 `ret[n]` を返します。`ret[0]` は `T()` で、今の Library と同じです。$N = 0$ では大きさ 1 の表を返します (今の Library は範囲の外に書いていました)。
 
-- `multiplicative_table(N, f)`: 乗法的関数の値。`f(p, e)` が $p^e$ での値です。
+- `multiplicative_table(N, f)`: 乗法的関数の値。`f(p, e)` が $p^e$ での値です。`f` は素数べきごとに 1 回だけ呼びます (呼び出しは $\pi(N) + O(\log N)$ 回)。合成数 $n = p^e m$ の値は、先に埋まっている `ret[p^e]` と `ret[m]` の積で作ります。
 - `completely_multiplicative_table(N, f)`: 完全乗法的関数の値。`f(p, 1)` を $f(p)$ として、$f(p^e) = f(p)^e$ で全 $n$ に配ります。
 - `mobius_table<T>(N)`: $\mu(n)$。$\mu(1) = 1$ で、平方因子を持つ $n$ は 0 です。
 - `totient_table<T>(N)`: $\varphi(n)$。
@@ -29,6 +29,8 @@ template <class T = int> std::vector<T> totient_table(int N);
 ## 中身
 
 奇数だけの線形篩で、奇数 $n = 2i + 1$ の最小素因数 $p$、その冪 $p^e$、指数 $e$、$p$ の冪で割った残り $n / p^e$ を 1 回の走査で作ります。どの合成数も 1 回だけ書くので、割り算を使わずに $O(N)$ です。表は前から埋めるので、$n / p^e$ と $p^e$ の値は $n$ より前にそろっています。
+
+`multiplicative_table` が `f(p, e)` を呼ぶのは、$n$ が素数 (指数 1) か素数べき ($n = p^e$、$2$ の冪を含む) のときだけです。$n = p^e m$ ($m > 1$) では $f$ を呼ばず、`ret[n / p^e] * ret[p^e]` で作ります。$f$ が重い関数 ($\sigma_k$ の $1 + p^k + \cdots + p^{ek}$ など) のときも、呼ぶ側が $p^k$ の表を持つ必要はありません。
 
 2 はどの表でも別に扱います。奇数 $m$ について $\mu(2m) = -\mu(m)$ と $\varphi(2m) = \varphi(m)$、偶数 $m$ について $\varphi(2m) = 2\varphi(m)$ で、$2^t$ の部分を最後に配ります。
 

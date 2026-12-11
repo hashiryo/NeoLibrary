@@ -65,6 +65,8 @@ struct LeastPrimeFactorTable {
  multiplicative_table_internal::Sieve sieve_;
 };
 // 乗法的関数 f(p, e) (p^e での値) の 0..N の表。ret[0] = T()、ret[1] = 1。
+// f は素数べきごとに 1 回だけ呼ぶ (f の呼び出しは π(N) + O(log N) 回)。合成数 n = p^e m の値は、先に埋まっている
+// ret[p^e] と ret[m] の積で作る。f が重いとき (σ_k など) も、呼ぶ側が p^k のような表を持つ必要がない。
 template <class T, class F> std::vector<T> multiplicative_table(int N, const F& f) {
  std::vector<T> ret(std::size_t(N) + 1);
  if(N < 1) return ret;
@@ -72,7 +74,9 @@ template <class T, class F> std::vector<T> multiplicative_table(int N, const F& 
  const multiplicative_table_internal::Sieve s(N);
  for(std::size_t i= 1; i < s.lpf.size(); ++i) {
   const int n= int(2 * i + 1);
-  ret[n]= s.lpf[i] == n ? f(n, 1) : ret[s.cof[i]] * f(s.lpf[i], int(s.pexp[i]));
+  if(s.lpf[i] == n) ret[n]= f(n, 1);
+  else if(s.cof[i] == 1) ret[n]= f(s.lpf[i], int(s.pexp[i]));
+  else ret[n]= ret[s.cof[i]] * ret[s.ppow[i]];
  }
  if(N >= 2)
   for(int n= 2; n <= N; n+= 2) {
