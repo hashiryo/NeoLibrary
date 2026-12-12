@@ -9,13 +9,16 @@
 // 操作を先に全部積んでから solve を 1 回呼ぶ。solve は操作をブロック (平方分割) に分け、ブロックの中で変わらない辺を
 // 縮約と削減で小さくしてから、各時点の答えを小さいグラフの Kruskal で出す。
 //   OfflineDynamicMinimumSpanningForest<W> f(n);
-//   f.link(u, v, w);  // 辺 (u, v, w) を足す。平行辺と自己ループもよい
-//   f.cut(u, v);      // 生きている辺 (u, v) のうち、最後に link したものを消す。生きている辺を指すこと
-//   f.query();        // その時点の最小全域森の重みの和を記録する
-//   f.solve(block)    // query の答えを、積んだ順に返す。solve を 2 回呼んでも同じ答えが返る
+//   int id = f.link(u, v, w);  // 辺 (u, v, w) を足し、辺の番号 (link した順に 0 から) を返す。平行辺と自己ループもよい
+//   f.cut(id);                 // 辺の番号 id の辺を消す。生きている辺を指すこと
+//   f.cut(u, v);               // 生きている辺 (u, v) のうち、最後に link したものを消す
+//   f.query();                 // その時点の最小全域森の重みの和を記録する
+//   f.solve(block)             // query の答えを、積んだ順に返す。solve を 2 回呼んでも同じ答えが返る
+// cut(id) と cut(u, v) は混ぜてよい。cut(u, v) は、cut(id) で消した辺を選ばず、その組で生きている辺のうち最後に
+// link したものを消す。消した辺の番号をもう一度消すことと、範囲の外の番号は前提の違反 (デバッグでは assert で止まる)。
 // 問いは「その時点の最小全域森の重みの和」で、連結でないグラフでも成分ごとの森の重みの和を返す (失敗にはしない)。
-// 自己ループは森に入らない。平行辺は辺の番号で区別し、同じ端点の辺が複数生きているときの cut は、最後に link した
-// 辺を消す。重み W は整数型 (既定 int)。答えの和は long long で返すので、和が long long に収まること。
+// 自己ループは森に入らない。平行辺は辺の番号で区別する。重み W は整数型 (既定 int)。答えの和は long long で返すので、
+// 和が long long に収まること。
 //
 // 中身: 操作を B 個ずつのブロックに分け、ブロックごとに次を行う。
 //   1. ブロックの始めに生きていて、ブロックの中で触られない辺 (残る辺) の最小全域森 T0 を作り、入らない辺を捨てる。
@@ -93,8 +96,9 @@ template <class W = int> class OfflineDynamicMinimumSpanningForest {
   int a, b, id;  // id が -1 の辺は、ブロックの中で常に生きている
  };
  int n_= 0;
- std::vector<int> eu_, ev_, prev_;  // prev_ は同じ端点の組で 1 つ前に link した辺
+ std::vector<int> eu_, ev_, prev_, next_;  // 同じ端点の組で、1 つ前 (古い) と 1 つ後 (新しい) に link した生きている辺。-1 は無し
  std::vector<W> ew_;
+ std::vector<char> removed_;  // cut で消したか。二度消しを assert で見るため
  std::vector<Op> ops_;
  offline_dynamic_msf_internal::PairTable head_;
  static unsigned long long key_of(int u, int v) {
@@ -105,22 +109,36 @@ template <class W = int> class OfflineDynamicMinimumSpanningForest {
  public:
  explicit OfflineDynamicMinimumSpanningForest(int n= 0): n_(n) {}
  int size() const { return n_; }
- // 辺 (u, v, w) を足す。平行辺と自己ループもよい。
- void link(int u, int v, W w) {
+ // 辺 (u, v, w) を足し、辺の番号 (link した順に 0 から) を返す。平行辺と自己ループもよい。
+ int link(int u, int v, W w) {
   assert(0 <= u && u < n_ && 0 <= v && v < n_);
   const unsigned long long k= key_of(u, v);
   const int id= int(ew_.size()), h= head_.get(k);
-  eu_.push_back(u), ev_.push_back(v), ew_.push_back(w), prev_.push_back(h);
+  eu_.push_back(u), ev_.push_back(v), ew_.push_back(w), removed_.push_back(0);
+  prev_.push_back(h), next_.push_back(-1);
+  if (h >= 0) next_[h]= id;
   head_.set(k, id);
   ops_.push_back({0u, id});
+  return id;
  }
- // 生きている辺 (u, v) のうち、最後に link したものを消す。
+ // 辺の番号 id の辺を消す。生きている辺を指すこと。消した辺をもう一度消すことと、範囲の外の番号は前提の違反。
+ void cut(int id) {
+  assert(0 <= id && id < int(ew_.size()));
+  assert(!removed_[id]);
+  removed_[id]= 1;
+  const int o= prev_[id], nw= next_[id];
+  if (nw >= 0) prev_[nw]= o;
+  else head_.set(key_of(eu_[id], ev_[id]), o);
+  if (o >= 0) next_[o]= nw;
+  prev_[id]= next_[id]= -1;
+  ops_.push_back({1u, id});
+ }
+ // 生きている辺 (u, v) のうち、最後に link したものを消す。生きている辺が無いときは前提の違反。
  void cut(int u, int v) {
   const unsigned long long k= key_of(u, v);
   const int id= head_.get(k);
   assert(id >= 0);
-  head_.set(k, prev_[id]);
-  ops_.push_back({1u, id});
+  cut(id);
  }
  // その時点の最小全域森の重みの和を記録する。
  void query() { ops_.push_back({2u, 0}); }
