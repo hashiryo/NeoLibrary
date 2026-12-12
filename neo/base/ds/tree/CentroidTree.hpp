@@ -3,6 +3,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <span>
 #include <type_traits>
 #include <vector>
 #include "neo/base/core/util/alloc.hpp"
@@ -12,6 +13,8 @@
 //   CentroidTree<W> ct(n, es);  // es は (u, v, w) の並び (0 始まり)。森でもよい
 //   ct.size()            頂点の数
 //   ct.parent(c)         点分木の親 (根は -1)
+//   ct.child_count(c)    点分木の子の数
+//   ct.children(c)       点分木の子の並び (std::span<const int>)
 //   ct.depth(v)          祖先の数 (v 自身を含む)
 //   ct.ancestor(v, i)    i 番目の祖先 (0 が v、depth(v) - 1 が根)
 //   ct.dist(v, i)        i 番目の祖先までの重みつき距離
@@ -26,12 +29,14 @@ template <class W = int> class CentroidTree {
  using Vec= centroid_tree_internal::Vec<int, 0>;
  int n_= 0, stride_= 0;
  Vec par_;                            // 点分木の親
+ Vec ch_st_;                          // 子の並びの区切り (n + 1)
+ Vec ch_;                             // 点分木の子の並び
  centroid_tree_internal::Vec<int, 64> cnt_;   // 祖先の数
  centroid_tree_internal::Vec<W, 128> dtab_;   // 頂点ごとに stride_ 個。手前から i 番目の祖先までの距離
  void build(int n, const std::vector<std::array<int, 3>>& es) {
   n_= n, par_.assign(std::size_t(n), -1), cnt_.assign(std::size_t(n), 0);
   if (n <= 0) {
-   stride_= 0, dtab_.clear();
+   stride_= 0, dtab_.clear(), ch_st_.assign(1, 0), ch_.clear();
    return;
   }
   // 点分木の深さは log2(n) + 1 以下。祖先の数を数える配列の枠を、その分だけ取る。
@@ -128,12 +133,28 @@ template <class W = int> class CentroidTree {
    W* p= dtab_.data() + std::size_t(v) * stride_;
    std::reverse(p, p + cnt_[v]);
   }
+  // 点分木の子の並びを CSR で持つ。子の数を数えて区切りを出し、親から子へ詰める。
+  ch_st_.assign(std::size_t(n) + 1, 0);
+  for (int v= 0; v < n; ++v)
+   if (par_[v] >= 0) ++ch_st_[std::size_t(par_[v]) + 1];
+  for (int v= 0; v < n; ++v) ch_st_[std::size_t(v) + 1]+= ch_st_[std::size_t(v)];
+  ch_.resize(std::size_t(ch_st_[std::size_t(n)]));
+  {
+   std::vector<int> f(ch_st_.begin(), ch_st_.end() - 1);
+   for (int v= 0; v < n; ++v)
+    if (par_[v] >= 0) ch_[f[par_[v]]++]= v;
+  }
  }
 public:
  CentroidTree()= default;
  CentroidTree(int n, const std::vector<std::array<int, 3>>& es) { build(n, es); }
  [[gnu::always_inline]] int size() const { return n_; }
  [[gnu::always_inline]] int parent(int c) const { return par_[c]; }
+ [[gnu::always_inline]] int child_count(int c) const { return ch_st_[std::size_t(c) + 1] - ch_st_[std::size_t(c)]; }
+ // 子の並び。この木が生きている間だけ有効。
+ [[gnu::always_inline]] std::span<const int> children(int c) const {
+  return {ch_.data() + ch_st_[std::size_t(c)], std::size_t(child_count(c))};
+ }
  [[gnu::always_inline]] int depth(int v) const { return cnt_[v]; }
  [[gnu::always_inline]] int ancestor(int v, int i) const {
   assert(0 <= i && i < cnt_[v]);

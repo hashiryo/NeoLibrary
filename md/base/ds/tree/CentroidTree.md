@@ -10,6 +10,8 @@ template <class W = int> class CentroidTree;
 CentroidTree(int n, const std::vector<std::array<int, 3>>& es);  // es は (u, v, w) の並び (0 始まり)
 int size() const;
 int parent(int c) const;          // 点分木の親 (根は -1)
+int child_count(int c) const;     // 点分木の子の数
+std::span<const int> children(int c) const;  // 子の並び
 int depth(int v) const;           // 祖先の数 (v 自身を含む)
 int ancestor(int v, int i) const; // i 番目の祖先 (0 が v、depth(v) - 1 が根)
 W dist(int v, int i) const;       // i 番目の祖先までの重みつき距離
@@ -25,9 +27,11 @@ for (int v = 0; v < n; ++v) {
 
 `ancestor(v, i)` は `v` から親を `i` 回たどった頂点で、`par` をたどる順と一致します。`depth(v)` は `v` 自身を含む祖先の数です。どの頂点も祖先を $O(\log N)$ 個だけ持ちます。距離は重みの和で、辺の本数ではありません。
 
+`children(c)` は、`c` の成分から `c` を除いたときの各成分の重心です。子の数は原木での `c` の次数以下です。子は CSR (区切りの配列と並びの配列) で持ち、返す範囲はこの木が生きている間だけ有効です ([Tree](Tree.md) の `children` と同じ形です)。
+
 辺の列は $(u, v, w)$ の並びで、辺の本数は $n - $ 木の数です。森でも受け、木ごとに点分木を作ります。重みは `W` に収まること、距離の和も `W` に収まることを前提にします。足りないときは `W` を `long long` などに広げてください。
 
-構築は $O(N \log N)$、作業領域は $O(N)$ です。祖先の距離の表は、頂点ごとに $\log_2 N + 1$ 個の枠を取り、`W` の平らな配列に詰めます。$N = 10^5$ で `W` が `int` なら 7 MB ほどです。
+構築は $O(N \log N)$、作業領域は $O(N)$ です。祖先の距離の表は、頂点ごとに $\log_2 N + 1$ 個の枠を取り、`W` の平らな配列に詰めます。$N = 10^5$ で `W` が `int` なら 7 MB ほどです。子の並びは、区切りの配列が $n + 1$ 個、並びの配列が $n - $ 根の数 個の `int` で、$N = 10^5$ で 0.8 MB ほどです。
 
 ## 中身
 
