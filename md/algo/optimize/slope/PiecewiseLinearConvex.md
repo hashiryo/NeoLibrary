@@ -71,6 +71,6 @@ f.inf_convolve(std::move(h));
 
 今の Library の PiecewiseLinearConvex から、永続 (`persistent`) とクラス static のノードプールを外したものです。ノードはインスタンスごとの配列に置くので、`reset` や `rebuild` は要りません。操作の範囲は、procon-judge の 33 問の提出が使うものに合わせています。
 
-書き比べの記録は、algo-notes の notes/dp-optimization.md にあります。
+書き比べの記録は、algo-notes の notes/dp-optimization.md にあります。直並列の最小費用流が流量を分けるのに使う x での両側の傾き (slope_range) と、傾きを指定した argmin (argmin_at) を、外から呼ばない内部の口として持っています。
 
 2 本のヒープで持つ軽い版 (SlopeTrick) が別にあります。定義域の制限を重みの大きい壁で表すので使える条件がありますが、和以外の操作が軽いです。

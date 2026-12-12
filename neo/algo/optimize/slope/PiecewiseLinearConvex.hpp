@@ -20,7 +20,11 @@
 // 今の Library の PiecewiseLinearConvex から、永続 (persistent) とクラス static のプールを外したもの。
 // T は 32 bit か 64 bit の符号付き整数 (計算は 64 bit か 128 bit で行う)。
 // 記録は algo-notes の notes/dp-optimization.md にある。
+namespace piecewise_linear_convex_internal {
+template <class T> struct Access;
+}
 template <class T= long long> class PiecewiseLinearConvex {
+ template <class> friend struct piecewise_linear_convex_internal::Access;
  using D= std::conditional_t<std::is_integral_v<T>, std::conditional_t<(sizeof(T) < 8), long long, __int128_t>, long double>;
  struct Node {
   int ch[2]= {0, 0};
@@ -761,4 +765,42 @@ private:
   }
   return assert(b1), D(p - s0) * R - c - (D(R) * a_all - s_all);
  }
+ // 直並列の最小費用流が流量を分けるのに使う内部の口。x での両側の傾きを返す。
+ // 定義域の端では、外側の傾きは表現の外挿の傾きになる (呼ぶ側が端を無限として扱う)。
+ std::array<T, 2> slope_range(T x) {
+  if(!mn) return {rem, rem};
+  if(x == n_[mn].x) return {T(rem - o[0]), T(rem + o[1])};
+  if(x < n_[mn].x) {
+   T ge= 0, gt= 0;
+   for(int t= lr[0]; t;) {
+    push(t);
+    if(lt(n_[t].x, x)) t= n_[t].ch[1];
+    else if(lt(x, n_[t].x)) ge+= n_[t].d + n_[n_[t].ch[1]].a, gt+= n_[t].d + n_[n_[t].ch[1]].a, t= n_[t].ch[0];
+    else ge+= n_[t].d + n_[n_[t].ch[1]].a, gt+= n_[n_[t].ch[1]].a, t= 0;
+   }
+   return {T(rem - o[0] - ge), T(rem - o[0] - gt)};
+  }
+  T le= 0, lt_= 0;
+  for(int t= lr[1]; t;) {
+   push(t);
+   if(lt(x, n_[t].x)) t= n_[t].ch[0];
+   else if(lt(n_[t].x, x)) le+= n_[n_[t].ch[0]].a + n_[t].d, lt_+= n_[n_[t].ch[0]].a + n_[t].d, t= n_[t].ch[1];
+   else le+= n_[n_[t].ch[0]].a + n_[t].d, lt_+= n_[n_[t].ch[0]].a, t= 0;
+  }
+  return {T(rem + o[1] + lt_), T(rem + o[1] + le)};
+ }
+ // 傾き lam のときの、定義域 [lo, hi] での argmin の区間。
+ std::array<T, 2> argmin_at(T lam, T lo, T hi) {
+  PiecewiseLinearConvex c= *this;
+  c.add_inf(false, lo), c.add_inf(true, hi), c.add_linear(-lam);
+  return c.argmin();
+ }
 };
+namespace piecewise_linear_convex_internal {
+// 直並列の最小費用流が流量を分けるのに使う内部の口。利用者は外から呼ばない。
+template <class T> struct Access {
+ using PLC= PiecewiseLinearConvex<T>;
+ static std::array<T, 2> slope_range(PLC& f, T x) { return f.slope_range(x); }
+ static std::array<T, 2> argmin_at(PLC& f, T lam, T lo, T hi) { return f.argmin_at(lam, lo, hi); }
+};
+}
