@@ -16,8 +16,8 @@
 // 再帰の結果が 0 のときは、真の指数が L の正の倍数なので L を使う。
 // 今の Library の mod_tetration と同じ算法。実行時は、m < 2^32 の因数分解を 65536 未満の素数の表で
 // 確保なしに試し割りする (テトレーションの再帰では法が小さくなるので、この道が大半。素数は先に
-// is_prime で分ける)。表は定数評価の段数に収まらないので実行時に作り、constexpr のときは
-// factorize_pairs の道を通す。
+// is_prime で分ける)。表は inline constexpr で定数評価のうちに組み、実行のときは読むだけにする。
+// 定数評価のときは表を作らず、factorize_pairs の道を通す。
 namespace tetration_internal {
 using u64= unsigned long long;
 using u128= unsigned __int128;
@@ -26,19 +26,21 @@ struct PrimeTable {
  std::array<unsigned, CAP> p{};
  int n= 0;
 };
-inline const PrimeTable& primes() {
- static const PrimeTable t= [] {
-  PrimeTable r{};
-  std::array<bool, PrimeTable::LIM> comp{};
-  for(int i= 2; i < PrimeTable::LIM; ++i)
-   if(!comp[i]) {
-    r.p[r.n++]= i;
-    for(long long j= 1LL * i * i; j < PrimeTable::LIM; j+= i) comp[j]= true;
-   }
-  return r;
- }();
- return t;
+// 表は constexpr で組む。関数の中の static にすると、gcc は毎プロセスの最初の呼び出しで組み立てるので、
+// 1 ケース 1 プロセスの実行では、その時間 (176 us ほど) が計測区間に入る。奇数だけの篩を定数評価で回す。
+inline constexpr PrimeTable build_prime_table() {
+ PrimeTable r{};
+ r.p[r.n++]= 2;
+ bool comp[PrimeTable::LIM / 2]= {};  // 奇数 2i + 1 が合成数
+ for(int i= 1; i < PrimeTable::LIM / 2; ++i)
+  if(!comp[i]) {
+   const unsigned p= 2u * i + 1;
+   r.p[r.n++]= p;
+   for(long long j= 1LL * p * p / 2; j < PrimeTable::LIM / 2; j+= p) comp[j]= true;
+  }
+ return r;
 }
+inline constexpr PrimeTable primes_table= build_prime_table();
 [[gnu::always_inline]] constexpr void merge(u64& l, u64 p, int e) {
  u64 t= p - 1;
  const int ex= e - (p == 2 && e > 3 ? 1 : 0);
@@ -49,7 +51,7 @@ constexpr u64 lambda_like(u64 m) {
  u64 l= 1;
  if(m < (1ull << 32) && !std::is_constant_evaluated()) {
   if(is_prime(m)) return merge(l, m, 1), l;  // 素数を 65536 まで割らずに済ませる
-  const PrimeTable& P= primes();
+  const PrimeTable& P= primes_table;
   for(int i= 0; i < P.n; ++i) {
    const u64 p= P.p[i];
    if(p * p > m) break;
