@@ -3,6 +3,7 @@
 #include <cassert>
 #include <utility>
 #include "neo/algo/compute/nt/factorize.hpp"
+#include "neo/base/core/nt/mod64.hpp"
 // 素数 p の原始根を 1 つ求める。n = p - 1 を factorize_pairs で分解し、n のどの素因数 q でも g^(n / q) ≠ 1 となる g を作る。
 //
 // q = 2 の条件は g が平方非剰余であることなので、小さい素数から Jacobi 記号で最初の平方非剰余 g_0 を探す。奇数の素因数
@@ -160,9 +161,22 @@ template <bool LAZY> u64 solve(u64 p) {
  return m.norm(m.mul(res, 1));
 }
 }
-// 素数 p を法とする原始根を 1 つ返す (p = 2 なら 1)。2 ≤ p < 2^64 で、p が素数であることは確かめない。
-inline unsigned long long primitive_root(unsigned long long p) {
- assert(p >= 2);
- if(p == 2) return 1;
- return p < (1ull << 62) ? primitive_root_internal::solve<true>(p) : primitive_root_internal::solve<false>(p);
+// 法 n の原始根を 1 つ返す。原始根を持つ n は 1、2、4、奇数の素数 p の p^k、2p^k だけで、それ以外の n では 0 を
+// 返す (0 は原始根の値にならないので、無いことの印にする)。n = 1 は 1、n = 2 は 1、n = 4 は 3 を返し、素数の法で
+// 返す値は素数の法だけを受けた前の版と同じ。1 ≤ n < 2^64 で、n が素数であることは確かめない。
+inline unsigned long long primitive_root(unsigned long long n) {
+ assert(n >= 1);
+ if(n <= 2) return 1;
+ if(n == 4) return 3;
+ const auto f= factorize_pairs(n);
+ unsigned long long p, e;
+ if(f.size() == 1 && f[0].first != 2) p= f[0].first, e= f[0].second;                            // n = p^k
+ else if(f.size() == 2 && f[0].first == 2 && f[0].second == 1) p= f[1].first, e= f[1].second;  // n = 2 p^k
+ else return 0;
+ unsigned long long g= p < (1ull << 62) ? primitive_root_internal::solve<true>(p) : primitive_root_internal::solve<false>(p);
+ // p^k (k >= 2) では、g^(p-1) mod p^2 が 1 のとき g + p が p^k の原始根になる。p^k = n < 2^64 なので p^2 はあふれない。
+ if(e >= 2 && pow_mod(g, p - 1, p * p) == 1) g+= p;
+ // 2 p^k では奇数のものを使う。g + p^k は mod p^k で g と同じで、2 p^k = n 未満。
+ if(f.size() == 2 && (g & 1) == 0) g+= n / 2;
+ return g;
 }
