@@ -7,7 +7,10 @@ $n$ 以下の無平方数 (square-free integer、平方因子を持たない数)
 
 ```cpp
 unsigned long long squarefree_count(unsigned long long n);  // 0 <= n <= 10^18
+std::vector<unsigned long long> squarefree_count(const std::vector<unsigned long long>& ns);
 ```
+
+1 つ目の口は 1 つの $n$ を受け、2 つ目の口は問いの列をまとめて受けて、`squarefree_count(n)` と同じ値を `ns` の順に返します。2 つ目の口は $\mu$ の篩と $M$ の表を $D = \min(\lfloor\sqrt{\max n_i}\rfloor, 2 \times 10^7)$ まで 1 回だけ作り、問いごとの計算ではそれを共有します。$d > D$ の $M$ のメモも問いをまたいで共有し、表が半分を超えたら 2 倍に広げます。
 
 $$Q(n) = \sum_{d=1}^{\lfloor\sqrt n\rfloor} \mu(d) \left\lfloor \frac{n}{d^2} \right\rfloor$$
 
@@ -27,6 +30,6 @@ $$M(y) = 1 - \sum_{i=2}^{u} M\left(\left\lfloor y/i \right\rfloor\right) - \sum_
 
 をメモしながら求めます。$y > D$ で必要になる値は $\lfloor\sqrt{n/v}\rfloor$ とその床の商だけで、数は少ない ($D = 2 \times 10^7$、$n = 10^{18}$ で 5000 個ほど) ので、開番地法の小さな表に入れます。$\lfloor y/i \rfloor$ は $(y + 0.5) \cdot (1/i)$ の floor で求め、割り算を避けます。$y < 2^{51}$ なら、丸めの誤差が $y/i$ の小数部分 (0 か $1/i$ 以上) を越えないので正確です。
 
-$\mu$ の篩は線形篩 (Euler の篩) で、合成数の印はビット列に持ちます。手間は $O(D + n D^{-3/2} + n^{1/3})$ で、$n = 10^{18}$ で $D = 2 \times 10^7$ のとき、手元の M2 Max で 200 ms ほど、記憶は 105 MB ほどです。procon-judge の yosupo-counting-squarefrees の提出が使っています。
+$\mu$ の篩は線形篩 (Euler の篩) で、合成数の印はビット列に持ちます。1 つ目の口の手間は $O(D + n D^{-3/2} + n^{1/3})$ で、$n = 10^{18}$ で $D = 2 \times 10^7$ のとき、手元の M2 Max で 200 ms ほど、記憶は 105 MB ほどです。2 つ目の口の手間は $O(D + \sum_i (n_i D^{-3/2} + n_i^{1/3}))$ で、$T = 100$、$n_i = 10^{14}$ のとき、手元の M2 Max で 160 ms ほど、記憶は 60 MB ほどでした。procon-judge の yosupo-counting-squarefrees の提出が 1 つ目の口を、spoj-SQFREE の lib-neo-batch が 2 つ目の口を使っています。
 
 今の NeoLibrary の `mertens` は 1 つの $N$ の商の列 $\lfloor N/q\rfloor$ の上で $M$ を求める型で、$\lfloor\sqrt{n/v}\rfloor$ のような形の値は引けません ($N = 10^{18}$ では篩の上限が $\sqrt N = 10^9$ になり、場所も足りません)。$M$ の再帰と篩はこの関数の中に持っています。

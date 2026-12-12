@@ -45,6 +45,7 @@ struct Mertens {
  std::vector<double> rt;       // 1/i (i ≤ √D の範囲+α)
  std::vector<u64> key;         // y > D のメモ (開番地法。key 0 は空)
  std::vector<i64> val;
+ std::size_t used= 0;  // メモに入っている数
  // ⌊y/i⌋。y < 2^51 なら、(y + 0.5) * (1.0 / i) の丸め誤差は (y/i) 2^-51 より小さく、
  // y/i の小数部分 (0 か 1/i 以上) を越えないので、floor で正確に ⌊y/i⌋ が出る。
  [[gnu::always_inline]] u64 fdiv(u64 y, u64 i) const { return (u64)(((double)y + 0.5) * rt[i]); }
@@ -74,12 +75,32 @@ struct Mertens {
   for(u64 i= 1; i <= D; ++i) s+= mu[i], M[i]= s;
   rt.assign(isqrt(ymax) + 2, 0);
   for(std::size_t i= 1; i < rt.size(); ++i) rt[i]= 1.0 / (double)i;
-  key.assign(1 << 16, 0), val.assign(1 << 16, 0);
+  key.assign(1 << 16, 0), val.assign(1 << 16, 0), used= 0;
+ }
+ // メモの表の位置。表の大きさに合わせて、積の上の lg ビットを取る。
+ [[gnu::always_inline]] static std::size_t slot(u64 y, int sh, std::size_t mask) {
+  return (std::size_t)((y * 0x9E3779B97F4A7C15ull) >> sh) & mask;
+ }
+ // メモの表を 2 倍にする。問いをまたいで同じ表を使うと入る数が増えるので、あふれる前に広げる。
+ void grow() {
+  const std::size_t nsz= key.size() * 2;
+  const int sh= 64 - __builtin_ctzll((unsigned long long)nsz);
+  const std::size_t nmask= nsz - 1;
+  std::vector<u64> nkey(nsz, 0);
+  std::vector<i64> nval(nsz, 0);
+  for(std::size_t i= 0; i < key.size(); ++i) {
+   if(!key[i]) continue;
+   std::size_t h= slot(key[i], sh, nmask);
+   while(nkey[h]) h= (h + 1) & nmask;
+   nkey[h]= key[i], nval[h]= val[i];
+  }
+  key.swap(nkey), val.swap(nval);
  }
  i64 query(u64 y) {
   if(y <= D) return M[y];
-  const std::size_t mask= key.size() - 1;
-  std::size_t h= (std::size_t)((y * 0x9E3779B97F4A7C15ull) >> 48) & mask;
+  std::size_t mask= key.size() - 1;
+  int sh= 64 - __builtin_ctzll((unsigned long long)key.size());
+  std::size_t h= slot(y, sh, mask);
   while(key[h] && key[h] != y) h= (h + 1) & mask;
   if(key[h]) return val[h];
   const u64 u= isqrt(y), t1= y / (u + 1);
@@ -87,9 +108,37 @@ struct Mertens {
   for(u64 i= 2; i <= u; ++i) s-= query(fdiv(y, i));
   for(u64 e= 1; e <= t1; ++e) s-= (i64)mu[e] * (i64)fdiv(y, e);
   s+= (i64)u * M[t1];
+  // 表が半分を超えたら広げてから入れる (空きが無いと探す輪が終わらない)。
+  if((used + 1) * 2 >= key.size()) {
+   grow(), mask= key.size() - 1, sh= 64 - __builtin_ctzll((unsigned long long)key.size());
+   h= slot(y, sh, mask);
+   while(key[h]) h= (h + 1) & mask;
+  }
+  ++used;
   return key[h]= y, val[h]= s;
  }
 };
+// D まで篩った表 mt を使い、n 以下の無平方数の個数を求める。n ≤ 10^18、D = min(√(max n), 2×10^7)。
+inline unsigned long long count_with(Mertens& mt, u64 D, u64 n) {
+ const u64 R= isqrt(n), dn= D < R ? D : R, D0= dn < icbrt(n) ? dn : icbrt(n);
+ i64 total= 0;
+ // d ≤ D0: μ(d) を 1 つずつ直に足す
+ for(u64 d= 1; d <= D0; ++d) total+= (i64)mt.mu[d] * (i64)(n / (d * d));
+ // D0 < d ≤ dn: ⌊n/d^2⌋ が同じ d の区間をまとめて足す
+ for(u64 d= D0 + 1; d <= dn;) {
+  const u64 v= n / (d * d), d2= std::min(dn, isqrt(n / v));
+  total+= (i64)v * (mt.M[d2] - mt.M[d - 1]);
+  d= d2 + 1;
+ }
+ // d > dn: v = ⌊n/d^2⌋ ごとに
+ if(R > dn) {
+  const u64 V= n / ((dn + 1) * (dn + 1));
+  i64 s= 0;
+  for(u64 v= 1; v <= V; ++v) s+= mt.query(isqrt(n / v));
+  total+= s - (i64)V * mt.M[dn];
+ }
+ return (u64)total;
+}
 }
 // n 以下の無平方数の個数。0 ≤ n ≤ 10^18。Θ(n^{2/5}) 時間ほど、O(n^{2/5}) の場所。
 inline unsigned long long squarefree_count(unsigned long long n) {
@@ -99,22 +148,20 @@ inline unsigned long long squarefree_count(unsigned long long n) {
  const u64 R= isqrt(n), D= std::min<u64>(R, 20000000);
  squarefree_internal::Mertens mt;
  mt.build(D, R);
- i64 total= 0;
- // d ≤ D0: μ(d) を 1 つずつ直に足す
- const u64 D0= std::min(D, icbrt(n));
- for(u64 d= 1; d <= D0; ++d) total+= (i64)mt.mu[d] * (i64)(n / (d * d));
- // D0 < d ≤ D: ⌊n/d^2⌋ が同じ d の区間をまとめて足す
- for(u64 d= D0 + 1; d <= D;) {
-  const u64 v= n / (d * d), d2= std::min(D, isqrt(n / v));
-  total+= (i64)v * (mt.M[d2] - mt.M[d - 1]);
-  d= d2 + 1;
- }
- // d > D: v = ⌊n/d^2⌋ ごとに
- if(R > D) {
-  const u64 V= n / ((D + 1) * (D + 1));
-  i64 s= 0;
-  for(u64 v= 1; v <= V; ++v) s+= mt.query(isqrt(n / v));
-  total+= s - (i64)V * mt.M[D];
- }
- return (u64)total;
+ return count_with(mt, D, n);
+}
+// 問いの列をまとめて受ける版。μ の篩と M の表を 1 回だけ作り、問いごとに使い回す。
+// 返す値は squarefree_count(n) と同じで、順番は ns の順。0 ≤ n ≤ 10^18。
+inline std::vector<unsigned long long> squarefree_count(const std::vector<unsigned long long>& ns) {
+ using namespace squarefree_internal;
+ std::vector<unsigned long long> res(ns.size(), 0);
+ u64 N= 0;
+ for(auto n: ns) assert(n <= 1000000000000000000ull), N= std::max(N, n);
+ if(N == 0) return res;
+ const u64 R= isqrt(N), D= std::min<u64>(R, 20000000);
+ squarefree_internal::Mertens mt;
+ mt.build(D, R);
+ for(std::size_t i= 0; i < ns.size(); ++i)
+  if(ns[i]) res[i]= count_with(mt, D, ns[i]);
+ return res;
 }
