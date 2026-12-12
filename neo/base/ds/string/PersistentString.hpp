@@ -208,15 +208,6 @@ struct StringTree {
   nd[j]= nd[i];
   return j;
  }
- // 要素の列 p[0, len) から葉を作る。len は 1 以上 CAP 以下。
- static int make_leaf(const char* p, int len) {
-  const int i= new_leaf();
-  Leaf& x= lf[i];
-  std::copy(p, p + len, x.a);
-  x.len= (L8)len;
-  x.sum= leaf_build(x, len);
-  return -i;
- }
  static int make_leaf1(char v) {
   const int i= new_leaf();
   Leaf& x= lf[i];
