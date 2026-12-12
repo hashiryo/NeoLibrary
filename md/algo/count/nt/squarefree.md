@@ -12,6 +12,12 @@ std::vector<unsigned long long> squarefree_count(const std::vector<unsigned long
 
 1 つ目の口は 1 つの $n$ を受け、2 つ目の口は問いの列をまとめて受けて、`squarefree_count(n)` と同じ値を `ns` の順に返します。2 つ目の口は $\mu$ の篩と $M$ の表を $D = \min(\lfloor\sqrt{\max n_i}\rfloor, 2 \times 10^7)$ まで 1 回だけ作り、問いごとの計算ではそれを共有します。$d > D$ の $M$ のメモも問いをまたいで共有し、表が半分を超えたら 2 倍に広げます。
 
+```cpp
+// 問いの列をまとめて受ける
+std::vector<unsigned long long> qs = squarefree_count(std::vector<unsigned long long>{1000, 100000000000000ull});
+// qs = {608, 60792710185947}
+```
+
 $$Q(n) = \sum_{d=1}^{\lfloor\sqrt n\rfloor} \mu(d) \left\lfloor \frac{n}{d^2} \right\rfloor$$
 
 を使います。$\sqrt n$ は $10^{18}$ で $10^9$ になり $\mu$ をそこまで篩えないので、$D = \min(\sqrt n, 2 \times 10^7)$ で切ります。
