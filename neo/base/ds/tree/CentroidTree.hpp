@@ -15,6 +15,7 @@
 //   ct.parent(c)         点分木の親 (根は -1)
 //   ct.child_count(c)    点分木の子の数
 //   ct.children(c)       点分木の子の並び (std::span<const int>)
+//   ct.attach(c)         成分の取付の辺の相手 (親の重心に隣り合う C_c の頂点。根は -1)
 //   ct.depth(v)          祖先の数 (v 自身を含む)
 //   ct.ancestor(v, i)    i 番目の祖先 (0 が v、depth(v) - 1 が根)
 //   ct.dist(v, i)        i 番目の祖先までの重みつき距離
@@ -31,12 +32,13 @@ template <class W = int> class CentroidTree {
  Vec par_;                            // 点分木の親
  Vec ch_st_;                          // 子の並びの区切り (n + 1)
  Vec ch_;                             // 点分木の子の並び
+ Vec att_;                            // 成分の取付の辺の相手 (親の重心に隣り合う C_c の頂点。根は -1)
  centroid_tree_internal::Vec<int, 64> cnt_;   // 祖先の数
  centroid_tree_internal::Vec<W, 128> dtab_;   // 頂点ごとに stride_ 個。手前から i 番目の祖先までの距離
  void build(int n, const std::vector<std::array<int, 3>>& es) {
   n_= n, par_.assign(std::size_t(n), -1), cnt_.assign(std::size_t(n), 0);
   if (n <= 0) {
-   stride_= 0, dtab_.clear(), ch_st_.assign(1, 0), ch_.clear();
+   stride_= 0, dtab_.clear(), ch_st_.assign(1, 0), ch_.clear(), att_.clear();
    return;
   }
   // 点分木の深さは log2(n) + 1 以下。祖先の数を数える配列の枠を、その分だけ取る。
@@ -61,6 +63,7 @@ template <class W = int> class CentroidTree {
   }
   // 重心分解。成分を集めて重心を選び、重心からの重みつき距離を成分の頂点に配る、を繰り返す。再帰しない。
   std::vector<int> sz(std::size_t(n), 0), p1(std::size_t(n), -1), p2(std::size_t(n), -1);
+  att_.assign(std::size_t(n), -1);
   centroid_tree_internal::Vec<W, 192> dist(std::size_t(n), W(0));
   centroid_tree_internal::Vec<char, 64> dead(std::size_t(n), 0);
   std::vector<int> comp, q;
@@ -121,6 +124,8 @@ template <class W = int> class CentroidTree {
      }
     }
     assert(int(q.size()) == total);  // 辺の本数が n - 木の数 でないと、成分を回りきらない
+    // 成分の取付の辺 (r, pc) を残す。r は親の重心に隣り合う C_c の頂点で、殻の向きの前計算に使う。
+    if (pc >= 0) att_[c]= r;
     dead[c]= 1;
     for (int e= st[c]; e < st[c + 1]; ++e) {
      const int u= to[e];
@@ -155,6 +160,8 @@ public:
  [[gnu::always_inline]] std::span<const int> children(int c) const {
   return {ch_.data() + ch_st_[std::size_t(c)], std::size_t(child_count(c))};
  }
+ // 成分 C_c の取付の辺の相手 (親の重心に隣り合う C_c の頂点)。根では -1。
+ [[gnu::always_inline]] int attach(int c) const { return att_[c]; }
  [[gnu::always_inline]] int depth(int v) const { return cnt_[v]; }
  [[gnu::always_inline]] int ancestor(int v, int i) const {
   assert(0 <= i && i < cnt_[v]);
