@@ -10,6 +10,8 @@
 // 積の係数の上界 min(n, m) (10^9 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、
 // 10^9 進法では min(n, m) が 2^56 桁まで覆うので、実際の大きさでは気にしなくてよい。
 // 10 進の入出力は文字列の構築子と to_string、と 1 トークンを受ける read と out に書き足す write。
+// 最大公約数は Lehmer の gcd で、上 3 桁の近似から Euclid の段をまとめて行列にし、小さい数の掛け算と足し算で
+// 全体に掛ける (割り算の Euclid より、Fibonacci の隣り合う 2 数 (10^4 桁) で 34 倍速い)。
 // 16 進の入出力は基数の変換が要るので、桁を 16^15 (= 2^60、u64 に収まる) の塊に分け、塊の数が
 // 2 の冪になるよう上を 0 で埋めて、区間を半分に分けて 16^{15 * 半分} を掛けて足す分割統治 (from_hex) と、
 // 16^{15 * 半分} で割って上と下に分ける分割統治 (to_hex) で O(M(n) log n) にする。
@@ -103,6 +105,30 @@ inline std::vector<u32> mul_small(const std::vector<u32>& a, u32 m) {
  }
  r[a.size()]= u32(c);
  trim(r);
+ return r;
+}
+
+inline std::vector<u32> mul_u64(const std::vector<u32>& a, u64 m) {
+ // m < 10^18 なので、10^9 進の下と上の 2 桁に分け、u32 を掛ける道を 2 回通す (128 bit の割り算をしない)。
+ if (a.empty() || m == 0) return {};
+ const u64 m0= m % BASE, m1= m / BASE;
+ std::vector<u32> r= mul_small(a, u32(m0));
+ if (m1) {
+  const std::vector<u32> t= mul_small(a, u32(m1));
+  if (r.size() < t.size() + 1) r.resize(t.size() + 1, 0);
+  u64 c= 0;
+  for (size_t i= 0; i < t.size(); ++i) {
+   const u64 x= u64(r[i + 1]) + t[i] + c;
+   r[i + 1]= u32(x % BASE), c= x / BASE;
+  }
+  for (size_t i= t.size() + 1; c;) {
+   const u64 x= (i < r.size() ? r[i] : 0) + c;
+   if (i < r.size()) r[i]= u32(x % BASE);
+   else r.push_back(u32(x % BASE));
+   c= x / BASE, ++i;
+  }
+  trim(r);
+ }
  return r;
 }
 
@@ -308,6 +334,81 @@ inline void divmod_pos(const std::vector<u32>& a, const std::vector<u32>& b, std
  r= divmod_small(rem, d, z);
  assert(z == 0);
 }
+
+using i128= __int128;
+// A a + B b の絶対値 (A, B は i128 だが、下の Lehmer では 2^59 未満の値だけを渡す)。
+// Euclid の段をまとめて掛けたもので、結果は非負になる。
+inline std::vector<u32> lin_comb(const std::vector<u32>& a, i128 A, const std::vector<u32>& b, i128 B) {
+ const auto absv= [](i128 x) { return u64(x < 0 ? -x : x); };
+ std::vector<u32> x= mul_u64(a, absv(A)), y= mul_u64(b, absv(B));
+ if ((A < 0) == (B < 0)) return add_abs(x, y);
+ if (cmp_abs(x, y) >= 0) {
+  sub_abs_inplace(x, y);
+  return x;
+ }
+ sub_abs_inplace(y, x);
+ return y;
+}
+// 2 桁以下の数の u64 の値。
+inline u64 to_u64_2(const std::vector<u32>& a) { return a.size() == 2 ? u64(a[1]) * BASE + a[0] : a.empty() ? 0 : a[0]; }
+// u64 の値の桁。
+inline std::vector<u32> from_u64(u64 x) {
+ std::vector<u32> r;
+ for (; x; x/= BASE) r.push_back(u32(x % BASE));
+ return r;
+}
+// |a| と |b| の最大公約数 (Lehmer の gcd)。上 3 桁 (10 進 27 桁) の近似で Euclid の商を続けて求め、2x2 の
+// 整数行列にまとめてから全体に掛ける。割り算の Euclid だと、Fibonacci の隣り合う 2 数 (10^4 桁) で 47850 回の
+// 多倍長の割り算が要るが、この形なら 500 回ほどの、小さい数 (2^59 未満) を掛けて足すだけの道になる。
+inline std::vector<u32> gcd_lehmer(std::vector<u32> a, std::vector<u32> b) {
+ if (cmp_abs(a, b) < 0) std::swap(a, b);
+ while (!b.empty()) {
+  if (b.size() <= 2) {  // b < 10^18。1 回割ってから 64 bit の Euclid で終える。
+   std::vector<u32> q, r;
+   divmod_pos(a, b, q, r);
+   u64 x= to_u64_2(b), y= to_u64_2(r);
+   while (y) {
+    const u64 t= x % y;
+    x= y, y= t;
+   }
+   return from_u64(x);
+  }
+  if (a.size() > b.size()) {  // 桁数が違うと上の桁が同じ重みにならないので、まず 1 回割る。
+   std::vector<u32> q, r;
+   divmod_pos(a, b, q, r);
+   a= std::move(b), b= std::move(r);
+   continue;
+  }
+  const int k= int(b.size());
+  u128 xd= u128(u64(a[k - 1]) * BASE + a[k - 2]), yd= u128(u64(b[k - 1]) * BASE + b[k - 2]);
+  if (k >= 3) xd= xd * BASE + a[k - 3], yd= yd * BASE + b[k - 3];
+  // (Xd, Yd) は近似の組、(A, B, C, D) はここまでの段をまとめた行列。1 段は (Xd, Yd) -> (Yd, Xd - w Yd)。
+  u128 Xd= xd, Yd= yd;
+  i128 A= 1, B= 0, C= 0, D= 1;
+  constexpr i128 LIM= i128(1) << 59;
+  while (true) {
+   const i128 p1= i128(Xd) + A, q1= i128(Yd) + C, p2= i128(Xd) + B, q2= i128(Yd) + D;
+   if (p1 <= 0 || p2 <= 0 || q1 <= 0 || q2 <= 0) break;
+   const u128 w1= u128(p1) / u128(q1), w2= u128(p2) / u128(q2);
+   if (w1 != w2 || w1 == 0) break;  // 商が食い違えば、ここまでが本物の段と同じ
+   const i128 w= i128(w1), nY= i128(Xd) - w * i128(Yd);
+   if (nY < 0) break;  // 近似がずれた。ここまでで止める (行列は本物の段のまま)
+   const i128 nA= C, nB= D, nC= A - w * C, nD= B - w * D;
+   A= nA, B= nB, C= nC, D= nD;
+   Xd= Yd, Yd= u128(nY);
+   if (A > LIM || A < -LIM || B > LIM || B < -LIM || C > LIM || C < -LIM || D > LIM || D < -LIM) break;
+  }
+  if (B == 0) {  // 1 段も進めなかった。本物の割り算を 1 回する。
+   std::vector<u32> q, r;
+   divmod_pos(a, b, q, r);
+   a= std::move(b), b= std::move(r);
+  } else {
+   std::vector<u32> na= lin_comb(a, A, b, B), nb= lin_comb(a, C, b, D);
+   a= std::move(na), b= std::move(nb);
+  }
+ }
+ return a;
+}
 }  // namespace bigint_internal
 
 // 多倍長整数。符号と 10^9 進の桁 (下位から、末尾に 0 を置かない) を持つ。0 の符号は正。
@@ -462,6 +563,13 @@ struct BigInt {
  friend BigInt operator%(const BigInt& a, const BigInt& b) {
   BigInt q, r;
   divmod(a, b, q, r);
+  return r;
+ }
+ // |a| と |b| の最大公約数。符号は付けない (gcd(0, 0) = 0)。Lehmer の gcd で、上 3 桁の近似から
+ // 商をまとめて求め、小さい数 (2^59 未満) の掛け算と足し算の形で全体に掛ける。
+ friend BigInt gcd(const BigInt& a, const BigInt& b) {
+  BigInt r;
+  r.d= bigint_internal::gcd_lehmer(a.d, b.d);
   return r;
  }
  BigInt& operator+=(const BigInt& b) { return *this= *this + b; }

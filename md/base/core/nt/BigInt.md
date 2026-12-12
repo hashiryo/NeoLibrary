@@ -21,6 +21,7 @@ struct BigInt {
   // ostream と istream の演算子は 10 進
 };
 friend void divmod(const BigInt& a, const BigInt& b, BigInt& q, BigInt& r);
+friend BigInt gcd(const BigInt& a, const BigInt& b);  // |a| と |b| の最大公約数 (符号なし)
 ```
 
 この型の文字の形は 10 進です。`read` と `write` と `ostream` と `istream` の演算子は 10 進で、`Scanner` と `Printer` からそのまま使えます。16 進は別の基数なので、重いことが名前で分かる `from_hex` と `to_hex` で呼びます。`read` は文字列の構築子と同じく符号 ('+' と '-' を複数でも) を受け、先頭の 0 は無視します。`write` は `to_string` と同じ形で、`out` の後ろに書き足します。
@@ -34,3 +35,5 @@ friend void divmod(const BigInt& a, const BigInt& b, BigInt& q, BigInt& r);
 割り算は、除数か商が 24 桁以下のときと除数が 512 桁以下のときは Knuth の D、大きいときは Newton 法です。Newton 法は正規化した除数の逆数 $I \approx \lfloor \mathrm{BASE}^{m+K} / b \rfloor$ を 2 段で詰めます。作業の桁 ($m \times (p + 1)$ の積) で $p$ が半分まで倍々に詰めてから、答えの桁 (全体の積) で 2 回だけ詰めます。切り捨てを答えの桁で行うのが肝で、作業中の桁で切ると、切り捨ての 1 が答えの $\mathrm{BASE}^{K-p}$ 倍になり、誤差の漸化式 $e \leftarrow (b/\mathrm{BASE}^m) e^2 + 1$ に不動点が無くなって収束しません。
 
 $10^9$ 進法の桁をそのまま持つので、yosupo の division-of-big-integers (200 万桁まで) はこの 1 本で通ります。今の Library の BigInt ($10^{15}$ 進、4 素数の NTT) と比べて 1.5 倍ほど遅いです。
+
+`gcd` は Lehmer の gcd です。上 3 桁 (10 進 27 桁) の近似で Euclid の商を続けて求め、2×2 の整数行列にまとめてから全体に掛けます。行列の成分は $2^{59}$ 未満のまま使い、それを超えそうになったら、そこまでを 1 回の掛け算と足し算で全体に掛けます。全体に掛ける掛け算は、$10^9$ 進の下 2 桁に分けて u32 を掛ける道を 2 回通します (128 bit の割り算をしない)。Fibonacci の隣り合う 2 数 ($10^4$ 桁) で、割り算の Euclid が手元の Apple M2 で 455 ms、この形が 13.3 ms です。2 進の gcd は 365 ms でした。
