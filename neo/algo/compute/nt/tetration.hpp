@@ -26,18 +26,59 @@ struct PrimeTable {
  std::array<unsigned, CAP> p{};
  int n= 0;
 };
-// 表は constexpr で組む。関数の中の static にすると、gcc は毎プロセスの最初の呼び出しで組み立てるので、
-// 1 ケース 1 プロセスの実行では、その時間 (176 us ほど) が計測区間に入る。奇数だけの篩を定数評価で回す。
+// 表は inline constexpr で組む。関数の中の static にすると、gcc は毎プロセスの最初の呼び出しで組み立てるので、
+// 1 ケース 1 プロセスの実行では、その時間 (176 us ほど) が計測区間に入る。
+// 定数評価の上限 (gcc の -fconstexpr-ops-limit=2097152、clang の -fconstexpr-steps=524288) に収めるため、
+// 奇数 2i + 1 の篩を 4096 個ずつの区間に分け、区間ごとに別の定数式として評価してから 1 本の表に詰める
+// (1 回の評価で 32768 個を篩うと、gcc は演算の数が上限を超える)。
+struct SmallPrimes {
+ std::array<unsigned, 64> p{};
+ int n= 0;
+};
+// 篩って消すのに使う 256 未満の素数 (256 より大きい素数の平方は 65536 以上で、表の範囲に入らない)。
+inline constexpr SmallPrimes small_primes= [] {
+ SmallPrimes r{};
+ for(unsigned q= 3; q * q < unsigned(1 << 16); q+= 2) {
+  bool pr= true;
+  for(unsigned d= 3; d * d <= q; d+= 2) pr= pr && q % d != 0;
+  if(pr) r.p[r.n++]= q;
+ }
+ return r;
+}();
+struct SievedChunk {
+ std::array<unsigned, 1600> p{};
+ int n= 0;
+};
+// 奇数 2i + 1 (i は [lo, hi)) のうち素数なものを c に詰める。合成数は 256 未満の素数の倍数として先に消す。
+constexpr SievedChunk sieve_chunk(int lo, int hi) {
+ SievedChunk c{};
+ bool comp[4096]= {};
+ for(int k= 0; k < small_primes.n; ++k) {
+  const long long q= small_primes.p[k];
+  long long j= q * q / 2;  // q の最初の奇数倍 q * q の位置
+  if(j < lo) {             // 区間の外なら、区間の中で最初の q の奇数倍へ進める
+   long long t= (2LL * lo + 1 + q - 1) / q;
+   if((t & 1) == 0) ++t;
+   j= (t * q - 1) / 2;
+  }
+  for(; j < hi; j+= q) comp[j - lo]= true;
+ }
+ for(int i= lo; i < hi; ++i)
+  if(!comp[i - lo]) c.p[c.n++]= 2u * unsigned(i) + 1;
+ return c;
+}
+inline constexpr SievedChunk CHUNK0= sieve_chunk(1, 4096), CHUNK1= sieve_chunk(4096, 8192);
+inline constexpr SievedChunk CHUNK2= sieve_chunk(8192, 12288), CHUNK3= sieve_chunk(12288, 16384);
+inline constexpr SievedChunk CHUNK4= sieve_chunk(16384, 20480), CHUNK5= sieve_chunk(20480, 24576);
+inline constexpr SievedChunk CHUNK6= sieve_chunk(24576, 28672), CHUNK7= sieve_chunk(28672, 32768);
+constexpr void append_primes(PrimeTable& r, const SievedChunk& c) {
+ for(int i= 0; i < c.n; ++i) r.p[r.n++]= c.p[i];
+}
 inline constexpr PrimeTable build_prime_table() {
  PrimeTable r{};
  r.p[r.n++]= 2;
- bool comp[PrimeTable::LIM / 2]= {};  // 奇数 2i + 1 が合成数
- for(int i= 1; i < PrimeTable::LIM / 2; ++i)
-  if(!comp[i]) {
-   const unsigned p= 2u * i + 1;
-   r.p[r.n++]= p;
-   for(long long j= 1LL * p * p / 2; j < PrimeTable::LIM / 2; j+= p) comp[j]= true;
-  }
+ append_primes(r, CHUNK0), append_primes(r, CHUNK1), append_primes(r, CHUNK2), append_primes(r, CHUNK3);
+ append_primes(r, CHUNK4), append_primes(r, CHUNK5), append_primes(r, CHUNK6), append_primes(r, CHUNK7);
  return r;
 }
 inline constexpr PrimeTable primes_table= build_prime_table();
