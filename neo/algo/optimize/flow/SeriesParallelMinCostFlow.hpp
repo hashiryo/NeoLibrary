@@ -227,7 +227,7 @@ private:
     }
    }
   }
-  // 部分木の関数を作り直す。定義域は切らず、親から子をほどける形 (ramp の和) にする。
+  // 部分木の関数を作り直す。定義域は状態の範囲に切り、問いは定義域の中でだけ立てる。
   auto build= [&](int e0) -> PLC {
    std::vector<std::pair<int, bool>> st;
    std::vector<PLC> vals;
