@@ -219,10 +219,33 @@ inline const Presieve& presieve() {
  static const Presieve pre;
  return pre;
 }
+// N が小さいときは Presieve (型の表で、組み立てに 0.15 ms ほどかかる。gcc の CI では 0.35 ms) を通らずに、
+// 奇数だけの篩で 30 の車輪の語を直接作る。しきい値は、Presieve の道と交わる所を手元の Apple M2 で測って
+// 4 万にした (N = 4 万で 0.12 ms と 0.15 ms、N = 1 万で 33 us と 134 us)。これより大きい N は Presieve を使う。
+inline constexpr u32 SMALL_N= 40000;
+template <class F> inline void sieve_small(u32 N, F&& f) {
+ const u32 nbytes= (N + 30) / 30, nw= (nbytes + 7) / 8;
+ std::vector<u64> seg64(nw, 0);
+ std::vector<bool> comp(N / 2 + 1, false);  // comp[i] は奇数 2i + 1 が合成数
+ for(u32 i= 1; u64(2 * i + 1) * (2 * i + 1) <= N; ++i)
+  if(!comp[i])
+   for(u64 j= u64(2 * i + 1) * (2 * i + 1) / 2; j <= N / 2; j+= 2 * i + 1) comp[j]= true;
+ u8* const seg= reinterpret_cast<u8*>(seg64.data());
+ for(u32 m= 7; m <= N; m+= 2)
+  if(!comp[m >> 1]) seg[m / 30]|= (u8)(1u << BI[m % 30]);
+ // N より大きい数のビットを落とす
+ u64 mlast= 0;
+ for(u32 k= 0; k < 8; ++k)
+  for(u32 i= 0; i < 8; ++i)
+   if(30 * k + WR[i] <= N % 240) mlast|= u64(1) << (8 * k + i);
+ seg64[N / 240]&= mlast;
+ f((const u64*)seg64.data(), nw, 0);
+}
 // [7, N] を SW 語 (8 SW バイト) の区画ごとに篩い、区画ごとに f(語の列, 語の数, 区画の先頭の数) を呼ぶ。語の列は N より
 // 大きい数と 1 のビットを落としてある。PSPLIT 以下の素数は 210 の車輪で消す。7 ≤ N。
 template <u32 SW= 4096, u32 PSPLIT= 4000, class F> inline void sieve(u32 N, F&& f) {
  static_assert(SW % 4 == 0 && 7 * PSPLIT <= 8 * SW);
+ if(N <= SMALL_N) return sieve_small(N, f);
  constexpr u32 PMAX= Presieve::PMAX;
  u32 sq= (u32)std::sqrt((double)N);
  while((u64)sq * sq > N) --sq;
