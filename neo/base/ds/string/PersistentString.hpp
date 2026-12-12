@@ -523,6 +523,43 @@ struct StringTree {
  [[gnu::always_inline]] static T leaf_piece(int c, unsigned off, unsigned len) {
   return Hash61Char::leaf_prod<CAP>(lf[-c].a, lf[-c].aux, lf[-c].len, (int)off, (int)(off + len));
  }
+ // 木 b の中の 1 つの位置までの道。位置を前後へ動かしながら、その位置までの前向きハッシュを出す。
+ // 節は永続で親へのリンクを持たないので、根から葉までの節と、その節が始まる位置と、その前までのハッシュを明示に持つ。
+ // 位置 q へ動く費用は登って降りた段の数で、根から降り直すより短いことが多い。
+ struct PathCursor {
+  static constexpr int MAX_DEPTH= 64;
+  int node[MAX_DEPTH];           // 根から葉まで (葉は負)
+  unsigned base[MAX_DEPTH];      // node[k] が始まる位置
+  std::uint64_t acc[MAX_DEPTH];  // b[0, base[k]) の前向きハッシュ
+  int d= 0;                      // 葉の段
+  unsigned off= 0;               // 葉の中の位置
+  // 木の根 rt から、位置 p までの道を作る。
+  [[gnu::always_inline]] PathCursor(int rt, unsigned p) {
+   node[0]= rt, base[0]= 0, acc[0]= 0;
+   seek(p);
+  }
+  // 位置 q (0 <= q <= 木の大きさ) へ動かす。
+  [[gnu::always_inline]] void seek(unsigned q) {
+   while(d > 0 && (q < base[d] || q - base[d] >= isz(node[d]))) --d;
+   while(node[d] > 0) {
+    const int i= node[d], l= nd[i].ch[0];
+    const unsigned m= base[d] + isz(l);
+    if(q < m) node[d + 1]= l, base[d + 1]= base[d], acc[d + 1]= acc[d];
+    else {
+     const T s= isum(l);
+     node[d + 1]= nd[i].ch[1], base[d + 1]= m;
+     acc[d + 1]= monoid::PolyHash61::add(monoid::PolyHash61::mul(acc[d], s.p), s.h);
+    }
+    ++d;
+   }
+   off= q - base[d];
+  }
+  // 木の先頭から今の位置までの前向きハッシュ。
+  [[gnu::always_inline]] std::uint64_t prefix() const {
+   const int x= -node[d];
+   return monoid::PolyHash61::add(monoid::PolyHash61::mul(acc[d], leaf_pow((int)off)), Hash61Char::hf_at(lf[x].a, lf[x].aux.hf, (int)off, RollingHash::base()));
+  }
+ };
  // 葉 c の [off, off + len) と、別の木 b の [ob, ob + len) を先頭から比べ、最初に食い違う位置を返す。
  // len は CAP 以下の葉 1 枚に収まる長さで、b の区間は葉の切れ端に分けて写してから memcmp する。
  static int diff_leaf(int c, unsigned off, unsigned len, int b, unsigned ob) {
@@ -548,42 +585,47 @@ struct StringTree {
   return int(t);
  }
  // 節 c の全体と、木 b の [ob, ob + size(c)) を比べ、最初に食い違う位置を返す (全体は食い違っている)。
- // 左の子のハッシュがそろえば右へ進み、食い違えば左へ降りる。
+ // 左の子のハッシュがそろえば右へ進み、食い違えば左へ降りる。b の位置は道を覚えて前後に動かす。
  static int diff_node(int c, int b, unsigned ob) {
+  PathCursor cur(b, ob);
   unsigned matched= 0;
+  std::uint64_t hl= cur.prefix();
   while(c > 0) {
    const int l= nd[c].ch[0];
    const unsigned sl= isz(l);
-   if(same_value(isum(l), prod_of(b, ob + matched, ob + matched + sl))) {
+   const T s= isum(l);
+   cur.seek(ob + matched + sl);
+   const std::uint64_t hr= cur.prefix();
+   if(monoid::PolyHash61::sub(hr, monoid::PolyHash61::mul(hl, s.p)) == s.h) {
     matched+= sl;
     c= nd[c].ch[1];
+    hl= hr;
    } else c= l;
   }
   return int(matched) + diff_leaf(-c, 0, lf[-c].len, b, ob + matched);
  }
  // 2 本の木の区間 [oa, oa + lim) と [ob, ob + lim) の最長共通接頭辞。ハッシュは食い違っていること。
- // a の区間を節と葉の列に左から分け、節はそのハッシュをそのまま使い、b の同じ長さの区間のハッシュを
- // 根から降りて計算して比べる (片側だけ計算する)。食い違う節 (か葉) は子に降りて最初の食い違いまで下る。
+ // a の区間を節と葉の列に左から分け、節はそのハッシュをそのまま使う。b の同じ長さの区間のハッシュは、
+ // 前の区間の位置から道を動かして出す (根から降り直さない)。食い違う節 (か葉) は子に降りて最初の食い違いまで下る。
  // 節も葉も作らない。
  static int lcp_walk(int a, unsigned oa, int b, unsigned ob, unsigned lim) {
   Piece st[320];
   int n= 0;
   push_pieces(a, oa, oa + lim, st, n);
+  PathCursor cur(b, ob);
   unsigned matched= 0;
+  std::uint64_t hl= cur.prefix();
   while(n > 0) {
    const Piece pc= st[--n];
-   const T hb= prod_of(b, ob + matched, ob + matched + pc.len);
-   if(pc.c > 0) {
-    if(same_value(isum(pc.c), hb)) {
-     matched+= pc.len;
-     continue;
-    }
-    return int(matched) + diff_node(pc.c, b, ob + matched);
-   }
-   if(same_value(leaf_piece(pc.c, pc.off, pc.len), hb)) {
+   const T s= pc.c > 0 ? isum(pc.c) : leaf_piece(pc.c, pc.off, pc.len);
+   cur.seek(ob + matched + pc.len);
+   const std::uint64_t hr= cur.prefix();
+   if(monoid::PolyHash61::sub(hr, monoid::PolyHash61::mul(hl, s.p)) == s.h) {
     matched+= pc.len;
+    hl= hr;
     continue;
    }
+   if(pc.c > 0) return int(matched) + diff_node(pc.c, b, ob + matched);
    return int(matched) + diff_leaf(-pc.c, pc.off, pc.len, b, ob + matched);
   }
   return int(matched);
