@@ -330,6 +330,26 @@ inline std::vector<u32> all(u32 N) {
  });
  return res;
 }
+// ks の添字を ks の昇順に並べる。16 bit ずつ 2 回の計数ソート (LSD) で、値の等しいものは添字の順のまま。
+inline std::vector<u32> sorted_indices(const std::vector<u32>& ks) {
+ std::vector<u32> a(ks.size()), b(ks.size());
+ for(std::size_t i= 0; i < a.size(); ++i) a[i]= (u32)i;
+ std::vector<u32> cnt(1 << 16);
+ for(u32 pass= 0; pass < 2; ++pass) {
+  std::fill(cnt.begin(), cnt.end(), 0);
+  const u32 sh= pass * 16;
+  for(u32 v: a) ++cnt[(ks[v] >> sh) & 0xffffu];
+  u32 sum= 0;
+  for(u32& c: cnt) {
+   const u32 t= c;
+   c= sum;
+   sum+= t;
+  }
+  for(u32 v: a) b[cnt[(ks[v] >> sh) & 0xffffu]++]= v;
+  a.swap(b);
+ }
+ return a;
+}
 // 語 W[0, n) の各項 (語の番号と、その語より前の個数) で、語の中の k 番目のビットを引いて sel に足す。項 i の番号は t0 + i A。
 inline void select_words(const u64* W, u32 n, u32 t0, u32 A, u32 low, const u64* s, std::vector<u32>& sel) {
  const std::size_t z= sel.size();
@@ -394,4 +414,46 @@ inline std::vector<unsigned> enumerate_primes(unsigned N) { return enumerate_pri
 inline std::pair<unsigned, std::vector<unsigned>> enumerate_primes(unsigned N, unsigned A, unsigned B) {
  assert(B < A);
  return enumerate_primes_internal::select(N, A, B);
+}
+// ks の各 k (1 ≤ k ≤ 5×10^7) について、k 番目の素数を ks と同じ順に返す。素数の列は持たず、問いを k の
+// 昇順に並べ (16 bit ずつ 2 回の計数ソート)、1 回の篩で拾う。記憶は篩の区画と型の表の 400 KB ほどと、
+// 返す列と並べ替えの作業の分。
+inline std::vector<unsigned> kth_primes(const std::vector<unsigned>& ks) {
+ using namespace enumerate_primes_internal;
+ const std::size_t q= ks.size();
+ std::vector<unsigned> res(q);
+ if(q == 0) return res;
+ for(std::size_t i= 0; i < q; ++i) assert(ks[i] >= 1);
+ const std::vector<unsigned> ord= sorted_indices(ks);
+ std::size_t oi= 0;
+ while(oi < q && ks[ord[oi]] <= 3) {
+  const unsigned k= ks[ord[oi]];
+  res[ord[oi]]= k == 1 ? 2 : (k == 2 ? 3 : 5);
+  ++oi;
+ }
+ if(oi == q) return res;
+ const unsigned need= ks[ord[q - 1]];
+ u64 bound= need < 6 ? 15 : (u64)((double)need * (std::log((double)need) + std::log(std::log((double)need)))) + 10;
+ for(;;) {
+  assert(bound < (u64(1) << 32));
+  u64 cnt= 3;  // 2、3、5 は篩の外で答えた
+  std::size_t k= oi;
+  sieve((u32)bound, [&](const u64* s, u32 nw, u32 low) {
+   u64 c= 0;
+   for(u32 w= 0; w < nw; ++w) {
+    const u64 x= s[w];
+    const u32 pc= (u32)std::popcount(x);
+    while(k < q && ks[ord[k]] <= cnt + c + pc) {
+     const u32 r= (u32)(ks[ord[k]] - (cnt + c) - 1);
+     res[ord[k]]= (unsigned)(low + 240 * w + BITVAL[kth_bit(x, r)]);
+     ++k;
+    }
+    c+= pc;
+   }
+   cnt+= c;
+  });
+  if(k == q) break;
+  bound*= 2;  // 見積もりが足りなければ上限を 2 倍して篩い直す
+ }
+ return res;
 }
