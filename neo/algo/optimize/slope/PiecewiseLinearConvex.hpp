@@ -56,6 +56,21 @@ template <class T= long long> class PiecewiseLinearConvex {
  // 釣り合いの重みは部分木の節の数に 1 を足したもの。空の番兵 (0 番) は 1 になり、節 1 つの側と空の側が釣り合う。
  [[gnu::always_inline]] unsigned wt(int t) const { return (unsigned)n_[t].sz + 1; }
  [[gnu::always_inline]] static bool like(unsigned a, unsigned b) { return a <= b * 4 && b <= a * 4; }
+ // inf_convolve は 2 つの関数のノードを別々の配列に置いたまま扱うので、同じ操作を配列を引数に取る形でも持つ
+ // (配列を 1 つに移すと、大きい方の配列を作り直すことになる)。
+ [[gnu::always_inline]] static int create_a(std::vector<Node>& v, T d, T x) { return v.push_back(Node{{0, 0}, 0, x, d, d, D(x) * d, 1}), (int)v.size() - 1; }
+ static void update_a(std::vector<Node>& v, int t) {
+  const int l= v[t].ch[0], r= v[t].ch[1];
+  v[t].sz= 1 + v[l].sz + v[r].sz, v[t].a= v[t].d + v[l].a + v[r].a, v[t].s= D(v[t].x) * v[t].d + v[l].s + v[r].s;
+ }
+ static void prop_a(std::vector<Node>& v, int& t, T val) {
+  if(!t) return;
+  v[t].z+= val, v[t].s+= D(val) * v[t].a, v[t].x+= val;
+ }
+ static void push_a(std::vector<Node>& v, int t) {
+  if(v[t].z != 0) prop_a(v, v[t].ch[0], v[t].z), prop_a(v, v[t].ch[1], v[t].z), v[t].z= 0;
+ }
+ [[gnu::always_inline]] static unsigned wt_a(const std::vector<Node>& v, int t) { return (unsigned)v[t].sz + 1; }
  // a が重い側。r が偽なら a の右の背を下りて b をつなぎ、真なら a の左の背を下りて b をつなぐ。t はつなぎ目に使う節。
  // 戻りでは 3 通りに直す。a の外側とつないだ側が釣り合っていればそのまま、1 回転で新しい両側が釣り合えば 1 回転、
  // どちらでもなければ内側の節の根を新しい根にする 2 回転 (Blelloch ら "Just Join for Parallel Ordered Sets" の重み平衡の join)。
@@ -99,6 +114,45 @@ template <class T= long long> class PiecewiseLinearConvex {
   const unsigned lw= wt(l), rw= wt(r);
   if(!like(lw, rw)) return lw > rw ? join_<0>(t, l, r) : join_<1>(t, r, l);
   return n_[t].ch[0]= l, n_[t].ch[1]= r, update(t), t;
+ }
+ template <bool r> static int join__a(std::vector<Node>& v, int t, int a, int b) {
+  push_a(v, a);
+  const int outer= v[a].ch[r];
+  int tp;
+  if constexpr(r) tp= join_a<0>(v, b, t, v[a].ch[0]);
+  else tp= join_a<0>(v, v[a].ch[1], t, b);
+  const unsigned os= wt_a(v, outer), ts= wt_a(v, tp);
+  if(like(os, ts)) return v[a].ch[!r]= tp, update_a(v, a), a;
+  const int tl= v[tp].ch[0], tr= v[tp].ch[1];
+  const unsigned tls= wt_a(v, tl), trs= wt_a(v, tr);
+  const bool single= r ? (like(trs, os) && like(tls, trs + os)) : (like(os, tls) && like(os + tls, trs));
+  if(single) {
+   if constexpr(r) v[a].ch[0]= tr, v[a].ch[1]= outer;
+   else v[a].ch[0]= outer, v[a].ch[1]= tl;
+   update_a(v, a);
+   if constexpr(r) v[tp].ch[1]= a;
+   else v[tp].ch[0]= a;
+   update_a(v, tp);
+   return tp;
+  }
+  int m= r ? tr : tl;
+  push_a(v, m);
+  const int ml= v[m].ch[0], mr= v[m].ch[1];
+  if constexpr(r) {
+   v[a].ch[0]= mr, v[a].ch[1]= outer, update_a(v, a);
+   v[tp].ch[0]= tl, v[tp].ch[1]= ml, update_a(v, tp);
+   v[m].ch[0]= tp, v[m].ch[1]= a, update_a(v, m);
+  } else {
+   v[a].ch[0]= outer, v[a].ch[1]= ml, update_a(v, a);
+   v[tp].ch[0]= mr, v[tp].ch[1]= tr, update_a(v, tp);
+   v[m].ch[0]= a, v[m].ch[1]= tp, update_a(v, m);
+  }
+  return m;
+ }
+ template <bool b= 1> static int join_a(std::vector<Node>& v, int l, int t, int r) {
+  const unsigned lw= wt_a(v, l), rw= wt_a(v, r);
+  if(!like(lw, rw)) return lw > rw ? join__a<0>(v, t, l, r) : join__a<1>(v, t, r, l);
+  return v[t].ch[0]= l, v[t].ch[1]= r, update_a(v, t), t;
  }
  std::array<int, 3> split(int t, T x) {
   if(!t) return {0, 0, 0};
@@ -144,6 +198,12 @@ template <class T= long long> class PiecewiseLinearConvex {
   auto [a, s]= pop<r>(n_[t].ch[r]);
   if constexpr(r) return {join(n_[t].ch[!r], t, a), s};
   else return {join(a, t, n_[t].ch[!r]), s};
+ }
+ template <bool r> static std::pair<int, int> pop_a(std::vector<Node>& v, int t) {
+  if(push_a(v, t); !v[t].ch[r]) return {v[t].ch[!r], t};
+  auto [a, s]= pop_a<r>(v, v[t].ch[r]);
+  if constexpr(r) return {join_a(v, v[t].ch[!r], t, a), s};
+  else return {join_a(v, a, t, v[t].ch[!r]), s};
  }
  template <bool r> int cut(int t, T x) {
   if(!t) return t;
@@ -384,8 +444,10 @@ public:
  }
  // f <- f □ g。(f □ g)(x) = min_{y+z=x} f(y) + g(z)。
  // 定義域はどちらも空でない区間で、片側だけ無限でもよい (両側とも無限でもよい)。
- // 小さい方の区間を x の順にたどり、区間ごとに窓の最小 (半直線なら累積の最小) を取る。
- // O(s log L) (s は小さい方の区間の数、L は大きい方のノードの数)。
+ // 共役を取ると和になる ((f □ g)* = f* + g*) ので、答えは 2 つの関数の区間 (傾き, 幅) を
+ // 傾きの順に細かく切り分け、同じ傾きの範囲にある節の x を足したものになる。
+ // 小さい方の木の節の傾きで大きい方の木を split し、区間の中の x をその節の x だけ遅延でずらして
+ // join する。O(s log(L/s + 1)) (s は小さい方のノードの数、L は大きい方のノードの数)。
  // 下に有界でない関数は受けない (共役の定義域に 0 が入らないと、答えが下に有界にならない)。
  void inf_convolve(PiecewiseLinearConvex g) {
   assert(bounded_below());
@@ -417,47 +479,39 @@ public:
    shift(x0), add_const(c);
    return;
   }
-  // g の区間を x の順にたどり、幅だけを使って畳み込む。g の左端 (片側だけ無限なら最初の折れ点) を
-  // 0 とした相対座標で、区間 (幅, 傾き) は「0 から幅のぶん傾き a で伸びる」項の inf-convolution に当たる。
-  // 半直線は窓の代わりに累積の最小を使う。最後に 1 回 shift して座標を戻し、g の左端の値を足す。
-  T slope= g.rem - g.o[0] - g.n_[g.lr[0]].a, prev= 0, anchor= 0;
-  bool started= false;
-  D cst= 0;
-  auto visit= [&](T x, T d) {
-   if(!started) {
-    started= true, anchor= g.bf[0] ? g.bx[0] : x, cst= g(anchor).value();
-    if(!g.bf[0]) {  // 左に無限の半直線 (-inf, 0]
-     const T a= slope;
-     add_linear(-a), chmin_cum(true), add_linear(a);
-    }
-   }
-   if(const T rel= x - anchor; lt(prev, rel)) {
-    const T a= slope, w= rel - prev;
-    add_linear(-a), chmin_slide_win(0, w), add_linear(a);
-    prev= rel;
-   }
-   slope+= d;
-  };
-  auto dfs= [&](auto&& self, int t) -> void {
-   if(!t) return;
-   g.push(t);
-   self(self, g.n_[t].ch[0]);
-   visit(g.n_[t].x, g.n_[t].d);
-   self(self, g.n_[t].ch[1]);
-  };
-  dfs(dfs, g.lr[0]);
-  visit(g.n_[g.mn].x, g.n_[g.mn].d);
-  dfs(dfs, g.lr[1]);
-  if(g.bf[1]) {
-   if(const T rel= g.bx[1] - anchor; lt(prev, rel)) {
-    const T a= slope, w= rel - prev;
-    add_linear(-a), chmin_slide_win(0, w), add_linear(a);
-   }
-  } else {  // 右に無限の半直線 [0, inf)
-   const T a= slope;
-   add_linear(-a), chmin_cum(), add_linear(a);
+  // どちらにも折れ点があるときは、傾きの軸で 2 つを併合する。左端の傾きは
+  // 共役の定義域の端 (片側の定義域が有限なら、その側は共役が無限まで伸びる)。
+  const T s0f= rem - o[0] - n_[lr[0]].a, sRf= rem + o[1] + n_[lr[1]].a;
+  const T s0g= g.rem - g.o[0] - g.n_[g.lr[0]].a, sRg= g.rem + g.o[1] + g.n_[g.lr[1]].a;
+  // f(x) = c + s0 x + Σ d(x - x_i)_+ の c。共役の値はこれと、途中の節の和から出す。
+  const D Cf= y + n_[lr[0]].s + D(o[0]) * n_[mn].x;
+  const D Cg= g.y + g.n_[g.lr[0]].s + D(g.o[0]) * g.n_[g.mn].x;
+  T lo, hi;
+  if(!bf[0] && !g.bf[0]) lo= std::max(s0f, s0g);
+  else if(!bf[0]) lo= s0f;
+  else if(!g.bf[0]) lo= s0g;
+  else lo= std::min(s0f, s0g);
+  if(!bf[1] && !g.bf[1]) hi= std::min(sRf, sRg);
+  else if(!bf[1]) hi= sRf;
+  else if(!g.bf[1]) hi= sRg;
+  else hi= std::max(sRf, sRg);
+  const bool hbf0= bf[0] && g.bf[0], hbf1= bf[1] && g.bf[1];
+  const T hbx0= (bf[0] ? bx[0] : T(0)) + (g.bf[0] ? g.bx[0] : T(0));
+  const T hbx1= (bf[1] ? bx[1] : T(0)) + (g.bf[1] ? g.bx[1] : T(0));
+  int F= join(lr[0], mn, lr[1]);
+  int G= join_a(g.n_, g.lr[0], g.mn, g.lr[1]);
+  // 答えの左端の外挿の値 (x -> -inf で h(x) - lo x -> c) は、共役の和から決まる。
+  const D Ch= -(conj_at(n_, F, s0f, sRf, Cf, bx[0], bx[1], bf[0], bf[1], lo) +
+               conj_at(g.n_, G, s0g, sRg, Cg, g.bx[0], g.bx[1], g.bf[0], g.bf[1], lo));
+  int H= 0;
+  if(lo < hi) {  // lo == hi なら傾きが 1 つだけなので、答えは直線になる。
+   F= pad_trim(n_, F, s0f, sRf, lo, hi, bx[0], bx[1]);
+   G= pad_trim(g.n_, G, s0g, sRg, lo, hi, g.bx[0], g.bx[1]);
+   H= merge_pieces(n_, F, g.n_, G);
   }
-  shift(anchor), add_const(cst);
+  if(H) std::tie(lr[1], mn)= pop<0>(H), lr[0]= 0, o[0]= 0, o[1]= n_[mn].d;
+  else lr[0]= lr[1]= mn= 0, o[0]= o[1]= 0;
+  y= Ch, rem= lo, bf[0]= hbf0, bf[1]= hbf1, bx[0]= hbx0, bx[1]= hbx1;
  }
  // f(x) <- min_{lb<=y<=ub} f(x-y)。(lb <= ub)
  void chmin_slide_win(T lb, T ub) {
@@ -600,5 +654,111 @@ private:
   auto md= bg + (ed - bg) / 2;
   int t= create(md->first, md->second);
   return n_[t].ch[0]= build(bg, md), n_[t].ch[1]= build(md + 1, ed), update(t), t;
+ }
+ // ここから inf_convolve のための、木を傾きの軸で扱う道具。木は配列ごと渡す
+ // (inf_convolve は、2 つの関数のノードを別々の配列に置いたまま扱う)。
+ // 木 t を、左端の傾きから p のところで 2 つに分ける (0 <= p <= a(t))。
+ // 戻りは {p より下の部分, p 以上の部分}。節の区間の内側を切るときは、同じ x の節を 2 つに分ける。
+ static std::pair<int, int> split_slope(std::vector<Node>& v, int t, T p) {
+  if(!t) return {0, 0};
+  push_a(v, t);
+  const T aL= v[v[t].ch[0]].a;
+  if(p <= aL) {
+   auto [a, b]= split_slope(v, v[t].ch[0], p);
+   return {a, join_a(v, b, t, v[t].ch[1])};
+  }
+  if(const T aR= aL + v[t].d; p >= aR) {
+   auto [a, b]= split_slope(v, v[t].ch[1], p - aR);
+   return {join_a(v, v[t].ch[0], t, a), b};
+  }
+  const T db= p - aL, da= v[t].d - db;
+  const int l= v[t].ch[0], r= v[t].ch[1];
+  const int u= create_a(v, da, v[t].x);
+  v[t].ch[1]= 0, v[t].d= db, update_a(v, t);
+  return {join_a(v, l, t, 0), join_a(v, 0, u, r)};
+ }
+ // 2 つの木を x の順につなぐ。境目の x が同じなら 1 つの節にまとめる。
+ static int cat(std::vector<Node>& v, int a, int b) {
+  if(!a) return b;
+  if(!b) return a;
+  auto [a2, ra]= pop_a<1>(v, a);
+  int lb= b;
+  while(push_a(v, lb), v[lb].ch[0]) lb= v[lb].ch[0];
+  if(v[ra].x != v[lb].x) return join_a(v, a2, ra, b);
+  auto [b2, lb2]= pop_a<0>(v, b);
+  v[ra].d+= v[lb2].d;
+  return join_a(v, a2, ra, b2);
+ }
+ // 同じ傾きの範囲を覆う 2 つの木を、傾きの細かさで切り分けて併合する。答えの節の x は 2 つの和。
+ // B の節の区間 [q, q + d] を 1 つ取り、A をその前後で split して、中の A の x に B の x を足す。
+ // A は va に、B は vb にある (A の方が大きい)。
+ static int merge_pieces(std::vector<Node>& va, int a, std::vector<Node>& vb, int b) {
+  if(!b) return a;
+  push_a(vb, b);
+  const int bl= vb[b].ch[0], br= vb[b].ch[1];
+  const T q= vb[bl].a;
+  int a0, a1;
+  if(q == 0) a0= 0, a1= a;
+  else std::tie(a0, a1)= split_slope(va, a, q);
+  int am, a2;
+  if(va[a1].a == vb[b].d) am= a1, a2= 0;
+  else std::tie(am, a2)= split_slope(va, a1, vb[b].d);
+  prop_a(va, am, vb[b].x);
+  return cat(va, cat(va, merge_pieces(va, a0, vb, bl), am), merge_pieces(va, a2, vb, br));
+ }
+ // 傾き p より下の部分を切り捨てて、残りの木を返す (p は木の左端の傾きからの相対値)。
+ // p が節の区間の内側なら、その節は上の部分だけを残す。新しい節は作らない。
+ static int trim_low(std::vector<Node>& v, int t, T p) {
+  if(!t) return 0;
+  push_a(v, t);
+  const T aL= v[v[t].ch[0]].a, aR= aL + v[t].d;
+  if(p <= aL) return v[t].ch[0]= trim_low(v, v[t].ch[0], p), update_a(v, t), t;
+  if(p >= aR) return trim_low(v, v[t].ch[1], p - aR);
+  const int r= v[t].ch[1];
+  v[t].d= aR - p, v[t].ch[0]= v[t].ch[1]= 0, update_a(v, t);
+  return join_a(v, 0, t, r);
+ }
+ // 傾き p より上の部分を切り捨てて、残りの木を返す。
+ static int trim_high(std::vector<Node>& v, int t, T p) {
+  if(!t) return 0;
+  push_a(v, t);
+  const T aL= v[v[t].ch[0]].a;
+  if(p <= aL) return trim_high(v, v[t].ch[0], p);
+  if(const T aR= aL + v[t].d; p >= aR) return v[t].ch[1]= trim_high(v, v[t].ch[1], p - aR), update_a(v, t), t;
+  const int l= v[t].ch[0];
+  v[t].d= p - aL, v[t].ch[0]= v[t].ch[1]= 0, update_a(v, t);
+  return join_a(v, l, t, 0);
+ }
+ // 傾きの範囲 [s0, sR] の木を [lo, hi] に切りそろえる。足りない両端は、定義域の端の x で埋める。
+ static int pad_trim(std::vector<Node>& v, int t, T s0, T sR, T lo, T hi, T L, T R) {
+  if(s0 > hi) return create_a(v, hi - lo, L);
+  if(sR < lo) return create_a(v, hi - lo, R);
+  const T cl= std::max(s0, lo), ch= std::min(sR, hi);
+  if(cl > s0) t= trim_low(v, t, cl - s0);
+  if(ch < sR) t= trim_high(v, t, ch - cl);
+  if(lo < s0) t= cat(v, create_a(v, s0 - lo, L), t);
+  if(sR < hi) t= cat(v, t, create_a(v, hi - sR, R));
+  return t;
+ }
+ // 木 t の表す関数 f の共役 f*(p)。s0 は左端の傾き、sR は右端の傾き、
+ // c は f(x) = c + s0 x + Σ d(x - x_i)_+ の c。p < s0 のときは定義域の左端、
+ // p > sR のときは右端で最大になる (その側の定義域が有限のときだけ p がそこへ行く)。
+ static D conj_at(std::vector<Node>& v, int t, T s0, T sR, D c, T L, T R, bool b0, bool b1, T p) {
+  if(p < s0) return assert(b0), D(p - s0) * L - c;
+  if(p > sR) return assert(b1), D(p - s0) * R - c - (D(R) * v[t].a - v[t].s);
+  if(p == s0) return -c;  // 左端 (または -inf の外挿) で最大
+  if(p == sR) return v[t].s - c;  // 右端 (または +inf の外挿) で最大
+  const D a_all= v[t].a, s_all= v[t].s;
+  T rel= p - s0, A= 0;
+  D S= 0;
+  for(int u= t; u;) {
+   push_a(v, u);
+   const int l= v[u].ch[0];
+   if(rel < v[l].a) { u= l; continue; }
+   rel-= v[l].a, A+= v[l].a, S+= v[l].s;
+   if(rel <= v[u].d) return D(p - s0) * v[u].x - c - (D(v[u].x) * A - S);
+   rel-= v[u].d, A+= v[u].d, S+= D(v[u].x) * v[u].d, u= v[u].ch[1];
+  }
+  return assert(b1), D(p - s0) * R - c - (D(R) * a_all - s_all);
  }
 };
