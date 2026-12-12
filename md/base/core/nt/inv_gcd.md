@@ -7,10 +7,15 @@ documentation_of: ../../neo/base/core/nt/inv_gcd.hpp
 
 ```cpp
 template <class T> constexpr std::pair<T, T> inv_gcd(T a, T b);
+template <class T> constexpr std::pair<T, T> inv_gcd_min(T a, T b);
 template <class T> constexpr T inv_mod(T a, T m);
 ```
 
 `inv_gcd(a, b)` は、$g = \gcd(a, b)$ と、$ax \equiv g \pmod b$ かつ $0 \le x < b / g$ を満たす $x$ の組 $(g, x)$ を返します。$b \ge 1$ が前提です。約束は ACL の `internal::inv_gcd` と同じです。$ax + by = g$ の $y$ が要るときは $y = (g - ax) / b$ で求まります。
+
+`inv_gcd_min(a, b)` は、$ax + by = \gcd(a, b)$ の整数解 $(x, y)$ のうち $|x| + |y|$ が最小のものを返します。同じ最小の解が複数あるときは $x \le y$ のものを返し、それでも 2 つあるときは $|x|$ が小さいほう、さらに小さい $x$ のほうを返します。AOJ の NTL_1_E の選び方にそろえています。`T` は符号つきの 64 bit 以下の整数型で、$b \ge 1$、$a$ は負でもかまいません。
+
+`inv_gcd_min` は、`inv_gcd` の $0 \le x_0 < b / g$ の解から一般解 $x = x_0 + (b/g)t$、$y = y_0 - (a/g)t$ を作り、$t = -3$ から 3 までを比べます。$|x| + |y|$ は $t$ の凸な折れ線で、折れる点は $0 \le x_0 < b/g$ から $-1 < t \le 0$、$|y_0| \le |a|/g + 1$ から $-2 \le t \le 2$ の範囲に入るので、この範囲で最小が決まります。途中の計算は 128 bit で行い、$|a|, |b| < 2^{63}$ でも溢れません。
 
 `inv_mod(a, m)` は、$ax \equiv 1 \pmod m$ かつ $0 \le x < m$ を満たす $x$ を返します。$m \ge 1$ が前提で、$\gcd(a, m) = 1$ でなければ assert で止まります。
 

@@ -100,3 +100,27 @@ template <class T> constexpr T inv_mod(T a, T m) {
  assert(g == 1);
  return x;
 }
+// a x + b y = gcd(a, b) の整数解のうち |x| + |y| が最小のものを返す。同じ最小が複数あるときは x <= y。
+// b >= 1 で、T は符号つきの 64 bit 以下の整数型。a は負でもよい。
+// inv_gcd の 0 <= x < b / g の解 (x0, y0) から一般解 x = x0 + (b / g) t、y = y0 - (a / g) t を作る。
+// |x| + |y| は t の凸な折れ線で、x = 0 と y = 0 の折れる点は 0 <= x0 < b / g と |y0| <= |a| / g + 1 から
+// (-1, 0] と [-2, 2] に入るので、t = -3 から 3 までを見れば最小が分かる。
+template <class T> constexpr std::pair<T, T> inv_gcd_min(T a, T b) {
+ static_assert(std::is_integral_v<T> && std::is_signed_v<T> && sizeof(T) <= 8);
+ assert(b >= 1);
+ using i128= __int128_t;
+ if(a == 0) return {T(0), T(1)};  // b = gcd(0, b)
+ const auto [g, x0]= inv_gcd(a, b);
+ const i128 bp= b / g, ap= a / g, y0= (i128(g) - i128(a) * x0) / b;
+ i128 best_x= 0, best_y= 0, best_norm= 0, best_ax= 0;
+ int best_flag= 0;
+ bool has= false;
+ for(i128 t= -3; t <= 3; ++t) {
+  const i128 x= x0 + bp * t, y= y0 - ap * t;
+  const i128 ax= x < 0 ? -x : x, ay= y < 0 ? -y : y, norm= ax + ay;
+  const int flag= x <= y ? 0 : 1;  // |x| + |y| が同じなら x <= y を先に見る
+  const bool better= !has || norm < best_norm || (norm == best_norm && (flag < best_flag || (flag == best_flag && (ax < best_ax || (ax == best_ax && x < best_x)))));
+  if(better) has= true, best_norm= norm, best_ax= ax, best_flag= flag, best_x= x, best_y= y;
+ }
+ return {T(best_x), T(best_y)};
+}
