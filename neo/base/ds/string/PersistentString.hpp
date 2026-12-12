@@ -469,15 +469,6 @@ struct StringTree {
   if(asz <= l) return prod_(b, l - asz, r - asz);
   return Hash61Char::op(prod_(a, l, asz), prod_(b, 0, r - asz));
  }
- // 部分木 i の先頭 m 個の積。
- static T prefix_(int i, unsigned m) {
-  if(m == 0) return Hash61Char::ti();
-  if(i < 0) return leaf_range(-i, 0, (int)m);
-  const int l= nd[i].ch[0];
-  const unsigned ls= isz(l);
-  if(m <= ls) return prefix_(l, m);
-  return Hash61Char::op(isum(l), prefix_(nd[i].ch[1], m - ls));
- }
  // 木 i の位置 k を含む葉と、葉の中の位置を返す。
  [[gnu::always_inline]] static void leaf_pos(int i, unsigned k, int& leaf, unsigned& off) {
   while(i > 0) {
@@ -653,7 +644,7 @@ struct StringTree {
   if(same_value(prod_of(a, oa2, oa2 + rem), prod_of(b, ob2, ob2 + rem))) return int(lim);
   return int(m0) + lcp_walk(a, oa2, b, ob2, rem);
  }
- // 2 本の木の最長共通接頭辞。形がそろっている所は節ごとに飛ばし、そろわない所は先頭の積の二分探索で求める。
+ // 2 本の木の最長共通接頭辞。形がそろっている所は節ごとに飛ばし、そろわない所は片側の区間を節に分けて比べる。
  // 左の部分木の大きさが同じときは、まず積 (ハッシュ) を比べて、一致すれば左を丸ごと飛ばす。
  static int lcp_pair(int i, int j) {
   if(i == j) return int(std::min(isz(i), isz(j)));
@@ -674,20 +665,7 @@ struct StringTree {
     return si + lcp_pair(nd[i].ch[1], nd[j].ch[1]);
    }
   }
-  const int lim= int(std::min(isz(i), isz(j)));
-  auto eq= [&](int m) { return same_value(prefix_(i, (unsigned)m), prefix_(j, (unsigned)m)); };
-  if(eq(lim)) return lim;
-  int ok= 0, ng= lim + 1;
-  for(long long m= 1; m <= lim; m*= 2)
-   if(!eq((int)m)) {
-    ng= (int)m;
-    break;
-   } else ok= (int)m;
-  while(ng - ok > 1) {
-   const int m= (ok + ng) / 2;
-   (eq(m) ? ok : ng)= m;
-  }
-  return ok;
+  return lcp_walk(i, 0, j, 0, std::min(isz(i), isz(j)));
  }
  template <class F> static int build_leaves(const F& at, int n) {
   const int nl= (n + CAP - 1) / CAP;
