@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm>
-#include <array>
 #include <cassert>
 #include <cstddef>
 #include <type_traits>
@@ -8,11 +7,11 @@
 #include <vector>
 #include "neo/base/ds/tree/CentroidTree.hpp"
 // 点分木の上で、頂点の値を書き換えながら、ある頂点から見た「値つきの距離の和」sum_w val(w) * dist(v, w) を答える。
-//   DynamicTreeDistanceSum<W> ds(ct, es);  // ct は es から作った点分木。どちらもこの型より長く生きていること
+//   DynamicTreeDistanceSum<W> ds(ct);  // ct は木 (連結) から作った点分木。この型より長く生きていること
 //   ds.set(v, x);      // 頂点 v の値を x にする
 //   ds.add(v, x);      // 頂点 v の値に x を足す
 //   ds.sum_distance(v);  // v から見た値つきの距離の和 (long long)
-//   ds.argmin_sum_distance();  // sum_w val(w) * dist(u, w) を最小にする頂点 u と最小値
+//   ds.argmin_sum_distance();  // sum_w val(w) * dist(u, w) を最小にする頂点 u と最小値 (木のときだけ)
 // 重心 c の成分について、S_c = sum val(w)、D_c = sum val(w) dist(c, w) を持つ。v の祖先を根までたどり、
 // c より下の側 (v を含む枝) は c の子 b の成分の T_b = sum val(w)、U_b = sum val(w) dist(parent(b), w) で引く。
 //   ans = D_v + sum_{c: v より上の祖先} (D_c + S_c dist(v, c) - U_b - T_b dist(v, c))
@@ -23,10 +22,12 @@
 // C_{a_i} - C_{a_{i-1}} (a_0 = c) に分かれ、殻 i は att[a_{i-1}] の向きから入る。どの殻がどの子から入るかは
 // 木の形だけで決まるので、構築のときに (c, i) から子への表 (uchild_) を求める。殻を受けない子の W_b は S_b だけで
 // 決まるので、子の S の最大を重心ごとのトーナメント木で持ち、最大の子と殻を受ける子だけを見る。
+// 殻の向きは、点分木が持っている原木の隣接 (CentroidTree::adjacent) から作る。木 (連結) のときだけ
+// argmin_sum_distance が使え、森では根が 2 つ以上あるのでデバッグの assert で止まる。sum_distance などは森でも成分ごとに正しい。
 template <class W = int> class DynamicTreeDistanceSum {
  static_assert(std::is_arithmetic_v<W>, "DynamicTreeDistanceSum の W は数値型 (int など) を渡す");
  const CentroidTree<W>* ct_= nullptr;
- int root_= -1, stride_= 0, maxns_= 0;
+ int root_= -1, roots_= 0, stride_= 0, maxns_= 0;
  long long neg_= 0;  // 値が負の頂点の数 (argmin_sum_distance の前提の検査用)
  std::vector<long long> s_, d_, t_, u_, val_;  // S, D, T, U と頂点ごとの値
  std::vector<int> cpos_;    // 頂点の、親の重心の子の並びの中での位置
@@ -58,23 +59,12 @@ template <class W = int> class DynamicTreeDistanceSum {
  // 殻が入る子の表 (uchild_) と、殻を受ける子の並び (sch_) を作る。
  // 祖先 a の殻は att[a] の向きから入るので、a の成分 C_a の中を att[a] から幅優先で回り、
  // 各頂点 c について att[a] へ向かう最初の辺を (c, a の深さ) に書く。
- void build_shell(const std::vector<std::array<int, 3>>& es) {
+ void build_shell() {
   const int n= ct_->size();
   uchild_.assign(std::size_t(n) * std::size_t(stride_), -1), soff_.assign(std::size_t(n) + 1, 0), cslot_.assign(std::size_t(n), -1);
   if (n <= 0) {
    acc_.clear(), maxns_= 0;
    return;
-  }
-  // 原木の隣接 (向きだけでよい)。
-  std::vector<int> st(std::size_t(n) + 1, 0), to(2 * es.size());
-  for (const auto& e : es) ++st[std::size_t(e[0]) + 1], ++st[std::size_t(e[1]) + 1];
-  for (int v= 0; v < n; ++v) st[std::size_t(v) + 1]+= st[std::size_t(v)];
-  {
-   std::vector<int> f(st.begin(), st.end() - 1);
-   for (const auto& e : es) {
-    const int a= e[0], b= e[1];
-    to[std::size_t(f[a]++)]= b, to[std::size_t(f[b]++)]= a;
-   }
   }
   // 重心木の行きがけ順の区間。C_a の頂点かを O(1) で見るため。
   std::vector<int> tin(std::size_t(n), 0), tout(std::size_t(n), 0), it(std::size_t(n), 0), stk;
@@ -92,6 +82,7 @@ template <class W = int> class DynamicTreeDistanceSum {
    }
   }
   // a ごとに att[a] からの幅優先で、C_a の各頂点の向きを書く。合計は O(N log N)。
+  // 原木の隣接は点分木が持っている (CentroidTree::adjacent)。
   std::vector<int> par(std::size_t(n), -1), q;
   q.reserve(std::size_t(n));
   for (int a= 0; a < n; ++a) {
@@ -101,8 +92,7 @@ template <class W = int> class DynamicTreeDistanceSum {
    q.clear(), par[std::size_t(r0)]= -1, q.push_back(r0);
    for (std::size_t i= 0; i < q.size(); ++i) {
     const int v= q[i];
-    for (int e= st[std::size_t(v)]; e < st[std::size_t(v) + 1]; ++e) {
-     const int u= to[std::size_t(e)];
+    for (const int u : ct_->adjacent(v)) {
      if (u == par[std::size_t(v)] || tin[std::size_t(u)] < lo || tin[std::size_t(u)] >= hi) continue;
      par[std::size_t(u)]= v, q.push_back(u);
     }
@@ -151,15 +141,15 @@ template <class W = int> class DynamicTreeDistanceSum {
  }
 public:
  DynamicTreeDistanceSum()= default;
- DynamicTreeDistanceSum(const CentroidTree<W>& ct, const std::vector<std::array<int, 3>>& es) { build(ct, es); }
- void build(const CentroidTree<W>& ct, const std::vector<std::array<int, 3>>& es) {
+ DynamicTreeDistanceSum(const CentroidTree<W>& ct) { build(ct); }
+ void build(const CentroidTree<W>& ct) {
   ct_= &ct;
   const int n= ct.size();
   s_.assign(std::size_t(n), 0), d_.assign(std::size_t(n), 0), t_.assign(std::size_t(n), 0), u_.assign(std::size_t(n), 0), val_.assign(std::size_t(n), 0);
   cpos_.assign(std::size_t(n), 0), moff_.assign(std::size_t(n) + 1, 0);
-  neg_= 0, root_= -1, stride_= 0;
+  neg_= 0, root_= -1, roots_= 0, stride_= 0;
   for (int c= 0; c < n; ++c) {
-   if (ct.parent(c) < 0) root_= c;
+   if (ct.parent(c) < 0) ++roots_, root_= c;
    if (ct.depth(c) > stride_) stride_= ct.depth(c);
    const int k= ct.child_count(c);
    const auto ch= ct.children(c);
@@ -177,7 +167,7 @@ public:
    for (int i= 0; i < k; ++i) mx_[std::size_t(base + p + i)]= ch[i];
    for (int j= p - 1; j >= 1; --j) mx_[std::size_t(base + j)]= better(mx_[std::size_t(base + 2 * j)], mx_[std::size_t(base + 2 * j + 1)]);
   }
-  build_shell(es);
+  build_shell();
  }
  [[gnu::always_inline]] int size() const { return ct_ ? ct_->size() : 0; }
  void add(int v, long long x) {
@@ -206,12 +196,12 @@ public:
   }
   return ans;
  }
- // sum_w val(w) * dist(u, w) を最小にする頂点 u と、その最小値。値がすべて 0 以上のときだけ使える
- // (負の値があると assert で止まる)。最小になる頂点が複数あるときは、そのうちの 1 つを返す。
- // 値がすべて 0 のときは点分木の根を返す。
+ // sum_w val(w) * dist(u, w) を最小にする頂点 u と、その最小値。木 (連結) のときだけ使える
+ // (森だと assert で止まる)。値がすべて 0 以上のときだけ使える (負の値があると assert で止まる)。
+ // 最小になる頂点が複数あるときは、そのうちの 1 つを返す。値がすべて 0 のときは点分木の根を返す。
  std::pair<long long, int> argmin_sum_distance() const {
-  assert(ct_ && ct_->size() > 0);  // 空の木では使えない
-  assert(neg_ == 0);               // 値がすべて 0 以上のときだけ使える
+  assert(ct_ && roots_ == 1);  // 木 (連結) のときだけ使える。空の木と森では止まる
+  assert(neg_ == 0);           // 値がすべて 0 以上のときだけ使える
   const long long total= s_[std::size_t(root_)];
   int c= root_;
   for (;;) {

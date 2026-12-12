@@ -13,6 +13,8 @@ int parent(int c) const;          // 点分木の親 (根は -1)
 int child_count(int c) const;     // 点分木の子の数
 std::span<const int> children(int c) const;  // 子の並び
 int attach(int c) const;          // 成分の取付の辺の相手 (根は -1)
+std::span<const int> adjacent(int v) const;        // 原木での v の隣の頂点
+std::span<const W> adjacent_weights(int v) const;  // その辺の重み (adjacent(v) と同じ順)
 int depth(int v) const;           // 祖先の数 (v 自身を含む)
 int ancestor(int v, int i) const; // i 番目の祖先 (0 が v、depth(v) - 1 が根)
 W dist(int v, int i) const;       // i 番目の祖先までの重みつき距離
@@ -32,9 +34,13 @@ for (int v = 0; v < n; ++v) {
 
 `attach(c)` は、成分 $C_c$ と親の重心をつなぐ原木の辺の、$C_c$ 側の頂点です。親の重心に隣り合う $C_c$ の頂点で、根では -1 です。[DynamicTreeDistanceSum](DynamicTreeDistanceSum.md) の `argmin_sum_distance` が、祖先の殻の向きを前計算するときに使います。
 
+`adjacent(v)` と `adjacent_weights(v)` は、原木での `v` の隣の頂点と、その辺の重みです。同じ長さの並びで、`adjacent(v)` の `i` 番目の辺の重みが `adjacent_weights(v)` の `i` 番目です。森でも使えます。返す範囲はこの木が生きている間だけ有効です。
+
 辺の列は $(u, v, w)$ の並びで、辺の本数は $n - $ 木の数です。森でも受け、木ごとに点分木を作ります。重みは `W` に収まること、距離の和も `W` に収まることを前提にします。足りないときは `W` を `long long` などに広げてください。
 
 構築は $O(N \log N)$、作業領域は $O(N)$ です。祖先の距離の表は、頂点ごとに $\log_2 N + 1$ 個の枠を取り、`W` の平らな配列に詰めます。$N = 10^5$ で `W` が `int` なら 7 MB ほどです。子の並びは、区切りの配列が $n + 1$ 個、並びの配列が $n - $ 根の数 個の `int` で、$N = 10^5$ で 0.8 MB ほどです。取付の辺の相手は頂点ごとに 1 個の `int` で、$N = 10^5$ で 0.4 MB です。
+
+原木の隣接も CSR で残します。区切りの配列が $n + 1$ 個、隣の頂点が辺の本数の 2 倍、重みが辺の本数の 2 倍です。$N = 10^5$、辺 $N - 1$ 本、`W` が `int` なら、常に確保したまま残る分が 2.0 MB 増えます (道でも乱択木でも同じです)。構築のピークは変わりません。前の版も構築の間だけ同じ隣接を作っていたためです。
 
 ## 中身
 
