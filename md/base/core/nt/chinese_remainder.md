@@ -17,7 +17,7 @@ chinese_remainder_mod(const T* r, const T* m, int n, unsigned long long out);
 
 `chinese_remainder_mod` は、解 $x$ と $\mathrm{lcm}$ を法 `out` で返します (Garner の形)。$\mathrm{lcm}$ がいくら大きくてもかまいません。`out >= 1` が前提です。最小の正整数解は、すべての `r[i]` が 0 のとき $\mathrm{lcm}$、それ以外は $x$ なので、呼ぶ側で組から作れます。
 
-`T` は 64 bit 以下の整数型です。法がすべて $2^{32}$ 未満で `out` も $2^{32}$ 未満のときは、積が 64 bit に収まる道を通します。
+`T` は 64 bit 以下の整数型です。法がすべて $2^{32}$ 未満で `out` も $2^{32}$ 未満のときは、積が 64 bit に収まる道を通します。このヘッダは `using namespace std` を先に書いた翻訳単位からも読めます (内部の補助関数 `modulus` の呼び出しを修飾してあるので、`std::modulus` と名前がぶつかりません)。
 
 `chinese_remainder` は、合同式を 1 本ずつ足します。$x \equiv x_0 \pmod L$ の解に $x \equiv r \pmod m$ を足すとき、$g = \gcd(L, m)$ で両辺を割り、$t \equiv (r - x_0)/g \cdot (L/g)^{-1} \pmod{m/g}$ として $x = x_0 + L t$ とします。$r - x_0$ が $g$ で割り切れなければ解はありません。逆元は `inv_gcd` を使います。時間は $O(n \log m)$ です。
 

@@ -36,7 +36,7 @@ template <class T> constexpr u64 residue(T v, u64 m) {
   return u64(v) % m;
  }
 }
-// 法 m を取り出す。1 以上であることを確かめる。
+// 法 m を取り出す。1 以上であることを確かめる。std::modulus と名前がぶつかるので、呼ぶ所は修飾する。
 template <class T> constexpr u64 modulus(T v) {
  if constexpr(std::is_signed_v<T>) {
   assert(v > 0);
@@ -63,7 +63,7 @@ constexpr u64 sub_mod(u64 a, u64 b, u64 m) { return a >= b ? a - b : a + (m - b)
 template <class T> constexpr std::optional<std::pair<u64, u64>> solve_exact(const T* r, const T* m, int n) {
  u64 len= 1, x= 0;
  for(int i= 0; i < n; ++i) {
-  const u64 mi= modulus(m[i]);
+  const u64 mi= chinese_remainder_internal::modulus(m[i]);
   const u64 ri= residue(r[i], mi);
   const u64 lm= len % mi;
   const u64 g= gcd64(lm, mi);  // g = gcd(len, mi)
@@ -138,6 +138,6 @@ chinese_remainder_mod(const T* r, const T* m, int n, unsigned long long out) {
  static_assert(std::is_integral_v<T> && sizeof(T) <= 8);
  assert(n >= 0 && out >= 1);
  bool small= out < (u64(1) << 32);
- for(int i= 0; i < n && small; ++i) small= modulus(m[i]) < (u64(1) << 32);
+ for(int i= 0; i < n && small; ++i) small= chinese_remainder_internal::modulus(m[i]) < (u64(1) << 32);
  return small ? solve_mod<true>(r, m, n, out) : solve_mod<false>(r, m, n, out);
 }
