@@ -5,7 +5,7 @@
 #include <vector>
 #include "neo/algo/compute/nt/factorize.hpp"
 #include "neo/base/core/nt/inv_gcd.hpp"
-// 法 m <= 1e6 (合成数可) の二項係数を、前計算 O(m) ほどで 1 問 O(log_m n) で返す。
+// 法 1 <= m <= 1e9 (合成数可) の二項係数を、前計算 O(Σ p^e) ほどで 1 問 O(log_m n) で返す。
 //   BinomialCoefficient binom(m);
 //   binom.nCr(n, r);  // 0 <= n <= 1e18、0 <= r
 //   binom.nHr(n, r);
@@ -13,7 +13,9 @@
 // m = Π p^e と分け、素数べき p^e ごとに Granville の方法で C(n, r) mod p^e を求めて CRT で束ねる。
 // p を取り除いた階乗の表 facts と、p 進の桁和の表 ds を持ち、n を pp = p^(e+k) で割りながら桁を見る。
 // pp は pre_size 以下の最大の p の冪 (p^e の倍数) で、法が素数 1 つのときは pre_size = 2^20、それ以外は 2^14。
-// 今の Library の BinomialCoefficient と同じ算法で、因数分解に neo の factorize_pairs、逆元に inv_mod を使う。
+// 表の大きさは p^e に比例するので、素数べきの和 Σ p^e が 1e6 以下であることを構築子で確かめる (法の上限だけを
+// 見ると、法が 10^9 に近い素数のときに表が 4 GB になる)。今の Library の BinomialCoefficient と同じ算法で、
+// 因数分解に neo の factorize_pairs、逆元に inv_mod を使う。
 class BinomialCoefficient {
  struct PrimePower {
   int p, e, pe, pp, q, mask= 0;
@@ -72,8 +74,15 @@ class BinomialCoefficient {
  std::vector<int> iprod_;
 public:
  explicit BinomialCoefficient(int m, std::size_t pre_size= 1 << 14): mod_(m) {
-  assert(1 <= m && m <= 1000000);
+  assert(1 <= m && m <= 1000000000);
   auto f= factorize_pairs(m);
+  int sum= 0;
+  for(auto [p, e]: f) {
+   int pe= 1;
+   for(int i= 0; i < e; ++i) pe*= (int)p;
+   sum+= pe;
+  }
+  assert(sum <= 1000000);
   if(f.size() == 1) pre_size= 1 << 20;
   int prod= 1;
   for(auto [p, e]: f) {

@@ -3,7 +3,7 @@ title: 二項係数 (合成数の法)
 documentation_of: ../../neo/algo/compute/nt/BinomialCoefficient.hpp
 ---
 
-法 $m \le 10^6$ (合成数でもよい) の二項係数を返します。
+法 $m$ ($1 \le m \le 10^9$、合成数でもよい) の二項係数を返します。$m$ が大きい素数に近いときは表が大きくなるので、素数べきの和 $\sum p^e$ が $10^6$ 以下であることも確かめます。
 
 ```cpp
 class BinomialCoefficient {
@@ -15,7 +15,9 @@ class BinomialCoefficient {
 
 $m = \prod p^e$ と分け、素数べき $p^e$ ごとに Granville の方法で $C(n, r) \bmod p^e$ を求めて CRT で束ねます。$p$ を取り除いた階乗の表 `facts` と、$p$ 進の桁和の表 `ds` を持ち、$n$ を $pp = p^{e+k}$ で割りながら桁を見ます。$pp$ は `pre_size` 以下の最大の $p$ の冪 ($p^e$ の倍数) です。$p = 2$ のとき $pp$ と $q$ は 2 の冪なので、桁を取り出す割り算はシフトにします。テンプレートの定数で分岐するので、シフトの側では割り算の命令が出ません。
 
-法が素数 1 つのときは `pre_size` を $2^{20}$ に、それ以外は $2^{14}$ にします。前計算は $m$ に対して $O(m)$ ほど、1 問は $O(\log_m n)$ です。$m = 1$ はすべて 0、$n < r$ も 0 です。
+表の大きさは $p^e$ に比例します。法の上限 ($10^9$) だけを見ると、法が $10^9$ に近い素数のとき $pp = p^e$ が $10^9$ になり、表が 4 GB になります。そこで構築子で $\sum p^e \le 10^6$ を確かめ、超えるときは assert で止めます。$m \le 10^6$ の法は、どれもこの条件を満たします。
+
+法が素数 1 つのときは `pre_size` を $2^{20}$ に、それ以外は $2^{14}$ にします。前計算は素数べきの和 $\sum p^e$ に対して $O(\sum p^e)$ ほど、1 問は $O(\log_m n)$ です。$m = 1$ はすべて 0、$n < r$ も 0 です。
 
 今の Library の `BinomialCoefficient` と同じ算法で、因数分解に `factorize_pairs`、逆元に `inv_mod` を使います。`yosupo-binomial-coefficient` ($T = 2 \times 10^5$、$n \le 10^{18}$、$m \le 10^6$) の手元の Apple M2 Max で、新しい実装は最大 1358 ms、今の Library は 1372 ms でした。
 
