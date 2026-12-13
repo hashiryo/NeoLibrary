@@ -5,11 +5,11 @@ documentation_of: ../../neo/base/ds/range/segtree/ChminChmaxAddHistory.hpp
 
 区間加算、区間 chmin、区間 chmax と、区間の和、最大、最小、区間の歴史最大を取る Segment Tree Beats です。構造体 `monoid::AddChminChmaxHistory<V>` の速い木で、`V` は 64 bit 以下の符号付き整数、値は絶対値 $2^{61}$ 未満で使います。
 
-定義は core の [monoid/AddChminChmaxHistory](../../../core/algebra/monoid/AddChminChmaxHistory.md) にあります。いまの `SegmentTree` はこの構造体を受けないので、このヘッダの `ChminChmaxAddHistoryTree<V>` を直接使います。
+定義は core の [monoid/AddChminChmaxHistory](../../../core/algebra/monoid/AddChminChmaxHistory.md) にあります。`SegmentTree<monoid::AddChminChmaxHistory<V>>` で使え、このヘッダを include すると、その中身がこの速い木になります。`ChminChmaxAddHistoryTree<V>` は、同じ中身を `SegmentTree` を通さずに名指しするときの名前です。
 
 ```cpp
 using M= monoid::AddChminChmaxHistory<long long>;
-ChminChmaxAddHistoryTree<long long> seg(n, [&](int i) { return M::T(a[i]); });
+SegmentTree<M> seg(n, [&](int i) { return M::T(a[i]); });
 seg.apply(l, r, M::add(x));    // a[i] += x
 seg.apply(l, r, M::chmin(x));  // a[i] = min(a[i], x)
 seg.apply(l, r, M::chmax(x));  // a[i] = max(a[i], x)
@@ -17,7 +17,7 @@ long long s= seg.prod(l, r).sum;             // .max、.min、.history_max も�
 long long h= seg.prod(l, r).history_max;     // 区間の歴史最大
 ```
 
-口は `size`、`get`、`operator[]`、`prod`、`all_prod`、`apply` です。`SegmentTree(n)` と同じく 0 で埋める形と、値の列からの構築があります。`apply` に渡す作用は 1 回に 1 つ (add、chmin、chmax のどれか) にしてください。`max_right` と `min_left` はまだありません。
+口は `size`、`get`、`operator[]`、`prod`、`all_prod`、`apply` です。`SegmentTree(n)` と同じく 0 で埋める形と、値の列からの構築、`init(i)` を渡す構築があります。`apply` に渡す作用は 1 回に 1 つ (add、chmin、chmax のどれか) にしてください。`mul`、`unsafe_set`、`build()`、`max_right`、`min_left` はまだありません。
 
 ## 中身
 

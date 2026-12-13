@@ -9,4 +9,4 @@ documentation_of: ../../neo/base/core/algebra/monoid/AddChminChmaxHistory.hpp
 
 作用は `add(x)`、`chmin(x)`、`chmax(x)` で作り、1 回の `apply` にそのどれか 1 つを渡します。作用の履歴は作用の列の順に依るので、`mp` と `cp` は置いていません。2 つ以上の操作を 1 つの作用に合成して渡すと履歴の意味が変わるためです。
 
-速い木は [segtree/ChminChmaxAddHistory](../../../ds/range/segtree/ChminChmaxAddHistory.md) にあります。いまの `SegmentTree` はこの構造体をまだ受けません (受けさせるには `SegmentTree.hpp` に前方宣言と `has_fast_tree` の登録が要ります)。速い木は `ChminChmaxAddHistoryTree<V>` という名前で直接使ってください。
+速い木は [segtree/ChminChmaxAddHistory](../../../ds/range/segtree/ChminChmaxAddHistory.md) にあります。`SegmentTree<monoid::AddChminChmaxHistory<V>>` で使えます。`ChminChmaxAddHistoryTree<V>` は、同じ中身を `SegmentTree` を通さずに名指しするときの名前です。

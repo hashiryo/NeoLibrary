@@ -10,6 +10,7 @@
 #include "neo/base/ds/range/SegmentTree.hpp"
 // 区間加算、区間 chmin、区間 chmax と、区間の和、最大、最小、区間の歴史最大を取る Segment Tree Beats。
 // monoid::AddChminChmaxHistory<V> の速い木で、V は 64 bit 以下の符号付き整数。値は絶対値 2^61 未満で使う。
+// SegmentTree に渡すと、この操作に特化した Beats になる (procon-judge の luogu-P6242 と P4314)。
 // 歴史最大は、値を書き換える apply のたびに各位置の値を max で重ねたもの。はじめの値も含む。
 // 節は最大と 2 番目の最大、最小と 2 番目の最小、和、歴史最大、最大と最小の個数を持ち、作用はまだ配っていない
 // 最大側 (最も大きい値の要素) と最小側 (最も小さい値の要素) と真ん中の 3 組に分けて持つ。chmin は最大側だけを、
@@ -221,5 +222,9 @@ public:
  }
 };
 }  // namespace segtree_achh_internal
+template <class V> class SegmentTree<monoid::AddChminChmaxHistory<V>>: public segtree_achh_internal::Beats<V> {
+public:
+ using segtree_achh_internal::Beats<V>::Beats;
+};
 // 実装の名前。構造体 monoid::AddChminChmaxHistory<V> の速い木を、SegmentTree を通さずに名指しで使う。
 template <class V> using ChminChmaxAddHistoryTree= segtree_achh_internal::Beats<V>;
