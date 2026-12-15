@@ -8,8 +8,10 @@
 #include <vector>
 // A x <= b、x >= 0 の下で c^T x を最大化する単体法 (2 段階法)。b に負の成分があってもよい。
 // 状態を 3 つに分けて返す: optimal (最適値と最適解 x)、infeasible (実行不可能)、unbounded (いくらでも大きくできる)。
-// 値の型 T は浮動小数型 (double、long double、float)。eps は 0 とみなす大きさで、0 以下を渡すと
-// 入力の絶対値の最大 scale から sqrt(機械イプシロン) * max(1, scale) に決める。
+// 値の型 T は浮動小数型 (double、long double、float)。
+// 解く前に、A の各行と b のその成分を行の係数の絶対値の最大で割り、そのあと b 全体を |b| の最大で、
+// c を |c| の最大で割って、A、b、c の絶対値を 1 以下にそろえる。最適値は c と b の倍率を掛けて、x は b の倍率を
+// 掛けて、元の尺度で返す。eps はそろえたあとの尺度で 0 とみなす大きさで、0 以下を渡すと sqrt(機械イプシロン) に決める。
 // タブローは辞書形式で、非基底の変数の列だけを持つ。入る列は被約費用がいちばん負の列 (Dantzig の規則) で、
 // 目的関数が伸びない pivot が続いて巡回しそうなときは Bland の規則 (変数の添字の最小) に切り替える。
 // eps 以下の被約費用は 0 とみなし、eps 以下の pivot 要素は選ばない。
@@ -117,30 +119,43 @@ template <class T= double>
 SimplexResult<T> simplex(const std::vector<std::vector<T>>& A, const std::vector<T>& b, const std::vector<T>& c, T eps= T(0)) {
  static_assert(std::is_floating_point_v<T>, "単体法の値の型は浮動小数型にしてください");
  const int n= (int)c.size(), m= (int)b.size();
- if(eps <= T(0)) {
-  T scale= T(1);
-  for(const auto& row : A)
-   for(const T x : row) scale= std::max(scale, simplex_internal::absval(x));
-  for(const T x : b) scale= std::max(scale, simplex_internal::absval(x));
-  for(const T x : c) scale= std::max(scale, simplex_internal::absval(x));
-  eps= std::sqrt(std::numeric_limits<T>::epsilon()) * scale;
+ // 入力の尺度をそろえる。行 i の係数の絶対値の最大 r_i で A[i] と b[i] を割り (r_i = 0 の行はそのまま)、
+ // そのあと、割ったあとの b 全体をその絶対値の最大 B で、c を |c| の最大 C で割る (B = 0 か C = 0 なら割らない)。
+ // そろえた LP の実行可能解 y は x = B y、最適値は C B 倍で元の尺度に戻る。
+ std::vector<T> rowdiv(m, T(1));
+ std::vector<T> bsc(m);
+ T bdiv= T(0);
+ for(int i= 0; i < m; ++i) {
+  T r= T(0);
+  for(const T x : A[i]) r= std::max(r, simplex_internal::absval(x));
+  if(r > T(0)) rowdiv[i]= r;
+  bsc[i]= b[i] / rowdiv[i];
+  bdiv= std::max(bdiv, simplex_internal::absval(bsc[i]));
  }
+ if(bdiv > T(0))
+  for(auto& x : bsc) x/= bdiv;
+ else
+  bdiv= T(1);
+ T cdiv= T(0);
+ for(const T x : c) cdiv= std::max(cdiv, simplex_internal::absval(x));
+ if(!(cdiv > T(0))) cdiv= T(1);
+ if(eps <= T(0)) eps= std::sqrt(std::numeric_limits<T>::epsilon());
  const T inf= std::numeric_limits<T>::infinity();
  if(n == 0) {
-  for(const T x : b)
+  for(const T x : bsc)
    if(x < -eps) return {SimplexStatus::infeasible, -inf, {}};
   return {SimplexStatus::optimal, T(0), {}};
  }
  if(m == 0) {
   for(const T x : c)
-   if(x > eps) return {SimplexStatus::unbounded, inf, {}};
+   if(x / cdiv > eps) return {SimplexStatus::unbounded, inf, {}};
   return {SimplexStatus::optimal, T(0), std::vector<T>(n, T(0))};
  }
  // b に -eps より小さい成分があるときだけ、行に共通の人工変数を 1 つ使う。
  int r0= 0;
  for(int i= 1; i < m; ++i)
-  if(b[i] < b[r0]) r0= i;
- const bool use_art= b[r0] < -eps;
+  if(bsc[i] < bsc[r0]) r0= i;
+ const bool use_art= bsc[r0] < -eps;
  const int ncols= use_art ? n + 1 : n;
  simplex_internal::Tableau<T> t(m, n, ncols, eps);
  for(int j= 0; j < n; ++j) t.label[j]= j;
@@ -149,19 +164,19 @@ SimplexResult<T> simplex(const std::vector<std::vector<T>>& A, const std::vector
  if(use_art) {
   // 人工変数を、右辺がいちばん小さい行 r0 に最初から入れた辞書を作る (pivot 1 回ぶんの掃き出しを省く)。
   // 行 r0 は a = -b_r0 + Σ_j A[r0][j] * x_j + s_r0、行 i は s_i = (R_i - b_r0) - Σ_j (A[i][j] - A[r0][j]) * x_j + s_r0
-  // (R_i は b_i を 0 以上に切り上げた右辺)。人工変数の列には、スラック s_r0 が入る。
+  // (A と b はそろえたあとの値、R_i は b_i を 0 以上に切り上げた右辺)。人工変数の列には、スラック s_r0 が入る。
   t.label[n]= n + r0;
   t.basis[r0]= n + m;
-  const T rr= b[r0];
+  const T rr= bsc[r0];
   for(int i= 0; i < m; ++i) {
    T *ai= t.row(i);
    ai[n]= T(-1);
    if(i == r0) {
-    for(int j= 0; j < n; ++j) ai[j]= -A[i][j];
+    for(int j= 0; j < n; ++j) ai[j]= -A[i][j] / rowdiv[i];
     ai[ncols]= -rr;
    } else {
-    const T ri= b[i] < -eps ? b[i] : std::max(b[i], T(0));
-    for(int j= 0; j < n; ++j) ai[j]= A[i][j] - A[r0][j];
+    const T ri= bsc[i] < -eps ? bsc[i] : std::max(bsc[i], T(0));
+    for(int j= 0; j < n; ++j) ai[j]= A[i][j] / rowdiv[i] - A[r0][j] / rowdiv[r0];
     ai[ncols]= ri - rr;
    }
   }
@@ -188,8 +203,8 @@ SimplexResult<T> simplex(const std::vector<std::vector<T>>& A, const std::vector
  } else {
   for(int i= 0; i < m; ++i) {
    T *ai= t.row(i);
-   for(int j= 0; j < n; ++j) ai[j]= A[i][j];
-   ai[ncols]= std::max(b[i], T(0));
+   for(int j= 0; j < n; ++j) ai[j]= A[i][j] / rowdiv[i];
+   ai[ncols]= std::max(bsc[i], T(0));
   }
   std::fill(t.row(m + 1), t.row(m + 1) + t.width, T(0));
  }
@@ -199,12 +214,12 @@ SimplexResult<T> simplex(const std::vector<std::vector<T>>& A, const std::vector
  for(int i= 0; i < m; ++i) {
   const int v= t.basis[i];
   if(v >= n) continue;
-  const T cb= c[v];
+  const T cb= c[v] / cdiv;
   const T *ai= t.row(i);
   for(int j= 0; j < t.width; ++j) ao[j]+= cb * ai[j];
  }
  for(int j= 0; j < ncols; ++j)
-  if(t.label[j] < n) ao[j]-= c[t.label[j]];
+  if(t.label[j] < n) ao[j]-= c[t.label[j]] / cdiv;
  const auto st= t.run(m, false);
  if(st == simplex_internal::PhaseStatus::unbounded) return {SimplexStatus::unbounded, inf, {}};
  std::vector<T> x(n, T(0));
@@ -213,7 +228,7 @@ SimplexResult<T> simplex(const std::vector<std::vector<T>>& A, const std::vector
   if(v >= n) continue;
   T val= t.row(i)[ncols];
   if(val < T(0) && val > -eps) val= T(0);
-  x[v]= val;
+  x[v]= val * bdiv;
  }
- return {SimplexStatus::optimal, t.row(m)[ncols], std::move(x)};
+ return {SimplexStatus::optimal, t.row(m)[ncols] * cdiv * bdiv, std::move(x)};
 }
