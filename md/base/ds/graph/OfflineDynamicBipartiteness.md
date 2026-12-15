@@ -28,16 +28,18 @@ class OfflineDynamicBipartiteness {
 OfflineDynamicBipartiteness f(4);
 int a = f.link(0, 1);  // 0 番
 int b = f.link(1, 2);  // 1 番
-f.query();             // 辺が無い時点は二部なので 1
+f.query();             // 2 本の辺の道は二部なので 1
 f.cut(a);              // 辺 (0, 1) を消す
 int c = f.link(0, 2);  // 2 番
 f.query();             // 1
-int d = f.link(1, 2);  // 3 番 (平行辺ではない)
+int d = f.link(1, 2);  // 3 番 (1 番との平行辺)
 int e = f.link(0, 1);  // 4 番
 f.query();             // 0 と 1 と 2 の三角形ができて二部でない
-f.cut(d);              // 三角形の 1 辺を消す
+f.cut(d);              // 平行辺の片方を消しても三角形は残る
+f.query();             // 0
+f.cut(b);              // 辺 (1, 2) を消すと三角形が壊れる
 f.query();             // 1
-std::vector<char> ans = f.solve();  // {1, 1, 0, 1}
+std::vector<char> ans = f.solve();  // {1, 1, 0, 0, 1}
 ```
 
 ## 中身
