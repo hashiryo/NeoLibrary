@@ -271,7 +271,7 @@ template <class V> struct has_fast_tree<monoid::AddChminChmaxHistory<V>>: std::t
 // それ以外の構造体は、inv と commute を持つ可換な群 (作用なし、M::T が浮動小数点でない) なら 8 分の接頭辞積の
 // 木 (segtree_group_internal::Wide)、どれでもなければ二分木の汎用の形で受ける。
 template <class M> class SegmentTree: public std::conditional_t<segtree_group_internal::use_wide_group<M>, segtree_group_internal::Wide<M>, segment_tree_internal::Generic<M>> {
- static_assert(!segment_tree_internal::has_fast_tree<M>::value, "この構造体の速い木は neo/base/ds/range/segtree/ にあります (例: monoid::Min は segtree/Min.hpp、monoid::AddChminChmaxHistory は segtree/ChminChmaxAddHistory.hpp)。そのヘッダを include するか、二分木でよければ BinarySegmentTree<M> と書いてください");
+ static_assert(!segment_tree_internal::has_fast_tree<M>::value, "この構造体の速い木は neo/base/ds/range/segtree/ にあります (例: monoid::Min は segtree/Min.hpp、monoid::AddChminChmaxHistory は segtree/AddChminChmaxHistory.hpp)。そのヘッダを include するか、二分木でよければ BinarySegmentTree<M> と書いてください");
  using Base= std::conditional_t<segtree_group_internal::use_wide_group<M>, segtree_group_internal::Wide<M>, segment_tree_internal::Generic<M>>;
 public:
  using Base::Base;

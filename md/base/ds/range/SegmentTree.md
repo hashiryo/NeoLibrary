@@ -71,7 +71,7 @@ seg.build();
 | `AffineSumTree<Z>`、`AffineDualTree<Z>` | [monoid::AffineSum](segtree/Affine.md)、`monoid::Affine` の中身 | 法が定数の `ZMod` なら 16 分の木、ほかの `Z` は二分木 |
 | `AssignProdTree<M>` | [monoid::AssignProd](segtree/AssignProd.md) の二分木 | 任意のモノイド |
 | `ChminChmaxAddSumTree<V>` | [monoid::ChminChmaxAddSum](segtree/ChminChmaxAddSum.md) の Beats | 64 bit 以下の符号付き整数 |
-| `ChminChmaxAddHistoryTree<V>` | [monoid::AddChminChmaxHistory](segtree/ChminChmaxAddHistory.md) の Beats (区間の歴史最大) | 64 bit 以下の符号付き整数 |
+| `ChminChmaxAddHistoryTree<V>` | [monoid::AddChminChmaxHistory](segtree/AddChminChmaxHistory.md) の Beats (区間の歴史最大) | 64 bit 以下の符号付き整数 |
 | `WideGroupTree<M>` | [segtree/Group](segtree/Group.md) の 8 分の接頭辞積の木 | `inv` と `commute` を持つ可換な群で、作用を持たず、`M::T` が浮動小数点でない `M` |
 
 表の型の条件の外では、`SegmentTree<M>` は二分木になります。そのときの中身は `BinarySegmentTree<M>` です。`Wide...` の名前は、表の型の条件の外の型では static_assert で組めません。

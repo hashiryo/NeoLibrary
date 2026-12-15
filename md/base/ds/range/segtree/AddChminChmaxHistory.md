@@ -1,6 +1,6 @@
 ---
 title: 区間 chmin・chmax・加算と区間の歴史最大 (ChminChmaxAddHistoryTree)
-documentation_of: ../../neo/base/ds/range/segtree/ChminChmaxAddHistory.hpp
+documentation_of: ../../neo/base/ds/range/segtree/AddChminChmaxHistory.hpp
 ---
 
 区間加算、区間 chmin、区間 chmax と、区間の和、最大、最小、区間の歴史最大を取る Segment Tree Beats です。構造体 `monoid::AddChminChmaxHistory<V>` の速い木で、`V` は 64 bit 以下の符号付き整数、値は絶対値 $2^{61}$ 未満で使います。

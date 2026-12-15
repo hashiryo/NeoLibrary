@@ -6,7 +6,7 @@
 // 値は {sum, max, min, history_max} で、sum は long long、max と min と history_max は V。history_max は、
 // 値を書き換える操作のたびに各位置の値を max で重ねたもので、はじめの値も含む。
 // 作用は {lb, ub, add} で、x -> min(max(x, lb), ub) + add。chmin(x)、chmax(x)、add(x) で作り、1 回に 1 つを渡す。
-// 速い木は neo/base/ds/range/segtree/ChminChmaxAddHistory.hpp にあり、このヘッダは読まない。
+// 速い木は neo/base/ds/range/segtree/AddChminChmaxHistory.hpp にあり、このヘッダは読まない。
 // mp と cp は置かない。作用の履歴は作用の列の順に依るので、1 つの作用に合成して表せない。
 namespace monoid {
 template <class V> struct AddChminChmaxHistory {
