@@ -5,6 +5,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "neo/base/ds/hash/HashMap.hpp"
 // 全動的最小全域森のオフライン版。重みつきの辺を足したり消したりしながら、その時点の最小全域森の重みの和を答える。
 // 操作を先に全部積んでから solve を 1 回呼ぶ。solve は操作をブロック (平方分割) に分け、ブロックの中で変わらない辺を
 // 縮約と削減で小さくしてから、各時点の答えを小さいグラフの Kruskal で出す。
@@ -27,41 +28,6 @@
 //   3. ブロックの中の操作を順に適用し、問いのたびに小さいグラフで Kruskal をやり直して base に足す。
 // 生きている辺の配列は solve の中で作り直すので、solve を 2 回呼んでも状態が残らない。
 namespace offline_dynamic_msf_internal {
-// 2 つの頂点の組から、その組で最後に link した辺を引く表。開番地法で、消さないので墓標が要らない。
-class PairTable {
- static constexpr unsigned long long kEmpty= ~0ull;
- std::vector<unsigned long long> keys= std::vector<unsigned long long>(4, kEmpty);
- std::vector<int> vals= std::vector<int>(4, -1);
- std::size_t mask= 3, shift= 62, count= 0;
- std::size_t slot(unsigned long long k) const { return std::size_t((k * 0x9E3779B97F4A7C15ull) >> shift); }
- void rehash() {
-  std::vector<unsigned long long> old_keys;
-  std::vector<int> old_vals;
-  old_keys.swap(keys), old_vals.swap(vals);
-  const std::size_t cap= (mask + 1) << 1;
-  --shift, mask= cap - 1, count= 0;
-  keys.assign(cap, kEmpty), vals.assign(cap, -1);
-  for (std::size_t i= 0; i < old_keys.size(); ++i)
-   if (old_keys[i] != kEmpty) set(old_keys[i], old_vals[i]);
- }
-
- public:
- // 組の先頭 (最後に link した辺)。無ければ -1。
- int get(unsigned long long k) const {
-  for (std::size_t h= slot(k);; h= (h + 1) & mask) {
-   if (keys[h] == k) return vals[h];
-   if (keys[h] == kEmpty) return -1;
-  }
- }
- // 組の先頭を v にする。組が無ければ足す。
- void set(unsigned long long k, int v) {
-  if ((count + 1) * 2 > mask + 1) rehash();
-  std::size_t h= slot(k);
-  while (keys[h] != kEmpty && keys[h] != k) h= (h + 1) & mask;
-  if (keys[h] == kEmpty) keys[h]= k, ++count;
-  vals[h]= v;
- }
-};
 // 素集合の合併。根は p[x] < 0 で、その絶対値が大きさ。find は道の半分を縮める。
 class Dsu {
  std::vector<int> p;
@@ -100,7 +66,7 @@ template <class W = int> class OfflineDynamicMinimumSpanningForest {
  std::vector<W> ew_;
  std::vector<char> removed_;  // cut で消したか。二度消しを assert で見るため
  std::vector<Op> ops_;
- offline_dynamic_msf_internal::PairTable head_;
+ HashMap<int> head_;  // 2 つの頂点の組から、その組で最後に link した辺 (無ければ -1)
  static unsigned long long key_of(int u, int v) {
   if (u > v) std::swap(u, v);
   return (unsigned long long)(unsigned)u << 32 | (unsigned)v;
@@ -113,7 +79,7 @@ template <class W = int> class OfflineDynamicMinimumSpanningForest {
  int link(int u, int v, W w) {
   assert(0 <= u && u < n_ && 0 <= v && v < n_);
   const unsigned long long k= key_of(u, v);
-  const int id= int(ew_.size()), h= head_.get(k);
+  const int id= int(ew_.size()), h= head_.get(k, -1);
   eu_.push_back(u), ev_.push_back(v), ew_.push_back(w), removed_.push_back(0);
   prev_.push_back(h), next_.push_back(-1);
   if (h >= 0) next_[h]= id;
@@ -136,7 +102,7 @@ template <class W = int> class OfflineDynamicMinimumSpanningForest {
  // 生きている辺 (u, v) のうち、最後に link したものを消す。生きている辺が無いときは前提の違反。
  void cut(int u, int v) {
   const unsigned long long k= key_of(u, v);
-  const int id= head_.get(k);
+  const int id= head_.get(k, -1);
   assert(id >= 0);
   cut(id);
  }

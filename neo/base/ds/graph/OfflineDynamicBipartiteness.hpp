@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <utility>
 #include <vector>
+#include "neo/base/ds/hash/HashMap.hpp"
 #include "neo/base/ds/set/UndoablePotentializedUnionFind.hpp"
 // 全動的二部判定のオフライン版。無向の辺を足したり消したりしながら、その時点のグラフが二部グラフかを答える。
 // 操作を先に全部積んでから solve を 1 回呼ぶ。solve は問いの時刻だけを軸に取り直し、各辺の生きている区間を
@@ -28,41 +29,6 @@
 // 時間の上のセグ木は engine/query/offline_lifetimes と同じ形だが、ds/ からは engine/ を読めないので、ここに書いている。
 // offline_lifetimes に載せる形も試したが、節から要素の配列を 1 回多くたどるぶん 1 割から 2 割遅く、記憶も増えた。
 namespace offline_dynamic_bipartite_internal {
-// 2 つの頂点の組から、その組で最後に link した辺を引く表。開番地法で、消さないので墓標が要らない。
-class PairTable {
- static constexpr unsigned long long kEmpty= ~0ull;
- std::vector<unsigned long long> keys= std::vector<unsigned long long>(4, kEmpty);
- std::vector<int> vals= std::vector<int>(4, -1);
- std::size_t mask= 3, shift= 62, count= 0;
- std::size_t slot(unsigned long long k) const { return std::size_t((k * 0x9E3779B97F4A7C15ull) >> shift); }
- void rehash() {
-  std::vector<unsigned long long> old_keys;
-  std::vector<int> old_vals;
-  old_keys.swap(keys), old_vals.swap(vals);
-  const std::size_t cap= (mask + 1) << 1;
-  --shift, mask= cap - 1, count= 0;
-  keys.assign(cap, kEmpty), vals.assign(cap, -1);
-  for (std::size_t i= 0; i < old_keys.size(); ++i)
-   if (old_keys[i] != kEmpty) set(old_keys[i], old_vals[i]);
- }
-
- public:
- // 組の先頭 (最後に link した辺)。無ければ -1。
- int get(unsigned long long k) const {
-  for (std::size_t h= slot(k);; h= (h + 1) & mask) {
-   if (keys[h] == k) return vals[h];
-   if (keys[h] == kEmpty) return -1;
-  }
- }
- // 組の先頭を v にする。組が無ければ足す。
- void set(unsigned long long k, int v) {
-  if ((count + 1) * 2 > mask + 1) rehash();
-  std::size_t h= slot(k);
-  while (keys[h] != kEmpty && keys[h] != k) h= (h + 1) & mask;
-  if (keys[h] == kEmpty) keys[h]= k, ++count;
-  vals[h]= v;
- }
-};
 // 偶奇 (2 色の塗り分け) つきで戻せる union-find の上に、グラフ全体が二部かを引く口を足す。
 // 2 頂点の色が違うことを課していき、同じ色どうしを結ぶ辺 (奇閉路を作る辺) が出たら、その端点を
 // 色 0 で目印の頂点につなぐ。目印の頂点が孤立していれば、どの成分にも奇閉路が無い。
@@ -91,7 +57,7 @@ class OfflineDynamicBipartiteness {
  std::vector<int> link_op_, cut_op_;  // 辺を link した操作の番号と、cut した操作の番号 (消していなければ -1)
  std::vector<char> removed_;  // cut で消したか。二度消しを assert で見るため
  std::vector<Op> ops_;
- offline_dynamic_bipartite_internal::PairTable head_;
+ HashMap<int> head_;  // 2 つの頂点の組から、その組で最後に link した辺 (無ければ -1)
  static unsigned long long key_of(int u, int v) {
   if (u > v) std::swap(u, v);
   return (unsigned long long)(unsigned)u << 32 | (unsigned)v;
@@ -104,7 +70,7 @@ class OfflineDynamicBipartiteness {
  int link(int u, int v) {
   assert(0 <= u && u < n_ && 0 <= v && v < n_);
   const unsigned long long k= key_of(u, v);
-  const int id= int(eu_.size()), h= head_.get(k);
+  const int id= int(eu_.size()), h= head_.get(k, -1);
   eu_.push_back(u), ev_.push_back(v), link_op_.push_back(int(ops_.size())), cut_op_.push_back(-1), removed_.push_back(0);
   prev_.push_back(h), next_.push_back(-1);
   if (h >= 0) next_[h]= id;
@@ -127,7 +93,7 @@ class OfflineDynamicBipartiteness {
  // 生きている辺 (u, v) のうち、最後に link したものを消す。生きている辺が無いときは前提の違反。
  void cut(int u, int v) {
   const unsigned long long k= key_of(u, v);
-  const int id= head_.get(k);
+  const int id= head_.get(k, -1);
   assert(id >= 0);
   cut(id);
  }
