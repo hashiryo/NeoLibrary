@@ -3,6 +3,11 @@
 // O(log^2 N) 償却で答える。段ごとに Euler Tour Tree を持ち、森の辺と非木辺を段に振り分ける。段の ETT は
 // 64 bit の flag に辺の両端、部分木の頂点数、高い段の辺と非木辺の印を詰める。今の Library の
 // OnlineDynamicConnectivity と EulerTourTree の核を写した (記録は algo-notes の notes/dynamic-tree.md)。
+// 単純グラフが前提で、同じ 2 頂点の組の生きた辺は 1 本まで、自己ループは渡さないこと (入力で保証されて
+// いる問題にだけ使う)。link(x, x) は連結性に効かない非木辺として入り、2 回目からは捨てられ、cut(x, x)
+// の 1 回で消える。同じ組をもう一度 link したときは、木の辺がある組では非木辺が 1 本加わり、非木辺の
+// 控えがある組では捨てられる。cut(x, y) は非木辺の控えから先に消し、控えが無ければ木の辺を消して
+// 代わりの辺を探す。無い組の cut(x, y) は何もしない。
 // M はモノイド (T、ti、op) か作用 (T、E、mp、cp) を持つ。M= void のときは連結性と辺の切り貼りだけ。
 // 段の ETT は型ごとに 1 つの置き場を共有するので、同時に 2 つ以上の OnlineDynamicConnectivity を作らないこと。
 #include <algorithm>
