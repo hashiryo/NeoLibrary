@@ -25,6 +25,8 @@
 // union-find に足し、同じ色どうしを結ぶ辺 (奇閉路を作る辺) が出たら目印の頂点につなぎ、節を出るときに戻す。
 // 葉で目印の頂点が孤立していれば二部と答える。辺の生きている区間は solve の中で ops_ から作り直すので、
 // solve を 2 回呼んでも状態が残らない。
+// 時間の上のセグ木は engine/query/offline_lifetimes と同じ形だが、ds/ からは engine/ を読めないので、ここに書いている。
+// offline_lifetimes に載せる形も試したが、節から要素の配列を 1 回多くたどるぶん 1 割から 2 割遅く、記憶も増えた。
 namespace offline_dynamic_bipartite_internal {
 // 2 つの頂点の組から、その組で最後に link した辺を引く表。開番地法で、消さないので墓標が要らない。
 class PairTable {
