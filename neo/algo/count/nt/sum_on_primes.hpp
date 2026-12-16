@@ -21,7 +21,8 @@
 // ⌊N/(ip)⌋ で、これも S の要素になる。
 //
 // ⌊⌊N/i⌋/p⌋ と ⌊n/p⌋ の割り算は double で行う。正しく丸めた商は真の値と (v/p) 2^-53 しか違わず、端数は 1/p 以上なので、
-// v < 2^52 なら切り捨てが 1 つずれることはない。N < 2^50 を受け、範囲の外は assert で止める。
+// v < 2^52 なら切り捨てが 1 つずれることはない。0 ≤ N < 2^50 を受け、範囲の外は assert で止める。
+// N = 0 では、和はすべて 0 になる (空の和)。
 //
 // 表 P が Σ_{p ≤ v} g(p) のとき、g が加法的なら additive_sum(P, f) で Σ_{n≤N} f(n) が、乗法的なら
 // multiplicative_sum(P, f) で Σ_{n≤N} f(n) が出る。f は f(p, e) = f(p^e) を返す呼び出し可能なもの。
@@ -96,8 +97,9 @@ template <class T> void sieve_counts(std::vector<T>& X, std::size_t K, u64 N, co
 // 1 つの次数 k だけを篩い、Σ_{p ≤ v} p^k の表を 1 本返す。Θ(N^{3/4} / log N) 時間、Θ(√N) の場所。
 // k = 0 (π) と k = 1 (素数の和) は、自己完結の Lucy の DP と同じ形のループにしてある (k = 0 は掛け算を省く)。
 template <class T> CumSumQuotient<T> power_sum_on_primes(unsigned long long N, std::size_t k) {
- assert(N >= 1 && N < (1ull << 50));
+ assert(N < (1ull << 50));
  CumSumQuotient<T> ret(N);
+ if(N == 0) return ret;  // Σ_{p ≤ 0} p^k = 0。X は 0 のまま返す
  const std::size_t K= ret.K;
  sum_on_primes_internal::init_power_sums(ret.X, K, N, k);
  const std::vector<unsigned> ps= enumerate_primes((unsigned)K);
@@ -117,8 +119,9 @@ template <class T> CumSumQuotient<T> power_sum_on_primes(unsigned long long N, s
  return ret;
 }
 template <class T> std::vector<CumSumQuotient<T>> sums_of_powers_on_primes(unsigned long long N, std::size_t D) {
- assert(N >= 1 && N < (1ull << 50));
+ assert(N < (1ull << 50));
  std::vector<CumSumQuotient<T>> ret(D + 1, CumSumQuotient<T>(N));
+ if(N == 0) return ret;  // Σ_{p ≤ 0} p^d = 0。どの表も 0 のまま返す
  const std::size_t K= ret[0].K;
  for(std::size_t n= 1, d= 0; n <= K; ++n, d= 0)
   for(T prd= n; d <= D; prd*= (n + ++d)) ret[d].X[n]= prd / (d + 1);
@@ -151,7 +154,8 @@ template <class T> std::vector<CumSumQuotient<T>> sums_of_powers_on_primes(unsig
 // P が Σ_{p ≤ v} f(p, 1) のとき、加法的な f について Σ_{n≤N} f(n) を返す。f(n) = Σ_{p^e || n} f(p, e) なので、
 // Σ_{n≤N} f(n) = Σ_{p^e ≤ N} (f(p, e) - f(p, e - 1)) ⌊N/p^e⌋ を、⌊N/p⌋ の側は P(⌊N/d⌋) を ⌊N/d⌋ の同じ所でまとめて足す。
 template <class T, class F> T additive_sum(const CumSumQuotient<T>& P, const F& f) {
- assert(P.N >= 1 && P.N < (1ull << 50));
+ assert(P.N < (1ull << 50));
+ if(P.N == 0) return T();  // Σ_{n ≤ 0} f(n) = 0
  T ret= P.sum();
  for(unsigned long long d= 2, nN, nd; (nN= (unsigned long long)((double)P.N / d)); d= nd)
   ret+= P(nN) * ((nd= (unsigned long long)((double)P.N / nN + 1)) - d);
@@ -169,7 +173,8 @@ template <class T, class F> T additive_sum(const CumSumQuotient<T>& P, const F& 
 // その後、n のうち素数の部分を g で、p^e の部分を f(p, e) で数える再帰 (最小の素因数が p で、p より大きい素因数だけを
 // 持つ数に分ける) を回すと、Σ_{n≤N} f(n) = G(N) + Σ ... になる。
 template <class T, class F> T multiplicative_sum(CumSumQuotient<T> P, const F& f) {
- assert(P.N >= 1 && P.N < (1ull << 50));
+ assert(P.N < (1ull << 50));
+ if(P.N == 0) return T();  // Σ_{n ≤ 0} f(n) = 0 (P.X を書き換える前の空の和)
  const auto ps= enumerate_primes((unsigned)P.K);
  const std::size_t psz= ps.size();
  for(std::size_t j= psz; j--;) {

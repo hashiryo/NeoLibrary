@@ -12,13 +12,13 @@ template <class T, class F> T additive_sum(const CumSumQuotient<T>& P, const F& 
 template <class T, class F> T multiplicative_sum(CumSumQuotient<T> P, const F& f);
 ```
 
-`power_sum_on_primes` は 1 つの次数 $k$ だけを篩い、$S$ のどの $v$ でも `P(v)` $= \sum_{p \le v} p^k$ になる表を 1 本返します。$1 \le N < 2^{50}$ を受け、範囲の外は assert で止めます。$\Theta(N^{3/4}/\log N)$ 時間、$\Theta(\sqrt N)$ の場所です。$k = 0$ ($\pi$) と $k = 1$ (素数の和) は最もよく使うので、$k = 0$ は $p^0 = 1$ の掛け算を省くループにし、$k = 1$ は $p$ を掛けるループにしてあります。自己完結の Lucy_Hedgehog の DP (mod $2^{64}$ の `unsigned long long`) と同じ形で、同じ速さを目指しています。
+`power_sum_on_primes` は 1 つの次数 $k$ だけを篩い、$S$ のどの $v$ でも `P(v)` $= \sum_{p \le v} p^k$ になる表を 1 本返します。$0 \le N < 2^{50}$ を受け、範囲の外は assert で止めます。$N = 0$ では、和はすべて 0 になります。$\Theta(N^{3/4}/\log N)$ 時間、$\Theta(\sqrt N)$ の場所です。$k = 0$ ($\pi$) と $k = 1$ (素数の和) は最もよく使うので、$k = 0$ は $p^0 = 1$ の掛け算を省くループにし、$k = 1$ は $p$ を掛けるループにしてあります。自己完結の Lucy_Hedgehog の DP (mod $2^{64}$ の `unsigned long long`) と同じ形で、同じ速さを目指しています。
 
-`sums_of_powers_on_primes` は $k = 0, 1, \ldots, D$ の表を $D + 1$ 本返します。$d$ 本目の表 `P` は、$S$ のどの $v$ でも `P(v)` $= \sum_{p \le v} p^d$ を与えます。$1 \le N < 2^{50}$ を受け、範囲の外は assert で止めます。$\Theta(N^{3/4}/\log N)$ 時間、$\Theta((D + 1)\sqrt N)$ の場所です。1 本の次数だけが要るときは `power_sum_on_primes` のほうが速く、場所も $\sqrt N$ で済みます。
+`sums_of_powers_on_primes` は $k = 0, 1, \ldots, D$ の表を $D + 1$ 本返します。$d$ 本目の表 `P` は、$S$ のどの $v$ でも `P(v)` $= \sum_{p \le v} p^d$ を与えます。$0 \le N < 2^{50}$ を受け、範囲の外は assert で止めます。$N = 0$ では、どの表も和が 0 になります。$\Theta(N^{3/4}/\log N)$ 時間、$\Theta((D + 1)\sqrt N)$ の場所です。1 本の次数だけが要るときは `power_sum_on_primes` のほうが速く、場所も $\sqrt N$ で済みます。
 
 $T$ は加減乗と、1 を足し引きする操作と、$d + 1$ ($d = 0, \ldots, D$) での割り算ができる型です。法 $P$ の剰余環なら $k < P$ (`sums_of_powers_on_primes` は $D < P$) が要ります。整数の型は $k = 0$ のときだけ使えます ($k \ge 1$ では $n(n+1)\cdots(n+k)$ が $T$ からあふれ、割り算も整数の割り算になります)。
 
-`additive_sum(P, f)` と `multiplicative_sum(P, f)` は、`P` が $\sum_{p \le v} f(p, 1)$ の表のとき、$\sum_{n \le N} f(n)$ を返します。`f` は `f(p, e)` で $f(p^e)$ を返す呼び出し可能なものです。加法的な関数は `additive_sum`、乗法的な関数は `multiplicative_sum` に渡します。どちらも $N < 2^{50}$ を受け、範囲の外は assert で止めます。
+`additive_sum(P, f)` と `multiplicative_sum(P, f)` は、`P` が $\sum_{p \le v} f(p, 1)$ の表のとき、$\sum_{n \le N} f(n)$ を返します。`f` は `f(p, e)` で $f(p^e)$ を返す呼び出し可能なものです。加法的な関数は `additive_sum`、乗法的な関数は `multiplicative_sum` に渡します。どちらも $0 \le N < 2^{50}$ を受け、範囲の外は assert で止めます。$N = 0$ では 0 を返します。
 
 $\sum_{n \le N} f(n)$ は次のように求めます。
 
