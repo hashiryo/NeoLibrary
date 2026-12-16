@@ -19,14 +19,14 @@ auto g= fps::inv<NttScalar>(f, n);      // fps.hpp と ntt_scalar.hpp を読む
 auto r= poly_roots(f);                  // ntt_scalar.hpp を読めば Kern の既定が NttScalar
 ```
 
-閉包の大きさ (コメントを抜いた 1 ファイルに組んだバイト数) の目安です。
+閉包の大きさの目安です。読むヘッダを全部展開し、展開したヘッダのコメントを落として連続する空行を詰めた 1 ファイルのバイト数です。表の「読むヘッダ」は、その代表を作るときに include するヘッダです。
 
-| 代表 | バイト |
-| --- | ---: |
-| 998244353 の畳み込み | 34,902 |
-| 10^9+7 の畳み込み (Crt) | 41,202 |
-| FPS の inv と exp | 47,253 |
-| poly_roots | 51,676 |
+| 代表 | 読むヘッダ | バイト |
+| --- | --- | ---: |
+| 998244353 の畳み込み | `convolve.hpp`、`ntt_scalar.hpp` | 40,701 |
+| 10^9+7 の畳み込み (Crt) | `crt_engine.hpp`、`ntt_scalar.hpp` | 46,964 |
+| FPS の inv と exp | `fps.hpp`、`ntt_scalar.hpp` | 53,061 |
+| poly_roots | `poly_roots.hpp`、`ntt_scalar.hpp` | 57,546 |
 
 どれも 64 KiB (65,536) に入ります。
 
