@@ -29,8 +29,6 @@ Matrix operator*(const Matrix& l, const Matrix& r);
 Matrix operator*(Matrix l, const T& c);        // c * A、A *= c も
 std::vector<T> operator*(const Matrix& l, const std::vector<T>& v);
 bool operator==(const Matrix& l, const Matrix& r);
-Matrix closure(const Matrix<X>& a);                  // 閉包 A* = I ⊕ A ⊕ A² ⊕ … (条件 2)
-Matrix closure_with_cycle(const Matrix<X>& a);       // 条件 3 の閉包。閉路を回ると 1 より良くなる対に印
 ```
 
 テンプレート引数 `X` は構造の場所です。`X` が値の型 `T` を持つなら `X` が構造で、要素の型は `X::T` です (`Matrix<MinPlus<int>>` の要素は `int`)。持たなければ `PlusTimes<X>` の略記で、要素の型は `X` です (`Matrix<long long>`、`Matrix<ZMod<P>>`)。読み替えは [構造の読み替え](../algebra/structure.md) にあります。構造は値の型 `T` と、和 `add`、積 `mul`、0 の `zero`、1 の `one` を持てばよく、積は可換でなくてかまいません。引き算 `sub` とスカラー倍は、構造がそれを持つときだけ使えます。
@@ -41,7 +39,7 @@ Matrix closure_with_cycle(const Matrix<X>& a);       // 条件 3 の閉包。閉
 
 `A * B` は $h \times m$ と $m \times w$ の積、`A * v` は列ベクトルとの積、`A.pow(k)` は正方行列の $k$ 乗です。一般の構造では、積は i-k-j の順に足す $O(hmw)$、累乗は二分累乗です。積の 1 行分の更新 ($c_j \leftarrow c_j \oplus (x \otimes r_j)$) は、`c` と `r` が重ならないことを `__restrict` で伝えた関数に分けています (伝えないとベクトル化されない処理系があるため)。構造が `MinPlus` か `MaxPlus` ([semiring.hpp](../algebra/semiring.md)) で、行列の値が速い道の範囲にあれば、INF の比べのない和で掛けます。要素が `int` なら、x86 でどの辺も 16 以上のとき、4 行 × 16 列の和を 8 本の ymm に持つタイルで掛けます。
 
-`closure(a)` は正方行列 `a` の閉包 $A^* = I \oplus A \oplus A^2 \oplus \cdots$ を、`a` を写して閉じた行列で返します (引数は変えません)。条件 2 (どの閉路でも $1 \oplus c = 1$) の半環で使い、中では [closure](closure.md) の口を呼びます。`closure_with_cycle(a)` は条件 3 の閉包で、`M::star` を持つ半環 (MinPlus、MaxPlus) だけで使え、閉路を回ると 1 より良くなる対に印を付けます。どちらも正方行列でなければ `assert` で止まります。要素の型が `bool` の `Matrix<OrAnd>` は、`a` が `std::vector<bool>` になるため使えません。
+`Matrix` の閉包 `closure(a)` と `closure_with_cycle(a)` は [matrix_closure](matrix_closure.md) に移しました。このヘッダは [closure](closure.md) を読みません。閉包を使うときは `matrix_closure.hpp` を include してください。`closure(a)` は正方行列 `a` の閉包 $A^* = I \oplus A \oplus A^2 \oplus \cdots$ を、`a` を写して閉じた行列で返します (引数は変えません)。条件 2 (どの閉路でも $1 \oplus c = 1$) の半環で使います。`closure_with_cycle(a)` は条件 3 の閉包で、`M::star` を持つ半環 (MinPlus、MaxPlus) だけで使え、閉路を回ると 1 より良くなる対に印を付けます。どちらも正方行列でなければ `assert` で止まります。要素の型が `bool` の `Matrix<OrAnd>` は、`a` が `std::vector<bool>` になるため使えません。
 
 ## ZMod の行列
 
@@ -61,7 +59,7 @@ Matrix closure_with_cycle(const Matrix<X>& a);       // 条件 3 の閉包。閉
 
 行列式、階数、連立方程式、核、逆行列は、[det](../../../algo/compute/linalg/det.md)、[matrix_rank](../../../algo/compute/linalg/matrix_rank.md)、[solve](../../../algo/compute/linalg/solve.md) (`solve`、`solve_with_kernel`、`kernel`)、[inverse](../../../algo/compute/linalg/inverse.md) と同名の自由関数を `Matrix<ZMod<2>>` に対して呼べます。中は `BitMatrix` の同じ名前の関数で、これらの多重定義は [gf2_matrix](gf2_matrix.md) が置きます。これらのヘッダと一緒に include したときも、template の汎用の版ではなく `Matrix<ZMod<2>>` を受ける版が選ばれます。
 
-`characteristic_polynomial`、`adjugate`、`det_of_first_degree_poly_mat`、`pfaffian`、`closure`、`closure_with_cycle` は `Matrix<ZMod<2>>` では組めません (行列の中身の配列 `a` や `h` を直に読むためです)。`MinimalPolynomial` は行列を直接は受けませんが、`[&](std::vector<ZMod<2>> v) { return a * v; }` のようなラムダを渡せば使えます。
+`characteristic_polynomial`、`adjugate`、`det_of_first_degree_poly_mat`、`pfaffian`、[matrix_closure](matrix_closure.md) の `closure` と `closure_with_cycle` は `Matrix<ZMod<2>>` では組めません (行列の中身の配列 `a` や `h` を直に読むためです)。`MinimalPolynomial` は行列を直接は受けませんが、`[&](std::vector<ZMod<2>> v) { return a * v; }` のようなラムダを渡せば使えます。
 
 `SquareMatrix<ZMod<2>, N>` は、これまでどおり要素ごとの実装です。
 
