@@ -7,8 +7,10 @@
 #include "neo/base/core/nt/sqrt_mod.hpp"
 #include "neo/base/core/convolve/naive.hpp"
 // 疎な形式的冪級数の演算 (namespace sparse_fps)。0 でない項が K 個の f について、先頭 n 項を O(nK) で求める。
-// f は密な vector で受け (0 の項は読み飛ばす)、答えは長さ n の vector で返す。K は体で、log、exp、冪、平方根は 1/i
-// (i < n) を使うので、ZMod なら法は n より大きい素数であること。
+// f は密な vector (0 の項は読み飛ばす) でも、0 でない項の列 (std::vector<std::pair<int, K>>、次数の昇順、次数は 0 以上で
+// 同じ次数は 1 つ、値が 0 の項は無視する) でも受けられる。項の列で受ける版は n の長さの密な vector を作らず、項を走査して
+// 拾い直さないので、疎な入力ではこちらの方が速い。答えはどちらも長さ n の vector で返す。
+// K は体で、log、exp、冪、平方根、exp_of_div は 1/i (i < n) を使うので、ZMod なら法は n より大きい素数であること。
 // ZMod は値を M 未満の u32 で持ち、項の積を u64 に 15 個までためてから剰余を取る (15 M^2 < 2^64)。i が項の次数を越えるたびに
 // 使う項が 1 つ増えるので、区間ごとに項の数をテンプレートの引数にする (16 項以上は実行時の数のループ)。いちばん次数の低い項の
 // 次数が 1 のときは、そこが前の値を待つ鎖になるので、前の値はレジスタに持ち、掛け算は Shoup の方法か 1 回の Barrett にする。
@@ -230,15 +232,33 @@ template <class K> K pow_ll(K a, long long k) {
   if(k & 1) r*= a;
  return r;
 }
-}  // namespace sparse_fps_internal
-namespace sparse_fps {
-// f / g の先頭 n 項 (g は疎、g の最も低い次数の係数で割る。g(0) ≠ 0)。f は密でよい。
-template <class K> std::vector<K> div(const std::vector<K>& f, const std::vector<K>& g, int n) {
- using namespace sparse_fps_internal;
- assert(!g.empty() && !(g[0] == K()));
- const K ig= K(1) / g[0];
- auto ts= terms(g, 1, n);
- for(auto& [j, v]: ts) v= -v * ig;
+// 項の列 (次数の昇順) から [from, lim) の項を取り出す。値が 0 の項は捨てる。
+template <class K> std::vector<std::pair<int, K>> pick_terms(const std::vector<std::pair<int, K>>& t, int from, int lim) {
+ std::vector<std::pair<int, K>> r;
+ for(auto&& [j, v]: t) {
+  if(j >= lim) break;
+  if(j >= from && !(v == K())) r.emplace_back(j, v);
+ }
+ return r;
+}
+// 項の列から n 以上の次数の項を落とす。密な vector で受ける版は長さ n の vector しか見ないので、項の列でも同じ範囲にする。
+// n = 0 でも 0 次の項は残す (密な vector で受ける版が 0 次の項を見るのと同じ)。
+template <class K> std::vector<std::pair<int, K>> within(const std::vector<std::pair<int, K>>& t, int n) { return pick_terms(t, 0, n > 0 ? n : 1); }
+// 項の列の最も低い次数の項 (値が 0 の項は飛ばす)。無ければ nullptr。
+template <class K> const std::pair<int, K>* lowest_term(const std::vector<std::pair<int, K>>& t) {
+ for(auto&& x: t)
+  if(!(x.second == K())) return &x;
+ return nullptr;
+}
+// 項の列の形 (次数は 0 以上で、狭義に増える) を確かめる。
+template <class K> void check_terms(const std::vector<std::pair<int, K>>& t) {
+ for(std::size_t k= 0; k < t.size(); ++k) {
+  assert(t[k].first >= 0);
+  assert(k == 0 || t[k - 1].first < t[k].first);
+ }
+}
+// f / g の芯。ts は g の 1 次以上 (次数 < n) の項に -1/g0 を掛けたもの。
+template <class K> std::vector<K> div_core(const std::vector<K>& f, const std::vector<std::pair<int, K>>& ts, K ig, int n) {
  if constexpr(convolve_internal::is_zmod_v<K>) {
   const Ar<K> ar;
   std::vector<K> res(n);  // 答えの置き場に直接書く (u32 の列として)
@@ -258,13 +278,8 @@ template <class K> std::vector<K> div(const std::vector<K>& f, const std::vector
   return h;
  }
 }
-// 1 / f の先頭 n 項 (f(0) ≠ 0)。
-template <class K> std::vector<K> inv(const std::vector<K>& f, int n) { return div<K>(std::vector<K>{K(1)}, f, n); }
-// log f の先頭 n 項 (f(0) = 1)。h_i = i (log f)_i が h_i = i f_i - Σ_{k≥1} f_k h_{i-k} を満たすので、h を求めてから 1/i を掛ける。
-template <class K> std::vector<K> log(const std::vector<K>& f, int n) {
- using namespace sparse_fps_internal;
- assert(!f.empty() && f[0] == K(1));
- auto ts= terms(f, 1, n);
+// log f の芯。ts は f の 1 次以上 (次数 < n) の項。
+template <class K> std::vector<K> log_core(std::vector<std::pair<int, K>> ts, int n) {
  if constexpr(convolve_internal::is_zmod_v<K>) {
   const Ar<K> ar;
   std::vector<K> res(n);
@@ -288,12 +303,9 @@ template <class K> std::vector<K> log(const std::vector<K>& f, int n) {
   return h;
  }
 }
-// exp f の先頭 n 項 (f(0) = 0)。i g_i = Σ_k k f_k g_{i-k}。
-template <class K> std::vector<K> exp(const std::vector<K>& f, int n) {
- using namespace sparse_fps_internal;
- assert(f.empty() || f[0] == K());
+// exp f の芯。ts は f の 1 次以上 (次数 < n) の項。
+template <class K> std::vector<K> exp_core(std::vector<std::pair<int, K>> ts, int n) {
  if(n <= 0) return {};
- auto ts= terms(f, 1, n);
  for(auto& [j, v]: ts) v*= K(j);
  if constexpr(convolve_internal::is_zmod_v<K>) {
   const Ar<K> ar;
@@ -326,6 +338,136 @@ template <class K> std::vector<K> exp(const std::vector<K>& f, int n) {
   return g;
  }
 }
+// u^kk の先頭 L 項を F[o..n) に書く (kk は体の元。u^kk の値は kk の多項式なので、
+// 1/2 乗の平方根も kk = 1/2 として同じ芯で求まる)。ts は u - 1 の項で、次数は u の最も低い
+// 次数を引き、値はその係数で割った後のもの。am は u の最も低い係数の kk 乗 (最後に全体へ掛ける)。
+template <class K> void pow_kernel(std::vector<K>& F, int o, int L, K kk, const std::vector<std::pair<int, K>>& ts, K am) {
+ const int n= int(F.size());
+ if constexpr(convolve_internal::is_zmod_v<K>) {
+  const Ar<K> ar;
+  u32* v= convolve_internal::raw(F) + o;  // 答えの置き場に直接書く
+  v[0]= K(1).val();
+  const int t= int(ts.size());
+  if(t) {
+   const u32 m1= (kk + K(1)).val();
+   std::vector<int> d(t);
+   std::vector<u32> c(t), al(t);
+   for(int q= 0; q < t; ++q) d[q]= ts[q].first, c[q]= ts[q].second.val(), al[q]= (ts[q].second * K::raw(m1) * K(d[q])).val();
+   const auto iv= inverses<K>(L);
+   for(int j= 1; j <= t; ++j) {
+    const int lo= d[j - 1], hi= j == t ? L : d[j];
+    if(j <= TMAX) dispatch(j, std::make_integer_sequence<int, TMAX + 1>{}, [&](auto T) { seg_pow<T, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar); });
+    else seg_pow<-1, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar);
+   }
+  }
+  if(!(am == K(1))) {
+   const auto fa= am.fixed();
+   for(int i= o; i < n; ++i) F[i]*= fa;
+  }
+ } else {
+  pw_mul_pw<K>(F.data() + o, ts, {}, kk, K(), L - 1);
+  for(int i= o; i < n; ++i) F[i]*= am;
+ }
+}
+// exp(f / g) の芯。p、q は g の最も低い次数 y を引き、1/g(y) を掛けた後の項の列。
+template <class K> std::vector<K> exp_of_div_core(std::vector<std::pair<int, K>> p, std::vector<std::pair<int, K>> q, int n) {
+ std::vector<K> F(std::max(n, 0), K());
+ const int N= n - 1;
+ if(n <= 0) return F;
+ F[0]= K(1);
+ if(N == 0) return F;
+ std::vector<K> dF(N, K()), a(N, K()), b(N, K());
+ auto step= [&](int i, K inv) {
+  for(auto&& [j, v]: p) {
+   if(i < j) break;
+   b[i]+= v * F[i - j];
+  }
+  for(auto&& [j, v]: q) {
+   if(i < j) break;
+   a[i]-= v * (a[i - j] + b[i + 1 - j] * K(j));
+   dF[i]-= v * dF[i - j];
+  }
+  for(auto&& [j, v]: p) {
+   if(i + 1 < j) break;
+   dF[i]+= v * K(j) * F[i + 1 - j];
+  }
+  F[i + 1]= (dF[i]+= a[i]) * inv;
+ };
+ if constexpr(convolve_internal::is_zmod_v<K>) {
+  const auto iv= inverses<K>(n);  // 1/(i + 1) を係数ごとに割らずに表を引く
+  for(int i= 0; i < N; ++i) step(i, K::raw(iv[i + 1]));
+ } else {
+  for(int i= 0; i < N; ++i) step(i, K(1) / K(i + 1));
+ }
+ return F;
+}
+// f^k g^l の芯。p、q は f - 1、g - 1 を f(0)、g(0) で割った後の項の列で、oo は f^k g^l の
+// 最も低い次数、L = n - oo、a は f(0)^k g(0)^l。
+template <class K> std::vector<K> pow_mul_pow_core(const std::vector<std::pair<int, K>>& p, const std::vector<std::pair<int, K>>& q, K kk, K ll1, int oo, int L, K a, int n) {
+ std::vector<K> F(std::max(n, 0), K());
+ pw_mul_pw<K>(F.data() + oo, p, q, kk, ll1, L - 1);
+ for(int i= oo; i < n; ++i) F[i]*= a;
+ return F;
+}
+}  // namespace sparse_fps_internal
+namespace sparse_fps {
+// f / g の先頭 n 項 (g は疎、g の最も低い次数の係数で割る。g(0) ≠ 0)。f は密でよい。
+template <class K> std::vector<K> div(const std::vector<K>& f, const std::vector<K>& g, int n) {
+ using namespace sparse_fps_internal;
+ assert(!g.empty() && !(g[0] == K()));
+ const K ig= K(1) / g[0];
+ auto ts= terms(g, 1, n);
+ for(auto& [j, v]: ts) v= -v * ig;
+ return div_core<K>(f, ts, ig, n);
+}
+// g を 0 でない項の列 (次数の昇順) で受ける版。f は密でよい。
+template <class K> std::vector<K> div(const std::vector<K>& f, const std::vector<std::pair<int, K>>& g, int n) {
+ using namespace sparse_fps_internal;
+ check_terms(g);
+ const auto tg= within(g, n);
+ const auto* g0= lowest_term(tg);
+ assert(g0 != nullptr && g0->first == 0);
+ const K ig= K(1) / g0->second;
+ auto ts= pick_terms(tg, 1, n);
+ for(auto& [j, v]: ts) v= -v * ig;
+ return div_core<K>(f, ts, ig, n);
+}
+// 1 / f の先頭 n 項 (f(0) ≠ 0)。
+template <class K> std::vector<K> inv(const std::vector<K>& f, int n) { return div<K>(std::vector<K>{K(1)}, f, n); }
+// f を 0 でない項の列で受ける版。
+template <class K> std::vector<K> inv(const std::vector<std::pair<int, K>>& f, int n) { return div<K>(std::vector<K>{K(1)}, f, n); }
+// log f の先頭 n 項 (f(0) = 1)。h_i = i (log f)_i が h_i = i f_i - Σ_{k≥1} f_k h_{i-k} を満たすので、h を求めてから 1/i を掛ける。
+template <class K> std::vector<K> log(const std::vector<K>& f, int n) {
+ using namespace sparse_fps_internal;
+ assert(!f.empty() && f[0] == K(1));
+ return log_core<K>(terms(f, 1, n), n);
+}
+// f を 0 でない項の列で受ける版 (0 次の項は 1)。
+template <class K> std::vector<K> log(const std::vector<std::pair<int, K>>& f, int n) {
+ using namespace sparse_fps_internal;
+ check_terms(f);
+ const auto tf= within(f, n);
+ const auto* c= lowest_term(tf);
+ assert(c != nullptr && c->first == 0 && c->second == K(1));
+ return log_core<K>(pick_terms(tf, 1, n), n);
+}
+// exp f の先頭 n 項 (f(0) = 0)。i g_i = Σ_k k f_k g_{i-k}。
+template <class K> std::vector<K> exp(const std::vector<K>& f, int n) {
+ using namespace sparse_fps_internal;
+ assert(f.empty() || f[0] == K());
+ if(n <= 0) return {};
+ return exp_core<K>(terms(f, 1, n), n);
+}
+// f を 0 でない項の列で受ける版 (0 次の項を持たないこと)。
+template <class K> std::vector<K> exp(const std::vector<std::pair<int, K>>& f, int n) {
+ using namespace sparse_fps_internal;
+ check_terms(f);
+ const auto tf= within(f, n);
+ const auto* c= lowest_term(tf);
+ assert(c == nullptr || c->first != 0);
+ if(n <= 0) return {};
+ return exp_core<K>(pick_terms(tf, 1, n), n);
+}
 // f^k の先頭 n 項 (k は負でもよく、そのときは f(0) ≠ 0)。0^0 = 1。f = a x^e u (u(0) = 1) として u^k を v' u = k u' v の
 // 漸化式で求める。u^k の係数は k の多項式なので、ZMod では k を法で割った余りでよい。
 template <class K> std::vector<K> pow(const std::vector<K>& f, long long k, int n) {
@@ -342,31 +484,28 @@ template <class K> std::vector<K> pow(const std::vector<K>& f, long long k, int 
  const K a0= f[e0], ia= K(1) / a0, am= pow_ll(a0, k);
  auto ts= terms(f, e0 + 1, e0 + L);
  for(auto& [j, v]: ts) j-= e0, v*= ia;
- if constexpr(convolve_internal::is_zmod_v<K>) {
-  const Ar<K> ar;
-  u32* v= convolve_internal::raw(F) + o;  // 答えの置き場に直接書く
-  v[0]= K(1).val();
-  const int t= int(ts.size());
-  if(t) {
-   const u32 m1= (from_ll<K>(k) + K(1)).val();
-   std::vector<int> d(t);
-   std::vector<u32> c(t), al(t);
-   for(int q= 0; q < t; ++q) d[q]= ts[q].first, c[q]= ts[q].second.val(), al[q]= (ts[q].second * K::raw(m1) * K(d[q])).val();
-   const auto iv= inverses<K>(L);
-   for(int j= 1; j <= t; ++j) {
-    const int lo= d[j - 1], hi= j == t ? L : d[j];
-    if(j <= TMAX) dispatch(j, std::make_integer_sequence<int, TMAX + 1>{}, [&](auto T) { seg_pow<T, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar); });
-    else seg_pow<-1, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar);
-   }
-  }
-  if(!(am == K(1))) {
-   const auto fa= am.fixed();
-   for(int i= o; i < n; ++i) F[i]*= fa;
-  }
- } else {
-  pw_mul_pw<K>(F.data() + o, ts, {}, from_ll<K>(k), K(), L - 1);
-  for(int i= o; i < n; ++i) F[i]*= am;
- }
+ pow_kernel<K>(F, o, L, from_ll<K>(k), ts, am);
+ return F;
+}
+// f を 0 でない項の列で受ける版。
+template <class K> std::vector<K> pow(const std::vector<std::pair<int, K>>& f, long long k, int n) {
+ using namespace sparse_fps_internal;
+ check_terms(f);
+ const auto tf= within(f, n);
+ std::vector<K> F(std::max(n, 0), K());
+ if(n <= 0) return F;
+ if(k == 0) { F[0]= K(1); return F; }
+ const auto* lo= lowest_term(tf);
+ const int e0= lo ? lo->first : -1;
+ assert(!(e0 < 0 && k < 0));
+ if(e0 < 0) return F;
+ assert(!(e0 > 0 && k < 0));
+ if(e0 > 0 && (unsigned long long)k > (unsigned long long)(n - 1) / e0) return F;
+ const int o= int((long long)e0 * k), L= n - o;
+ const K a0= lo->second, ia= K(1) / a0, am= pow_ll(a0, k);
+ auto ts= pick_terms(tf, e0 + 1, e0 + L);
+ for(auto& [j, v]: ts) j-= e0, v*= ia;
+ pow_kernel<K>(F, o, L, from_ll<K>(k), ts, am);
  return F;
 }
 // f^k g^l の先頭 n 項 (k、l は負でもよく、負なら対応する f(0) か g(0) は 0 でない)。
@@ -386,12 +525,35 @@ template <class K> std::vector<K> pow_mul_pow(const std::vector<K>& f, long long
  auto p= terms(f, x + 1, x + L), q= terms(g, y + 1, y + L);
  for(auto& [j, v]: p) j-= x, v*= ip;
  for(auto& [j, v]: q) j-= y, v*= iq;
- pw_mul_pw<K>(F.data() + oo, p, q, from_ll<K>(k), from_ll<K>(l) + K(1), L - 1);
- for(int i= oo; i < n; ++i) F[i]*= a;
- return F;
+ return pow_mul_pow_core<K>(p, q, from_ll<K>(k), from_ll<K>(l) + K(1), oo, L, a, n);
+}
+// f と g の両方を 0 でない項の列で受ける版。
+template <class K> std::vector<K> pow_mul_pow(const std::vector<std::pair<int, K>>& f, long long k, const std::vector<std::pair<int, K>>& g, long long l, int n) {
+ using namespace sparse_fps_internal;
+ check_terms(f);
+ check_terms(g);
+ const auto tf= within(f, n), tg= within(g, n);
+ if(k == 0) return pow(tg, l, n);
+ if(l == 0) return pow(tf, k, n);
+ std::vector<K> F(std::max(n, 0), K());
+ const auto* lo_f= lowest_term(tf);
+ const auto* lo_g= lowest_term(tg);
+ const int x= lo_f ? lo_f->first : -1, y= lo_g ? lo_g->first : -1;
+ assert(!(x < 0 && k < 0) && !(y < 0 && l < 0));
+ if(n <= 0 || x < 0 || y < 0) return F;
+ const __int128 o= __int128(x) * k + __int128(y) * l;
+ assert(o >= 0);
+ if(o >= n) return F;
+ const int oo= int(o), L= n - oo;
+ const K p0= lo_f->second, q0= lo_g->second, ip= K(1) / p0, iq= K(1) / q0, a= pow_ll(p0, k) * pow_ll(q0, l);
+ auto p= pick_terms(tf, x + 1, x + L), q= pick_terms(tg, y + 1, y + L);
+ for(auto& [j, v]: p) j-= x, v*= ip;
+ for(auto& [j, v]: q) j-= y, v*= iq;
+ return pow_mul_pow_core<K>(p, q, from_ll<K>(k), from_ll<K>(l) + K(1), oo, L, a, n);
 }
 // (f / g)^k の先頭 n 項。
 template <class K> std::vector<K> pow_of_div(const std::vector<K>& f, const std::vector<K>& g, long long k, int n) { return pow_mul_pow(f, k, g, -k, n); }
+template <class K> std::vector<K> pow_of_div(const std::vector<std::pair<int, K>>& f, const std::vector<std::pair<int, K>>& g, long long k, int n) { return pow_mul_pow(f, k, g, -k, n); }
 // g^2 = f となる g の先頭 n 項を 1 つ。無ければ空の vector。K は ZMod (法は素数)。
 template <class K> std::vector<K> sqrt(const std::vector<K>& f, int n) {
  static_assert(convolve_internal::is_zmod_v<K>, "sparse_fps::sqrt は ZMod だけ");
@@ -408,24 +570,29 @@ template <class K> std::vector<K> sqrt(const std::vector<K>& f, int n) {
  const K ia= K(1) / f[e0], i2= K(1) / K(2);
  auto ts= terms(f, e0 + 1, e0 + L);
  for(auto& [j, v]: ts) j-= e0, v*= ia;
- const Ar<K> ar;
- u32* v= convolve_internal::raw(F) + o;  // 答えの置き場に直接書く
- v[0]= K(1).val();
- const int t= int(ts.size());
- if(t) {
-  const u32 m1= (i2 + K(1)).val();
-  std::vector<int> d(t);
-  std::vector<u32> c(t), al(t);
-  for(int q= 0; q < t; ++q) d[q]= ts[q].first, c[q]= ts[q].second.val(), al[q]= (ts[q].second * K::raw(m1) * K(d[q])).val();
-  const auto iv= inverses<K>(L);
-  for(int j= 1; j <= t; ++j) {
-   const int lo= d[j - 1], hi= j == t ? L : d[j];
-   if(j <= TMAX) dispatch(j, std::make_integer_sequence<int, TMAX + 1>{}, [&](auto T) { seg_pow<T, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar); });
-   else seg_pow<-1, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar);
-  }
- }
- const auto fs= K(s).fixed();
- for(int i= o; i < n; ++i) F[i]*= fs;
+ pow_kernel<K>(F, o, L, i2, ts, K(s));
+ return F;
+}
+// f を 0 でない項の列で受ける版。
+template <class K> std::vector<K> sqrt(const std::vector<std::pair<int, K>>& f, int n) {
+ static_assert(convolve_internal::is_zmod_v<K>, "sparse_fps::sqrt は ZMod だけ");
+ using namespace sparse_fps_internal;
+ check_terms(f);
+ const auto tf= within(f, n);
+ std::vector<K> F(std::max(n, 0), K());
+ const auto* lo= lowest_term(tf);
+ const int e0= lo ? lo->first : -1;
+ if(e0 < 0 || n <= 0) return F;
+ if(e0 & 1) return {};
+ const long long s= sqrt_mod(lo->second.val(), K::mod());
+ if(s < 0) return {};
+ const int o= e0 / 2;
+ if(o >= n) return F;
+ const int L= n - o;
+ const K ia= K(1) / lo->second, i2= K(1) / K(2);
+ auto ts= pick_terms(tf, e0 + 1, e0 + L);
+ for(auto& [j, v]: ts) j-= e0, v*= ia;
+ pow_kernel<K>(F, o, L, i2, ts, K(s));
  return F;
 }
 // exp(f / g) の先頭 n 項 (g の最も低い次数を y として、f の最も低い次数は y より大きい)。今の Library の exp_of_div と同じ漸化式。
@@ -434,31 +601,26 @@ template <class K> std::vector<K> exp_of_div(const std::vector<K>& f, const std:
  const int x= min_deg(f), y= min_deg(g);
  assert(y >= 0 && (x < 0 || x > y));
  const int N= n - 1;
- std::vector<K> F(std::max(n, 0), K());
- if(n <= 0) return F;
- F[0]= K(1);
- if(N == 0) return F;
  const K iv= K(1) / g[y];
  auto p= terms(f, 0, N + y + 1), q= terms(g, y + 1, N + y + 1);
  for(auto& [j, v]: p) v*= iv, j-= y;
  for(auto& [j, v]: q) v*= iv, j-= y;
- std::vector<K> dF(N, K()), a(N, K()), b(N, K());
- for(int i= 0; i < N; ++i) {
-  for(auto&& [j, v]: p) {
-   if(i < j) break;
-   b[i]+= v * F[i - j];
-  }
-  for(auto&& [j, v]: q) {
-   if(i < j) break;
-   a[i]-= v * (a[i - j] + b[i + 1 - j] * K(j));
-   dF[i]-= v * dF[i - j];
-  }
-  for(auto&& [j, v]: p) {
-   if(i + 1 < j) break;
-   dF[i]+= v * K(j) * F[i + 1 - j];
-  }
-  F[i + 1]= (dF[i]+= a[i]) / K(i + 1);
- }
- return F;
+ return exp_of_div_core<K>(p, q, n);
+}
+// f と g の両方を 0 でない項の列で受ける版。
+template <class K> std::vector<K> exp_of_div(const std::vector<std::pair<int, K>>& f, const std::vector<std::pair<int, K>>& g, int n) {
+ using namespace sparse_fps_internal;
+ check_terms(f);
+ check_terms(g);
+ const auto tf= within(f, n), tg= within(g, n);
+ const auto* ly= lowest_term(tg);
+ const auto* lx= lowest_term(tf);
+ assert(ly != nullptr && (lx == nullptr || lx->first > ly->first));
+ const int y= ly->first, N= n - 1;
+ const K iv= K(1) / ly->second;
+ auto p= pick_terms(tf, 0, N + y + 1), q= pick_terms(tg, y + 1, N + y + 1);
+ for(auto& [j, v]: p) v*= iv, j-= y;
+ for(auto& [j, v]: q) v*= iv, j-= y;
+ return exp_of_div_core<K>(p, q, n);
 }
 }  // namespace sparse_fps
