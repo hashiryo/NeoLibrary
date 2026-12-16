@@ -67,9 +67,9 @@ f.inf_convolve(std::move(h));
 
 ## 中身
 
-折れ点と、そこで傾きが増える量を WBT (左右の部分木の重みの比を 4 以下に保つ二分探索木) に載せ、最小を取る折れ点の左の部分木と右の部分木に分けて持ちます。重みは部分木の節の数に 1 を足したもので、空の番兵も 1 と数えます。join は、つないだあとの外側とつないだ側の比を見て、そのまま・1 回転・2 回転の 3 通りに直します (Blelloch, Ferizovic, Sun "Just Join for Parallel Ordered Sets" の重み平衡の join)。各部分木は x に足す遅延を持ち、2 回転で内側の節を動かす前にこれを配ります。足し算は 2 つの WBT の併合 (`unite`) です。今の Library の PiecewiseLinearConvex も同じ木です (移植で木は変わっていません)。
+折れ点と、そこで傾きが増える量を WBT (左右の部分木の重みの比を 4 以下に保つ二分探索木) に載せ、最小を取る折れ点の左の部分木と右の部分木に分けて持ちます。重みは部分木の節の数に 1 を足したもので、空の番兵も 1 と数えます。join は、つないだあとの外側とつないだ側の比を見て、そのまま・1 回転・2 回転の 3 通りに直します (Blelloch, Ferizovic, Sun "Just Join for Parallel Ordered Sets" の重み平衡の join)。今の Library の版は、回転したあとの釣り合いを見ない 1 回転までの join で、重みも節の数だけです (2026-12-12 に NeoLibrary だけ直しました)。各部分木は x に足す遅延を持ち、2 回転で内側の節を動かす前にこれを配ります。足し算は 2 つの WBT の併合 (`unite`) です。
 
-今の Library の PiecewiseLinearConvex から、永続 (`persistent`) とクラス static のノードプールを外したものです。ノードはインスタンスごとの配列に置くので、`reset` や `rebuild` は要りません。操作の範囲は、procon-judge の 33 問の提出が使うものに合わせています。
+今の Library の PiecewiseLinearConvex から、永続 (`persistent`) とクラス static のノードプールを外したものです。ノードはインスタンスごとの配列に置き、0 番を番兵にするので、`reset` や `rebuild` は要りません。配列は `realloc` で伸ばします。`realloc` は大きい塊なら写さずにその場で伸ばせる (Linux は mremap、macOS も同じ) ので、計測区間の中で節が増えても、伸ばすたびに全部を写す代金がかかりません。`std::vector` は伸ばすたびに新しい配列へ写すので、1 ケースで 20 万節まで育つ aoj-0661 では、その写しが時間の 2 割ほどを占めていました。`realloc` で先頭が動くので、ノードは添字でだけ触り、呼び出しをまたいで参照を持ち越しません。操作の範囲は、procon-judge の 33 問の提出が使うものに合わせています。
 
 書き比べの記録は、algo-notes の notes/dp-optimization.md にあります。直並列の最小費用流が流量を分けるのに使う x での両側の傾き (slope_range) と、傾きを指定した argmin (argmin_at) を、外から呼ばない内部の口として持っています。
 

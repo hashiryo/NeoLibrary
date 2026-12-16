@@ -3,6 +3,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <cstdlib>
 #include <optional>
 #include <type_traits>
 #include <utility>
@@ -10,7 +11,7 @@
 // 区分線形な凸関数 f を持つ。折れ点と、そこで傾きが増える量を WBT (部分木の大きさの比が 4 倍を超えると
 // join で釣り合いを取り直す二分探索木) に載せ、最小を取る折れ点 (mn) の
 // 左の部分木と右の部分木に分けて持つ。各部分木は x に足す遅延 z を持つ。ノードはインスタンスごとの
-// 配列に置き、0 番を番兵にする。
+// 配列に置き、0 番を番兵にする。配列は realloc で伸ばすので、伸びてもノードを写さない。
 // 主な操作: add_abs (a|x-x0|)、add_ramp (max(0, a(x-x0)))、add_max (max(a(x-x0), b(x-x0)))、
 // add_const、add_linear (a x)、add_inf (定義域の制限)、shift (f(x) <- f(x-x0))、
 // chmin_cum (f(x) <- min_{y<=x} f(y)、引数 true で min_{x<=y})、
@@ -32,7 +33,44 @@ template <class T= long long> class PiecewiseLinearConvex {
   D s= 0;
   std::size_t sz= 0;
  };
- std::vector<Node> n_= std::vector<Node>(1);  // 0 番は番兵
+ // ノードの置き場。std::vector と同じように伸ばすが、伸ばすのは realloc に任せる。realloc は
+ // 大きい塊なら、写さずにその場で伸ばせる (Linux は mremap、macOS も同じ) ので、計測区間の中で
+ // 伸びても写す代金がかからない。realloc で先頭が動くので、ノードは添字でだけ持ち、
+ // 呼び出しをまたいで参照を持ち越さない。
+ struct Store {
+  Node* p= nullptr;
+  std::size_t cap= 0, sz= 1;  // sz は番兵 (0 番) を含む節の数
+  static Node* alloc(std::size_t n) {
+   if(Node* q= static_cast<Node*>(std::malloc(n * sizeof(Node)))) return q;
+   std::abort();  // 確保できないときは、この先どのみち答えが出せない
+  }
+  Store(): p(alloc(1)), cap(1) { p[0]= Node{}; }  // 0 番は番兵
+  Store(const Store& o): p(alloc(o.cap)), cap(o.cap), sz(o.sz) { std::copy_n(o.p, o.sz, p); }
+  Store(Store&& o) noexcept: p(o.p), cap(o.cap), sz(o.sz) { o.p= nullptr, o.cap= 0, o.sz= 1; }
+  Store& operator=(const Store& o) {
+   if(this != &o) {
+    if(cap < o.sz) std::free(p), p= alloc(o.cap), cap= o.cap;
+    std::copy_n(o.p, o.sz, p), sz= o.sz;
+   }
+   return *this;
+  }
+  Store& operator=(Store&& o) noexcept {
+   return this != &o ? std::swap(p, o.p), std::swap(cap, o.cap), std::swap(sz, o.sz), *this : *this;
+  }
+  ~Store() { std::free(p); }
+  [[gnu::always_inline]] Node& operator[](std::size_t i) { return p[i]; }
+  [[gnu::always_inline]] const Node& operator[](std::size_t i) const { return p[i]; }
+  [[gnu::always_inline]] int push_back(const Node& t) {
+   std::size_t i= sz++;
+   if(i == cap) {
+    Node* q= static_cast<Node*>(std::realloc(p, (cap<<= 1) * sizeof(Node)));
+    if(!q) std::abort();
+    p= q;
+   }
+   return p[i]= t, (int)i;
+  }
+ };
+ Store n_;
  static bool lt(T a, T b) {
   if constexpr(std::is_floating_point_v<T>) return 1e-15 < b - a;
   else return a < b;
@@ -45,7 +83,7 @@ template <class T= long long> class PiecewiseLinearConvex {
   if constexpr(l) return lt(a, b);
   else return !lt(b, a);
  }
- int create(T d, T x) { return n_.push_back(Node{{0, 0}, 0, x, d, d, D(x) * d, 1}), (int)n_.size() - 1; }
+ int create(T d, T x) { return n_.push_back(Node{{0, 0}, 0, x, d, d, D(x) * d, 1}); }
  void update(int t) {
   const int l= n_[t].ch[0], r= n_[t].ch[1];
   n_[t].sz= 1 + n_[l].sz + n_[r].sz, n_[t].a= n_[t].d + n_[l].a + n_[r].a, n_[t].s= D(n_[t].x) * n_[t].d + n_[l].s + n_[r].s;
@@ -62,19 +100,19 @@ template <class T= long long> class PiecewiseLinearConvex {
  [[gnu::always_inline]] static bool like(unsigned a, unsigned b) { return a <= b * 4 && b <= a * 4; }
  // inf_convolve は 2 つの関数のノードを別々の配列に置いたまま扱うので、同じ操作を配列を引数に取る形でも持つ
  // (配列を 1 つに移すと、大きい方の配列を作り直すことになる)。
- [[gnu::always_inline]] static int create_a(std::vector<Node>& v, T d, T x) { return v.push_back(Node{{0, 0}, 0, x, d, d, D(x) * d, 1}), (int)v.size() - 1; }
- static void update_a(std::vector<Node>& v, int t) {
+ [[gnu::always_inline]] static int create_a(Store& v, T d, T x) { return v.push_back(Node{{0, 0}, 0, x, d, d, D(x) * d, 1}); }
+ static void update_a(Store& v, int t) {
   const int l= v[t].ch[0], r= v[t].ch[1];
   v[t].sz= 1 + v[l].sz + v[r].sz, v[t].a= v[t].d + v[l].a + v[r].a, v[t].s= D(v[t].x) * v[t].d + v[l].s + v[r].s;
  }
- static void prop_a(std::vector<Node>& v, int& t, T val) {
+ static void prop_a(Store& v, int& t, T val) {
   if(!t) return;
   v[t].z+= val, v[t].s+= D(val) * v[t].a, v[t].x+= val;
  }
- static void push_a(std::vector<Node>& v, int t) {
+ static void push_a(Store& v, int t) {
   if(v[t].z != 0) prop_a(v, v[t].ch[0], v[t].z), prop_a(v, v[t].ch[1], v[t].z), v[t].z= 0;
  }
- [[gnu::always_inline]] static unsigned wt_a(const std::vector<Node>& v, int t) { return (unsigned)v[t].sz + 1; }
+ [[gnu::always_inline]] static unsigned wt_a(const Store& v, int t) { return (unsigned)v[t].sz + 1; }
  // a が重い側。r が偽なら a の右の背を下りて b をつなぎ、真なら a の左の背を下りて b をつなぐ。t はつなぎ目に使う節。
  // 戻りでは 3 通りに直す。a の外側とつないだ側が釣り合っていればそのまま、1 回転で新しい両側が釣り合えば 1 回転、
  // どちらでもなければ内側の節の根を新しい根にする 2 回転 (Blelloch ら "Just Join for Parallel Ordered Sets" の重み平衡の join)。
@@ -119,7 +157,7 @@ template <class T= long long> class PiecewiseLinearConvex {
   if(!like(lw, rw)) return lw > rw ? join_<0>(t, l, r) : join_<1>(t, r, l);
   return n_[t].ch[0]= l, n_[t].ch[1]= r, update(t), t;
  }
- template <bool r> static int join__a(std::vector<Node>& v, int t, int a, int b) {
+ template <bool r> static int join__a(Store& v, int t, int a, int b) {
   push_a(v, a);
   const int outer= v[a].ch[r];
   int tp;
@@ -153,7 +191,7 @@ template <class T= long long> class PiecewiseLinearConvex {
   }
   return m;
  }
- template <bool b= 1> static int join_a(std::vector<Node>& v, int l, int t, int r) {
+ template <bool b= 1> static int join_a(Store& v, int l, int t, int r) {
   const unsigned lw= wt_a(v, l), rw= wt_a(v, r);
   if(!like(lw, rw)) return lw > rw ? join__a<0>(v, t, l, r) : join__a<1>(v, t, r, l);
   return v[t].ch[0]= l, v[t].ch[1]= r, update_a(v, t), t;
@@ -203,7 +241,7 @@ template <class T= long long> class PiecewiseLinearConvex {
   if constexpr(r) return {join(n_[t].ch[!r], t, a), s};
   else return {join(a, t, n_[t].ch[!r]), s};
  }
- template <bool r> static std::pair<int, int> pop_a(std::vector<Node>& v, int t) {
+ template <bool r> static std::pair<int, int> pop_a(Store& v, int t) {
   if(push_a(v, t); !v[t].ch[r]) return {v[t].ch[!r], t};
   auto [a, s]= pop_a<r>(v, v[t].ch[r]);
   if constexpr(r) return {join_a(v, v[t].ch[!r], t, a), s};
@@ -614,7 +652,7 @@ private:
   // this の定義域 (bf/bx) は、bx が shift の累積も持つので、土台を移すときに控えて戻す。
   const bool fbf0= bf[0], fbf1= bf[1];
   const T fbx0= bx[0], fbx1= bx[1];
-  if(g.n_.size() > n_.size()) {
+  if(g.n_.sz > n_.sz) {
    // g の配列を土台にし、this のノードをその後ろへ移す。添字を付け直してから
    // 土台を this に移し、unite は (this, g) の順で呼ぶ。
    const bool t_has= mn != 0;
@@ -622,9 +660,9 @@ private:
    const T to0= o[0], go0= g.o[0];
    const D ysum= y;
    const T remsum= rem;
-   const int base= (int)g.n_.size(), off= base - 1;
-   for(std::size_t i= 1; i < n_.size(); ++i) g.n_.push_back(n_[i]);
-   for(int i= base; i < (int)g.n_.size(); ++i)
+   const int base= (int)g.n_.sz, off= base - 1;
+   for(std::size_t i= 1; i < n_.sz; ++i) g.n_.push_back(n_[i]);
+   for(int i= base; i < (int)g.n_.sz; ++i)
     for(int c= 0; c < 2; ++c) g.n_[i].ch[c]= g.n_[i].ch[c] ? g.n_[i].ch[c] + off : 0;
    const int tl0= t_l0 ? t_l0 + off : 0, tmn= t_mn ? t_mn + off : 0, tl1= t_l1 ? t_l1 + off : 0;
    *this= std::move(g);
@@ -639,9 +677,9 @@ private:
   }
   // this の配列を土台にし、g のノードをその後ろへ移す。reserve を毎回ちょうどの
   // 大きさで呼ぶと、1 ノードずつ併合する形で配列を作り直し続けて O(N^2) になる。
-  const int base= (int)n_.size(), off= base - 1;
-  for(std::size_t i= 1; i < g.n_.size(); ++i) n_.push_back(g.n_[i]);
-  for(int i= base; i < (int)n_.size(); ++i)
+  const int base= (int)n_.sz, off= base - 1;
+  for(std::size_t i= 1; i < g.n_.sz; ++i) n_.push_back(g.n_[i]);
+  for(int i= base; i < (int)n_.sz; ++i)
    for(int c= 0; c < 2; ++c) n_[i].ch[c]= n_[i].ch[c] ? n_[i].ch[c] + off : 0;
   const int gmn= g.mn + off, gl0= g.lr[0] ? g.lr[0] + off : 0, gl1= g.lr[1] ? g.lr[1] + off : 0;
   if(!mn) {
@@ -663,7 +701,7 @@ private:
  // (inf_convolve は、2 つの関数のノードを別々の配列に置いたまま扱う)。
  // 木 t を、左端の傾きから p のところで 2 つに分ける (0 <= p <= a(t))。
  // 戻りは {p より下の部分, p 以上の部分}。節の区間の内側を切るときは、同じ x の節を 2 つに分ける。
- static std::pair<int, int> split_slope(std::vector<Node>& v, int t, T p) {
+ static std::pair<int, int> split_slope(Store& v, int t, T p) {
   if(!t) return {0, 0};
   push_a(v, t);
   const T aL= v[v[t].ch[0]].a;
@@ -682,7 +720,7 @@ private:
   return {join_a(v, l, t, 0), join_a(v, 0, u, r)};
  }
  // 2 つの木を x の順につなぐ。境目の x が同じなら 1 つの節にまとめる。
- static int cat(std::vector<Node>& v, int a, int b) {
+ static int cat(Store& v, int a, int b) {
   if(!a) return b;
   if(!b) return a;
   auto [a2, ra]= pop_a<1>(v, a);
@@ -696,7 +734,7 @@ private:
  // 同じ傾きの範囲を覆う 2 つの木を、傾きの細かさで切り分けて併合する。答えの節の x は 2 つの和。
  // B の節の区間 [q, q + d] を 1 つ取り、A をその前後で split して、中の A の x に B の x を足す。
  // A は va に、B は vb にある (A の方が大きい)。
- static int merge_pieces(std::vector<Node>& va, int a, std::vector<Node>& vb, int b) {
+ static int merge_pieces(Store& va, int a, Store& vb, int b) {
   if(!b) return a;
   push_a(vb, b);
   const int bl= vb[b].ch[0], br= vb[b].ch[1];
@@ -712,7 +750,7 @@ private:
  }
  // 傾き p より下の部分を切り捨てて、残りの木を返す (p は木の左端の傾きからの相対値)。
  // p が節の区間の内側なら、その節は上の部分だけを残す。新しい節は作らない。
- static int trim_low(std::vector<Node>& v, int t, T p) {
+ static int trim_low(Store& v, int t, T p) {
   if(!t) return 0;
   push_a(v, t);
   const T aL= v[v[t].ch[0]].a, aR= aL + v[t].d;
@@ -723,7 +761,7 @@ private:
   return join_a(v, 0, t, r);
  }
  // 傾き p より上の部分を切り捨てて、残りの木を返す。
- static int trim_high(std::vector<Node>& v, int t, T p) {
+ static int trim_high(Store& v, int t, T p) {
   if(!t) return 0;
   push_a(v, t);
   const T aL= v[v[t].ch[0]].a;
@@ -734,7 +772,7 @@ private:
   return join_a(v, l, t, 0);
  }
  // 傾きの範囲 [s0, sR] の木を [lo, hi] に切りそろえる。足りない両端は、定義域の端の x で埋める。
- static int pad_trim(std::vector<Node>& v, int t, T s0, T sR, T lo, T hi, T L, T R) {
+ static int pad_trim(Store& v, int t, T s0, T sR, T lo, T hi, T L, T R) {
   if(s0 > hi) return create_a(v, hi - lo, L);
   if(sR < lo) return create_a(v, hi - lo, R);
   const T cl= std::max(s0, lo), ch= std::min(sR, hi);
@@ -747,7 +785,7 @@ private:
  // 木 t の表す関数 f の共役 f*(p)。s0 は左端の傾き、sR は右端の傾き、
  // c は f(x) = c + s0 x + Σ d(x - x_i)_+ の c。p < s0 のときは定義域の左端、
  // p > sR のときは右端で最大になる (その側の定義域が有限のときだけ p がそこへ行く)。
- static D conj_at(std::vector<Node>& v, int t, T s0, T sR, D c, T L, T R, bool b0, bool b1, T p) {
+ static D conj_at(Store& v, int t, T s0, T sR, D c, T L, T R, bool b0, bool b1, T p) {
   if(p < s0) return assert(b0), D(p - s0) * L - c;
   if(p > sR) return assert(b1), D(p - s0) * R - c - (D(R) * v[t].a - v[t].s);
   if(p == s0) return -c;  // 左端 (または -inf の外挿) で最大
