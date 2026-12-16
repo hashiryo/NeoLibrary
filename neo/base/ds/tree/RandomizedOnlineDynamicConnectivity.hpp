@@ -9,13 +9,15 @@
 //   bool c = f.connected(u, v);   // 連結か
 //   int s = f.size(v);            // v の連結成分の頂点数
 //   int k = f.component_count();  // 連結成分の数
+//   bool e = f.is_tree_edge(id);  // 辺の番号 id の辺がいま全域森の辺か
 //   M を持つとき: f.set(v, x)、T y = f.get(v)、T z = f.prod(v) (v の成分の積)
 // 正しさは乱数に依存する。木の辺を切ったとき、片側の頂点の値 (その頂点に接する生きている非木辺の
 // 乱数の xor) を側の頂点すべてで xor すると、両端が同じ側にある非木辺は 2 回現れて打ち消え、
 // 切った所を渡る非木辺の乱数の xor だけが残る。0 なら渡る辺が無いとみなして成分を分け、0 でなければ
-// 小さい側を歩いて渡る辺を 1 本見つけて森に足す。xor が偶然 0 になる (1 回の判定で 2^-64 ほど) と、
-// 渡る辺があるのに成分を分けてしまう。最悪計算量の保証は無い (代わりの辺があるのに小さい側が
-// 大きい入力で、走査が側の大きさに比例して遅くなる)。乱数の種は作るたびに時計と this から作り直す。
+// 小さい側を幅優先でたどり、渡る辺が見つかった時点で止めて森に足す。xor が偶然 0 になる
+// (1 回の判定で 2^-64 ほど) と、渡る辺があるのに成分を分けてしまう。最悪計算量の保証は無い
+// (代わりの辺があるのに小さい側が大きい入力で、走査が側の大きさに比例して遅くなる)。
+// 乱数の種は作るたびに時計と this から作り直す。
 // M は可換群 (using T、static T ti()、static T op(T, T)、using commute、static T inv(T))。M= void のときは
 // 連結性と辺の切り貼りだけ。可換群なのは、SubtreeLinkCutTree が仮想の子の集約を access のたびに
 // 足し引きするため。
@@ -161,19 +163,6 @@ class RandomizedOnlineDynamicConnectivity {
    (f.a == v ? f.pos_tree0 : f.pos_tree1)= pos;
   }
  }
- // 切って分かれた側の連結成分の頂点を side_ に集める。辺を消したあとの tr_ をたどる。
- void walk(int root) {
-  side_.clear(), ++stamp_;
-  side_.push_back(root), vis_[root]= stamp_;
-  for (std::size_t h= 0; h < side_.size(); ++h) {
-   const int x= side_[h];
-   for (int eid : tr_[x]) {
-    const Edge& f= edges_[eid];
-    const int y= f.a == x ? f.b : f.a;
-    if (vis_[y] != stamp_) vis_[y]= stamp_, side_.push_back(y);
-   }
-  }
- }
 
  public:
  explicit RandomizedOnlineDynamicConnectivity(int n= 0): n_(n), comps_(n), lct_(n), nt_(n), tr_(n), xval_(n, 0), vis_(n, 0) {
@@ -184,6 +173,11 @@ class RandomizedOnlineDynamicConnectivity {
  }
  int size() const { return n_; }
  int component_count() const { return comps_; }
+ // 辺の番号 id の辺がいま全域森の辺か。生きている辺を指すこと。
+ bool is_tree_edge(int id) const {
+  assert(0 <= id && id < int(edges_.size()));
+  return edges_[id].tree;
+ }
  // 辺 (u, v) を足し、辺の番号 (link した順に 0 から) を返す。平行辺と自己ループもよい。
  int link(int u, int v) {
   assert(0 <= u && u < n_ && 0 <= v && v < n_);
@@ -235,18 +229,30 @@ class RandomizedOnlineDynamicConnectivity {
   const T cu= lct_.prod_tree(u);
   if (xor_of(cu) == 0) return;
   const T cv= lct_.prod_tree(v);
-  walk(count_of(cu) <= count_of(cv) ? u : v);
+  // 小さい側を幅優先でたどり、渡る非木辺が見つかった時点で止める。大きい側の頂点かは、探索の前に
+  // 1 回求めた大きい側の木の根と比べる。探索の間は link も cut もしないので、根は変わらない。
+  const int small= count_of(cu) <= count_of(cv) ? u : v, big= small == u ? v : u;
+  const int big_root= lct_.root(big);
   int found= -1;
-  for (const int x : side_) {
+  side_.clear(), ++stamp_;
+  side_.push_back(small), vis_[small]= stamp_;
+  for (std::size_t h= 0; h < side_.size() && found < 0; ++h) {
+   const int x= side_[h];
    for (const int eid : nt_[x]) {
     const Edge& f= edges_[eid];
     const int y= f.a == x ? f.b : f.a;
-    if (vis_[y] != stamp_) {
+    if (vis_[y] == stamp_) continue;
+    if (lct_.root(y) == big_root) {
      found= eid;
      break;
     }
    }
    if (found >= 0) break;
+   for (const int eid : tr_[x]) {
+    const Edge& f= edges_[eid];
+    const int y= f.a == x ? f.b : f.a;
+    if (vis_[y] != stamp_) vis_[y]= stamp_, side_.push_back(y);
+   }
   }
   assert(found >= 0);
   if (found < 0) return;
