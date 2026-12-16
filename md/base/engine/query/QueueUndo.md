@@ -3,7 +3,7 @@ title: 一番古い要素を消せるキュー
 documentation_of: ../../neo/base/engine/query/QueueUndo.hpp
 ---
 
-足すことと直前まで戻すことだけができる構造（[Rollbackable](../../core/util/Rollbackable.md)）と、要素を足す関数を受けて、後ろに足す `push` と、一番古く足した要素を消す `pop` を持つキューにします。尺取り（スライディングウィンドウ）の形で、消す要素がいつも一番古く足した要素になる問題に使います。queue undo trick と呼ばれる技です。
+足すことと直前まで戻すことだけができる構造（[Rollbackable](../../core/util/Rollbackable.md)）と、要素を足す関数を受けて、後ろに足す `push` と、一番古く足した要素を消す `pop` を持つキューにします。尺取り（スライディングウィンドウ）の形で、消す要素がいつも一番古く足した要素になる問題に使います。queue undo trick と呼ばれる技です。技は [Codeforces の blog](https://codeforces.com/blog/entry/83467) で紹介されたもので、中身は Noam527 さんの [CP_library](https://github.com/Noam527/CP_library) の `queue_undo_trick` を元にしています。
 
 ```cpp
 template <class S, class Add, class X>

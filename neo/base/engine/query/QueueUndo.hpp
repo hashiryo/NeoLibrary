@@ -5,7 +5,9 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/util/Rollbackable.hpp"
-// 一番古い要素を消せるキュー (queue undo trick)。足すことと直前まで戻すことだけができる構造 (Rollbackable) と、
+// 一番古い要素を消せるキュー (queue undo trick)。技は https://codeforces.com/blog/entry/83467 で紹介されたもので、
+// 中身は Noam527 さんの CP_library (https://github.com/Noam527/CP_library) の queue_undo_trick を元にしている。
+// 足すことと直前まで戻すことだけができる構造 (Rollbackable) と、
 // 要素を足す関数を受けて、後ろに足す (push) と一番古く足した要素を消す (pop) を提供する。
 //   S s;                                  // time() と rollback(t) を持つ構造
 //   auto add = [](S& s, X x) { ... };     // 要素 x を s に足す。要素の型 X はこの第 2 引数から取る
