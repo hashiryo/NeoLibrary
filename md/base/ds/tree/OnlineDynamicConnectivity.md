@@ -38,3 +38,5 @@ public:
 今の Library の提出 (`mylib/data_structure/OnlineDynamicConnectivity.hpp`) と同じ作りですが、段の非木辺は頂点ごとの双方向リストと本数で持ち、辺の表は開番地法の表にしています (unordered_map / unordered_set を使いません)。Library Checker の dynamic_graph_vertex_add_component_sum の CI の値 (x64-gcc、最大と合計) は、このクラスの提出が 3411 ms と 6280 ms、メモリ 319 MB、オフラインの `OfflineDynamicForest` が 71 ms と 569 ms、メモリ 46 MB でした。オフラインの方が 40 倍以上速いので、クエリを先読みできるならそちらを使ってください。
 
 入力を前の答えで復号する強制オンラインの LOJ 122 (頂点 5000 以下、操作 5 × 10^5 以下) では、CI の 4 環境の最大が 2.8 秒から 3.7 秒、メモリ 208 MB でした (`NODE_SIZE` は 8 × 10^6)。LinkCutTree の全域森と、非木辺に振った乱数の xor で代わりの辺の有無を調べる別の実装は、同じ束で 3.4 倍から 4.4 倍速く、メモリは 32 MB でした (正しさは確率 $1 - 2^{-64}$ で、最悪計算量の保証はありません)。記録は algo-notes の notes/dynamic-tree.md にあります。
+
+NeoLibrary には、速い代わりの型 `RandomizedOnlineDynamicConnectivity` (`neo/base/ds/tree/`) があります。loj-122 の CI (4 環境) では、この型を使う提出がこのクラスより 4.7 倍から 6.3 倍速く、メモリは 37 MB でした。上に書いた手書きの実装 (3.4 倍から 4.4 倍) よりさらに速く、正しさは確率 $1 - 2^{-64}$ ほどで、最悪計算量の保証はありません。

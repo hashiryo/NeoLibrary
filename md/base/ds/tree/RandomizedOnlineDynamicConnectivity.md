@@ -50,7 +50,7 @@ template <class M = void> class RandomizedOnlineDynamicConnectivity {
 
 遅くなる入力の実測です。大きさ $k$ の 2 本の道を 2 本の辺でつなぎ、つなぎ目の木の辺を切り続けると、切るたびに大きさ $k$ の側を歩きます。$k = 2500$ ($n = 5000$) で 1 回 25 $\mu$s でした。LOJ 122 の上限 ($n \le 5000$、操作 $5 \times 10^5$ 回) いっぱいにこの入力を作ると、12 秒を超える計算になり、10 秒の制限に収まりません。
 
-手元 (Apple M2 Max、Apple clang 21) の LOJ 122 の 17 ケースでは、最大 477 ms (ex_negiizhao_4_2)、合計 2257 ms、記憶の最大 49 MB でした。同じ問題の参照実装 (Link-Cut Tree と乱数の xor を手で書いたもの) は最大 735 ms、合計 3604 ms、記憶 48 MB で、`OnlineDynamicConnectivity` は最大 3505 ms、合計 15276 ms、記憶 219 MB でした。
+手元 (Apple M2 Max、Apple clang 21) の LOJ 122 の 17 ケースでは、最大 477 ms (ex_negiizhao_4_2)、合計 2257 ms、記憶の最大 48.0 MB でした。同じ問題の参照実装 (Link-Cut Tree と乱数の xor を手で書いたもの) は最大 735 ms、合計 3604 ms、記憶 47.7 MB で、`OnlineDynamicConnectivity` は最大 3505 ms、合計 15276 ms、記憶 213.8 MB でした。
 
 ## 使い分け
 
