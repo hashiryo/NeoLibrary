@@ -7,6 +7,7 @@ documentation_of: ../../neo/base/core/convolve/ntt_scalar.hpp
 
 ```cpp
 #include "neo/base/core/convolve/ntt_scalar.hpp"
+#include "neo/base/core/convolve/convolve.hpp"
 std::vector<ZMod<998244353>> c= convolve(a, b);            // NttScalar が既定になる
 std::vector<ZMod<998244353>> d= convolve<NttScalar>(a, b);
 ```
