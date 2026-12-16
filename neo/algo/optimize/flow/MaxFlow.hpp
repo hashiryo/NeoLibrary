@@ -16,7 +16,9 @@
 // cut_kinds がある。
 // 最初の flow は push-relabel (highest label、同じ高さの中は FIFO、gap、global relabel) で流す。t に届かない余りが
 // 高い頂点を行き来して進まなくなったら (人が椅子より多い累積の鎖など)、余りのある頂点から t への増加路で流す形に移る
-// (discharge_all の説明)。前流の段 (t へ流し、届かなかった余りは途中に残す) だけで値を返し、余りを s へ戻す段は、
+// (discharge_all の説明)。global relabel の間隔は、直前の relabel で高さが変わった頂点が少なければ広げる (その
+// relabel が relabel を減らす働きをしていない)。稠密な Zadeh 型のグラフでは間隔が基本の 16 倍まで広がる。
+// 前流の段 (t へ流し、届かなかった余りは途中に残す) だけで値を返し、余りを s へ戻す段は、
 // 辺ごとの流量か最小カットを初めて聞かれたとき (と、辺を足すときや次の flow の前) まで遅らせる。値だけの使い方では、
 // この段の費用がかからない。始めるときは、s から出る容量の和が Cap に収まれば s の辺をすべて飽和させる。和が溢れる
 // ときだけ、s を普通の頂点として、s から出る和と t へ入る和の小さい方の余りを s に持たせる。どちらでも余りの合計が
@@ -27,7 +29,7 @@
 // (下限付きの最大流の 2 段目など) で、Dinic の段が何百回も続くのを避けるため。辺は flow を呼んだときに CSR に組み、そのあと
 // 辺を足したら、流量を保ったまま組み直す。今の流れから続けて流すので、終点の違う flow を何度呼んでもよい。
 // メモリは、組んだあとに、弧 1 本 (辺ごとに 2 本) につき 8 + sizeof(Cap) バイト、辺ごとに 5 バイト (順向きの弧の位置と容量の
-// 形)、頂点ごとに int 6 つと Cap 1 つ (と、使った高さの分の表) を使う。逆向きの容量が 0 でも容量と同じでもない辺があると、
+// 形)、頂点ごとに int 7 つと Cap 1 つ (と、使った高さの分の表) を使う。逆向きの容量が 0 でも容量と同じでもない辺があると、
 // 辺ごとに Cap 1 つが増える。add_edge で溜めた辺は、組みながら捨てる。流している間の待ち行列や道の弧の列は、そのとき
 // 使っていない頂点ごとの配列を借りる。
 // 方式は procon-judge の loj-127、self-flow-maxflow、self-flow-maxflow-shapes、aoj-2803、aoj-2313、aoj-2835 で比べて
@@ -254,6 +256,8 @@ private:
  // 高さごとの表 (ahead_、atail_、bhead_) は頂点の数だけ確保するが、0 で埋めず、使った高さ (hinit_ 未満) までだけ -1 で
  // 初期化する。書いていないページは常駐しないので、高さが低いままのグラフでは表の分のメモリがほとんど要らない。
  Vec<int> h_, cur_, anext_, bnext_, bprev_;
+ Vec<int> hprev_;  // 直前の global relabel の高さ (高さが変わった頂点を数える)
+ int last_chg_= 0;
  std::unique_ptr<int[]> ahead_, atail_, bhead_;
  int hinit_= 0;
  Vec<Cap> ex_;
@@ -362,7 +366,7 @@ private:
     if(pos_[j] >= 0) ecap_[j]= as_[pos_[j]].cap;
   }
   m_= m;
-  h_.assign(n, 0), cur_.assign(n, 0), anext_.assign(n, -1), bnext_.assign(n, -1), bprev_.assign(n, -1), ex_.assign(n, 0);
+  h_.assign(n, 0), cur_.assign(n, 0), anext_.assign(n, -1), bnext_.assign(n, -1), bprev_.assign(n, -1), ex_.assign(n, 0), hprev_.assign(n, 0);
   ahead_.reset(new int[n + 1]), atail_.reset(new int[n + 1]), bhead_.reset(new int[n + 1]), hinit_= 0;
   built_= true;
  }
@@ -375,6 +379,7 @@ private:
  // の BFS が 1 回増える。どちらも判定にしか使わないので double で持つ (和が Cap を溢れても困らない)。
  template <int CUT> double global_relabel(int sink, int excl, double& alive) {
   const int n= n_;
+  hprev_.assign(h_.begin(), h_.end());
   std::fill(h_.begin(), h_.end(), n);
   std::fill(ahead_.get(), ahead_.get() + hinit_, -1), std::fill(bhead_.get(), bhead_.get() + hinit_, -1);
   // 待ち行列は cur_ を借りる (最後に今の弧を先頭に書き直す)。
@@ -435,6 +440,11 @@ private:
    double below= 0;
    for(int d= 1; d <= bmax; ++d) reach= std::min(reach, below + cl[d]), below+= el[d];
    reach= std::min(reach, below);
+  }
+  {
+   int chg= 0;
+   for(int v= 0; v < n; ++v) chg+= h_[v] != hprev_[v];
+   last_chg_= chg;
   }
   std::copy(st_.begin(), st_.end() - 1, cur_.begin());
   if constexpr(CUT == 0) return 0;
@@ -586,7 +596,18 @@ private:
   double alive= 0;
   global_relabel<0>(sink, excl, alive);
   const double alive0= alive;
-  const long long freq= 2 * (6LL * n + st_[n] / 2);
+  const long long freq0= 2 * (6LL * n + st_[n] / 2);
+  long long freq= freq0;
+  // global relabel の間隔を、その効き目で決める。直前の relabel で高さが変わった頂点が n の 1/32 未満のときが
+  // 2 回続いたら、その relabel は relabel を減らす働きをしていないので、次の間隔を 4 倍にする (基本の 16 倍まで)。
+  // 多く変われば 3/4 に縮める (基本まで)。高さがほぼ動かない Zadeh 型のグラフでは間隔が伸び、単位容量の二部
+  // グラフや genrmf のように高さが動くグラフでは基本のままになる。1 回の小ささだけでは縮めない (genrmf は
+  // 小さい区間が 1 回だけ挟まる)。
+  int small_run= 0;
+  auto adapt= [&] {
+   if(last_chg_ * 32 >= n) freq= std::max(freq * 3 / 4, freq0), small_run= 0;
+   else if(++small_run >= 2) freq= std::min(freq * 4, freq0 * 16);
+  };
   // next: 次に下限を求める global relabel の番号 (試したあとは INT_MAX)。nextx: 次に絞った下限を求めてよい番号
   int grs= 0, next= 0, nextx= 0;
   Cap last= ex_[sink];
@@ -598,14 +619,15 @@ private:
     const bool narrow= got * 16 < alive && grs >= nextx;
     if(narrow) nextx= 4 * grs;
     const double stuck= narrow ? global_relabel<2>(sink, excl, alive) : global_relabel<1>(sink, excl, alive), rest= alive - stuck;
+    adapt();
     if(stuck * 1024 >= alive0 && (got * 4 < rest || stuck >= got)) {
      bool done= augment_multi(sink, excl, 4LL * (n + st_[n]));
      if(!done && double(ex_[sink] - last) * 2 >= rest) done= augment_multi(sink, excl, std::numeric_limits<long long>::max());
      if(done) return;
      next= std::numeric_limits<int>::max();
-     global_relabel<0>(sink, excl, alive), last= ex_[sink];
+     global_relabel<0>(sink, excl, alive), last= ex_[sink], adapt();
     } else next= grs + (grs + 1) / 2;
-   } else global_relabel<0>(sink, excl, alive);
+   } else global_relabel<0>(sink, excl, alive), adapt();
   }
  }
  // Dinic で s から t へ limit まで流す。今の流れから続け、流し終えても正しい流れのまま。DFS は再帰しない。段ごとの仕事量
