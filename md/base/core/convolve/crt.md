@@ -3,7 +3,7 @@ title: 多素数の CRT の核
 documentation_of: ../../neo/base/core/convolve/crt.hpp
 ---
 
-任意の法 (素数でも合成数でもよい) の `ZMod<M>` の畳み込みを、いくつかの NTT の素数で求めて Garner の方法で戻す核です。本体は [crt_engine.hpp](crt_engine.md) の `CrtEngine<Kern>` にあり、このヘッダは既定の `Crt` を `CrtEngine<Ntt>` として置きます。核を替えるときは、crt_engine.hpp と [ntt_scalar.hpp](ntt_scalar.md) を読んで `CrtEngine<NttScalar>` と書きます。
+任意の法 (素数でも合成数でもよい) の `ZMod<M>` の畳み込みを、いくつかの NTT の素数で求めて Garner の方法で戻す核です。本体は [crt_engine.hpp](crt_engine.md) の `CrtEngine<Kern>` にあり、このヘッダは既定の `Crt` を `CrtEngine<Ntt>` として置きます。スカラーの核で回すときは、crt.hpp の代わりに [crt_scalar.hpp](crt_scalar.md) を読みます。
 
 ```cpp
 template <class Kern> struct CrtEngine {
@@ -34,3 +34,15 @@ std::vector<ZMod<0>> c= convolve<Crt>(a, b);  // 法は ZMod<0>::set_mod で決�
 ```
 
 この核の `garner` は畳み込みの復元用で、合同式の組 $x \equiv r_i \pmod{m_i}$ を解く関数ではありません。法が互いに素でない組も解く関数は `neo/base/core/nt/chinese_remainder.hpp` にあります。
+
+## 核の選び方と大きさ
+
+このヘッダは、crt.hpp より先に [ntt_scalar.hpp](ntt_scalar.md) を読んでいると `ntt.hpp` を読まず、`Crt` が `CrtEngine<NttScalar>` になります。どちらの核も読んでいないか ntt.hpp を読んでいるときは、`Crt` は今までどおり `CrtEngine<Ntt>` (AVX2) です。
+
+提出用の展開 ([ntt.md](ntt.md) の「Codeforces の 64 KiB に収める」の節) は `#include` をプリプロセスの条件に関係なく展開するので、ntt_scalar.hpp を先に読む形では使っていない枝の ntt.hpp も 1 ファイルに入ります。Codeforces に貼るソースは [crt_scalar.hpp](crt_scalar.md) で作ります。読むヘッダを全部展開し、展開したヘッダのコメントを落として連続する空行を詰めた 1 ファイルのバイト数です。
+
+| 形 | 直す前 | 直した後 | 64 KiB |
+| --- | ---: | ---: | --- |
+| crt.hpp (既定の核) | 84,282 | 84,373 | 超える |
+| ntt_scalar.hpp を先に読む形 | 92,636 (組めない) | 92,727 | 超える |
+| crt_scalar.hpp | - | 47,116 | 入る |

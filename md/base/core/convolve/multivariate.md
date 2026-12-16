@@ -29,7 +29,7 @@ template <class Ntt, class K> std::vector<K> multivariate_convolve(const std::ve
 
 2 の変数 3 つをベクトルの 8 レーンに対応させ、残りの変数はブロック (rank の配列が L2 に載る大きさ) と上 (点ごとに回す) に分けます。2 の変数だけのときは、段と点ごとの積の rank の範囲を $[d(u), d(u) + \mathrm{planes} + 2]$ に絞ります ($d(u)$ はベクトルのブロックの桁の和、$\mathrm{planes}$ は上の変数の rank の幅 + 1)。3 の変数があると 3 点の変換が点 2 の行を点 1 に混ぜるので、rank の全範囲を回します。
 
-AVX2 の実装 (`__AVX2__` か SIMDe) を読んだときだけ組みます。NTT を使わず、同じ `neo_ntt_avx2_internal` のベクトルの加減と Montgomery の積で回します。
+AVX2 の実装 (SIMDe を含む `NEO_SIMD`) が使えて、スカラーの核 ([ntt_scalar.hpp](ntt_scalar.md)) を先に読んでいないときだけ組みます。スカラーの核を先に読んだときは、ranked の形も graded のクラス形で回します (値は同じです)。NTT を使わず、同じ `neo_ntt_avx2_internal` のベクトルの加減と Montgomery の積で回します。
 
 ## split
 
@@ -68,3 +68,9 @@ std::vector<K> multivariate_convolve_cyclic(const std::vector<int>& ns, const st
 各軸の線を、根の等比数列の点 $1, r, \dots, r^{n_i - 1}$ で評価し (`multipoint_eval_geometric` の chirp-z)、点ごとに積を取って、逆の根で戻して $\prod_i n_i$ で割ります。線の長さが 16 以下なら 1 点ずつ Horner で評価します。
 
 truncated の形と違い、係数の型は法が実行時の `ZMod<0>` でもかまいません。そのときは核に `Crt` を渡します。法が素数で、すべての $n_i$ が法 $-\ 1$ を割るときだけ根が作れます。
+
+## 核の選び方と大きさ
+
+このヘッダは核を読まないので、使う側が [ntt.hpp](ntt.md) か [ntt_scalar.hpp](ntt_scalar.md) を先に読み、核の型を `multivariate_convolve` に渡します。スカラーの核を先に読むと、ranked の形も graded のクラス形で回り、同じ値になります。既定の核 (Ntt) のままの速さは変わりません。
+
+提出用の展開 ([ntt.md](ntt.md) の「Codeforces の 64 KiB に収める」の節) のバイト数は、既定の核で 105,638、ntt_scalar.hpp を先に読む形で 73,962 です。後者は使っていない枝の AVX2 の小道具も展開されるためで、それを除いた見積もりは 68,467 です。本体が大きいので、スカラーの核にしても 64 KiB (65,536) には入りません。

@@ -72,7 +72,32 @@ Codeforces のソースの上限は 64 KiB です。既定の `ntt.hpp` (AVX2) �
 | poly_roots | 94,716 | 57,546 |
 | 核のヘッダだけ (`ntt.hpp` / `ntt_scalar.hpp`) | 75,710 | 38,540 |
 
-スカラーの列は 64 KiB (65,536) に収まります。AVX2 を名指しした 998244353 の畳み込みは 77,871 で、上限を超えます。多倍長整数 (`BigInt.hpp`) はスカラーの形を作っておらず、既定でも 94,630 です。
+スカラーの列は 64 KiB (65,536) に収まります。AVX2 を名指しした 998244353 の畳み込みは 77,871 で、上限を超えます。多倍長整数 (`BigInt.hpp`) は、スカラーの核にしても 64 KiB に入りません (下の表)。
+
+### 核を選べるようになった 6 本
+
+次の 6 本は、ntt.hpp を直に読んでいたため `NttScalar` を選べませんでした。今は ntt_scalar.hpp を先に読むと ntt.hpp を読まず、スカラーの核で回ります。
+
+- crt.hpp、mod2n.hpp、wildcard_pattern_matching.hpp には、提出用の展開を小さくするためのスカラーの入口もあります。提出用の展開は `#include` をプリプロセスの条件に関係なく展開するので、ntt_scalar.hpp を先に読む形では使っていない枝の ntt.hpp も 1 ファイルに入るためです。Codeforces に貼るソースはその入口で作ります。
+- BigInt.hpp、BinaryBigInt.hpp、multivariate.hpp は、スカラーの核にしても 64 KiB に入りません。本体と共通部 (is_prime、naive、mmap_alloc) が大きいためです。
+
+| ヘッダ | スカラーの入口 | バイト | 64 KiB |
+| --- | --- | ---: | --- |
+| crt.hpp | crt_scalar.hpp | 47,116 | 入る |
+| mod2n.hpp | mod2n_scalar.hpp | 48,420 | 入る |
+| wildcard_pattern_matching.hpp | wildcard_pattern_matching_scalar.hpp | 41,781 | 入る |
+| BigInt.hpp | ntt_scalar.hpp を先に読む | 66,543 (見積もり) | 超える |
+| BinaryBigInt.hpp | ntt_scalar.hpp を先に読む | 69,363 (見積もり) | 超える |
+| multivariate.hpp | ntt_scalar.hpp を先に読む | 68,467 (見積もり) | 超える |
+
+見積もりは、使っていない枝の ntt.hpp の本文を除いたバイト数です。ntt_scalar.hpp を先に読む形の展開は、使っていない枝の本文も数えます。そのバイト数は次のとおりです。
+
+- crt.hpp: 92,727
+- mod2n.hpp: 94,033
+- wildcard_pattern_matching.hpp: 87,358
+- BigInt.hpp: 112,154
+- BinaryBigInt.hpp: 114,974
+- multivariate.hpp: 73,962
 
 ## 既定の核
 

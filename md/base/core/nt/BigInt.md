@@ -32,6 +32,12 @@ friend BigInt gcd(const BigInt& a, const BigInt& b);  // |a| と |b| の最大�
 
 積は、小さい側が 64 桁以下なら素朴な二重ループ、それより大きければ 3 素数の NTT (`CrtEngine<Ntt>` の `conv_at`) と Garner です。係数の上界 $\min(n, m)(10^9 - 1)^2$ は 3 素数の積 (約 $2^{89.2}$) 未満でなければなりませんが、実際の大きさでは問題になりません。
 
+## 核の選び方と大きさ
+
+このヘッダは [crt.hpp](../convolve/crt.md) と ntt.hpp を読み、積は既定の核 (AVX2) の `Crt` で回します。BigInt.hpp より先に [ntt_scalar.hpp](../convolve/ntt_scalar.md) を読むと crt.hpp が ntt.hpp を読まなくなり、積は `CrtEngine<NttScalar>` で回ります。
+
+提出用の展開 ([ntt.md](../convolve/ntt.md) の「Codeforces の 64 KiB に収める」の節) のバイト数は、既定の核で 103,800、ntt_scalar.hpp を先に読む形で 112,154 です。後者は使っていない枝の ntt.hpp も展開されるためで、それを除いた見積もりは 66,543 です。本体 (26.7 KiB) と共通部 (is_prime、naive、mmap_alloc で 19.6 KiB) が大きいので、スカラーの核にしても 64 KiB (65,536) には入りません。64 KiB に収めるには共通部を減らすか本体を分けるかの仕事が要ります。
+
 割り算は、除数か商が 24 桁以下のときと除数が 512 桁以下のときは Knuth の D、大きいときは Newton 法です。Newton 法は正規化した除数の逆数 $I \approx \lfloor \mathrm{BASE}^{m+K} / b \rfloor$ を 2 段で詰めます。作業の桁 ($m \times (p + 1)$ の積) で $p$ が半分まで倍々に詰めてから、答えの桁 (全体の積) で 2 回だけ詰めます。切り捨てを答えの桁で行うのが肝で、作業中の桁で切ると、切り捨ての 1 が答えの $\mathrm{BASE}^{K-p}$ 倍になり、誤差の漸化式 $e \leftarrow (b/\mathrm{BASE}^m) e^2 + 1$ に不動点が無くなって収束しません。
 
 $10^9$ 進法の桁をそのまま持つので、yosupo の division-of-big-integers (200 万桁まで) はこの 1 本で通ります。今の Library の BigInt ($10^{15}$ 進、4 素数の NTT) と比べて 1.5 倍ほど遅いです。
