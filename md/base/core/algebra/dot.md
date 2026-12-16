@@ -21,3 +21,9 @@ template <class Z> requires is_zmod_v<Z> Z dot(const std::vector<Z>& a, const st
 `ZMod` は値を $2M$ 未満で持つ (Barrett の冗長な表現) ので、そのままでは 16 個ためられません ($4M^2 \times 16$ があふれます)。$M < 2^{30}$ なら $M$ 未満の値の積 16 個は `unsigned long long` に収まるので ($(M-1)^2 \times 16 < 2^{64}$)、呼ぶ側に値の約束は課さず、関数の中で $M$ 未満に直します。最後の還元は `ZMod` の整数からの変換に任せます。法が実行時なら Barrett の還元で、法が定数ならコンパイラが割り算を掛け算とシフトに直した `%` です。
 
 16 個の積和は、x86_64 の clang が AVX2 の `vpmuludq` と `vpaddq` にベクトル化します (`-arch x86_64 -march=x86-64-v3` の `-S` で確認)。`val()` の $M$ 未満に直す所も、`vpmaxud`、`vpcmpeqd`、`vpand`、`vpsubd` の 4 命令ずつに展開されます。
+
+## 速さ
+
+procon-judge の self/modulo-dot の 4 環境で測りました (2026-12-16 の run 49776040247、x64 は Xeon Platinum 8370C、arm は Neoverse-N2)。1 積ずつ演算子で還元する書き方 (`ZMod` の `operator*` と `+=`) に比べて、runtime-30 と static-998244353 で、x64-gcc が 3.8 倍と 3.9 倍、x64-clang が 6.6 倍と 3.3 倍、arm-gcc が 2.8 倍と 2.7 倍、arm-clang が 3.2 倍と 2.6 倍です。
+
+同じ 16 個ずつの遅延の還元を書いた barrett_lazy16 に比べると、x64 で 1.5〜1.6 倍、arm で 2.0〜2.4 倍の時間がかかります。barrett_lazy16 は使う側が $M$ 未満の値を渡すことを約束する提出で、この関数は入口で `val()` を通す分だけ余計に掛かるためです。値を $2M$ 未満のままためると 4 個しか入らないので (同じ問題の barrett_lazy4 は x64-gcc で 80.3 ms と 88.0 ms)、入口で直して 16 個ためる方が速くなります。
