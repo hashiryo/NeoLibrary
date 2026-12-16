@@ -8,10 +8,20 @@
 // の 1 回で消える。同じ組をもう一度 link したときは、木の辺がある組では非木辺が 1 本加わり、非木辺の
 // 控えがある組では捨てられる。cut(x, y) は非木辺の控えから先に消し、控えが無ければ木の辺を消して
 // 代わりの辺を探す。無い組の cut(x, y) は何もしない。
+// 木の辺を切ったとき、先に段 0 の森で一方の側の非木辺の乱数の xor を引く。生きている非木辺の両端の
+// 頂点に辺ごとの乱数の値を xor で置いておき、成分ごとの xor を段 0 の ETT に持たせると、xor は切った所を
+// 渡る非木辺の乱数の xor だけになる。0 なら渡る非木辺が無いので、段の探索と段の上げを省いて成分を
+// 分けるだけでよい (木が 2 つに分かれても HLT の不変条件は保たれる)。0 でなければ今までどおり Replace を
+// 走らせる。乱数の種は作るたびに時計と this から引き直す。省いた判定が誤るのは、渡る非木辺があるのに
+// xor が偶然 0 になる向きだけで、木の辺の cut 1 回あたり 2^-64 ほど (成分を分けすぎる誤り)。このため
+// 正しさは確率つきになるが、償却 O(log^2 N) の時間の保証は変わらない。
+// 記憶は、段の ETT の節に部分木の xor を 8 byte 足した分 (NODE_SIZE= 4*10^6 で 32 MB) と、頂点ごとの
+// 乱数の配列 (頂点あたり 8 byte) が増える。
 // M はモノイド (T、ti、op) か作用 (T、E、mp、cp) を持つ。M= void のときは連結性と辺の切り貼りだけ。
 // 段の ETT は型ごとに 1 つの置き場を共有するので、同時に 2 つ以上の OnlineDynamicConnectivity を作らないこと。
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -112,9 +122,9 @@ class LevelEdges {
    if (pool[i].to == d) return true;
   return false;
  }
- // 辺 (s, d) を両端のリストに入れる。すでにあれば何もしない。
- void insert(int s, int d) {
-  if (has(s, d)) return;
+ // 辺 (s, d) を両端のリストに入れる。すでにあれば何もしない。入れたら真を返す。
+ bool insert(int s, int d) {
+  if (has(s, d)) return false;
   const int es = alloc_ent(d, head[s]);
   if (head[s] != -1) pool[head[s]].prv = es;
   head[s] = es;
@@ -122,6 +132,7 @@ class LevelEdges {
   if (head[d] != -1) pool[head[d]].prv = ed;
   head[d] = ed;
   ++deg[s], ++deg[d];
+  return true;
  }
  // 辺 (s, d) を両端のリストから外す。
  void erase(int s, int d) {
@@ -165,6 +176,7 @@ class EulerTourTree {
   node_id ch[2] = {0, 0};
   node_id par = 0;
   std::uint64_t flag = 0;
+  std::uint64_t xs = 0;  // 部分木の頂点の値 (生きている非木辺の乱数の xor) の xor
  };
  template <class, bool MO, bool DU>
  struct NodeType: NodeBase {};
@@ -186,20 +198,28 @@ class EulerTourTree {
  using Node = NodeType<void, mono, dual>;
  static inline Node* nd = new Node[NODE_SIZE];
  static inline node_id ni = 1;
+ // 頂点ごとの値 (生きている非木辺の乱数の xor)。OnlineDynamicConnectivity が頂点の数だけ持ち、
+ // 段の ETT 全部で共有する。集約は段の 0 の森でだけ引くので、ほかの段の xs は古くなってよい。
+ static inline std::uint64_t* xval = nullptr;
  node_id n_st;
  [[gnu::always_inline]] static void update(node_id i) {
   nd[i].flag &= 0xffffffffff00000f;
-  nd[i].flag |= ((nd[i].flag >> 44) == ((nd[i].flag >> 24) & 0xfffff)) << 4;
+  const bool vertex = (nd[i].flag >> 44) == ((nd[i].flag >> 24) & 0xfffff);
+  nd[i].flag |= std::uint64_t(vertex) << 4;
   nd[i].flag &= -11ll, nd[i].flag |= (nd[i].flag << 1) & 0b1111;
+  std::uint64_t xs = vertex ? xval[nd[i].flag >> 44] : 0;
   if constexpr (mono) nd[i].sum= nd[i].val;
   if (nd[i].ch[0]) {
    nd[i].flag+= (nd[nd[i].ch[0]].flag & 0xfffff0), nd[i].flag|= nd[nd[i].ch[0]].flag & 0b1010;
+   xs ^= nd[nd[i].ch[0]].xs;
    if constexpr (mono) nd[i].sum= M::op(nd[nd[i].ch[0]].sum, nd[i].sum);
   }
   if (nd[i].ch[1]) {
    nd[i].flag+= (nd[nd[i].ch[1]].flag & 0xfffff0), nd[i].flag|= nd[nd[i].ch[1]].flag & 0b1010;
+   xs ^= nd[nd[i].ch[1]].xs;
    if constexpr (mono) nd[i].sum= M::op(nd[i].sum, nd[nd[i].ch[1]].sum);
   }
+  nd[i].xs= xs;
  }
  template <class T, class E>
  static void map(T& v, E x, int sz) {
@@ -326,6 +346,18 @@ class EulerTourTree {
   update(x);
  }
  std::size_t tree_size(vertex_id x) { return splay(x+= n_st), ((nd[x].flag >> 4) & 0xfffff); }
+ // 頂点ごとの値の配列を渡す。作る側が 1 回だけ呼ぶ。
+ static void attach_vertex_values(std::uint64_t* v) { xval= v; }
+ // 頂点 x の値に v を xor し、非木辺の印を mark にする (mark が -1 なら印は変えない)。
+ // splay 1 回で両方を済ませるので、印を付ける所からは subedge_set を呼ばない。
+ void xor_vertex(vertex_id x, std::uint64_t v, int mark= -1) {
+  splay(x+= n_st), xval[x - n_st]^= v;
+  if (mark == 0) nd[x].flag&= -(std::uint64_t(1) << 2) - 1;
+  else if (mark > 0) nd[x].flag|= std::uint64_t(1) << 2;
+  update(x);
+ }
+ // x の木 (成分) の頂点の値の xor。
+ std::uint64_t xor_tree(vertex_id x) { return splay(x+= n_st), nd[x].xs; }
  T prod_tree(vertex_id x) {
   static_assert(mono, "\"prod\" is not available");
   return splay(x+= n_st), nd[x].sum;
@@ -379,10 +411,29 @@ class OnlineDynamicConnectivity {
  using Ett= online_dynamic_connectivity_internal::EulerTourTree<M, NODE_SIZE>;
  using LevelEdges= online_dynamic_connectivity_internal::LevelEdges;
  int N;
+ std::vector<std::uint64_t> xval;  // 頂点ごとの、生きている非木辺の乱数の xor
  std::vector<Ett> ett;
  std::vector<LevelEdges> adj;
+ std::uint64_t rng;
+ static std::uint64_t mix(std::uint64_t z) {
+  z= (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+  z= (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+  return z ^ (z >> 31);
+ }
+ // 辺 (x, y) の乱数の値。同じ組には同じ値になるので、足すときと外すときで同じ値を引ける。
+ std::uint64_t edge_random(int x, int y) const {
+  if (x > y) std::swap(x, y);
+  return mix(((std::uint64_t)(unsigned)x << 32 | (unsigned)y) ^ rng);
+ }
+ // 非木辺としての (x, y) の値を両端の頂点から入れる。mx、my は段 0 の非木辺の印
+ // (1 で付ける、0 で外す、-1 でそのまま)。
+ void xor_edge(int x, int y, int mx= -1, int my= -1) {
+  const std::uint64_t v= edge_random(x, y);
+  ett[0].xor_vertex(x, v, mx), ett[0].xor_vertex(y, v, my);
+ }
  void replace(int x, int y, int level) {
   for (int k= 0; k < level; ++k) ett[k].cut(x, y);
+  if (!ett[0].xor_tree(x)) return;  // 渡る非木辺が無いので、段の探索と段の上げを省く
   for (int k= level, loop= true; k-- && loop;) {
    if (ett[k].tree_size(x) > ett[k].tree_size(y)) std::swap(x, y);
    ett[k].hilevel_edges(x, [&](int s, int d) { ett[k + 1].link(s, d, true); });
@@ -395,6 +446,7 @@ class OnlineDynamicConnectivity {
       if (adj[k + 1].count(d) == 0) ett[k + 1].subedge_set(d, 1);
       adj[k + 1].insert(s, d);
      } else {
+      xor_edge(s, d);  // 森の辺になるので、非木辺としての値を外す
       for (int kk= k + 1; kk--;) ett[kk].link(s, d, kk == k);
       return loop= false, true;
      }
@@ -405,12 +457,18 @@ class OnlineDynamicConnectivity {
  }
 
  public:
- explicit OnlineDynamicConnectivity(int n): N(n) { ett.emplace_back(N), adj.emplace_back(N); }
+ explicit OnlineDynamicConnectivity(int n): N(n), xval(n, 0) {
+  Ett::attach_vertex_values(xval.data());
+  ett.emplace_back(N), adj.emplace_back(N);
+  const std::uint64_t t= (std::uint64_t)std::chrono::steady_clock::now().time_since_epoch().count();
+  rng= mix(t ^ (std::uint64_t)(std::uintptr_t)this);
+ }
  void link(int x, int y) {
   if (ett[0].connected(x, y)) {
-   if (adj[0].count(x) == 0) ett[0].subedge_set(x, 1);
-   if (adj[0].count(y) == 0) ett[0].subedge_set(y, 1);
-   adj[0].insert(x, y);
+   // 同じ組の非木辺がすでにあるときは捨てるので、そのときは印も値も変えない。
+   // 印は 1 で付け、-1 でそのまま (0 は外すなので、ここでは使わない)。
+   const int mx= adj[0].count(x) == 0 ? 1 : -1, my= adj[0].count(y) == 0 ? 1 : -1;
+   if (adj[0].insert(x, y)) xor_edge(x, y, mx, my);
   } else ett[0].link(x, y, true);
  }
  void cut(int x, int y) {
@@ -418,8 +476,12 @@ class OnlineDynamicConnectivity {
   for (int k= 0; k < m; ++k)
    if (adj[k].has(x, y)) {
     adj[k].erase(x, y);
-    if (adj[k].count(x) == 0) ett[k].subedge_set(x, 0);
-    if (adj[k].count(y) == 0) ett[k].subedge_set(y, 0);
+    const int mx= adj[k].count(x) == 0 ? 0 : -1, my= adj[k].count(y) == 0 ? 0 : -1;
+    if (k) {
+     if (mx >= 0) ett[k].subedge_set(x, 0);
+     if (my >= 0) ett[k].subedge_set(y, 0);
+     xor_edge(x, y);
+    } else xor_edge(x, y, mx, my);
     return;
    }
   for (int k= m; k--;)
