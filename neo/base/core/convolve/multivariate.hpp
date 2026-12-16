@@ -12,6 +12,8 @@
 // (i, j) の組のクラス i + j (mod k) に足せば、truncated の積が戻る。
 // 変換は単独の NTT の核 (dft / idft を持つ型。ntt.hpp の Ntt など) をテンプレート引数で受けて使う。
 // このヘッダは核を読まず、核は使う側が include する。
+// ranked は AVX2 の小道具 (ntt_avx2_tools.hpp) で回すので、先に ntt_scalar.hpp を読んだときは小道具を読まず、
+// ranked の形も graded (クラス形) で回す (Codeforces の 64 KiB 用。NttScalar でも同じ値になる)。
 // K は法がコンパイル時に決まっている ZMod (ZMod<0> は使えない)。
 // 方式の選び分けと計算量は md/base/core/convolve/multivariate.md にある。
 #include <algorithm>
@@ -21,14 +23,15 @@
 #include <cstdint>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
-#include "neo/base/core/convolve/ntt_avx2_tools.hpp"
 #include "neo/base/core/convolve/ntt_common.hpp"
 #include "neo/base/core/poly/geometric.hpp"
 #include "neo/base/core/util/simd.hpp"
 
 // ranked は 8 レーンの小道具 (ntt_avx2_tools.hpp) で回す。x86 は AVX2、ほかは SIMDe で同じ道。
-#if defined(NEO_SIMD)
+// スカラーの核を先に選んだときは、小道具を読まない (ranked の形は graded のクラス形に回す)。
+#if defined(NEO_SIMD) && NEO_NTT_KERNEL != NEO_NTT_KERNEL_SCALAR
 #define NEO_MULTIVARIATE_VEC 1
+#include "neo/base/core/convolve/ntt_avx2_tools.hpp"
 #endif
 
 // graded の既定は fused。arm (SIMDe) でも x86 と同じ道にする。
