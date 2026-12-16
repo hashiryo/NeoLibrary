@@ -33,6 +33,8 @@ template <class T= long long> class PiecewiseLinearConvex {
   D s= 0;
   std::size_t sz= 0;
  };
+ // ノードの置き場 Store は realloc でノードを写す (構築子や代入を呼ばない) ので、Node は trivially copyable であること。
+ static_assert(std::is_trivially_copyable_v<Node>, "Store は realloc でノードを写すので、Node は trivially copyable であること");
  // ノードの置き場。std::vector と同じように伸ばすが、伸ばすのは realloc に任せる。realloc は
  // 大きい塊なら、写さずにその場で伸ばせる (Linux は mremap、macOS も同じ) ので、計測区間の中で
  // 伸びても写す代金がかからない。realloc で先頭が動くので、ノードは添字でだけ持ち、

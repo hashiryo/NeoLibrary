@@ -602,10 +602,10 @@ private:
   // 2 回続いたら、その relabel は relabel を減らす働きをしていないので、次の間隔を 4 倍にする (基本の 16 倍まで)。
   // 多く変われば 3/4 に縮める (基本まで)。高さがほぼ動かない Zadeh 型のグラフでは間隔が伸び、単位容量の二部
   // グラフや genrmf のように高さが動くグラフでは基本のままになる。1 回の小ささだけでは縮めない (genrmf は
-  // 小さい区間が 1 回だけ挟まる)。
+  // 小さい区間が 1 回だけ挟まる)。比べは (n + 31) / 32 で行う (last_chg_ * 32 は n が 6700 万を超えると int で溢れる)。
   int small_run= 0;
   auto adapt= [&] {
-   if(last_chg_ * 32 >= n) freq= std::max(freq * 3 / 4, freq0), small_run= 0;
+   if(last_chg_ >= (n + 31) / 32) freq= std::max(freq * 3 / 4, freq0), small_run= 0;
    else if(++small_run >= 2) freq= std::min(freq * 4, freq0 * 16);
   };
   // next: 次に下限を求める global relabel の番号 (試したあとは INT_MAX)。nextx: 次に絞った下限を求めてよい番号
