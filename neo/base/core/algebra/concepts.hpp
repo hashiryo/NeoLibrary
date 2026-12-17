@@ -6,6 +6,7 @@
 //   Action:       using T、using E、mp(T&, E)、cp(E&, E) (遅延セグメント木の作用)
 //   ActionLen:    mp(T&, E, int) の形 (作用が区間の長さを受ける。Euler Tour Tree と部分木の遅延用)
 //   Commutative:  using commute (可換であることの印)
+//   CpCommutative: using cp_commute (作用の合成 cp が可換であることの印)
 //   Idempotent:   using idempotent (冪等であることの印。op(a, a) = a)
 //   Group:        Monoid と inv(a) (群。逆元を持つモノイド)
 //   Semiring:     using T と zero()、one()、add(T, T)、mul(T, T) (半環)
@@ -61,6 +62,8 @@ bool apply_action(typename M::T& v, const typename M::E& x, Len len) {
 }
 template <class M>
 concept Commutative= requires { typename M::commute; };
+template <class M>
+concept CpCommutative= requires { typename M::cp_commute; };
 template <class M>
 concept Idempotent= requires { typename M::idempotent; };
 template <class M>
