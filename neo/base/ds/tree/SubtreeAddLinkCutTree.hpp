@@ -336,7 +336,9 @@ class SubtreeAddLinkCutTree {
    return r;
   } else {
    evert_(y), access(x);
-   return M::op(t[x].val, t[x].vir);
+   T r = M::op(t[x].val, t[x].vir);
+   reverse(x);  // 印のある形に合わせて、v を根にして終わる
+   return r;
   }
  }
  // 辺 (v, p) について、p を親とした v の部分木への作用。
@@ -353,6 +355,7 @@ class SubtreeAddLinkCutTree {
    if (t[x].virlzf) M::cp(t[x].vir_lz, e);
    else t[x].vir_lz = e, t[x].virlzf = true;
    pull(x);
+   reverse(x);  // 印のある形に合わせて、v を根にして終わる
   }
  }
 };
