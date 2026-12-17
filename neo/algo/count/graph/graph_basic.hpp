@@ -38,28 +38,6 @@ struct G {
   for(int s= N; s--;) bfs(s, [&](int) { r[s]++; });
   return r;
  }
- template <class T> std::vector<T> cyc_only() const {
-  std::vector<T> cyc(1 << o);
-  for(int i= 0; i < o; ++i) {
-   int a= i + i, b= a + 1, K= a + 2, I= 1 << i;
-   std::vector<T> dp0(std::size_t(K) << i);
-   dp0[a]= T(1);
-   for(int s= 0; s < I; ++s) {
-    T* dp0s= dp0.data() + (s * K);
-    for(int u= s | I, S= u, j, j0, j1; S; S^= 1 << j) {
-     j= __builtin_ctz(S), j0= j + j, j1= j0 + 1;
-     const u64 *A0= adj.data() + (j0 * m), *A1= A0 + m;
-     T x0= dp0s[j0], x1= dp0s[j1];
-     cyc[u]+= x0 * T(A0[b]) + x1 * T(A1[b]);
-     for(int U= I - 1 - s, k, k0, k1; U; U^= 1 << k) {
-      k= __builtin_ctz(U), k0= k + k, k1= k0 + 1;
-      dp0s[(K << k) + k0]+= x0 * T(A0[k1]) + x1 * T(A1[k1]), dp0s[(K << k) + k1]+= x0 * T(A0[k0]) + x1 * T(A1[k0]);
-     }
-    }
-   }
-  }
-  return cyc;
- }
  template <class T> std::pair<std::vector<T>, std::vector<T>> cyc_pth() const {
   std::vector<T> cyc(1 << o), pth(1 << o);
   for(int i= 0; i < o; ++i) {
