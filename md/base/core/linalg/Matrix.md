@@ -39,7 +39,7 @@ bool operator==(const Matrix& l, const Matrix& r);
 
 `A * B` は $h \times m$ と $m \times w$ の積、`A * v` は列ベクトルとの積、`A.pow(k)` は正方行列の $k$ 乗です。一般の構造では、積は i-k-j の順に足す $O(hmw)$、累乗は二分累乗です。積の 1 行分の更新 ($c_j \leftarrow c_j \oplus (x \otimes r_j)$) は、`c` と `r` が重ならないことを `__restrict` で伝えた関数に分けています (伝えないとベクトル化されない処理系があるため)。構造が `MinPlus` か `MaxPlus` ([semiring.hpp](../algebra/semiring.md)) で、行列の値が速い道の範囲にあれば、INF の比べのない和で掛けます。要素が `int` なら、x86 でどの辺も 16 以上のとき、4 行 × 16 列の和を 8 本の ymm に持つタイルで掛けます。
 
-`Matrix` の閉包 `closure(a)` と `closure_with_cycle(a)` は [matrix_closure](matrix_closure.md) に移しました。このヘッダは [closure](closure.md) を読みません。閉包を使うときは `matrix_closure.hpp` を include してください。`closure(a)` は正方行列 `a` の閉包 $A^* = I \oplus A \oplus A^2 \oplus \cdots$ を、`a` を写して閉じた行列で返します (引数は変えません)。条件 2 (どの閉路でも $1 \oplus c = 1$) の半環で使います。`closure_with_cycle(a)` は条件 3 の閉包で、`M::star` を持つ半環 (MinPlus、MaxPlus) だけで使え、閉路を回ると 1 より良くなる対に印を付けます。どちらも正方行列でなければ `assert` で止まります。要素の型が `bool` の `Matrix<OrAnd>` は、`a` が `std::vector<bool>` になるため使えません。
+`Matrix` の閉包 `closure(a)` と `closure_with_cycle(a)` は [matrix_closure](matrix_closure.md) にあり、`neo/base/core/linalg/matrix_closure.hpp` を include すると使えます。`Matrix.hpp` は [closure](closure.md) を読まないので、閉包を使わない提出は closure.hpp を読まずに済みます。口の意味と、閉包が成り立つ条件は [matrix_closure](matrix_closure.md) にあります。
 
 ## ZMod の行列
 

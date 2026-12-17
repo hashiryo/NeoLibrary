@@ -52,4 +52,4 @@ int b[9] = {0, -1, MinPlus<int>::INF, MinPlus<int>::INF, 0, MinPlus<int>::INF, M
 closure_with_cycle<MinPlus<int>>(3, b, 3);
 ```
 
-`Matrix` を受ける包み (`closure(A)`、`closure_with_cycle(A)`) は [Matrix](Matrix.md) にあります。bool の到達は [BitMatrix](BitMatrix.md) の `transitive_closure()` です。
+`Matrix` を受ける包み (`closure(A)`、`closure_with_cycle(A)`) は [matrix_closure](matrix_closure.md) にあります。bool の到達は [BitMatrix](BitMatrix.md) の `transitive_closure()` です。
