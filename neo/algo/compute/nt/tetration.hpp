@@ -1,9 +1,11 @@
 #pragma once
 #include <array>
+#include <bit>
 #include <type_traits>
 #include <utility>
 #include "neo/algo/compute/nt/factorize.hpp"
 #include "neo/base/core/algebra/ModIntExp.hpp"
+#include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/nt/factors.hpp"
 #include "neo/base/core/nt/gcd.hpp"
 #include "neo/base/core/nt/is_prime.hpp"
@@ -14,10 +16,15 @@
 // e >= 4 のとき λ(2^e) = 2^(e-2)、奇数の素数べきでは φ(p^e) とし、素数べきごとの値を lcm で束ねたもの。
 // L(m) は log2(m) 以上なので、a と m が互いに素でなくても、指数が L 以上なら a^E mod m は E mod L で決まる。
 // 再帰の結果が 0 のときは、真の指数が L の正の倍数なので L を使う。
-// 今の Library の mod_tetration と同じ算法。実行時は、m < 2^32 の因数分解を 65536 未満の素数の表で
-// 確保なしに試し割りする (テトレーションの再帰では法が小さくなるので、この道が大半。素数は先に
-// is_prime で分ける)。表は inline constexpr で定数評価のうちに組み、実行のときは読むだけにする。
-// 定数評価のときは表を作らず、factorize_pairs の道を通す。
+// 今の Library の mod_tetration と同じ算法。
+//
+// 実行時の λ は、m < 2^32 の因数分解を 65536 未満の素数の表で確保なしに試し割りする。テトレーションの
+// 再帰では法が 2 のべきの段を何段も通るので、2 のべきは試し割りの前に ctz で抜き、残りの試し割りは
+// 32 bit の割り算で行う。素数は先に is_prime で分ける。表は inline constexpr で定数評価のうちに組み、
+// 実行のときは読むだけにする。定数評価のときは表を作らず、factorize_pairs の道を通す。
+//
+// 累乗は、m < 2^30 の段では法ごとに 1 回だけ求めた Barrett の前計算で還元し、64 bit の割り算を
+// 掛け算に置き換える。m >= 2^30 では u128 の % で回す。
 namespace tetration_internal {
 using u64= unsigned long long;
 using u128= unsigned __int128;
@@ -91,23 +98,47 @@ inline constexpr PrimeTable primes_table= build_prime_table();
 constexpr u64 lambda_like(u64 m) {
  u64 l= 1;
  if(m < (1ull << 32) && !std::is_constant_evaluated()) {
+  if(unsigned c= std::countr_zero(m); c) {
+   // 2^c の λ のような値は、c <= 3 なら 2^(c-1)、c >= 4 なら 2^(c-2)。l はこの時点で 1 なので、
+   // merge の lcm を経ずに置く。テトレーションの再帰の法は 2 のべきの段を何段も通るので、
+   // ここで抜いて、試し割りのループで 2 を c 回割るのを避ける。
+   l<<= c - (c > 3 ? 2 : 1);
+   m>>= c;
+   if(m == 1) return l;
+  }
   if(is_prime(m)) return merge(l, m, 1), l;  // 素数を 65536 まで割らずに済ませる
   const PrimeTable& P= primes_table;
-  for(int i= 0; i < P.n; ++i) {
-   const u64 p= P.p[i];
-   if(p * p > m) break;
-   if(m % p == 0) {
+  unsigned mm= (unsigned)m;
+  for(int i= 1; i < P.n; ++i) {  // 2 は上で抜いたので 3 から
+   const unsigned p= P.p[i];
+   if(u64(p) * p > mm) break;
+   if(mm % p == 0) {
     int e= 0;
-    do m/= p, ++e;
-    while(m % p == 0);
+    do mm/= p, ++e;
+    while(mm % p == 0);
     merge(l, p, e);
    }
   }
-  if(m > 1) merge(l, m, 1);  // 残りは素数
+  if(mm > 1) merge(l, mm, 1);  // 残りは素数
   return l;
  }
  for(auto [p, e]: factorize_pairs(m)) merge(l, p, e);
  return l;
+}
+// a^e mod m。m < 2^30 のときは Barrett の前計算 X = floor((2^64 - 1) / m) で還元し、割り算を掛け算に
+// 置き換える。値は 2m 未満のまま持ち ((2m)^2 < 2^62 なので 64 bit に収まる)、最後に 1 回だけ m 未満に直す。
+[[gnu::always_inline]] constexpr u64 pow_mod(u64 a, u64 e, u64 m) {
+ u64 r= 1, x= a % m;
+ if(m < (1ull << 30)) {
+  const u64 X= ~0ull / m;
+  auto red= [X, m](u64 n) { return n - u64((u128)n * X >> 64) * m; };
+  for(; e; e>>= 1, x= red(x * x))
+   if(e & 1) r= red(r * x);
+  return r >= m ? r - m : r;
+ }
+ for(; e; e>>= 1, x= (u64)((u128)x * x % m))
+  if(e & 1) r= (u64)((u128)r * x % m);
+ return r;
 }
 }
 constexpr unsigned long long mod_tetration(unsigned long long a, unsigned long long b, unsigned long long m) {
@@ -119,14 +150,12 @@ constexpr unsigned long long mod_tetration(unsigned long long a, unsigned long l
  const u64 l= tetration_internal::lambda_like(m);
  u64 e= b == 2 ? a : mod_tetration(a, b - 1, l);
  if(!e) e= l;
- u64 r= 1, x= a % m;
- for(; e; e>>= 1, x= (u64)((u128)x * x % m))
-  if(e & 1) r= (u64)((u128)r * x % m);
- return r;
+ return tetration_internal::pow_mod(a, e, m);
 }
-// 法 M を型で固定したテトレーション。指数の法を lambda_like でたどる再帰を、ModIntExp の型で書く。
+// 値と指数を同時に持つ ModIntExp で書いたテトレーション。指数の側も要るときに使う。
 // mod_tetration (法を実行時に受ける) と同じ値を返す。M < 2^30 (ZMod の法の範囲)。
-// 型で固定すると、ZMod<M> の掛け算が法を読み直さずに済む。
+// 累乗のたびに指数の側も (指数の側のさらに指数の側も) 累乗するので、値だけでよいときは
+// 下の mod_tetration<M> のほうが速い。
 template <unsigned long long M> constexpr ModIntExp<M> tetration_exp(unsigned long long a, unsigned long long b) {
  using E= ModIntExp<M>;
  using LExp= ModIntExp<lambda_like(M)>;
@@ -140,10 +169,20 @@ template <unsigned long long M> constexpr ModIntExp<M> tetration_exp(unsigned lo
  // 一段上では指数としてそのまま渡せる。
  return E(ZMod<M>(a), LExp(a)).pow_exp(tetration_exp<lambda_like(M)>(a, b - 1));
 }
-template <unsigned long long M> constexpr unsigned long long mod_tetration(unsigned long long a, unsigned long long b) {
- if(M == 1) return 0;
+namespace tetration_internal {
+// 法 M を型で固定したテトレーションの再帰。値だけをたどる。
+template <unsigned long long M> constexpr u64 tetration_value(u64 a, u64 b) {
+ if constexpr(M == 1) return 0;  // 法 1 では何段でも値は 0 (再帰を止める)
  if(a == 0) return (b ^ 1) & 1;
  if(b == 0) return 1;
  if(b == 1) return a % M;
- return tetration_exp<M>(a, b).val();
+ constexpr u64 L= ::lambda_like(M);
+ u64 e= b == 2 ? a : tetration_value<L>(a, b - 1);
+ if(!e) e= L;
+ return pow_mod(a, e, M);  // M が定数なので、Barrett の前計算も定数評価のうちに決まる
+}
+}
+// 法 M を型で固定したテトレーション。mod_tetration (法を実行時に受ける) と同じ値を返す。M < 2^30。
+template <unsigned long long M> constexpr unsigned long long mod_tetration(unsigned long long a, unsigned long long b) {
+ return tetration_internal::tetration_value<M>(a, b);
 }

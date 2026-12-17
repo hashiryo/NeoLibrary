@@ -32,6 +32,6 @@ template <unsigned long long M> constexpr ModIntExp<M> tetration_exp(unsigned lo
 }
 ```
 
-$b = 2$ の段だけ指数を $a$ そのものにします。$a \bmod \lambda(M)$ に落とすと、$a$ と $M$ が互いに素でないときに値が変わるためです (`mod_tetration` の実行時の版と同じ扱い)。この形で `mod_tetration<M>` が書け、`tetration.hpp` に置いてあります。
+$b = 2$ の段だけ指数を $a$ そのものにします。$a \bmod \lambda(M)$ に落とすと、$a$ と $M$ が互いに素でないときに値が変わるためです (`mod_tetration` の実行時の版と同じ扱い)。この形のテトレーションは `tetration.hpp` の `tetration_exp` にあり、値と指数の両方が要るときに使います。値だけでよいときは、指数の側の累乗が要らないぶん `tetration.hpp` の `mod_tetration<M>` のほうが速いです。
 
-`self-nt-tetration-fixed` ($n = 5 \times 10^5$、法 998244353 固定) の手元の Apple M2 Max で、型で固定した版が最大 867 ms、法を実行時に受ける `mod_tetration` が 1468 ms、今の Library が 1540 ms でした。CI では arm (Neoverse-N2) で型で固定する版が速く (arm-clang の合計が 1142 ms 対 1751 ms)、x64 は gcc で 1 割 6 分遅く (1670 ms 対 1442 ms)、clang ではほぼ同じ (1489 ms 対 1519 ms) です。型の大きさ (998244353 で 60 byte) が効いていると見ています。`self-constexpr-mod-tetration` の static_assert と、120 個の法について実行時の版・素直な塔との一致も確かめています。
+`self-nt-tetration-fixed` ($n = 5 \times 10^5$、法 998244353 固定) の手元の Apple M2 Max の最大ケースで、`tetration_exp<998244353>` で書いたテトレーションが 785.5 ms、値だけをたどる `mod_tetration<998244353>` が 268.0 ms でした。指数の側をたどる再帰が、段ごとに値の側と同じだけの累乗をするためです。`self-constexpr-mod-tetration` の static_assert と、120 個の法について実行時の版・素直な塔との一致も確かめています。
