@@ -1,11 +1,14 @@
 #pragma once
-// 部分木への作用と部分木の積を O(log N) で扱う Link-Cut Tree (416793 の形)。
-// 森の辺を切り貼りしながら、辺 (v, p) について p を親とした v の部分木の積を答え、部分木に作用を当てる。
-// 節は道の和 sum と頂点数 sz に加えて、仮想の子の和 vir と頂点数 vir_sz、道の遅延 lz、仮想の子への遅延 vir_lz を持つ。
-// access で右の子を仮想へ移すときは vir に足して -vir_lz を当て、仮想から道へ取るときは +vir_lz を当ててから
-// vir から引く (仮想の子の値は、自分に掛かった vir_lz を含まない形で持つ)。
+// 部分木への作用と部分木の積を O(log N) で扱う Link-Cut Tree (chaihf の 278245 の形)。
+// 節は道の和 val、仮想の子の和 vir、補助木の全体の和 sum と頂点数 sz、仮想の子の頂点数 vir_sz、
+// 補助木の全体に一様に掛かる遅延 add を持つ。add は回転のときに押さず、x が p と x の両方を
+// 引き受け (add を xa、p の add を pa として x は xa のあと pa)、p は inve(xa) で x の分を打ち消す。
+// 仮想の子の和 vir は add を掛ける前の値で持つので、右の子を仮想へ移すときも、仮想から道へ
+// 取るときも、遅延を掛け直す必要がない。access は道の親を splay して x を 1 回回す。
 // M は可換群 (using commute、static T inv(T)) で、作用は長さを受ける mp(T&, E, int) と cp(E&, E)、
-// それに作用の逆元 inve(E) を持つ。記録は algo-notes の notes/heavy-algorithms.md。
+// それに作用の逆元 inve(E) を持つ。遅延を押さずに付け替える都合で、作用の合成は可換であること
+// (cp(a, b) と cp(b, a) が同じになること) を前提にする。
+// 記録は algo-notes の notes/heavy-algorithms.md。
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -31,32 +34,22 @@ class SubtreeAddLinkCutTree {
 
  struct Node {
   int ch[2] = {0, 0};
-  int par = 0;
+  int par = 0;  // 正: 補助木の親、負: -仮想の親、0: 親なし
   bool rev = false;
-  T val = M::ti(), sum = M::ti(), vir = M::ti();
-  E lz{}, vir_lz{};
-  bool lazf = false, virlzf = false;
+  T val = M::ti(), vir = M::ti(), sum = M::ti();
+  E add{};
   int sz = 1, vir_sz = 0;
  };
  subtree_add_lct_internal::Vec<Node> t;
  int n;
 
- // 節 x の補助木の全体 (道の頂点と、その仮想の子の部分木) に e を当てる。
- [[gnu::always_inline]] void apply_all(int x, const E& e) {
-  if (!x) return;
-  Node& a = t[x];
-  M::mp(a.val, e, 1);
-  M::mp(a.sum, e, a.sz);
-  M::mp(a.vir, e, a.vir_sz);
-  if (a.lazf) M::cp(a.lz, e);
-  else a.lz = e, a.lazf = true;
-  if (a.virlzf) M::cp(a.vir_lz, e);
-  else a.vir_lz = e, a.virlzf = true;
- }
+ // 節 x の補助木の全体 (道と仮想の子の部分木) の和。add は全体に一様に掛かる。
  [[gnu::always_inline]] void pull(int x) {
   Node& a = t[x];
-  a.sum = M::op(M::op(t[a.ch[0]].sum, a.val), M::op(a.vir, t[a.ch[1]].sum));
-  a.sz = t[a.ch[0]].sz + 1 + a.vir_sz + t[a.ch[1]].sz;
+  a.sz = t[a.ch[0]].sz + t[a.ch[1]].sz + 1 + a.vir_sz;
+  T base = M::op(M::op(t[a.ch[0]].sum, t[a.ch[1]].sum), M::op(a.val, a.vir));
+  M::mp(base, a.add, a.sz);
+  a.sum = base;
  }
  [[gnu::always_inline]] void reverse(int x) {
   if (!x) return;
@@ -65,16 +58,19 @@ class SubtreeAddLinkCutTree {
  [[gnu::always_inline]] void push(int x) {
   Node& a = t[x];
   if (a.rev) reverse(a.ch[0]), reverse(a.ch[1]), a.rev = false;
-  if (a.lazf) apply_all(a.ch[0], a.lz), apply_all(a.ch[1], a.lz), a.lazf = false;
  }
+ // x を親 p の上へ回す。add は押さず、x が p と x の両方を引き受け、p は x の分を打ち消す。
  [[gnu::always_inline]] void rotate(int x) {
   Node& a = t[x];
-  int p = a.par, g = t[p].par, d = t[p].ch[1] == x, b = a.ch[d ^ 1];
-  t[p].ch[d] = b;
-  if (b) t[b].par = p;
+  int p = a.par, g = t[p].par, d = t[p].ch[1] == x, c = a.ch[d ^ 1];
+  E pa = t[p].add, xa = a.add;
+  M::cp(a.add, pa);        // x: xa のあと pa
+  t[p].add = M::inve(xa);  // p: xa を打ち消す
+  if (c) M::cp(t[c].add, xa), M::mp(t[c].sum, xa, t[c].sz);
+  t[p].ch[d] = c;
+  if (c) t[c].par = p;
   a.ch[d ^ 1] = p, t[p].par = x, a.par = g;
   if (g > 0) t[g].ch[t[g].ch[1] == p] = x;
-  a.sum = t[p].sum, a.sz = t[p].sz;
   pull(p);
  }
  [[gnu::always_inline]] void splay(int x) {
@@ -90,36 +86,32 @@ class SubtreeAddLinkCutTree {
   }
   push(x);
  }
- // x の右の子を仮想へ移し (c が新しい右の子)、仮想の遅延を釣り合わせる。
- [[gnu::always_inline]] void set_r(int x, int c) {
-  Node& a = t[x];
-  if (int r = a.ch[1]; r) {
-   t[r].par = -x;
-   a.vir = M::op(a.vir, t[r].sum);
-   a.vir_sz += t[r].sz;
-   if (a.virlzf) apply_all(r, M::inve(a.vir_lz));
-  }
-  if (c) {
-   if (a.virlzf) apply_all(c, a.vir_lz);
-   a.vir = M::op(a.vir, M::inv(t[c].sum));
-   a.vir_sz -= t[c].sz;
-  }
-  a.ch[1] = c;
- }
+ // x から根までの道を露出する。道の親を splay したあとは x を 1 回回すだけでよい。
  [[gnu::always_inline]] int access(int x) {
   splay(x);
-  set_r(x, 0);
-  pull(x);
   int last = x;
+  {
+   int r = t[x].ch[1];
+   t[x].ch[1] = 0;
+   if (r) t[r].par = -x, t[x].vir = M::op(t[x].vir, t[r].sum), t[x].vir_sz += t[r].sz;
+   pull(x);
+  }
   while (int p = -t[x].par) {
    splay(p);
-   set_r(p, x);
+   {
+    int r = t[p].ch[1];
+    t[p].ch[1] = 0;
+    if (r) t[r].par = -p, t[p].vir = M::op(t[p].vir, t[r].sum), t[p].vir_sz += t[r].sz;
+   }
+   // x を仮想から道へ取る。vir は仮想の子の和なので、x の和を真の和のまま引く。
+   t[p].vir = M::op(t[p].vir, M::inv(t[x].sum));
+   t[p].vir_sz -= t[x].sz;
+   t[p].ch[1] = x;
    t[x].par = p;
-   pull(p);
-   splay(x);
+   rotate(x);
+   pull(x);
    last = p;
   }
-  pull(x);
   return last;
  }
  [[gnu::always_inline]] void evert_(int x) { access(x), reverse(x); }
@@ -156,23 +148,34 @@ class SubtreeAddLinkCutTree {
  T get(int v) {
   int x = v + 1;
   splay(x);
-  return t[x].val;
+  // 根までの未適用の遅延を、深い側から順に当てる (補助木の親も仮想の親も同じ扱い)。
+  T r = t[x].val;
+  M::mp(r, t[x].add, 1);
+  for (int y = x; int p = t[y].par;) {
+   int a = p > 0 ? p : -p;
+   M::mp(r, t[a].add, 1);
+   y = a;
+  }
+  return r;
  }
  void set(int v, T x) {
   int y = v + 1;
   access(y);
-  t[y].val = x;
+  // 今の遅延を打ち消した値を置くと、外から見た値が x になる。
+  T val = x;
+  M::mp(val, M::inve(t[y].add), 1);
+  t[y].val = val;
   pull(y);
  }
  void evert(int v) { evert_(v + 1); }
  void link(int u, int v) {
   u += 1, v += 1;
   evert_(u), access(v);
-  // u は v の仮想の子になる。v の仮想への遅延は u には掛からないので、u の値に
-  // -vir_lz を当てて (遅延の基準をそろえて) から、真の和を vir に足す。
-  T s = t[u].sum;
-  if (t[v].virlzf) apply_all(u, M::inve(t[v].vir_lz));
-  t[v].vir = M::op(t[v].vir, s);
+  // u は v の仮想の子になる。v の遅延は u には掛からないので、打ち消してから真の和を足す。
+  E inv = M::inve(t[v].add);
+  M::cp(t[u].add, inv);
+  M::mp(t[u].sum, inv, t[u].sz);
+  t[v].vir = M::op(t[v].vir, t[u].sum);
   t[v].vir_sz += t[u].sz;
   t[u].par = -v;
   pull(v);
@@ -181,6 +184,9 @@ class SubtreeAddLinkCutTree {
   u += 1, v += 1;
   evert_(u), access(v);
   assert(t[v].ch[0] == u && t[u].ch[1] == 0);
+  // u の側はこれまで v の遅延の下にあったので、その分を u の値に移してから切る。
+  M::cp(t[u].add, t[v].add);
+  M::mp(t[u].sum, t[v].add, t[u].sz);
   t[v].ch[0] = 0, t[u].par = 0;
   pull(v);
  }
@@ -191,26 +197,25 @@ class SubtreeAddLinkCutTree {
   return r < 0 ? -1 : r - 1;
  }
  int lca(int u, int v) { return lca_(u + 1, v + 1) - 1; }
- // v の木の全体の積。
+ // v の木の全体の和。
  T prod_tree(int v) {
   int x = v + 1;
   access(x);
   return t[x].sum;
  }
- // 辺 (v, p) について、p を親とした v の部分木の積。
+ // 辺 (v, p) について、p を親とした v の部分木の和。
  T prod_subtree(int v, int p) {
   int x = v + 1, y = p + 1;
-  evert_(y), access(x);
-  return M::op(t[x].val, t[x].vir);
+  access(x), reverse(x), access(y);
+  T r = t[x].sum;
+  M::mp(r, t[y].add, t[x].sz);
+  return r;
  }
  // 辺 (v, p) について、p を親とした v の部分木への作用。
  void apply_subtree(int v, int p, const E& e) {
   int x = v + 1, y = p + 1;
-  evert_(y), access(x);
-  M::mp(t[x].val, e, 1);
-  M::mp(t[x].vir, e, t[x].vir_sz);
-  if (t[x].virlzf) M::cp(t[x].vir_lz, e);
-  else t[x].vir_lz = e, t[x].virlzf = true;
-  pull(x);
+  access(x), reverse(x), access(y);
+  M::cp(t[x].add, e);
+  M::mp(t[x].sum, e, t[x].sz);
  }
 };
