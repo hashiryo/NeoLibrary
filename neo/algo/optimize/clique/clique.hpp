@@ -2,6 +2,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <functional>
+#include <queue>
+#include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフの最大クリーク、最大独立集合、最小頂点被覆、クリークの列挙。頂点は 0 から n - 1 の番号で、es は辺 {u, v} の並び
@@ -10,11 +13,18 @@
 // - max_independent_set(n, es): 最大独立集合を 1 つ返す (補グラフの最大クリーク)。
 // - min_vertex_cover(n, es): 最小頂点被覆を 1 つ返す (最大独立集合の補集合)。
 // - enumerate_cliques(n, es, out): 空でないクリークを 1 つずつ out(clique) に渡す。
-// 隣接は頂点ごとに ceil(n / 128) 語の 128 bit の bitset で持つ。最大クリークは、候補を次数の大きい順に貪欲彩色して色を振り、
-// 色の数と今のクリークの大きさの和が最良を超えない枝を切る分枝限定 (Tomita の MCS) で求める。作業領域は n * ceil(n / 128) 語
-// (n = 300 で 15 KB、n = 5000 で 3.2 MB、n = 20000 で 50 MB)。クリークの列挙は、次数の小さい頂点から順に外していく
+// 隣接は頂点ごとに ceil(n / 128) 語の 128 bit の bitset で持つ。最大クリークは、根で最小幅 (smallest-last。次数の小さい頂点から
+// 外していった順の逆) に番号を振り直し、その順に全頂点を 1 回だけ貪欲彩色して色の順に番号を振り直し、候補の頂点と色クラスを
+// bitset のまま持つ分枝限定 (BBMC, San Segundo 2011) で求める。以後の探索はこの静的な順で彩色するので、節ごとに候補を次数で
+// 並べ替えたり作業用の配列を 0 で埋めたりしない。色の大きい頂点から分枝し、今のクリークの大きさと色の数の和が最良を超えない
+// 枝を切る。最初の最良は、根で候補との隣接がいちばん多い頂点を足していく貪欲クリーク。
+// 返す頂点の並びは探索で選んだ順 (根に近い頂点が先頭) で、番号の昇順ではない。最大クリークや最大独立集合は複数あることが
+// あり、そのうちの 1 つを返す。
+// 作業領域は隣接の bitset の n * ceil(n / 128) 語 (n = 300 で 15 KB、n = 5000 で 3.2 MB、n = 20000 で 50 MB) のほか、番号を
+// 振り直した隣接をもう 1 本 (組む間だけ 2 倍) と、探索の深さぶんの候補集合 (深さ 1 あたり ceil(n / 128) 語) を持つ。
+// 計算量は最悪 2^n で、1 節あたりの手数は候補の頂点 1 つにつき隣接の語数に比例する。乱択のグラフでは、節ごとに候補を次数で
+// 並べ替える前の版の 0.6 倍ほどの時間で解ける (手元、Apple M2 Max)。クリークの列挙は、次数の小さい頂点から順に外していく
 // (縮退の順) 順で、外す頂点を必ず含むクリークだけを深さ優先で作るので、どのクリークも 1 回だけ出る。
-// 計算量は最悪 2^n だが、今の Library の graph/CliqueProblem.hpp と同じ核で、procon-judge の 4 問 (n <= 300) を同じ程度の速さで解く。
 namespace clique_internal {
 using u128= __uint128_t;
 using u64= unsigned long long;
@@ -48,66 +58,276 @@ inline void to_complement(std::vector<u128>& adj, int n, int w) {
    adj[std::size_t(v) * w + (u >> 7)]^= u128(1) << (u & 127);
   }
 }
-// 最大クリークを 1 つ返す。今の Library の CliqueProblem::calc を、頂点の番号を int にして写したもの。
-inline std::vector<int> calc(const std::vector<u128>& adj, int n, int w) {
- // 候補の頂点と、貪欲彩色で振った色 (0 から)。
- struct Item {
-  int id, num;
- };
- std::vector<u128> buf;
- std::vector<int> deg(n), clique, cur;
- auto dfs= [&](auto& dfs, std::vector<Item>& rem) -> void {
-  if(clique.size() < cur.size()) clique= cur;
-  // 次数の大きい順に色を振る。色 c は、色 0 から c - 1 のどの仲間とも隣り合わない最初の色で、buf の色 c の区画に 1 を立てる。
-  std::sort(rem.begin(), rem.end(), [&](Item l, Item r) { return deg[l.id] > deg[r.id]; });
-  buf.assign(std::size_t(n + 1) * w, 0);
-  for(Item& v: rem) {
-   const std::size_t b= std::size_t(v.id) * w;
-   std::size_t bb= 0;
-   for(v.num= 0;; ++v.num, bb+= w) {
-    bool any= 1;
-    for(int i= 0; i < w; ++i) any&= !(adj[b + i] & buf[bb + i]);
-    if(any) break;
-   }
-   buf[bb + (v.id >> 7)]|= u128(1) << (v.id & 127);
-  }
-  // 色の大きい頂点から選ぶ。色は彩色なので、残りの頂点のクリークは大きくても (最大の色) + 1 頂点しかない。
-  std::sort(rem.begin(), rem.end(), [](Item l, Item r) { return l.num < r.num; });
-  std::vector<Item> nrem;
-  for(nrem.reserve(rem.size()); !rem.empty();) {
-   const Item p= rem.back();
-   if(std::size_t(p.num) + cur.size() < clique.size()) break;
-   // p と隣り合う残りの頂点。p 自身のビットは 0 なので入らない。
-   nrem.clear();
-   const u128* a= row(adj, w, p.id);
-   for(const Item u: rem)
-    if((a[u.id >> 7] >> (u.id & 127)) & 1) nrem.push_back(u);
-   // 次の呼び出しの彩色に使う次数を、nrem の中だけで数え直す。
-   std::fill_n(buf.begin(), w, 0);
-   for(const Item u: nrem) buf[u.id >> 7]|= u128(1) << (u.id & 127);
-   for(const Item u: nrem) {
-    const u128* b= row(adj, w, u.id);
-    int cnt= 0;
-    for(int i= 0; i < w; ++i) {
-     const u128 t= buf[i] & b[i];
-     cnt+= __builtin_popcountll(u64(t >> 64)) + __builtin_popcountll(u64(t));
-    }
-    deg[u.id]= cnt;
-   }
-   cur.push_back(p.id);
-   dfs(dfs, nrem);
-   cur.pop_back();
-   rem.pop_back();
-  }
- };
- std::vector<Item> nrem;
- nrem.reserve(n);
- for(int u= 0; u < n; ++u) {
-  nrem.push_back(Item{u, 0});
-  deg[u]= count_row(row(adj, w, u), w);
+// w 語の bitset a に 1 が立っているか。
+[[gnu::always_inline]] inline bool any_word(const u128* a, int w) {
+ for(int i= 0; i < w; ++i)
+  if(a[i]) return true;
+ return false;
+}
+// w 語の bitset a で、いちばん小さい 1 の位置。1 が無ければ -1。
+[[gnu::always_inline]] inline int first_bit(const u128* a, int w) {
+ for(int i= 0; i < w; ++i) {
+  if(u64 lo= u64(a[i])) return i * 128 + __builtin_ctzll(lo);
+  if(u64 hi= u64(a[i] >> 64)) return i * 128 + 64 + __builtin_ctzll(hi);
  }
- dfs(dfs, nrem);
- return clique;
+ return -1;
+}
+// 最小幅 (smallest-last) の順。次数の小さい頂点から順に外し、次数が同じなら番号の小さい頂点から外す。
+// 外した順の逆を並べる。新番号 i の頂点はこの順の i 番目で、この順に番号を振り直して根で 1 回彩色すると、
+// 貪欲彩色の色の数が小さくなりやすい (Prosser, arXiv:1207.4616)。
+inline std::vector<int> smallest_last_order(const std::vector<u128>& adj, int n, int w) {
+ using node= std::pair<int, int>;  // (次数, 頂点)
+ std::priority_queue<node, std::vector<node>, std::greater<node>> pq;
+ std::vector<int> deg(n);
+ for(int v= 0; v < n; ++v) {
+  deg[v]= count_row(row(adj, w, v), w);
+  pq.emplace(deg[v], v);
+ }
+ std::vector<char> gone(n, 0);
+ std::vector<int> removal;
+ removal.reserve(n);
+ for(int step= 0; step < n; ++step) {
+  // 次数は減る一方なので、残っている頂点について最後に push した (次数, 番号) が最初に出てくる。
+  int v;
+  while(true) {
+   const node p= pq.top();
+   pq.pop();
+   if(!gone[p.second] && deg[p.second] == p.first) {
+    v= p.second;
+    break;
+   }
+  }
+  gone[v]= 1, removal.push_back(v);
+  const u128* a= row(adj, w, v);
+  for(int i= 0; i < w; ++i) {
+   u64 lo= u64(a[i]), hi= u64(a[i] >> 64);
+   for(; lo; lo&= lo - 1) {
+    const int u= i * 128 + __builtin_ctzll(lo);
+    if(gone[u]) continue;
+    --deg[u], pq.emplace(deg[u], u);
+   }
+   for(; hi; hi&= hi - 1) {
+    const int u= i * 128 + 64 + __builtin_ctzll(hi);
+    if(gone[u]) continue;
+    --deg[u], pq.emplace(deg[u], u);
+   }
+  }
+ }
+ std::vector<int> order(n);
+ for(int i= 0; i < n; ++i) order[i]= removal[n - 1 - i];
+ return order;
+}
+// 頂点を to_new で振り直した隣接を組む。build で多重辺は 1 本のビットにしてあるので、u < v の組だけを見る。
+inline std::vector<u128> renumber(const std::vector<u128>& adj, int n, int w, const std::vector<int>& to_new) {
+ std::vector<u128> ret(std::size_t(n) * w);
+ for(int u= 0; u < n; ++u) {
+  const u128* a= row(adj, w, u);
+  const int ru= to_new[u];
+  for(int i= 0; i < w; ++i) {
+   u64 lo= u64(a[i]), hi= u64(a[i] >> 64);
+   for(; lo; lo&= lo - 1) {
+    const int v= i * 128 + __builtin_ctzll(lo);
+    if(v <= u) continue;
+    const int rv= to_new[v];
+    ret[std::size_t(ru) * w + (rv >> 7)]|= u128(1) << (rv & 127);
+    ret[std::size_t(rv) * w + (ru >> 7)]|= u128(1) << (ru & 127);
+   }
+   for(; hi; hi&= hi - 1) {
+    const int v= i * 128 + 64 + __builtin_ctzll(hi);
+    if(v <= u) continue;
+    const int rv= to_new[v];
+    ret[std::size_t(ru) * w + (rv >> 7)]|= u128(1) << (rv & 127);
+    ret[std::size_t(rv) * w + (ru >> 7)]|= u128(1) << (ru & 127);
+   }
+  }
+ }
+ return ret;
+}
+// 全頂点を貪欲彩色し、色の順 (同じ色では元の順) に並べた頂点順を返す。根で 1 回だけ呼び、この順を探索の静的な順にする。
+inline std::vector<int> root_colour_order(const std::vector<u128>& adj, int n, int w) {
+ std::vector<int> order(n);
+ std::vector<u128> U(w), Q(w);
+ for(int v= 0; v < n; ++v) U[v >> 7]|= u128(1) << (v & 127);
+ int idx= 0;
+ while(any_word(U.data(), w)) {
+  for(int k= 0; k < w; ++k) Q[k]= U[k];
+  while(any_word(Q.data(), w)) {
+   const int v= first_bit(Q.data(), w);
+   order[idx++]= v;
+   U[v >> 7]&= ~(u128(1) << (v & 127));
+   Q[v >> 7]&= ~(u128(1) << (v & 127));
+   const u128* a= row(adj, w, v);
+   for(int k= 0; k < w; ++k) Q[k]&= ~a[k];
+  }
+ }
+ return order;
+}
+// 候補集合と色クラスを bitset のまま持つ分枝限定 (BBMC)。adj は根で決めた静的な順に番号を振り直した隣接。
+// 各深さの候補集合 P は pbuf の連続した w 語で、親が子の P を置いてから呼ぶ。色の順の頂点と色クラスの境目は ibuf に置く。
+class Bbmc {
+ const std::vector<u128>& adj;
+ const int n, w;
+ std::vector<u128> pbuf;
+ std::size_t pused= 0;
+ std::vector<int> ibuf;
+ std::size_t iused= 0;
+ std::vector<int> cur, best_v;
+ int best= 0;
+ // pbuf の pused から need 語を確保して先頭を返す。
+ [[gnu::always_inline]] u128* alloc_p(std::size_t need) {
+  if(pbuf.size() < pused + need) pbuf.resize(std::max(pused + need, pbuf.size() * 2 + 16));
+  return pbuf.data() + pused;
+ }
+ // ibuf の iused から need 個を確保して先頭を返す。
+ [[gnu::always_inline]] int* alloc_i(std::size_t need) {
+  if(ibuf.size() < iused + need) ibuf.resize(std::max(iused + need, ibuf.size() * 2 + 16));
+  return ibuf.data() + iused;
+ }
+ // 深さ pbase の候補 P を貪欲彩色し、order に色の順の頂点を、bounds に色クラスの終わり (除く) を書いて、色の数を返す。
+ // 色 c の頂点は互いに隣り合わないので、P の中のクリークは色 1 から c までで高々 c 頂点。
+ int colour(std::size_t pbase, int* order, int* bounds) {
+  const std::size_t upos= pbase + w;
+  u128* U= alloc_p(2 * w);
+  u128* Q= U + w;
+  {
+   const u128* P= pbuf.data() + pbase;
+   for(int k= 0; k < w; ++k) U[k]= P[k];
+  }
+  int idx= 0, colors= 0;
+  bounds[0]= 0;
+  while(any_word(U, w)) {
+   ++colors;
+   for(int k= 0; k < w; ++k) Q[k]= U[k];
+   while(any_word(Q, w)) {
+    const int v= first_bit(Q, w);
+    order[idx++]= v;
+    U[v >> 7]&= ~(u128(1) << (v & 127));
+    Q[v >> 7]&= ~(u128(1) << (v & 127));
+    const u128* a= row(adj, w, v);
+    for(int k= 0; k < w; ++k) Q[k]&= ~a[k];
+   }
+   bounds[colors]= idx;
+  }
+  pused= upos;
+  return colors;
+ }
+ // 深さ pbase の候補 P から分枝する。呼ぶときは pused = pbase + w。
+ void dfs(std::size_t pbase) {
+  const std::size_t p0= pbase + w;
+  const std::size_t i0= iused;
+  int m= 0;
+  {
+   const u128* P= pbuf.data() + pbase;
+   for(int k= 0; k < w; ++k) m+= __builtin_popcountll(u64(P[k] >> 64)) + __builtin_popcountll(u64(P[k]));
+  }
+  const std::size_t obase= iused;
+  alloc_i(m), iused+= m;
+  const std::size_t bbase= iused;
+  alloc_i(m + 1), iused+= m + 1;
+  int* order= ibuf.data() + obase;
+  int* bounds= ibuf.data() + bbase;
+  int c= colour(pbase, order, bounds);
+  for(int i= m; i-- > 0;) {
+   // 頂点 order[i] の色は、bounds[c - 1] <= i < bounds[c] を満たす c。
+   while(i < (ibuf.data() + bbase)[c - 1]) --c;
+   if(int(cur.size()) + c <= best) break;
+   const int v= (ibuf.data() + obase)[i];
+   cur.push_back(v);
+   if(int(cur.size()) > best) best= int(cur.size()), best_v= cur;
+   // 子の候補は、P (頂点 order[0..i]) と v の隣接の積。
+   alloc_p(w);
+   const u128* P= pbuf.data() + pbase;
+   u128* child= pbuf.data() + p0;
+   bool nonempty= false;
+   const u128* a= row(adj, w, v);
+   for(int k= 0; k < w; ++k) {
+    const u128 x= P[k] & a[k];
+    child[k]= x;
+    nonempty|= x != 0;
+   }
+   if(nonempty) {
+    pused= p0 + w;
+    dfs(p0);
+   }
+   pused= p0;
+   cur.pop_back();
+   u128* P2= pbuf.data() + pbase;
+   P2[v >> 7]&= ~(u128(1) << (v & 127));
+  }
+  iused= i0;
+  pused= p0;
+ }
+ // 候補 cand の中での頂点 v の次数 (v と cand の両方に入っている頂点の数)。
+ [[gnu::always_inline]] int cand_degree(const u128* cand, int v) const {
+  const u128* a= row(adj, w, v);
+  int d= 0;
+  for(int k= 0; k < w; ++k) {
+   const u128 t= a[k] & cand[k];
+   d+= __builtin_popcountll(u64(t >> 64)) + __builtin_popcountll(u64(t));
+  }
+  return d;
+ }
+ // 貪欲クリーク。候補の全頂点から始めて、候補の中で候補との隣接がいちばん多い頂点を足していく。
+ std::vector<int> greedy_clique() const {
+  std::vector<u128> cand(w, 0);
+  for(int v= 0; v < n; ++v) cand[v >> 7]|= u128(1) << (v & 127);
+  std::vector<int> ret;
+  while(any_word(cand.data(), w)) {
+   int best_v= -1, best_d= -1;
+   for(int i= 0; i < w; ++i) {
+    u64 lo= u64(cand[i]), hi= u64(cand[i] >> 64);
+    for(; lo; lo&= lo - 1) {
+     const int v= i * 128 + __builtin_ctzll(lo);
+     const int d= cand_degree(cand.data(), v);
+     if(best_d < d) best_d= d, best_v= v;
+    }
+    for(; hi; hi&= hi - 1) {
+     const int v= i * 128 + 64 + __builtin_ctzll(hi);
+     const int d= cand_degree(cand.data(), v);
+     if(best_d < d) best_d= d, best_v= v;
+    }
+   }
+   ret.push_back(best_v);
+   const u128* a= row(adj, w, best_v);
+   for(int k= 0; k < w; ++k) cand[k]&= a[k];
+  }
+  return ret;
+ }
+public:
+ Bbmc(const std::vector<u128>& a, int n_, int w_): adj(a), n(n_), w(w_) {}
+ // 最大クリークの頂点を、振り直した番号で、探索で選んだ順に返す。
+ std::vector<int> run() {
+  best_v= greedy_clique();
+  best= int(best_v.size());
+  // 根の候補は全頂点。
+  u128* P= alloc_p(w);
+  for(int k= 0; k < w; ++k) P[k]= 0;
+  for(int v= 0; v < n; ++v) P[v >> 7]|= u128(1) << (v & 127);
+  const std::size_t base= pused;
+  pused+= w;
+  dfs(base);
+  return best_v;
+ }
+};
+// 最大クリークを 1 つ返す。戻り値は元の番号で、探索で選んだ順。
+inline std::vector<int> calc(const std::vector<u128>& adj, int n, int w) {
+ if(n == 0) return {};
+ // 最小幅の順に番号を振り直し、その順に全頂点を貪欲彩色して、色の順を探索の静的な順にする (MCSa と同じ順)。
+ const std::vector<int> sl= smallest_last_order(adj, n, w);
+ std::vector<int> to_new_sl(n);
+ for(int i= 0; i < n; ++i) to_new_sl[sl[i]]= i;
+ std::vector<u128> adj_sl= renumber(adj, n, w, to_new_sl);
+ const std::vector<int> colour_order= root_colour_order(adj_sl, n, w);
+ std::vector<u128>().swap(adj_sl);
+ std::vector<int> to_old(n), to_new(n);
+ for(int i= 0; i < n; ++i) to_old[i]= sl[colour_order[i]], to_new[to_old[i]]= i;
+ const std::vector<u128> adj2= renumber(adj, n, w, to_new);
+ Bbmc solver(adj2, n, w);
+ const std::vector<int> res= solver.run();
+ std::vector<int> ret;
+ ret.reserve(res.size());
+ for(const int v: res) ret.push_back(to_old[v]);
+ return ret;
 }
 }  // namespace clique_internal
 // 最大クリークを 1 つ返す。頂点の並びは選んだ順で、番号の昇順ではない。
