@@ -12,7 +12,9 @@
 // 核は出力 32 個ずつの塊ごとに、a_i を配って b の 32 個との積を u64 の 8 本にためる。b を 8 個ずつ読み、偶数番目と奇数番目を
 // _mm256_mul_epu32 で別のレジスタに足す。値は M 未満なので積は M^2 < 2^60 で、8 回ごとに 2^32 の位を 2^32 mod M に掛けて
 // 畳めば (2^62 未満になる) u64 に収まる。b の前後には 32 個の 0 を置き、塊の端で添字を調べない。
-// 短い側が 16 以下なら、出力ごとに u64 に足すスカラーの道にする (16 M^2 < 2^64)。
+// 短い側が 16 以下なら、conv と conv_range は出力ごとに u64 に足すスカラーの道にする (16 M^2 < 2^64)。
+// convolve_naive の ZMod の道は写しの vector を作らず、入力を 1 回ずつ M 未満に直して答えの列に直に書き、16 以下では
+// 出力 32 個ずつの塊で u64 にためる (conv_naive_zmod)。
 // 多項式の族のほかのヘッダ (linear_recurrence、poly_roots など) も、この核 (convolve_internal::conv) を使う。
 // 末尾の構造体 Naive は、同じ核を neo/base/core/convolve/convolve.hpp の口に渡す形にしたもので、積の一部の範囲だけを求められる。
 namespace convolve_internal {
@@ -97,15 +99,51 @@ template <class Z> std::vector<Z> from_u32(const std::vector<u32>& a) {
  for(std::size_t i= 0; i < a.size(); ++i) r[i]= Z::raw(a[i]);
  return r;
 }
+// convolve_naive の ZMod の道。a、b の積 (0 次から n + m - 1 次) を out に M 未満の値で書く。入力は 1 回ずつ M 未満に直して
+// 作業の配列に置き、答えは受け取った列に直に書く (答えの列のほかに写しを作らない)。n >= 1、m >= 1、out は a、b と重ならないこと。
+template <class Z> void conv_naive_zmod(const Z* a, int n, const Z* b, int m, u32* out) {
+ if(n > m) std::swap(a, b), std::swap(n, m);
+ static thread_local std::vector<u32> ap, bp;
+ ap.resize(n);
+ for(int i= 0; i < n; ++i) ap[i]= a[i].val();
+ bp.resize(m + 2 * PAD);
+ for(int j= 0; j < m; ++j) bp[PAD + j]= b[j].val();
+ std::fill(bp.begin(), bp.begin() + PAD, 0), std::fill(bp.end() - PAD, bp.end(), 0);
+ const int len= n + m - 1;
+ if(n <= 16) {
+  // 出力 32 個ずつの塊で、a_i を配って b の 32 個との積を u64 にためる。1 つの出力の項は n 個以下なので 16 M^2 < 2^64。
+  alignas(32) u64 acc[32];
+  auto block= [&](int k0, int tn) {
+   for(int t= 0; t < 32; ++t) acc[t]= 0;
+   for(int i= std::max(0, k0 - m + 1), e= std::min(n - 1, k0 + 31); i <= e; ++i) {
+    const u64 x= ap[i];
+    const u32* q= bp.data() + PAD + k0 - i;
+    for(int t= 0; t < 32; ++t) acc[t]+= x * q[t];
+   }
+   for(int j= 0; j < tn; ++j) out[k0 + j]= Z(acc[j]).val();
+  };
+  int k0= 0;
+  for(; k0 + 32 <= len; k0+= 32) block(k0, 32);
+  if(k0 < len) block(k0, len - k0);
+  return;
+ }
+ const __m256i R= _mm256_set1_epi64x(r32<Z>());
+ int k0= 0;
+ for(; k0 + 32 <= len; k0+= 32) conv32<Z>(ap.data(), n, bp.data(), m, k0, out + k0, R);
+ if(k0 < len) {
+  u32 t[32];
+  conv32<Z>(ap.data(), n, bp.data(), m, k0, t, R);
+  std::copy(t, t + (len - k0), out + k0);
+ }
+}
 }  // namespace convolve_internal
 template <class T> std::vector<T> convolve_naive(const std::vector<T>& a, const std::vector<T>& b) {
  if(a.empty() || b.empty()) return {};
  const int n= int(a.size()), m= int(b.size());
  if constexpr(convolve_internal::is_zmod_v<T>) {
-  const auto x= convolve_internal::to_u32(a), y= convolve_internal::to_u32(b);
-  std::vector<convolve_internal::u32> z(n + m - 1);
-  convolve_internal::conv<T>(x.data(), n, y.data(), m, z.data(), n + m - 1);
-  return convolve_internal::from_u32<T>(z);
+  std::vector<T> c(n + m - 1);
+  convolve_internal::conv_naive_zmod<T>(a.data(), n, b.data(), m, convolve_internal::raw(c));
+  return c;
  } else {
   std::vector<T> c(n + m - 1, T());
   for(int i= 0; i < n; ++i)
