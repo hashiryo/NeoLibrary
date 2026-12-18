@@ -6,10 +6,8 @@
 #include <memory>
 #include <type_traits>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
 #include "neo/base/core/algebra/GF2p64.hpp"
+#include "neo/base/core/util/populate.hpp"
 namespace gf2p64_internal::cantor {
 constexpr int BB= 14;  // block の大きさ 2^BB
 inline __m128i clm(u64 a, u64 b) { return _mm_clmulepi64_si128(_mm_cvtsi64_si128((long long)a), _mm_cvtsi64_si128((long long)b), 0); }
@@ -473,15 +471,7 @@ template <bool V> inline void inv_bottom_tail(u64* f, size_t lo, size_t hi, int 
 template <bool V> inline void pointwise(u64* f, const u64* g, size_t lo, size_t hi) {
  for(size_t i= lo; i < hi; i+= 4) st(f + i, mul4<V>(ld(f + i), ld(g + i)));
 }
-// 確保したばかりの領域を、触る前に MADV_POPULATE_WRITE (Linux 5.14+) でまとめて用意させる。古い kernel と Linux 以外では何もしない。
-inline void advise(void* p, size_t bytes) {
-#ifdef __linux__
- const std::uintptr_t a= (reinterpret_cast<std::uintptr_t>(p) + 4095) & ~std::uintptr_t(4095), e= (reinterpret_cast<std::uintptr_t>(p) + bytes) & ~std::uintptr_t(4095);
- if(e > a) madvise(reinterpret_cast<void*>(a), e - a, 23);  // MADV_POPULATE_WRITE
-#else
- (void)p, (void)bytes;
-#endif
-}
+using populate_internal::populate;
 // 大きい確保は glibc では mmap のページの先頭 + 16 byte が返り、32 byte の読み書きの半分が cache line をまたぐので、64 byte 境界から使う。
 inline u64* align64(u64* p) { return (u64*)((reinterpret_cast<std::uintptr_t>(p) + 63) & ~std::uintptr_t(63)); }
 // T は u64 か GF2p64 (8 byte で trivially copyable)。中では u64 の配列として扱う。
@@ -494,9 +484,9 @@ template <bool V, class T> inline std::vector<T> conv(const std::vector<T>& a, c
  const int d= clog2(N), bb= std::min(BB, d), kf= std::max(clog2(n), 4), kg= std::max(clog2(m), 4);
  const size_t S= size_t(1) << d, BS= size_t(1) << bb;
  std::vector<T> f;  // 出力を兼ねる。[n, 2^kf) の 0 はここで入り、最後に先頭へ詰める
- f.reserve(S + 8), advise(f.data(), (S + 8) * sizeof(u64)), f.resize(S + 8);
+ f.reserve(S + 8), populate(f.data(), (S + 8) * sizeof(u64)), f.resize(S + 8);
  std::unique_ptr<u64[]> gbuf(new u64[S + 8]);  // 0 で埋めない (読む前に書く)
- advise(gbuf.get(), (S + 8) * sizeof(u64));
+ populate(gbuf.get(), (S + 8) * sizeof(u64));
  u64 *f0= reinterpret_cast<u64*>(f.data()), *F= align64(f0), *G= align64(gbuf.get());
  std::memcpy(F, a.data(), n * sizeof(u64));
  std::memcpy(G, b.data(), m * sizeof(u64)), std::fill(G + m, G + (size_t(1) << kg), 0);

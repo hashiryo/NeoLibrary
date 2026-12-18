@@ -8,9 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <vector>
-#ifdef __linux__
-#include <sys/mman.h>
-#endif
+#include "neo/base/core/util/populate.hpp"
 #include "neo/base/core/util/simd.hpp"
 // Deléglise–Rivat の方法で n 以下の素数の個数を数える。y = α n^{1/3}、z = n / y、a = π(y)、c = 8 (p_c = 19) とし、
 //   π(n) = S1 + S2 + a - 1 - P2
@@ -37,16 +35,7 @@
 // 車輪で持ち (240 個の数ごとに印の u64 と個数)、1 つずつ引き、割り算 N / d は N d < 2^64 のとき floor(2^64 / d) + 1 との
 // 掛け算の上位で求める。この条件と、π の表の添字を 32 bit に収める条件から、n ≤ 10^14 に限る。
 namespace prime_pi_internal {
-// [p, p + bytes) の中のページを、触る前に MADV_POPULATE_WRITE (Linux 5.14+) でまとめて用意させる。1 ページずつ page fault を
-// 起こさずに済む。古い kernel と Linux 以外では何もしない。
-inline void populate(const void* p, std::size_t bytes) {
-#ifdef __linux__
- const std::uintptr_t a= (reinterpret_cast<std::uintptr_t>(p) + 4095) & ~std::uintptr_t(4095), e= (reinterpret_cast<std::uintptr_t>(p) + bytes) & ~std::uintptr_t(4095);
- if(e > a) madvise(reinterpret_cast<void*>(a), e - a, 23);
-#else
- (void)p, (void)bytes;
-#endif
-}
+using populate_internal::populate;
 // v を n 個にする。POP なら、0 で埋める前に場所を取ってページを用意させる。
 template <bool POP, class V> inline void sized(V& v, std::size_t n) {
  if constexpr(POP) v.reserve(n), populate(v.data(), n * sizeof(v[0]));
