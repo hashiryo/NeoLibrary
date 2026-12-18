@@ -10,6 +10,8 @@
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/linalg/Matrix.hpp"
 #include "neo/base/core/nt/inv_gcd.hpp"
+#include "neo/algo/compute/linalg/elim_row.hpp"
+#include "neo/base/core/nt/mont_avx2.hpp"
 // 正方行列の行列式。T は ZMod (法は合成数でもよい)、浮動小数点数、割り算を持つ体のどれか。
 // ZMod は、列に単元 (法と互いに素な値) があればそれを要にして体と同じように掃き出し、単元のない列だけ、その列の値が 0 でない
 // 行どうしに互除法の 2×2 の変換 (行列式 1) を掛けて値を 1 行に集め、その行を要にする (要の値は単元でなくてよい)。法が素数なら
@@ -28,26 +30,9 @@ using u32= unsigned;
 using u64= unsigned long long;
 using i64= long long;
 constexpr int K= 8;
-// row[j] += sum_{s<8} f[s] U[s][j] を j in [jb, w) で 4 個ずつ足してから畳む。U[s][j] < M、f[s] < M、row[j] < 2^62 + 2^32。
-[[gnu::always_inline]] inline void update_row(u64* __restrict row, const u64* const* U, const u32* f, int jb, int w, u64 R) {
- const __m256i Rv= _mm256_set1_epi64x(R), LO= _mm256_set1_epi64x(0xffffffffll);
- const __m256i f0= _mm256_set1_epi64x(f[0]), f1= _mm256_set1_epi64x(f[1]), f2= _mm256_set1_epi64x(f[2]), f3= _mm256_set1_epi64x(f[3]);
- const __m256i f4= _mm256_set1_epi64x(f[4]), f5= _mm256_set1_epi64x(f[5]), f6= _mm256_set1_epi64x(f[6]), f7= _mm256_set1_epi64x(f[7]);
- const u64 *U0= U[0], *U1= U[1], *U2= U[2], *U3= U[3], *U4= U[4], *U5= U[5], *U6= U[6], *U7= U[7];
- for(int j= jb; j < w; j+= 4) {
-  __m256i acc= _mm256_loadu_si256((const __m256i*)(row + j));
-  acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_loadu_si256((const __m256i*)(U0 + j)), f0));
-  acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_loadu_si256((const __m256i*)(U1 + j)), f1));
-  acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_loadu_si256((const __m256i*)(U2 + j)), f2));
-  acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_loadu_si256((const __m256i*)(U3 + j)), f3));
-  acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_loadu_si256((const __m256i*)(U4 + j)), f4));
-  acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_loadu_si256((const __m256i*)(U5 + j)), f5));
-  acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_loadu_si256((const __m256i*)(U6 + j)), f6));
-  acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_loadu_si256((const __m256i*)(U7 + j)), f7));
-  acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(acc, 32), Rv), _mm256_and_si256(acc, LO));
-  _mm256_storeu_si256((__m256i*)(row + j), acc);
- }
-}
+using elim_row_internal::update_row;
+using mont_avx2_internal::Mont;
+using mont_avx2_internal::pack_lo;
 // x (0 < x < M) が単元なら逆元を、そうでなければ 0 を返す。
 inline u32 unit_inv(u32 x, u32 M) {
  const auto [g, y]= inv_gcd(x, M);
@@ -137,22 +122,6 @@ template <class Z> Z small(const Matrix<Z>& A) {
  return neg ? -d : d;
 }
 // n > 16。要を 8 本ずつ貯める。残りの行の並び rem は、要を抜くたびに末尾の行で埋める。
-// 4 個の u64 (2^63 未満) を、2^32 の位を R = 2^32 mod M に掛けて畳んでから Montgomery の還元で 2^{-32} 倍し、M 未満に直す。
-struct Mont {
- __m256i R, LO, NIV, M, M32;
- explicit Mont(u32 m) {
-  u32 x= m;
-  for(int i= 0; i < 5; ++i) x*= 2 - m * x;
-  R= _mm256_set1_epi64x((u64(1) << 32) % m), LO= _mm256_set1_epi64x(0xffffffffll), NIV= _mm256_set1_epi64x(u32(-x));
-  M= _mm256_set1_epi64x(m), M32= _mm256_set1_epi32(m);
- }
- [[gnu::always_inline]] __m256i redc(__m256i x) const {
-  x= _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(x, 32), R), _mm256_and_si256(x, LO));
-  const __m256i t= _mm256_srli_epi64(_mm256_add_epi64(x, _mm256_mul_epu32(_mm256_mul_epu32(x, NIV), M)), 32);
-  return _mm256_min_epu32(t, _mm256_sub_epi32(t, M32));  // 上の 32 bit は 0 のまま (0 - M は大きいので min で 0)
- }
-};
-[[gnu::always_inline]] inline __m128i pack_lo(__m256i x) { return _mm256_castsi256_si128(_mm256_permutevar8x32_epi32(x, _mm256_setr_epi32(0, 2, 4, 6, 0, 0, 0, 0))); }
 // 法が奇数の素数のときの前進消去。組の初めに残りの行の次の 8 列を列ごとの配列 (残りの行の並びの順) に 4 × 4 の転置で写し、
 // 要を探す列はそこから読む。行ごとの掛ける数も残りの行の並びの順に列ごとに持ち、要の行を抜くときは末尾の行の分をその位置へ
 // 移す。値は 2^32 の位を畳んでから Montgomery の還元で M 未満に直し、要の行を 2^{-32} 倍、掛ける数を 2^32 倍で持つ。要の値は
