@@ -1,6 +1,5 @@
 #pragma once
 #include <cassert>
-#include <cmath>
 #include <vector>
 #include "neo/base/core/nt/isqrt.hpp"
 // n 以下の約数関数の和 D(n) = Σ_{k=1}^{n} d(k) = Σ_{k=1}^{n} ⌊n/k⌋。0 ≤ n < 2^63。

@@ -1,7 +1,6 @@
 #pragma once
 #include <algorithm>
 #include <cassert>
-#include <cmath>
 #include <cstdint>
 #include <vector>
 #include "neo/base/core/nt/isqrt.hpp"

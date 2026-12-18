@@ -43,7 +43,7 @@ XorBasis<U> basis(int l, int r) const;       // a[l..r) の元が張る空間の
 
 `RangeXorBasis` は、接頭辞ごとに、要 h ごとに最も右の元を残す基底を使います。新しい元を入れるときは、上の bit から見て、その欄の元より新しいほうを欄に残し、2 つの xor を古いほうの位置で下へ流します。こうすると、位置が l 以上の欄の元が、位置 l 以上 r 未満の元の張る空間の基底になります。写しは 16 個おきにだけ持ちます。問い合わせでは、r を 16 の倍数 kB に切り下げた写しのうち位置が l 以上の欄の元で、x と残りの元 (位置 max(kB, l) から r - 1 まで、15 個以下) を上の bit から消します。消したあとの値は写しの要をどれも持たないので、残りの元を入れた順に互いに消してから x に当てれば判定できます。U が 64 bit なら、残りの元は AVX2 の 4 本に持って欄ごとにまとめて消します。構築の挿入は、x が 0 になるか空の欄に入ったら止め、欄の入れ替えはマスクの算術で書きます (三項演算子では gcc が分岐にしました)。
 
-procon-judge の 2 問を、手元の Apple M2 Max (Apple clang 21) で測りました (algo_time の最大)。CI の x64 ではまだ測っていません。
+procon-judge の 2 問を、手元の Apple M2 Max (Apple clang 21) で測りました (algo_time の最大)。
 
 | 問題 | NeoLibrary | 比べた提出 |
 | --- | ---: | ---: |
@@ -51,3 +51,14 @@ procon-judge の 2 問を、手元の Apple M2 Max (Apple clang 21) で測りま
 | yosupo-intersection-of-f2-vector-spaces ($T = 10^5$) | 69 ms | zassenhaus_min 89 ms |
 
 abc223-h は、写しの欄を値の最上位の bit までに絞る分、挿入の打ち切り、残りの元の AVX2 で、首位の snap16_red より速くなりました。intersection-of-f2-vector-spaces は、A の元で B の元を消す段を 4 本ずつまとめて消すようにしたので、手元では 69 ms になり、zassenhaus_min の 89 ms より速くなりました (前の版は 116 ms でした)。zassenhaus_min は入力の元が線形独立と分かっている問題に合わせた形で、片方の基底を作らずに消し、30 本の空間なら何も計算せずに返します。記録は algo-notes の notes/linear-algebra.md にあります。
+
+CI (run 50309687623、NeoLibrary `6b9125d`) の yosupo-intersection-of-f2-vector-spaces の 4 環境の値は次のとおりです (同じ束の記録、algo_time の最大と合計)。
+
+| 環境 | 束 | CPU | lib-neo.hpp algo 最大 ms | lib-neo.hpp algo 合計 ms | zassenhaus_min.hpp algo 最大 ms | zassenhaus_min.hpp algo 合計 ms |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| x64-gcc | 50309687623/x64/0 | Intel Xeon 6975P-C | 53.6 | 570.2 | 71.1 | 508.5 |
+| x64-clang | 50309687623/x64/0 | Intel Xeon 6975P-C | 51.9 | 571.8 | 52.1 | 375.6 |
+| arm-gcc | 50309687623/arm/0 | Neoverse-N2 | 82.0 | 865.9 | 90.2 | 638.0 |
+| arm-clang | 50309687623/arm/0 | Neoverse-N2 | 70.5 | 727.0 | 74.9 | 526.1 |
+
+4 環境とも、algo 最大は lib-neo.hpp が zassenhaus_min.hpp より小さく、algo 合計は zassenhaus_min.hpp のほうが小さいです。

@@ -1,6 +1,5 @@
 #pragma once
 #include <cassert>
-#include <cmath>
 #include <vector>
 #include "neo/base/core/nt/isqrt.hpp"
 // n 以下の約数の和の総和 Σσ(n) = Σ_{i=1}^{n} σ(i) = Σ_{x=1}^{n} x⌊n/x⌋。0 ≤ n < 2^63。
