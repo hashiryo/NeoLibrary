@@ -66,7 +66,7 @@ template <class K> struct Convex: Polygon<K> {
   if(!sa && !sb) return sc * side < 0 ? Convex() : *this;
   return cut(Line<K>(a, b, c), side);
  }
- // +1: 内, 0: 周上, -1: 外。Polygon::where と同じ約束で、頂点 0 から見た扇形の角を二分探索する。
+ // +1: 内, 0: 周上, -1: 外。Polygon::where と同じ約束で、頂点 0 から見た扇形の角を二分探索する。O(log n)。
  // 頂点は反時計回りで、面積が正なら一直線に並ぶ頂点を含んでいてもよい (頂点 0 は角)。n < 3 と
  // 面積 0 のときは Polygon::where (O(n)) に回す。
  [[gnu::always_inline]] int where(const P& p) const {
@@ -128,10 +128,13 @@ template <class K> struct Convex: Polygon<K> {
  }
  friend Affine<K>;
  private:
- // p が v0 から v_lo への射線上にあるとき (角が v_lo と同じとき) の判定。
- // 角が同じ頂点の並び [t, lo] が射線上の周をなす。その辺が覆う距離 [dmin, dmax] の上なら周上、
+ // p が v0 から v_lo への射線上にあるとき (角が v_lo と同じとき) の判定。O(log n)。
+ // 角が同じ頂点の並び [t, lo] が射線上の周をなす。凸多角形ではその並びは一直線に並ぶので、
+ // その辺が覆う距離 [dmin, dmax] は両端の v_t と v_lo の 2 点で決まる。その上なら周上、
  // それより v0 に近ければ内、dmax より遠ければ外。t == 1 か lo == n-1 のときは v0 から
  // dmax までが周 (辺 (0, 1) か (n-1, 0) も射線上にある) になる。
+ // 浮動小数の型では、sgn の EPS (絶対値 1e-9) が同じ角とみなす並びが一直線に並ぶとは限らず、
+ // EPS が効くほど小さい座標や細い角で、Polygon::where と答えが食い違いうる。
  [[gnu::always_inline]] int where_on_ray(int lo, const P& p) const {
   auto& ch= this->dat;
   int n= (int)ch.size();
@@ -145,12 +148,8 @@ template <class K> struct Convex: Polygon<K> {
   }
   int t= l;
   auto pp= norm2(p - ch[0]);
-  auto dmax= norm2(ch[t] - ch[0]), dmin= dmax;
-  for(int i= t + 1; i <= lo; ++i) {
-   auto di= norm2(ch[i] - ch[0]);
-   if(dmax < di) dmax= di;
-   if(di < dmin) dmin= di;
-  }
+  auto dt= norm2(ch[t] - ch[0]), dl= norm2(ch[lo] - ch[0]);
+  auto dmax= dt < dl ? dl : dt, dmin= dt < dl ? dt : dl;
   if(pp > dmax) return -1;
   if(t == 1 || lo == n - 1) return 0;
   return dmin <= pp ? 0 : 1;
