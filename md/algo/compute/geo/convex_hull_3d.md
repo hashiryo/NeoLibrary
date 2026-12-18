@@ -3,7 +3,7 @@ title: 3 次元凸包
 documentation_of: ../../neo/algo/compute/geo/convex_hull_3d.hpp
 ---
 
-3 次元の整数点の集合の凸包を、外向きの三角形の面の列として返します。整数の座標だけを受け、向きの判定は `orient3d` だけで exact に行います。
+3 次元の整数点の集合の凸包を、外向きの三角形の面の列として返します。符号付き整数の座標だけを受け、向きの判定は `orient3d` だけで exact に行います。
 
 ```cpp
 template <class K> std::vector<std::array<int, 3>> convex_hull_3d(const std::vector<Point3D<K>>& ps);
@@ -19,7 +19,7 @@ template <class K> long double convex_hull_3d_surface_area(const std::vector<Poi
 - 異なる点が 3 個以下か、全部の点が同一直線か同一平面なら、空の列を返します。
 - 面の中や辺の上にある点は、凸包の頂点にしません。
 - 4 点以上が同一平面の面は、三角形に分けたまま返します。分け方は決めず、同じ入力でも点を混ぜる順で決まります。
-- 座標は整数の型を受けることを `static_assert` で確かめます。実数の座標はまだ受けない前提です。
+- 座標は符号付き整数の型を受けることを `static_assert` で確かめます。符号なしの整数は引き算が回り込むので断ります。`convex_hull_3d_volume6` と `convex_hull_3d_surface_area` も同じです。実数の座標はまだ受けない前提です。
 
 ## 算法
 

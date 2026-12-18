@@ -347,12 +347,12 @@ template <class K> struct Builder {
 };
 }
 template <class K> std::vector<std::array<int, 3>> convex_hull_3d(const std::vector<Point3D<K>>& ps) {
- static_assert(std::is_integral_v<K>, "convex_hull_3d は整数の座標だけを受ける");
+ static_assert(std::is_integral_v<K> && std::is_signed_v<K>, "convex_hull_3d は符号付き整数の座標だけを受ける");
  return convex_hull_3d_internal::Builder<K>(ps).run();
 }
 // 凸包の体積の 6 倍。面が外向きの閉じた曲面なら、面ごとの原点との向きの和 a . (b x c) になる。
 template <class K> wide_t<K> convex_hull_3d_volume6(const std::vector<Point3D<K>>& ps, const std::vector<std::array<int, 3>>& faces) {
- static_assert(std::is_integral_v<K>, "convex_hull_3d_volume6 は整数の座標だけを受ける");
+ static_assert(std::is_integral_v<K> && std::is_signed_v<K>, "convex_hull_3d_volume6 は符号付き整数の座標だけを受ける");
  using W= wide_t<K>;
  W sum= 0;
  for(const auto& f : faces) {
@@ -365,7 +365,7 @@ template <class K> wide_t<K> convex_hull_3d_volume6(const std::vector<Point3D<K>
 }
 // 凸包の表面積 (long double)。
 template <class K> long double convex_hull_3d_surface_area(const std::vector<Point3D<K>>& ps, const std::vector<std::array<int, 3>>& faces) {
- static_assert(std::is_integral_v<K>, "convex_hull_3d_surface_area は整数の座標だけを受ける");
+ static_assert(std::is_integral_v<K> && std::is_signed_v<K>, "convex_hull_3d_surface_area は符号付き整数の座標だけを受ける");
  using W= wide_t<K>;
  long double sum= 0;
  for(const auto& f : faces) {
