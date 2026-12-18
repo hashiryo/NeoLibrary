@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "neo/base/core/nt/isqrt.hpp"
 // n 以下の無平方数の個数。Q(n) = Σ_{d=1}^{⌊√n⌋} μ(d) ⌊n / d^2⌋。0 ≤ n ≤ 10^18。
 //   unsigned long long squarefree_count(unsigned long long n);
 //
@@ -25,18 +26,8 @@ using u32= unsigned;
 using u64= unsigned long long;
 using i64= long long;
 using u128= unsigned __int128;
-inline u64 isqrt(u64 n) {
- u64 r= (u64)std::sqrt((double)n);
- while((u128)r * r > n) --r;
- while((u128)(r + 1) * (r + 1) <= n) ++r;
- return r;
-}
-inline u64 icbrt(u64 n) {
- u64 r= (u64)std::cbrt((double)n);
- while((u128)r * r * r > n) --r;
- while((u128)(r + 1) * (r + 1) * (r + 1) <= n) ++r;
- return r;
-}
+using isqrt_internal::isqrt;
+using isqrt_internal::icbrt;
 // μ の篩と、その累積和 M、y > D の M のメモ。
 struct Mertens {
  u64 D= 0;

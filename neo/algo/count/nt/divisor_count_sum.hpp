@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cmath>
 #include <vector>
+#include "neo/base/core/nt/isqrt.hpp"
 // n 以下の約数関数の和 D(n) = Σ_{k=1}^{n} d(k) = Σ_{k=1}^{n} ⌊n/k⌋。0 ≤ n < 2^63。
 //   unsigned __int128 divisor_count_sum(unsigned long long n);
 //
@@ -12,9 +13,7 @@
 // - 座標 y と傾きの差 dy は符号付きで持つ。y - dy が負になる場面があり、その点は曲線の内側として扱う。
 //   u64 で持つと回り込んで、内側のループが止まらない。
 // - x·y と dx·y の比較は 128 bit で取る。x ≤ √n、y ≤ 2n^{2/3} で、積は 2n に近づく。
-// - ⌊√n⌋ と ⌊(2n)^{1/3}⌋ は、double で見積もった値を整数の 2 乗と 3 乗で直して出す (kth_root.hpp の
-//   kth_root と同じ形)。この 2 つだけのために kth_root.hpp を読むと閉包が 3.6 KB 増えるので、
-//   ここに小さく持つ。整数の根は 5 か所に写しがあり、1 か所に寄せる整理は別に行う。
+// - ⌊√n⌋ と ⌊(2n)^{1/3}⌋ は base/core/nt/isqrt.hpp の isqrt と icbrt を使う。
 // - (1, c) の方向はスタックに積まない。x = x0 では曲線の傾きが n^{1/3} ほどなので、中央値の
 //   探索が (1,1)、(1,2)、…と 1 つずつ狭まり、そのまま積むと n = 2^63-1 で 132 万個になる。
 //   スタックには族を 1 つの数 family で表し、(0,1) と組む中央値では歩が内側でない限り c を
@@ -25,18 +24,8 @@ using u64= unsigned long long;
 using i64= long long;
 using i128= __int128;
 using u128= unsigned __int128;
-[[gnu::always_inline]] inline u64 isqrt(u64 n) {
- u64 r= (u64)std::sqrt((double)n);
- while((u128)r * r > n) --r;
- while((u128)(r + 1) * (r + 1) <= n) ++r;
- return r;
-}
-[[gnu::always_inline]] inline u64 icbrt(u64 n) {
- u64 r= (u64)std::cbrt((double)n);
- while((u128)r * r * r > n) --r;
- while((u128)(r + 1) * (r + 1) * (r + 1) <= n) ++r;
- return r;
-}
+using isqrt_internal::isqrt;
+using isqrt_internal::icbrt;
 // (x0, y0), (x0 + dx, y0 - dy), (x0 + dx, 0), (x0, 0) の台形のうち、x0 < x の格子点の数。
 [[gnu::always_inline]] inline u128 trapezoid(i64 y0, u64 dx, u64 dy) {
  u128 r= (u128)(dx + 1) * (u64)(y0 - (i64)dy);

@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cmath>
 #include <vector>
+#include "neo/base/core/nt/isqrt.hpp"
 // n 以下の約数の和の総和 Σσ(n) = Σ_{i=1}^{n} σ(i) = Σ_{x=1}^{n} x⌊n/x⌋。0 ≤ n < 2^63。
 //   unsigned __int128 sigma_sum(unsigned long long n);
 //
@@ -45,18 +46,8 @@ using u64= unsigned long long;
 using i64= long long;
 using i128= __int128;
 using u128= unsigned __int128;
-[[gnu::always_inline]] inline u64 isqrt(u64 n) {
- u64 r= (u64)std::sqrt((double)n);
- while((u128)r * r > n) --r;
- while((u128)(r + 1) * (r + 1) <= n) ++r;
- return r;
-}
-[[gnu::always_inline]] inline u64 icbrt(u64 n) {
- u64 r= (u64)std::cbrt((double)n);
- while((u128)r * r * r > n) --r;
- while((u128)(r + 1) * (r + 1) * (r + 1) <= n) ++r;
- return r;
-}
+using isqrt_internal::isqrt;
+using isqrt_internal::icbrt;
 [[gnu::always_inline]] inline u128 tri(u64 a) { return (u128)a * (a + 1) / 2; }
 struct Dir {
  u64 dx, dy;
