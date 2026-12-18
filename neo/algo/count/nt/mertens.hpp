@@ -1,4 +1,5 @@
 #pragma once
+#include "neo/base/core/nt/isqrt.hpp"
 #include "neo/base/core/util/simd.hpp"
 #include <algorithm>
 #include <array>
@@ -24,12 +25,7 @@ using i8= signed char;
 using u32= unsigned;
 using i64= long long;
 using u64= unsigned long long;
-inline u64 isqrt(u64 n) {
- u64 r= (u64)std::sqrt((double)n);
- while(r * r > n) --r;
- while((r + 1) * (r + 1) <= n) ++r;
- return r;
-}
+using isqrt_internal::isqrt;
 // 30 と互いに素な 8 個の剰余と、その番号 (無ければ 255)、r 以下の個数
 inline constexpr std::array<u8, 8> RES30= {1, 7, 11, 13, 17, 19, 23, 29};
 inline constexpr auto IDX30= [] {

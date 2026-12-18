@@ -9,6 +9,7 @@
 #include "neo/base/core/nt/inv64.hpp"
 #include "neo/base/core/nt/inv_gcd.hpp"
 #include "neo/base/core/nt/is_prime.hpp"
+#include "neo/base/core/nt/isqrt.hpp"
 // 2048 未満の素数で試し割りしてから、残りの合成数の因数を 1 つずつ見つけて再帰する。平方数は平方根で割り、
 // 2^48 未満は Pollard rho (Brent、c の違う 2 本の列を同時に進める)、それより大きければ ECM で探す。
 // 試し割りは素数 p の逆元 inv (mod 2^64) と lim = floor((2^64 - 1) / p) を持ち、n inv ≤ lim なら割り切れる。97 より大きい
@@ -30,6 +31,7 @@ namespace factorize_internal {
 using u64= unsigned long long;
 using u128= unsigned __int128;
 using inv64_internal::inv64;
+using isqrt_internal::isqrt;
 // n < 2^60。値は [0, 2n)、add と sub の結果は [0, 4n) で掛け算にだけ渡す。
 struct Lazy {
  u64 n, ninv, n2;
@@ -263,17 +265,6 @@ constexpr u64 rho(u64 n) {
    break;  // どちらの列も n ごと割れたので c を替える
   }
  }
-}
-constexpr u64 isqrt(u64 n) {
- u64 r;
- if(std::is_constant_evaluated()) {
-  r= n < 2 ? n : 1ull << ((64 - __builtin_clzll(n)) / 2 + 1);
-  for(u64 s; (s= (r + n / r) / 2) < r;) r= s;
- } else r= std::sqrt((double)n);
- if(r > 0xffffffffull) r= 0xffffffffull;
- while(r * r > n) --r;
- while(r < 0xffffffffull && (r + 1) * (r + 1) <= n) ++r;
- return r;
 }
 inline constexpr u64 TD= 2048;  // 試し割りする素数の上限 (未満)
 // n は奇数で TD 未満の素因数を持たない。

@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/nt/isqrt.hpp"
 #include "neo/base/core/nt/quotient.hpp"
 // Dirichlet 級数を、商の列 Q_N = { ⌊N/x⌋ } の上の累積和だけで持つ型。f の値は i ≤ K = ⌊√N⌋ だけ
 // 差分で持てるので、CumSumQuotient と同じ並び (F(n) を n ≤ K は X[n]、n > K は X[K + N/n]) に置く。
@@ -26,6 +27,7 @@
 // G(x) = (1 - Σ_{i≥2} f(i) G(⌊x/i⌋)) / f(1) を、同じ双曲線の方法と桶の補正で解く。
 namespace dsq_internal {
 using u64= unsigned long long;
+using isqrt_internal::isqrt;
 // 積の和を溜める入れ物。T が ZMod (法つきの整数) のときは、あらかじめ val() を u32 に取り出した
 // 配列の値を受けて、unsigned __int128 に足し込み、get() で 1 回だけ還元する (法 M < 2^30 なので
 // 2 つの積の和は 2^61 未満で、N が u64 なら項数は 2^43 ほどなので桁あふれしない)。項ごとに val() を
@@ -57,12 +59,6 @@ template <class T> struct DirichletSeriesQuotient {
  [[gnu::always_inline]] T sum() const { return c.sum(); }
  [[gnu::always_inline]] u64 N() const { return c.N; }
  [[gnu::always_inline]] std::size_t K() const { return c.K; }
- static u64 isqrt(u64 x) {
-  u64 r= (u64)std::sqrt((double)x);
-  while(r && r > x / r) --r;
-  while((r + 1) <= x / (r + 1)) ++r;
-  return r;
- }
  // h = f * g の累積和を Q_N の上で求める。O(N^{2/3})。
  DirichletSeriesQuotient operator*(const DirichletSeriesQuotient& r) const {
   assert(c.N == r.c.N), assert(c.K == r.c.K);
@@ -96,7 +92,7 @@ template <class T> struct DirichletSeriesQuotient {
   std::vector<T> chg(L + 1);  // chg[d]: d = ⌊N/(ij)⌋ になる組の寄与
   // 桶に配る組 (i ≤ j、K < ij、j ≤ √(N/i)) と、端の補正
   for(std::size_t i= 2; i <= K; ++i) {
-   const u64 m= n / i, split= isqrt(m);
+   const u64 m= n / i, split= dsq_internal::isqrt(m);
    if(i > split) break;
    const T fi= fv[i], gi= gv[i];
    if(i > K / i) {
@@ -114,7 +110,7 @@ template <class T> struct DirichletSeriesQuotient {
   // 商の列を大きいほうから。running は x = ⌊N/d⌋ 以下の桶の寄与の累積
   T running= X[K] - (f1 * G[K] + F[K] * g1) + f1 * g1;
   for(std::size_t d= L; d; --d) {
-   const u64 q= n / d, end= std::min(isqrt(q), q / (d + 1)), upper= std::min<std::size_t>(L / d, end);
+   const u64 q= n / d, end= std::min(dsq_internal::isqrt(q), q / (d + 1)), upper= std::min<std::size_t>(L / d, end);
    running+= chg[d];
    running+= X[K + d];
    dsq_internal::Acc<T> sum;
@@ -169,7 +165,7 @@ template <class T> struct DirichletSeriesQuotient {
   }
   std::vector<T> chg(L + 1);
   for(std::size_t i= 2; i <= K; ++i) {
-   const u64 m= n / i, split= isqrt(m);
+   const u64 m= n / i, split= dsq_internal::isqrt(m);
    if(i > split) break;
    const T fi= fv[i], gi= gv[i];
    if(i > K / i) {
@@ -186,7 +182,7 @@ template <class T> struct DirichletSeriesQuotient {
   }
   T running= -(f1 * X[K] + F[K] * g1) + f1 * g1;
   for(std::size_t d= L; d; --d) {
-   const u64 q= n / d, end= std::min(isqrt(q), q / (d + 1)), upper= std::min<std::size_t>(L / d, end);
+   const u64 q= n / d, end= std::min(dsq_internal::isqrt(q), q / (d + 1)), upper= std::min<std::size_t>(L / d, end);
    running+= chg[d];
    running+= X[K + d];
    dsq_internal::Acc<T> sum;

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <vector>
+#include "neo/base/core/nt/isqrt.hpp"
 #include "neo/base/core/util/populate.hpp"
 #include "neo/base/core/util/simd.hpp"
 // Deléglise–Rivat の方法で n 以下の素数の個数を数える。y = α n^{1/3}、z = n / y、a = π(y)、c = 8 (p_c = 19) とし、
@@ -46,18 +47,8 @@ using u32= unsigned;
 using u64= unsigned long long;
 using i64= long long;
 using u128= unsigned __int128;
-inline u64 isqrt(u64 n) {
- u64 r= (u64)std::sqrt((double)n);
- while(r * r > n) --r;
- while((r + 1) * (r + 1) <= n) ++r;
- return r;
-}
-inline u64 icbrt(u64 n) {
- u64 r= (u64)std::cbrt((double)n);
- while(r * r * r > n) --r;
- while((r + 1) * (r + 1) * (r + 1) <= n) ++r;
- return r;
-}
+using isqrt_internal::isqrt;
+using isqrt_internal::icbrt;
 inline u64 mulhi(u64 a, u64 b) { return (u64)(((u128)a * b) >> 64); }
 // N d < 2^64 のとき mulhi(N, magic(d)) = N / d
 inline u64 magic(u64 d) { return ~u64(0) / d + 1; }

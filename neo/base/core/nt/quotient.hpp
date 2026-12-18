@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <tuple>
 #include <vector>
+#include "neo/base/core/nt/isqrt.hpp"
 // floor(N/i) が同じになる i の区間を列挙する。N = 10 なら、q = 1, 2, 3, 5, 10 の 5 つで、
 //   (1, 5, 10)、(2, 3, 5)、(3, 2, 3)、(5, 1, 2)、(10, 0, 1)
 // を q の昇順で返す。tuple は (q, l, r) で、i in (l, r] のとき floor(N/i) = q。
@@ -23,13 +24,7 @@ namespace quotient_internal {
 using u64= unsigned long long;
 using Interval= std::tuple<u64, u64, u64>;
 using Interval2= std::tuple<u64, u64, u64, u64>;
-// floor(sqrt(N))。u64 の全域で正しく出す (s * s のあふれを避ける)。
-inline u64 isqrt(u64 N) {
- u64 s= (u64)std::sqrt((long double)N);
- while(s > 0 && s > N / s) --s;
- while((s + 1) <= N / (s + 1)) ++s;
- return s;
-}
+using isqrt_internal::isqrt;
 // 1 つの N の区間を f(q, l, r) に q の昇順で渡す。s = isqrt(N)。EXACT なら端を整数の割り算で出す。
 template <bool EXACT, class F> [[gnu::always_inline]] inline void for_each_quotient_single(u64 N, u64 s, F& f) {
  const u64 n= N / (s + 1);
