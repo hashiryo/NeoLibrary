@@ -58,6 +58,16 @@
 - 問いに答える終着点は `algo/` に置く。
 - 構造体の定義と、その構造体のときの速い核は分けて置く。モノイドの定義は `core/algebra/monoid/` に、`SegmentTree` の速い木は `ds/range/segtree/` に、同じファイル名で置き、速い木のヘッダは定義のヘッダを読む。
 - 名前のためだけに重いヘッダを読まない。定義だけが要るときは、定義のヘッダを読む。
+- 問題の種類に依存しない探索と数論の道具は `base/` に置きます。`base/` のヘッダから `algo/` の道具を使いたくなったら、`algo/` のヘッダを読むのでも書き直すのでもなく、その道具を `base/` の小さいヘッダに切り出し、`algo/` の側もそれを読むようにします（2026-12-18 の `periodic_search.hpp` の例）。
+
+## 小さい道具の置き場所
+
+- 1 つの働きだけの小さい関数（`isqrt`、`inv64`、`redc`、`jacobi`、`trim`、`splitmix64` など）は、使うヘッダの中に写さず、`base/core/nt/` か `base/core/util/` の小さいヘッダに 1 つだけ置き、読む側がそこから読みます。
+- 新しいヘッダを書く前に `base/core/` を grep し、読んでいるヘッダに同じ道具が無いかも見ます。
+
+## 広く読まれるヘッダ
+
+`ZMod.hpp`、`concepts.hpp`、`simd.hpp`、`mmap_alloc.hpp` のように多くの提出が読むヘッダは、直すたびに読む提出が全部測り直しになります。小さい道具を足さず、切り出すときは新しい小さいヘッダにします。`ZMod.hpp` の `inv_gcd` の写しは、この理由で残している例です。
 
 ## 1 つの名前にまとめる条件
 
@@ -84,6 +94,7 @@
 - **Z algorithm・回文前処理** → インデックスとして `base/ds/string/` に置くことが多い
 - **畳み込みの核（素朴・NTT・GF(2^64)）** → `base/core/convolve/`。その上の多項式の割り算や形式的冪級数の演算 → `base/core/poly/`
 - **集合冪級数**: ゼータ・畳み込みなどの核は `base/core/set_fps/`。グラフ上の閉路積やハフニアンなど、問題文に近い終着点は `algo/count/` や `algo/compute/` 側に置く
+- **GF(2) の行列演算**: `base/core/linalg/gf2_matrix.hpp` と `BitMatrix.hpp` の `det`、`matrix_rank`、`solve`、`inverse`、`kernel` は、`Matrix<ZMod<2>>` の特殊化と一緒に base に置く例外です。一般の版は `algo/compute/linalg/` のままです。
 
 新規ヘッダを足すときは、上の表に当てはめ、依存が `algo → base` だけになるようにしてください。
 
