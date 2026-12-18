@@ -8,12 +8,14 @@
 // 整数の列 a に、区間 [l, r) の各 i へ b i + c を足すことと、区間の最小を引くことを交互にできる。点 (i, a_i) の下側の凸包を、
 // 節ごとに左右の子の凸包を結ぶ橋 (共通の接線の 2 点) で持つ二分木 (Overmars と van Leeuwen の形) に、kinetic segment tree の
 // 「最小を取る葉と、それが最小のままでいる幅 (melt)」を重ねる。区間に足すのは、要素 i を傾き i の直線と見て時刻を b 進める
-// ことにあたり、作用が節の melt に収まる間は節の最小をずらすだけで済む。収まらなかった節は「最小が古い」とだけ記し、区間の最小
-// で要るときに求め直す。求め直しは、まず古い子へ再帰して 2 つの子から取り直し (kinetic segment tree と同じ)、古い節を 32 個
-// より多く見たらそれをやめて、橋をたどって 1 本の道で最小の葉へ下りる。道の上の橋の傾きから、その葉が最小のままでいる幅も
-// ちょうど決まる。時刻を前後に行き来させると kinetic segment tree は再帰が木の全体に広がるが、ここでは 1 節が
-// O(32 + log N) で済む。橋は、区間に足したときは端の道の節に「古い」印を付けるだけにし、たどるときに古い子から探し直す。
-// 1 回の操作は償却で O(log^2 N)。procon-judge の yosupo-range-linear-add-range-min で書き比べた kinetic_bridge を写したもの。
+// ことにあたり、作用が節の melt に収まる間は節の最小をずらすだけで済む。収まらなかった節は「最小が古い」とだけ記し、区間の
+// 最小で要るときに求め直す。求め直しは、まず古い子へ再帰して 2 つの子から取り直し、古い節を上限の数より多く見たらそれを
+// やめて、橋をたどって 1 本の道で最小の葉へ下りる。道の上の橋の傾きから、その葉が最小のままでいる幅もちょうど決まる。
+// 時刻を前後に行き来させると kinetic segment tree は再帰が木の全体に広がるが、ここでは 1 節が O(1024 + log N) で済む。
+// 橋と作用は、区間に足したときは端の道の節へ「橋が古い」印を付け、その節の最小を子から取り直すだけにし (子へ作用は
+// 配らない)、作用を子へ配るのは橋を探し直すときと、区間の最小で端の道を下りるとき、最小を子から取り直すときに限る。
+// 1 回の操作は償却で O(log^2 N)。procon-judge の yosupo-range-linear-add-range-min の kinetic_bridge を写し、
+// self-segtree-range-linear-add-range-min の bridge_lazy の作用の配り方にそろえて詰めたもの。
 namespace range_linear_add_range_min_internal {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T> using Vec= std::vector<T, alloc_internal::Alloc<T>>;
@@ -26,7 +28,8 @@ class RangeLinearAddRangeMin {
  using Flag= range_linear_add_range_min_internal::Flag;
  template <class T> using Vec= range_linear_add_range_min_internal::Vec<T>;
  static constexpr i64 INF= i64(1) << 62;
- static constexpr int BUDGET= 32;  // 子から取り直すときに見る古い節の数の上限
+ static constexpr int BUDGET= 32;         // 子から取り直すときに見る古い節の数の上限
+ static constexpr int DENSE_BUDGET= 1024;  // 節と 2 つの子の橋がどれも古いときに見る数の上限
  struct Pt {
   i64 y, x;
  };
@@ -69,6 +72,41 @@ class RangeLinearAddRangeMin {
   h.mn= w.mn, h.ax= w.ax, h.fw= std::min(L.fw, R.fw), h.bw= std::min(L.bw, R.bw);
   if(w.ax > o.ax) h.fw= std::min(h.fw, (o.mn - w.mn) / (w.ax - o.ax));
   if(o.ax > w.ax) h.bw= std::min(h.bw, (o.mn - w.mn) / (o.ax - w.ax));
+  ok[k]= Flag::on;
+ }
+ // 子の最小がどちらも新しいときに、k に積んだ作用を子へ配らずに 2 つの子から取る。
+ // 子の melt に収まるときだけ取り直し、収まらないときは ok[k] を落とす。
+ void pull_pending(int k) {
+  const int l= 2 * k, r= l + 1;
+  if(ok[l] != Flag::on || ok[r] != Flag::on) {
+   ok[k]= Flag::off;
+   return;
+  }
+  const i64 m= g[k].lm, c= g[k].lk;
+  const Kin& A= kc[l];
+  const Kin& B= kc[r];
+  i64 amn= A.mn, aax= A.ax, afw= A.fw, abw= A.bw;
+  i64 bmn= B.mn, bax= B.ax, bfw= B.fw, bbw= B.bw;
+  if(m) {
+   if(m >= 0 ? m <= afw : -m <= abw) amn+= m * aax + c, afw= std::min(INF, afw - m), abw= std::min(INF, abw + m);
+   else {
+    ok[k]= Flag::off;
+    return;
+   }
+   if(m >= 0 ? m <= bfw : -m <= bbw) bmn+= m * bax + c, bfw= std::min(INF, bfw - m), bbw= std::min(INF, bbw + m);
+   else {
+    ok[k]= Flag::off;
+    return;
+   }
+  } else if(c) {
+   amn+= c, bmn+= c;
+  }
+  Kin& h= kc[k];
+  const bool lw= amn <= bmn;
+  const i64 wmn= lw ? amn : bmn, wax= lw ? aax : bax, omn= lw ? bmn : amn, oax= lw ? bax : aax;
+  h.mn= wmn, h.ax= wax, h.fw= std::min(afw, bfw), h.bw= std::min(abw, bbw);
+  if(wax > oax) h.fw= std::min(h.fw, (omn - wmn) / (wax - oax));
+  if(oax > wax) h.bw= std::min(h.bw, (omn - wmn) / (oax - wax));
   ok[k]= Flag::on;
  }
  // 節 k の橋を探し直す。古い子から先に探し直す。
@@ -130,22 +168,23 @@ class RangeLinearAddRangeMin {
   return true;
  }
  // 節 k の最小を新しくする。k の祖先の作用は配り終えている。
+ // 節と 2 つの子の橋がどれも古いときは、橋をたどるより子から取り直すほうが安いので、長く子から取り直す。
  void ensure(int k) {
   if(ok[k] == Flag::on) return;
-  int budget= BUDGET;
+  int budget= (stale[k] == Flag::on && stale[2 * k] == Flag::on && stale[2 * k + 1] == Flag::on) ? DENSE_BUDGET : BUDGET;
   if(!fix(k, budget)) descend(k);
  }
  [[gnu::always_inline]] void push_ends(int l, int r) {
   for(int i= lg; i >= 1; --i) {
-   if(((l >> i) << i) != l) push(l >> i);
-   if(((r >> i) << i) != r) push((r - 1) >> i);
+   const bool la= ((l >> i) << i) != l, ra= ((r >> i) << i) != r;
+   if(la) push(l >> i);
+   if(ra && (!la || (r - 1) >> i != l >> i)) push((r - 1) >> i);
   }
  }
- // 区間に足したあと、端の道の節 k の橋を古いとし、子の最小がどちらも新しければ取り直す。
+ // 区間に足したあと、端の道の節 k の橋を古いとし、作用を子へ配らずに最小を子から取り直す。
  [[gnu::always_inline]] void touch(int k) {
   stale[k]= Flag::on;
-  if(ok[2 * k] == Flag::on && ok[2 * k + 1] == Flag::on) pull(k);
-  else ok[k]= Flag::off;
+  pull_pending(k);
  }
 public:
  RangeLinearAddRangeMin()= default;
@@ -164,14 +203,14 @@ public:
  [[gnu::always_inline]] void add(int l, int r, i64 b, i64 c) {
   if(l >= r) return;
   l+= sz, r+= sz;
-  push_ends(l, r);
   for(int x= l, y= r; x < y; x>>= 1, y>>= 1) {
    if(x & 1) all_apply(x++, b, c);
    if(y & 1) all_apply(--y, b, c);
   }
   for(int i= 1; i <= lg; ++i) {
-   if(((l >> i) << i) != l) touch(l >> i);
-   if(((r >> i) << i) != r) touch((r - 1) >> i);
+   const bool la= ((l >> i) << i) != l, ra= ((r >> i) << i) != r;
+   if(la) touch(l >> i);
+   if(ra && (!la || (r - 1) >> i != l >> i)) touch((r - 1) >> i);
   }
  }
  // min(a[l], ..., a[r - 1]) (l < r)。
