@@ -8,11 +8,10 @@
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/poly/fps.hpp"
+#include "neo/base/core/util/trim.hpp"
 
 namespace poly_divmod_fast_internal {
-template <class K> void trim(std::vector<K>& a) {
- while (!a.empty() && a.back() == K()) a.pop_back();
-}
+using trim_internal::trim;
 }  // namespace poly_divmod_fast_internal
 
 template <class Conv= convolve_internal::Auto, class K>

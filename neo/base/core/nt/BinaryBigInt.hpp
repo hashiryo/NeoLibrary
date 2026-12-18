@@ -28,6 +28,7 @@
 #include <vector>
 #include "neo/base/core/convolve/crt.hpp"
 #include "neo/base/core/nt/pow_mod.hpp"
+#include "neo/base/core/util/trim.hpp"
 
 namespace binary_bigint_internal {
 using u32= unsigned;
@@ -57,9 +58,7 @@ inline u128 garner3(u32 r0, u32 r1, u32 r2) {
  return u128(x01) + u128(c2) * Q0Q1;
 }
 
-inline void trim(std::vector<u32>& v) {
- while (!v.empty() && !v.back()) v.pop_back();
-}
+using trim_internal::trim;
 
 inline int cmp_abs(const std::vector<u32>& a, const std::vector<u32>& b) {
  if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;

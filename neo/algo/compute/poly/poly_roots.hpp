@@ -8,6 +8,7 @@
 #include "neo/base/core/convolve/ntt_common.hpp"
 #include "neo/base/core/poly/poly_divmod.hpp"
 #include "neo/base/core/poly/taylor_shift.hpp"
+#include "neo/base/core/util/trim.hpp"
 // 素数 p を法とする多項式 f の根を、重複なしで求める (順は決めていない)。Z は ZMod (法は素数)。f が 0 なら空を返す。
 // p - 1 = odd * 2^m の 2 の冪が足りる法 (NeoLibrary の NTT の核が使える法、998244353 など) で次数が小さければ、
 // tangent Graeffe 変換で根を (p - 1)/2^k 次の部分群 H に落として H の上で拾う (Grenet、van der Hoeven、Lecerf)。
@@ -19,9 +20,7 @@ namespace polyroots_internal {
 using u32= unsigned;
 using u64= unsigned long long;
 using poly= std::vector<u32>;
-inline void trim(poly& a) {
- while(!a.empty() && a.back() == 0) a.pop_back();
-}
+using trim_internal::trim;
 template <class Z> poly mul_low(const poly& a, const poly& b, int len) {
  const int n= int(a.size()), m= int(b.size());
  if(!n || !m || len <= 0) return {};
@@ -127,9 +126,7 @@ namespace poly_roots_graeffe_internal {
 using u32= unsigned;
 using u64= unsigned long long;
 
-template <class K> void trim(std::vector<K>& a) {
- while (!a.empty() && a.back() == K()) a.pop_back();
-}
+using trim_internal::trim;
 
 template <class K> K pow_mod(K a, u64 e) {
  K r= K(1);

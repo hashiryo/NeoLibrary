@@ -21,12 +21,11 @@
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/poly/fps.hpp"
+#include "neo/base/core/poly/has_transforms.hpp"
 
 namespace compose_inv_internal {
 // 核 Conv が K の変換の口 (dft、idft、even_dft) を持つか。持たなければ範囲の積の道に回る。
-template <class Conv, class K> constexpr bool has_transforms= requires(K* p) {
- Conv::dft(p, 2), Conv::idft(p, 2), Conv::even_dft(p, 2);
-};
+using has_transforms_internal::has_transforms;
 
 // A (hA 行 wA 列) と B (hB 行 wB 列) の積。行が x の次数、列が y の次数で、結果は hA+hB-1 行 wC = wA+wB-1 列。
 // 行を stride = wC で並べて 1 本に潰すと、y の次数が stride を超えないので桁上がりしない。

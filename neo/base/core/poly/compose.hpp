@@ -18,12 +18,11 @@
 #include <cassert>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/poly/has_transforms.hpp"
 
 namespace compose_internal {
 // 核 Conv が K の変換の口 (dft、idft、even_dft) を持つか。持たなければ範囲の積の道に回る。
-template <class Conv, class K> constexpr bool has_transforms= requires(K* p) {
- Conv::dft(p, 2), Conv::idft(p, 2), Conv::even_dft(p, 2);
-};
+using has_transforms_internal::has_transforms;
 
 // 範囲の積 (convolve_range) だけで回す道。移りは [x][y] の並びで、歩幅は 2^{t+1}+1。
 template <class Conv, class K> std::vector<K> compose_range(const std::vector<K>& f, const std::vector<K>& g, int n, int levels) {

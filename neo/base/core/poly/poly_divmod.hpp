@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/convolve/naive.hpp"
+#include "neo/base/core/util/trim.hpp"
 // 多項式の商と余り、gcd (素朴な O(nm))。K は体で、ZMod なら法は素数であること。多項式は係数の vector (k 次の係数が [k]) で、
 // 末尾の 0 は取り除いて返す (0 は空の vector)。
 // ZMod は、割る式を monic にしてから、商の係数ごとに a[i - db + j] += (-c) b[j] を、掛ける数が決まっているので Shoup の方法で
@@ -12,9 +13,7 @@
 namespace polydiv_internal {
 using u32= unsigned;
 using u64= unsigned long long;
-template <class K> void trim(std::vector<K>& a) {
- while(!a.empty() && a.back() == K()) a.pop_back();
-}
+using trim_internal::trim;
 // d[j] += x b[j] (j < n、値は M 未満、x < M)。
 inline void add_mul(u32* d, const u32* b, int n, u32 x, u32 M) {
  const u32 q= u32((u64(x) << 32) / M);

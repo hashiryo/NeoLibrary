@@ -11,13 +11,13 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/poly/has_transforms.hpp"
 #include "neo/base/core/poly/poly_divmod_fast.hpp"
+#include "neo/base/core/util/trim.hpp"
 
 namespace poly_extgcd_internal {
 template <class K> int deg(const std::vector<K>& p) { return int(p.size()) - 1; }
-template <class K> void trim(std::vector<K>& p) {
- while (!p.empty() && p.back() == K()) p.pop_back();
-}
+using trim_internal::trim;
 template <class K> std::vector<K> add(const std::vector<K>& a, const std::vector<K>& b) {
  std::vector<K> r(std::max(a.size(), b.size()));
  for (size_t i= 0; i < r.size(); ++i) r[i]= (i < a.size() ? a[i] : K()) + (i < b.size() ? b[i] : K());
@@ -35,8 +35,9 @@ template <class Conv, class K> std::vector<K> mul(const std::vector<K>& a, const
  trim(c);
  return c;
 }
-// 核 Conv が K の変換の口 (dft、idft) を持つか。持たなければ範囲の積の道に回る。
-template <class Conv, class K> constexpr bool has_transforms= requires(K* p) { Conv::dft(p, 8), Conv::idft(p, 8); };
+// 核 Conv が K の変換の口 (dft、idft、even_dft) を持つか。持たなければ範囲の積の道に回る。
+// 使うのは dft と idft で、even_dft は compose と共通の判定に合わせて見る。
+using has_transforms_internal::has_transforms;
 
 // 2x2 の多項式行列 (行が係数の組)。v[0]、v[1] が 1 行目、v[2]、v[3] が 2 行目。
 template <class K> struct Mat {
