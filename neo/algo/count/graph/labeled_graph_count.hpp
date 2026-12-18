@@ -16,16 +16,11 @@
 #include <cstddef>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/nt/pow_mod.hpp"
 #include "neo/base/core/poly/fps.hpp"
 
 namespace labeled_graph_count_internal {
 using u64= unsigned long long;
-inline u64 pow_mod(u64 a, u64 e, u64 p) {
- u64 r= 1;
- for(; e; e>>= 1, a= a * a % p)
-  if(e & 1) r= r * a % p;
- return r;
-}
 // C(a, b) mod p。p は素数で、a, b は 0 以上。Lucas の定理で p 進の桁ごとに C(a_i, b_i) を出して掛ける。
 // 桁の C は min(b_i, a_i - b_i) 回の掛け算で求める。途中の積は p^2 未満なので u64 に収まる。
 inline u64 binom_mod(u64 a, u64 b, u64 p) {
@@ -36,7 +31,7 @@ inline u64 binom_mod(u64 a, u64 b, u64 p) {
   const u64 k= std::min(bi, ai - bi);
   u64 num= 1, den= 1;
   for(u64 i= 0; i < k; ++i) num= num * (ai - i) % p, den= den * (i + 1) % p;
-  r= r * num % p * pow_mod(den, p - 2, p) % p;
+  r= r * num % p * pow_mod_internal::pow_mod(den, p - 2, p) % p;
   a/= p, b/= p;
  }
  return r;
