@@ -27,4 +27,17 @@ long long get(int i) const;                        // a[i]
 
 kinetic segment tree だけでは、時刻を前後に行き来させる入力で計算量の保証がありません。例えば $a_i = -i$ に全体へ $+2i$ と $-2i$ を交互に足すと、どの節でも最小を取る葉が毎回入れ替わり、1 回が $O(N)$ になります。ここでは 1 節の求め直しが $O(1024 + \log N)$ で済み、橋の探し直しの回数は `add` で付けた印の数で抑えられます。
 
-方式は procon-judge の yosupo-range-linear-add-range-min ($N, Q \le 10^5$) で比べて選びました。時刻を行き来させる入力は、自作の self-segtree-range-linear-add-range-min に入れてあります。2026-12-18 に、作用の配り方を self-segtree-range-linear-add-range-min の bridge_lazy の形にそろえました。この型を置いたときの提出は、EPYC 7763 の x64-gcc で Library Checker のケースの最大が 73.3 ms でした。同じ回で、Library Checker の首位と同じ kinetic segment tree は 91.8 ms、橋だけで持つ形は 239.0 ms です。x64-clang でも、この型が 87.3 ms、kinetic segment tree が 117.2 ms でした。自作の問題では、kinetic segment tree が時刻を行き来させるケースで 10 秒を越え、この型は最大 350.6 ms (橋だけで持つ形は 271.6 ms) でした。記録は algo-notes の notes/segment-tree-design.md にあります。
+方式は procon-judge の yosupo-range-linear-add-range-min ($N, Q \le 10^5$) で比べて選びました。時刻を行き来させる入力は、自作の self-segtree-range-linear-add-range-min に入れてあります。2026-12-18 に、作用の配り方を self-segtree-range-linear-add-range-min の bridge_lazy の形にそろえました。CI (run 50302202682、NeoLibrary `cb3ecf1`) の 4 環境の値は次のとおりです (同じ束の記録)。
+
+| 問題 | 環境 | 束 | CPU | lib-neo 最大 ms | lib-neo 合計 ms | 他の最良の提出 (最大 ms) |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| yosupo-range-linear-add-range-min | x64-gcc | 50302202682/x64/0 | Intel Xeon 6975P-C | 64.3 | 581.4 | kinetic_bridge 65.3 |
+| yosupo-range-linear-add-range-min | x64-clang | 50302202682/x64/0 | Intel Xeon 6975P-C | 63.7 | 571.1 | kinetic_bridge 71.6 |
+| yosupo-range-linear-add-range-min | arm-gcc | 50302202682/arm/0 | Neoverse-N2 | 70.5 | 699.3 | kinetic 82.9 |
+| yosupo-range-linear-add-range-min | arm-clang | 50302202682/arm/0 | Neoverse-N2 | 68.5 | 646.0 | kinetic_bridge 108.9 |
+| self-segtree-range-linear-add-range-min | x64-gcc | 50302202682/x64/0 | Intel Xeon 6975P-C | 183.4 | 800.6 | reference 231.6 |
+| self-segtree-range-linear-add-range-min | x64-clang | 50302202682/x64/0 | Intel Xeon 6975P-C | 209.4 | 867.1 | bridge_lazy 245.3 |
+| self-segtree-range-linear-add-range-min | arm-gcc | 50302202682/arm/0 | Neoverse-N2 | 201.7 | 873.9 | reference 241.1 |
+| self-segtree-range-linear-add-range-min | arm-clang | 50302202682/arm/0 | Neoverse-N2 | 224.9 | 964.7 | reference 238.3 |
+
+x64-gcc の bridge_lazy は yosupo-range-linear-add-range-min が 211.0 ms、self-segtree-range-linear-add-range-min が 235.3 ms で、yosupo-range-linear-add-range-min の bridge (橋だけで持つ形) は 427.1 ms です。self では kinetic が時刻を行き来させるケースで 10 秒を越えます。設計を比べた記録は algo-notes の notes/segment-tree-design.md にあります。

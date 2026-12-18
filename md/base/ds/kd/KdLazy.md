@@ -15,7 +15,7 @@ void apply(const std::array<pos_t, K>& lo, const std::array<pos_t, K>& hi, E e);
 T prod(const std::array<pos_t, K>& lo, const std::array<pos_t, K>& hi);  // [lo[k], hi[k]) の積
 ```
 
-モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op(T a, T b)`)。作用は構造体 `A` で渡します (`using E`、`static void mp(T& v, const E& e)`、`static void cp(E& pre, const E& suf)`)。
+モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op(T a, T b)`)。`M` は可換を前提とします。可換でない `M` を渡したときの積の順は決めません。作用は構造体 `A` で渡します (`using E`、`static void mp(T& v, const E& e)`、`static void cp(E& pre, const E& suf)`)。
 
 `mp` は点の値にも、節が持つ部分木の積にも当てます。積の上でも同じ形で書ける作用を受けるので、和に `v -> a v + b` を当てるときは、値に点の数を並べて `b` の分を点の数に掛けます。直方体の範囲は半開で受け、空なら `ti()` を返します。計算量は、構築が $O(N \log N)$、1 点の更新が $O(\log N)$、直方体の作用と積がならし $O(\sqrt N)$ で、作業領域は $O(N)$ です。
 
