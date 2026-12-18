@@ -8,7 +8,12 @@
 // 9.2 節の周期版の初期値で使う。f(i-1) >= f(i) <= f(i+1) (添字は n を法とし、等号を含む) を
 // 満たす i を極小点といい、極大点は不等号を逆にしたもの。単峰な周期数列なら最小点 (最大点) を返す。
 // f (または less) を呼ぶ回数は、F_k >= n となる最小の k 以下。n = 1 は 0 を返す。
+// n は max_period = 2880067194370816120 (F_90) 以下に限る (2n、n + F_{k+1}、l + r - m が long long に収まる上限)。
 namespace periodic_search_internal {
+// 周期 n の上限。2n、n + F_{k+1}、l + r - m が long long に収まる最大の n。
+// n = F_90 = 2880067194370816120 のとき n + F_{91} = F_92 = 7540113804746346429 で long long に収まり、
+// n = F_90 + 1 では n + F_92 が F_93 = 12200160415121876738 を超える。
+inline constexpr long long max_period= 2880067194370816120LL;
 // 記事 6.1 の Fibonacci_Search_For_Fibonacci_Length(l, m, r, f)。
 // g(l) >= g(m) <= g(r) (MAX では不等号を逆にしたもの) と、
 // (m - l, r - m) が隣り合う Fibonacci 数であることを前提にする。
@@ -18,7 +23,9 @@ template <bool MAX, class F> [[gnu::always_inline]] inline auto fib_search(long 
  using T= std::decay_t<decltype(f(m))>;
  T fm= f(m);
  while(r - l > 2) {
-  long long x= l + r - m;
+  // r >= m なので r - m は負にならず、l + (r - m) は r 以下。l + r を先に足すと、
+  // l と r がともに n の近くにあるとき long long からあふれる。
+  long long x= l + (r - m);
   T val= f(x);
   bool better;
   if constexpr(MAX) better= val > fm;
@@ -61,6 +68,7 @@ template <class Less> [[gnu::always_inline]] inline bool operator>(const less_va
 template <bool MAX, class F> [[gnu::always_inline]] inline auto periodic_search(const F& f, long long n) {
  using T= std::decay_t<decltype(f(0LL))>;
  assert(n >= 1);
+ assert(n <= max_period);
  if(n == 1) return std::pair<long long, T>{0, f(0)};
  auto [a, b]= fibonacci_length(n);
  const long long two_n= 2 * n;
@@ -84,6 +92,7 @@ template <bool MAX, class F> [[gnu::always_inline]] inline auto periodic_search(
 }
 template <bool MAX, class Less> [[gnu::always_inline]] inline long long periodic_search_by(const Less& less, long long n) {
  assert(n >= 1);
+ assert(n <= max_period);
  if(n == 1) return 0;
  auto [a, b]= fibonacci_length(n);
  const long long two_n= 2 * n;

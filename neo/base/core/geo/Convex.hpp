@@ -3,6 +3,9 @@
 #include "neo/base/core/util/periodic_search.hpp"
 #include "neo/base/core/util/sort_unique.hpp"
 // 凸多角形。点の集合から凸包を作るか、空のまま作る。頂点は反時計回り。
+// 面積が正のとき、頂点 0 は角 (一直線に並んだ頂点の並びの途中でない頂点) にする。構築子 (辞書順の
+// 最小の頂点から始まる) と cut (頂点 0 が残ればそこから始まる) と Affine (鏡映を含むときは、頂点 0 の
+// 像を残したまま後ろの並びだけを逆にする) がこれを保つ。where は頂点 0 が角であることを使う。
 template <class K> struct Convex: Polygon<K> {
  using P= Point<K>;
  Convex() {}
@@ -64,8 +67,8 @@ template <class K> struct Convex: Polygon<K> {
   return cut(Line<K>(a, b, c), side);
  }
  // +1: 内, 0: 周上, -1: 外。Polygon::where と同じ約束で、頂点 0 から見た扇形の角を二分探索する。
- // 頂点は反時計回りで、面積が正なら一直線に並ぶ頂点を含んでいてもよい。n < 3 と面積 0 のときは
- // Polygon::where (O(n)) に回す。
+ // 頂点は反時計回りで、面積が正なら一直線に並ぶ頂点を含んでいてもよい (頂点 0 は角)。n < 3 と
+ // 面積 0 のときは Polygon::where (O(n)) に回す。
  [[gnu::always_inline]] int where(const P& p) const {
   auto& ch= this->dat;
   int n= (int)ch.size();
@@ -81,34 +84,43 @@ template <class K> struct Convex: Polygon<K> {
    else hi= mid;
   }
   if(hi == n || sgn(cross(ch[lo] - ch[0], p - ch[0])) == 0) return where_on_ray(lo, p);
-  int b= sgn(cross(ch[hi] - ch[lo], p - ch[lo])), d= sgn(cross(ch[0] - ch[hi], p - ch[hi]));
-  if(b < 0 || d < 0) return -1;
-  if(b == 0 || (d == 0 && hi == n - 1)) return 0;
-  return 1;
+  // hi は sgn(cross(ch[hi] - ch[0], p - ch[0])) < 0 となる最初の番号なので、p は ch[0] から見て
+  // ch[hi] より時計回りにある。すると cross(ch[0] - ch[hi], p - ch[hi]) = -cross(ch[hi] - ch[0], p - ch[0]) は
+  // 正で、sgn を通しても +1 になる。この判定 (元の d) は要らない。
+  int b= sgn(cross(ch[hi] - ch[lo], p - ch[lo]));
+  if(b < 0) return -1;
+  return b == 0 ? 0 : 1;
  }
- // d との内積が最大の頂点の番号。同じ値の頂点が続くとき (辺が d と直交するときや、strict = false で
- // 辺の上に頂点があるとき) は、反時計回りの並びで先頭の頂点を返す。d = 0 はすべて同じなので 0。
+ // d との内積が最大の頂点の番号。(dot(v, d), dot(v, r)) を辞書式に比べる。r = (d.y, -d.x) は d を
+ // 時計回りに 90 度回した向きで、d を r の側へわずかに傾けたのと同じ。相異なる頂点の値は相異なり、
+ // 円環の上で狭義の単峰になる。同じ値の並び (辺が d と直交するときや strict = false の平らな所) の
+ // うち、反時計回りで先頭の頂点が最大になる。d = 0 はすべて同じなので 0。
  // n == 0 は -1、n == 1 は 0。O(log n)。
  [[gnu::always_inline]] int extreme_vertex(const P& d) const {
   int n= (int)this->size();
   if(n == 0) return -1;
   if(!d.x && !d.y) return 0;
-  auto less= [&](long long i, long long j) { return dot(this->dat[i], d) < dot(this->dat[j], d); };
-  int k= (int)periodic_local_max_by(less, n);
-  int s= run_start(k, n, [&](int i, int j) { return !less(i, j) && !less(j, i); });
-  return s < 0 ? 0 : s;
+  auto& ch= this->dat;
+  const P r{d.y, -d.x};
+  auto less= [&](long long i, long long j) {
+   auto di= dot(ch[i], d), dj= dot(ch[j], d);
+   return di != dj ? di < dj : dot(ch[i], r) < dot(ch[j], r);
+  };
+  return (int)periodic_local_max_by(less, n);
  }
- // 外の点 p から引いた 2 本の接線の接点の番号の組 (小さい順)。接線が辺に重なるとき (p が辺の
- // 延長線上にあるとき) は、重なった辺の両端のうち反時計回りの並びで先頭の頂点を選ぶ。
+ // 外の点 p から引いた 2 本の接線の接点の番号の組 (小さい順)。p から見た向きが同じ (p と一直線の)
+ // 頂点は、p から近いほうを小さいとする。最小の側では p に近い頂点、最大の側では p から遠い頂点が
+ // 選ばれ、どちらも重なった辺の両端のうち反時計回りの並びで先頭の頂点になる。
  // p が内か周上のときと、n < 3 か面積 0 のときは {-1, -1}。O(log n)。
  [[gnu::always_inline]] std::pair<int, int> tangent(const P& p) const {
   int n= (int)this->size();
   if(n < 3 || this->area2() == 0 || this->where(p) != -1) return {-1, -1};
   auto a= [&](int i) { return this->dat[i] - p; };
-  auto less= [&](long long i, long long j) { return sgn(cross(a(i), a(j))) > 0; };
-  auto eq= [&](int i, int j) { return sgn(cross(a(i), a(j))) == 0; };
-  int s1= run_start((int)periodic_local_min_by(less, n), n, eq);
-  int s2= run_start((int)periodic_local_max_by(less, n), n, eq);
+  auto less= [&](long long i, long long j) {
+   int s= sgn(cross(a(i), a(j)));
+   return s ? s > 0 : norm2(a(i)) < norm2(a(j));
+  };
+  int s1= (int)periodic_local_min_by(less, n), s2= (int)periodic_local_max_by(less, n);
   if(s1 > s2) std::swap(s1, s2);
   return {s1, s2};
  }
@@ -141,32 +153,14 @@ template <class K> struct Convex: Polygon<K> {
   if(t == 1 || lo == n - 1) return 0;
   return dmin <= pp ? 0 : 1;
  }
- // k と同じ値が続く並び (周期 n の反時計回りの並び) の先頭の番号。eq(i, j) は i と j の値が同じか。
- // 前の頂点が違えば k が先頭。後ろの頂点が違えば、前へたどる述語が単調になるので二分探索する。
- // 両隣が同じとき (strict = false の平らな所の内側のときだけ起きる) は前へ 1 つずつたどる。
- // 並びが全部同じなら -1。
- template <class Eq> [[gnu::always_inline]] static int run_start(int k, int n, const Eq& eq) {
-  if(!eq((k + n - 1) % n, k)) return k;
-  if(!eq((k + 1) % n, k)) {
-   int lo= 1, hi= n;
-   while(hi - lo > 1) {
-    int mid= (lo + hi) / 2;
-    if(eq((k - mid + n) % n, k)) lo= mid;
-    else hi= mid;
-   }
-   return (k - lo + n) % n;
-  }
-  for(int s= k;;) {
-   s= (s + n - 1) % n;
-   if(!eq(s, k)) return (s + 1) % n;
-   if(s == k) return -1;
-  }
- }
 };
 template <class K> std::pair<Point<K>, Point<K>> farthest_pair(const std::vector<Point<K>>& ps) { return Convex<K>(ps).farthest_pair(); }
 template <class K> Convex<K> Affine<K>::operator()(const Convex<K>& c) const {
  Convex<K> d;
  for(const auto& p: c) d.dat.emplace_back((*this)(p));
+ // 鏡映 (行列式が負) のときも、前の頂点 0 の像 (角) を頂点 0 に残したまま反時計回りにする。
+ // build() は面積が負のときに並びを丸ごと逆にするので、先に dat[1..n) だけを逆にしておく。
+ if(a00 * a11 - a01 * a10 < 0 && d.dat.size() > 1) std::reverse(d.dat.begin() + 1, d.dat.end());
  d.build();
  return d;
 }

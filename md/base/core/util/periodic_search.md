@@ -20,6 +20,8 @@ template <class Less> long long periodic_local_max_by(const Less& less, long lon
 
 f と less を呼ぶ回数は、$F_k\geq n$ となる最小の正整数 $k$ 以下です。$F_0=0$、$F_1=1$ の Fibonacci 数で、$n=2\cdot 10^5$ なら $k=28$ です。f は 0 以上 n 未満の添字でだけ呼び、同じ添字を 2 度呼びません。
 
+$n$ は $F_{90}=2880067194370816120$ 以下に限ります。`fibonacci_length` と `fib_search` の中で作る $2n$、$n+F_{k+1}$、$l+r-m$ が `long long` に収まる上限です。$n=F_{90}$ では $n+F_{91}=F_{92}=7540113804746346429$ が `long long` に収まり、$n=F_{90}+1$ では $n+F_{92}$ が $F_{93}=12200160415121876738$ を超えます。上限を超えると先頭の `assert` で止まります。
+
 ## 使い方
 
 ```cpp
