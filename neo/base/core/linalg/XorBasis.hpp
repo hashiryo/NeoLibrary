@@ -102,7 +102,10 @@ public:
 // A の元 a から (a, 0)、B の元 b から (b, b) として並べて x の側で消していく。x が 0 まで消えた B の行の t は共通部分に入る
 // (t は B の元の和で、x - t はいつも A の元の和なので)。B の元は要の小さい順に流す。行の t は先に流した B の元の和なので、
 // x が 0 まで消えた行の t の要は流した元の要と同じになり、得られる t は要の異なる階段の形になる (要の大きい順に並べれば
-// そのまま基底の形)。2W ≤ 64 なら行を 1 語 (x << W) | t に詰めて min の形で消す。
+// そのまま基底の形)。A が [0, 2^ra) をすべて張り、B の元がどれも 2^ra 未満なら、B をそのまま返す (B の元は B に入れた順)。
+// 消すのは 2 段に分ける。先に B の元をすべて A の元で消し (A の元の t は 0 なので x だけが変わる。1 行ずつの消去は xor と
+// min の待ちが続くので、4 行ずつ独立に回す)、あとで先に足した行で残りを消す。2W ≤ 64 なら後の段の行を 1 語 (x << W) | t に
+// 詰めて min の形で消す。
 template <class U> XorBasis<U> intersection(const XorBasis<U>& a, const XorBasis<U>& b) {
  using namespace xor_basis_internal;
  constexpr int W= XorBasis<U>::W;
@@ -119,14 +122,30 @@ template <class U> XorBasis<U> intersection(const XorBasis<U>& a, const XorBasis
   int k= 0;
   for(U m= B.piv; m; m&= m - 1) ys[k++]= B.v[at[low(m)]];
  }
+ U xs[W];
+ {
+  int i= 0;
+  for(; i + 4 <= rb; i+= 4) {
+   U x0= ys[i], x1= ys[i + 1], x2= ys[i + 2], x3= ys[i + 3];
+   for(int j= 0; j < ra; ++j) {
+    const U v= A.v[j];
+    x0= std::min<U>(x0, x0 ^ v), x1= std::min<U>(x1, x1 ^ v), x2= std::min<U>(x2, x2 ^ v), x3= std::min<U>(x3, x3 ^ v);
+   }
+   xs[i]= x0, xs[i + 1]= x1, xs[i + 2]= x2, xs[i + 3]= x3;
+  }
+  for(; i < rb; ++i) {
+   U x= ys[i];
+   for(int j= 0; j < ra; ++j) x= std::min<U>(x, x ^ A.v[j]);
+   xs[i]= x;
+  }
+ }
  int k= 0;
  if constexpr(2 * W <= 64) {
   using P= std::uint64_t;
   P h[W];
   int nh= 0;
-  for(int i= 0; i < ra; ++i) h[nh++]= P(A.v[i]) << W;
   for(int i= 0; i < rb; ++i) {
-   P z= P(ys[i]) << W | ys[i];
+   P z= P(xs[i]) << W | ys[i];
    for(int j= 0; j < nh; ++j) z= std::min(z, z ^ h[j]);
    if(z >> W) h[nh++]= z;
    else out[k++]= U(z);
@@ -134,9 +153,8 @@ template <class U> XorBasis<U> intersection(const XorBasis<U>& a, const XorBasis
  } else {
   U hx[W], ht[W];
   int nh= 0;
-  for(int i= 0; i < ra; ++i) hx[nh]= A.v[i], ht[nh++]= 0;
   for(int i= 0; i < rb; ++i) {
-   U x= ys[i], t= ys[i];
+   U x= xs[i], t= ys[i];
    for(int j= 0; j < nh; ++j) {
     const U y= x ^ hx[j], m= U(0) - U(y < x);
     x= std::min(x, y), t^= ht[j] & m;
