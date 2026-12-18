@@ -1,9 +1,11 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <vector>
 #include "neo/base/core/nt/enumerate_primes.hpp"
+#include "neo/base/core/nt/isqrt.hpp"
 #include "neo/base/core/nt/quotient.hpp"
 // Lucy_Hedgehog の DP で、n 以下の素数の k 乗和 Σ_{p ≤ n} p^k (k = 0, 1, ..., D) を、n ∈ S = {⌊N/i⌋ | 1 ≤ i ≤ N} の
 // 所だけに持つ表を D + 1 本作る。Θ(N^{3/4} / log N) 時間、Θ((D + 1) √N) の場所。表は CumSumQuotient<T> で、S のどの値を
@@ -13,7 +15,8 @@
 // 初期値は「2 以上 n 以下の整数の k 乗和」とする。i(i+1)...(i+j-1) の n までの和は n(n+1)...(n+j)/(j+1) になり、
 // i(i+1)...(i+d-1) = Σ_{j≤d} c_{d,j} i^j (c は第 1 種 Stirling 数) なので、B_d(n) = Σ_{i≤n} i(i+1)...(i+d-1) から
 // 小さい d の順に Σ_{j<d} c_{d,j} (Σ_{i≤n} i^j) を引くと Σ_{i≤n} i^d になる。c は stir の漸化式
-// c_{d,j} = c_{d-1,j-1} + (d - 1) c_{d-1,j} で作る。
+// c_{d,j} = c_{d-1,j-1} + (d - 1) c_{d-1,j} で作る。d + 1 で割る所は、T が法の剰余環なら 1/(d + 1) を前計算して掛け、
+// 整数の型なら整数の割り算のままにする (整数の型では 1/(d + 1) が 0 になる)。
 //
 // 次に小さい素数 p から順に、v ≥ p^2 の v で X[v] -= p^d (X[⌊v/p⌋] - X[p-1]) と引く。p を処理する前の X[p-1] は
 // p より小さい素数の k 乗和になっているので、⌊v/p⌋ 以下で p より小さい素数の分を打ち消し、最小の素因数が p の数の
@@ -24,11 +27,38 @@
 // v < 2^52 なら切り捨てが 1 つずれることはない。0 ≤ N < 2^50 を受け、範囲の外は assert で止める。
 // N = 0 では、和はすべて 0 になる (空の和)。
 //
+// 篩は、同じ素数の間は次数の表を 1 本のループで更新する (次数 0 の表は p^0 = 1 なので掛け算を省く)。
+// 小さい方の表 (v ≤ K) は ⌊v/p⌋ が同じ v の組をまとめて回し、大きい方の表 (v = N/n) のうち v/p が小さい方の表にある
+// 所は ⌊N/(np)⌋ が同じ n の組をまとめて回す。組ごとに表の値の差と p^d の掛け算を 1 回だけ計算し、あとは足し引きだけで
+// 直す。大きい方の表は ⌊N/(np)⌋ ≤ √(N/p)/3 の所 (組の長さがそろう所) でだけ組に分け、それより大きい所は
+// 1 つずつ回す。次数の数がコンパイル時に決まる D ≤ 3 は次数を展開した形で回し、D ≥ 4 は次数を実行時に回す。
+// 素数の判定は次数 0 の表の差 (p が素数なら X[p] - X[p-1] = 1、合成数なら 0) で行う。次数 0 の表は重みが 1 なので、
+// 法が 2 以上なら差は 1 mod M のまま (法が 1 ならどの表も 0 なので篩わなくてよい)。power_sum_on_primes の k = 0 も同じで、
+// k ≥ 1 は p^k が法で 0 になりうるので enumerate_primes を使う。素数の判定と 1/(d + 1) の判定に T の等号比較を使う。
+//
 // 表 P が Σ_{p ≤ v} g(p) のとき、g が加法的なら additive_sum(P, f) で Σ_{n≤N} f(n) が、乗法的なら
 // multiplicative_sum(P, f) で Σ_{n≤N} f(n) が出る。f は f(p, e) = f(p^e) を返す呼び出し可能なもの。
 // どちらも min_25 篩の形で、素数の上で g に一致する完全乗法的な延長を使い、素因数の最小の素数の順に再帰する。
+// multiplicative_sum の篩も商が同じ組をまとめて回し、素数は enumerate_primes で 1 回だけ列挙する。
 namespace sum_on_primes_internal {
 using u64= unsigned long long;
+using isqrt_internal::isqrt;
+// c で割る計算。T が割れる型 (法の剰余環など) なら 1/c を先に作って掛け、整数の型なら割り算のままにする。
+template <class T> struct DivConst {
+ T c, inv;
+ bool use_mul;
+ explicit DivConst(u64 d): c(d), inv(T(1) / T(d)), use_mul(inv * c == T(1)) {}
+ [[gnu::always_inline]] T operator()(const T& x) const { return use_mul ? x * inv : x / c; }
+};
+// ⌊M/n⌋ が同じ j の n の組 [n0, n1] を n の昇順に f(j, n0, n1) へ渡す。n は [lo, hi]。lo は組の長さがそろう所を渡す。
+template <class F> [[gnu::always_inline]] inline void for_each_quotient_block(u64 M, u64 lo, u64 hi, F&& f) {
+ for(u64 n= lo; n <= hi;) {
+  const std::size_t j= (std::size_t)((double)M / n);
+  const u64 ne= std::min<u64>(hi, (u64)((double)M / j));
+  f(j, n, ne);
+  n= ne + 1;
+ }
+}
 // 次数 k の初期値 (2 以上 v 以下の整数の k 乗和) を X に書く。X の 2 つの並びは、小さい側が v = n、大きい側が v = N / n。
 // k >= 2 は sums_of_powers_on_primes と同じ Stirling 数の式を行の分だけ使う。
 template <class T> void init_power_sums(std::vector<T>& X, std::size_t K, u64 N, std::size_t k) {
@@ -39,10 +69,11 @@ template <class T> void init_power_sums(std::vector<T>& X, std::size_t K, u64 N,
   return;
  }
  if(k == 1) {
-  for(std::size_t n= 1; n <= K; ++n) X[n]= T(n) * T(n + 1) / 2 - T(1);
+  const DivConst<T> half(2);
+  for(std::size_t n= 1; n <= K; ++n) X[n]= half(T(n) * T(n + 1)) - T(1);
   for(std::size_t n= 1; n <= K; ++n) {
    const u64 v= N / n;
-   X[n + K]= T(v) * T(v + 1) / 2 - T(1);
+   X[n + K]= half(T(v) * T(v + 1)) - T(1);
   }
   return;
  }
@@ -50,6 +81,9 @@ template <class T> void init_power_sums(std::vector<T>& X, std::size_t K, u64 N,
  // B_j(v) = Σ_{i≤v} i(i+1)…(i+j-1) = v(v+1)…(v+j)/(j+1) から S_j(v) を小さい j の順に解く。
  const std::size_t W= k + 1;
  std::vector<T> c(W * W, T());
+ std::vector<DivConst<T>> div;
+ div.reserve(k + 1);
+ for(std::size_t j= 0; j <= k; ++j) div.emplace_back(j + 1);
  c[0]= T(1);
  for(std::size_t j= 1; j <= k; ++j) {
   c[j * W + j]= T(1);
@@ -62,7 +96,7 @@ template <class T> void init_power_sums(std::vector<T>& X, std::size_t K, u64 N,
   T prd= tv;
   for(std::size_t j= 1; j <= k; ++j) {
    prd*= tv + T(j);
-   T b= prd / T(j + 1);
+   T b= div[j](prd);
    for(std::size_t d= 1; d < j; ++d) b-= c[j * W + d] * s[d];
    s[j]= b;
   }
@@ -78,19 +112,122 @@ template <class T, class PW> void sieve_powers(std::vector<T>& X, std::size_t K,
   const std::size_t t= K / p, u= std::min<u64>(K, N / q);
   const T tk= X[p - 1], pw= pw_of(p);
   for(std::size_t n= 1; n <= t; ++n) X[n + K]-= (X[n * p + K] - tk) * pw;
-  for(std::size_t n= t + 1; n <= u; ++n) X[n + K]-= (X[(std::size_t)((double)M / n)] - tk) * pw;
-  for(u64 n= K; n >= q; --n) X[(std::size_t)n]-= (X[(std::size_t)((double)n / p)] - tk) * pw;
+  const u64 th= std::clamp<u64>(3 * isqrt(M), (u64)t, (u64)u);
+  for(u64 n= t + 1; n <= th; ++n) X[n + K]-= (X[(std::size_t)((double)M / n)] - tk) * pw;
+  for_each_quotient_block(M, th + 1, u, [&](std::size_t j, u64 n0, u64 n1) {
+   const T d= (X[j] - tk) * pw;
+   for(std::size_t i= (std::size_t)n0 + K, ie= (std::size_t)n1 + K; i <= ie; ++i) X[i]-= d;
+  });
+  for(std::size_t j= t; j >= p; --j) {
+   const T d= (X[j] - tk) * pw;
+   const u64 vlo= (u64)j * p, vhi= std::min<u64>(K, vlo + p - 1);
+   for(u64 v= vhi; v >= vlo; --v) X[(std::size_t)v]-= d;
+  }
  }
 }
-// k = 0 の篩。p^0 = 1 の掛け算を省く。
-template <class T> void sieve_counts(std::vector<T>& X, std::size_t K, u64 N, const std::vector<unsigned>& ps) {
- for(unsigned p: ps) {
+// k = 0 の篩。p^0 = 1 の掛け算を省き、素数は表 X の差 (p が素数なら X[p] - X[p - 1] = 1) で見つける。
+template <class T> void sieve_counts(std::vector<T>& X, std::size_t K, u64 N) {
+ for(std::size_t p= 2; p <= K; ++p) {
+  if(X[p] == X[p - 1]) continue;
   const u64 q= (u64)p * p, M= N / p;
   const std::size_t t= K / p, u= std::min<u64>(K, N / q);
   const T tk= X[p - 1];
   for(std::size_t n= 1; n <= t; ++n) X[n + K]-= X[n * p + K] - tk;
-  for(std::size_t n= t + 1; n <= u; ++n) X[n + K]-= X[(std::size_t)((double)M / n)] - tk;
-  for(u64 n= K; n >= q; --n) X[(std::size_t)n]-= X[(std::size_t)((double)n / p)] - tk;
+  const u64 th= std::clamp<u64>(3 * isqrt(M), (u64)t, (u64)u);
+  for(u64 n= t + 1; n <= th; ++n) X[n + K]-= X[(std::size_t)((double)M / n)] - tk;
+  for_each_quotient_block(M, th + 1, u, [&](std::size_t j, u64 n0, u64 n1) {
+   const T d= X[j] - tk;
+   for(std::size_t i= (std::size_t)n0 + K, ie= (std::size_t)n1 + K; i <= ie; ++i) X[i]-= d;
+  });
+  for(std::size_t j= t; j >= p; --j) {
+   const T d= X[j] - tk;
+   const u64 vlo= (u64)j * p, vhi= std::min<u64>(K, vlo + p - 1);
+   for(u64 v= vhi; v >= vlo; --v) X[(std::size_t)v]-= d;
+  }
+ }
+}
+// 次数 ND 本 (ND >= 2) の表を、同じ素数の間は 1 本のループで篩う。xs[d] が次数 d の表で、次数 0 は掛け算を省く。
+// 素数は次数 0 の表の差で見つける。
+template <std::size_t ND, class T> void sieve_power_sums(const std::array<T*, ND>& xs, std::size_t K, u64 N) {
+ std::array<T, ND> tk, pw, dl;
+ T* const x0= xs[0];
+ for(std::size_t p= 2; p <= K; ++p) {
+  if(x0[p] == x0[p - 1]) continue;
+  const u64 q= (u64)p * p, M= N / p;
+  const std::size_t t= K / p, u= std::min<u64>(K, N / q);
+  tk[0]= x0[p - 1], pw[0]= T(1);
+  for(std::size_t d= 1; d < ND; ++d) tk[d]= xs[d][p - 1], pw[d]= pw[d - 1] * T(p);
+  for(std::size_t n= 1; n <= t; ++n) {
+   const std::size_t i= n + K, j= n * p + K;
+   x0[i]-= x0[j] - tk[0];
+   for(std::size_t d= 1; d < ND; ++d) xs[d][i]-= (xs[d][j] - tk[d]) * pw[d];
+  }
+  const u64 th= std::clamp<u64>(3 * isqrt(M), (u64)t, (u64)u);
+  for(u64 n= t + 1; n <= th; ++n) {
+   const std::size_t j= (std::size_t)((double)M / n), i= (std::size_t)n + K;
+   x0[i]-= x0[j] - tk[0];
+   for(std::size_t d= 1; d < ND; ++d) xs[d][i]-= (xs[d][j] - tk[d]) * pw[d];
+  }
+  for_each_quotient_block(M, th + 1, u, [&](std::size_t j, u64 n0, u64 n1) {
+   dl[0]= x0[j] - tk[0];
+   for(std::size_t d= 1; d < ND; ++d) dl[d]= (xs[d][j] - tk[d]) * pw[d];
+   for(std::size_t i= (std::size_t)n0 + K, ie= (std::size_t)n1 + K; i <= ie; ++i) {
+    x0[i]-= dl[0];
+    for(std::size_t d= 1; d < ND; ++d) xs[d][i]-= dl[d];
+   }
+  });
+  for(std::size_t j= t; j >= p; --j) {
+   const u64 vlo= (u64)j * p, vhi= std::min<u64>(K, vlo + p - 1);
+   dl[0]= x0[j] - tk[0];
+   for(std::size_t d= 1; d < ND; ++d) dl[d]= (xs[d][j] - tk[d]) * pw[d];
+   for(u64 v= vhi; v >= vlo; --v) {
+    x0[v]-= dl[0];
+    for(std::size_t d= 1; d < ND; ++d) xs[d][v]-= dl[d];
+   }
+  }
+ }
+}
+// 次数 D + 1 本 (D >= 4) の表を、同じ素数の間は 1 本のループで篩う (次数の数がコンパイル時に決まらないとき)。
+template <class T> void sieve_power_sums_any(std::vector<CumSumQuotient<T>>& ret, std::size_t K, u64 N) {
+ const std::size_t D= ret.size() - 1;
+ std::vector<T*> xs(D + 1);
+ for(std::size_t d= 0; d <= D; ++d) xs[d]= ret[d].X.data();
+ std::vector<T> tk(D + 1), pw(D + 1), dl(D + 1);
+ T* const x0= xs[0];
+ for(std::size_t p= 2; p <= K; ++p) {
+  if(x0[p] == x0[p - 1]) continue;
+  const u64 q= (u64)p * p, M= N / p;
+  const std::size_t t= K / p, u= std::min<u64>(K, N / q);
+  tk[0]= x0[p - 1], pw[0]= T(1);
+  for(std::size_t d= 1; d <= D; ++d) tk[d]= xs[d][p - 1], pw[d]= pw[d - 1] * T(p);
+  for(std::size_t n= 1; n <= t; ++n) {
+   const std::size_t i= n + K, j= n * p + K;
+   x0[i]-= x0[j] - tk[0];
+   for(std::size_t d= 1; d <= D; ++d) xs[d][i]-= (xs[d][j] - tk[d]) * pw[d];
+  }
+  const u64 th= std::clamp<u64>(3 * isqrt(M), (u64)t, (u64)u);
+  for(u64 n= t + 1; n <= th; ++n) {
+   const std::size_t j= (std::size_t)((double)M / n), i= (std::size_t)n + K;
+   x0[i]-= x0[j] - tk[0];
+   for(std::size_t d= 1; d <= D; ++d) xs[d][i]-= (xs[d][j] - tk[d]) * pw[d];
+  }
+  for_each_quotient_block(M, th + 1, u, [&](std::size_t j, u64 n0, u64 n1) {
+   dl[0]= x0[j] - tk[0];
+   for(std::size_t d= 1; d <= D; ++d) dl[d]= (xs[d][j] - tk[d]) * pw[d];
+   for(std::size_t i= (std::size_t)n0 + K, ie= (std::size_t)n1 + K; i <= ie; ++i) {
+    x0[i]-= dl[0];
+    for(std::size_t d= 1; d <= D; ++d) xs[d][i]-= dl[d];
+   }
+  });
+  for(std::size_t j= t; j >= p; --j) {
+   const u64 vlo= (u64)j * p, vhi= std::min<u64>(K, vlo + p - 1);
+   dl[0]= x0[j] - tk[0];
+   for(std::size_t d= 1; d <= D; ++d) dl[d]= (xs[d][j] - tk[d]) * pw[d];
+   for(u64 v= vhi; v >= vlo; --v) {
+    x0[v]-= dl[0];
+    for(std::size_t d= 1; d <= D; ++d) xs[d][v]-= dl[d];
+   }
+  }
  }
 }
 }  // namespace sum_on_primes_internal
@@ -102,19 +239,21 @@ template <class T> CumSumQuotient<T> power_sum_on_primes(unsigned long long N, s
  if(N == 0) return ret;  // Σ_{p ≤ 0} p^k = 0。X は 0 のまま返す
  const std::size_t K= ret.K;
  sum_on_primes_internal::init_power_sums(ret.X, K, N, k);
- const std::vector<unsigned> ps= enumerate_primes((unsigned)K);
- if(k == 0) sum_on_primes_internal::sieve_counts(ret.X, K, N, ps);
- else if(k == 1) sum_on_primes_internal::sieve_powers(ret.X, K, N, ps, [](unsigned p) { return T(p); });
+ if(k == 0) sum_on_primes_internal::sieve_counts(ret.X, K, N);
  else {
-  const auto pw_of= [k](unsigned p) {
-   T v= T(1), b= T(p);
-   for(std::size_t e= k; e; e>>= 1) {
-    if(e & 1) v*= b;
-    b*= b;
-   }
-   return v;
-  };
-  sum_on_primes_internal::sieve_powers(ret.X, K, N, ps, pw_of);
+  const std::vector<unsigned> ps= enumerate_primes((unsigned)K);
+  if(k == 1) sum_on_primes_internal::sieve_powers(ret.X, K, N, ps, [](unsigned p) { return T(p); });
+  else {
+   const auto pw_of= [k](unsigned p) {
+    T v= T(1), b= T(p);
+    for(std::size_t e= k; e; e>>= 1) {
+     if(e & 1) v*= b;
+     b*= b;
+    }
+    return v;
+   };
+   sum_on_primes_internal::sieve_powers(ret.X, K, N, ps, pw_of);
+  }
  }
  return ret;
 }
@@ -123,32 +262,45 @@ template <class T> std::vector<CumSumQuotient<T>> sums_of_powers_on_primes(unsig
  std::vector<CumSumQuotient<T>> ret(D + 1, CumSumQuotient<T>(N));
  if(N == 0) return ret;  // Σ_{p ≤ 0} p^d = 0。どの表も 0 のまま返す
  const std::size_t K= ret[0].K;
- for(std::size_t n= 1, d= 0; n <= K; ++n, d= 0)
-  for(T prd= n; d <= D; prd*= (n + ++d)) ret[d].X[n]= prd / (d + 1);
- for(std::size_t n= 1, d= 0; n <= K; ++n, d= 0)
-  for(T prd= N / n; d <= D; prd*= ((N / n) + ++d)) ret[d].X[n + K]= prd / (d + 1);
+ {
+  std::vector<sum_on_primes_internal::DivConst<T>> div;
+  div.reserve(D + 1);
+  for(std::size_t d= 0; d <= D; ++d) div.emplace_back(d + 1);
+  for(std::size_t n= 1; n <= K; ++n) {
+   T prd= n;
+   for(std::size_t d= 0; d <= D; ++d) {
+    ret[d].X[n]= d ? div[d](prd) : prd;
+    if(d < D) prd*= T(n + d + 1);
+   }
+  }
+  for(std::size_t n= 1; n <= K; ++n) {
+   const unsigned long long v= N / n;
+   T prd= v;
+   for(std::size_t d= 0; d <= D; ++d) {
+    ret[d].X[n + K]= d ? div[d](prd) : prd;
+    if(d < D) prd*= T(v + d + 1);
+   }
+  }
+ }
  if(D >= 2) {
   std::vector<T> stir(D + 1, 0);
   stir[1]= 1;
   for(std::size_t d= 2; d <= D; stir[d++]= 1) {
    for(std::size_t j= d; --j;) stir[j]= stir[j - 1] + stir[j] * (d - 1);
-   for(std::size_t j= 1; j < d; ++j) ret[d]-= stir[j] * ret[j];
+   for(std::size_t j= 1; j < d; ++j)
+    for(std::size_t i= 0; i < ret[d].X.size(); ++i) ret[d].X[i]-= ret[j].X[i] * stir[j];
   }
  }
  for(std::size_t d= 0; d <= D; ++d)
   for(T& x: ret[d].X) x-= T(1);
- for(unsigned p: enumerate_primes((unsigned)K)) {
-  const unsigned long long q= (unsigned long long)p * p, M= N / p;
-  const std::size_t t= K / p, u= std::min<unsigned long long>(K, N / q);
-  T pw= 1;
-  for(std::size_t d= 0; d <= D; ++d, pw*= p) {
-   auto& X= ret[d].X;
-   const T tk= X[p - 1];
-   for(std::size_t n= 1; n <= t; ++n) X[n + K]-= (X[n * p + K] - tk) * pw;
-   for(std::size_t n= t + 1; n <= u; ++n) X[n + K]-= (X[(std::size_t)((double)M / n)] - tk) * pw;
-   for(unsigned long long n= K; n >= q; --n) X[(std::size_t)n]-= (X[(std::size_t)((double)n / p)] - tk) * pw;
-  }
- }
+ if(D == 0) sum_on_primes_internal::sieve_counts(ret[0].X, K, N);
+ else if(D == 1) sum_on_primes_internal::sieve_power_sums(std::array<T*, 2>{ret[0].X.data(), ret[1].X.data()}, K, N);
+ else if(D == 2)
+  sum_on_primes_internal::sieve_power_sums(std::array<T*, 3>{ret[0].X.data(), ret[1].X.data(), ret[2].X.data()}, K, N);
+ else if(D == 3)
+  sum_on_primes_internal::sieve_power_sums(
+      std::array<T*, 4>{ret[0].X.data(), ret[1].X.data(), ret[2].X.data(), ret[3].X.data()}, K, N);
+ else sum_on_primes_internal::sieve_power_sums_any(ret, K, N);
  return ret;
 }
 // P が Σ_{p ≤ v} f(p, 1) のとき、加法的な f について Σ_{n≤N} f(n) を返す。f(n) = Σ_{p^e || n} f(p, e) なので、
@@ -177,13 +329,22 @@ template <class T, class F> T multiplicative_sum(CumSumQuotient<T> P, const F& f
  if(P.N == 0) return T();  // Σ_{n ≤ 0} f(n) = 0 (P.X を書き換える前の空の和)
  const auto ps= enumerate_primes((unsigned)P.K);
  const std::size_t psz= ps.size();
- for(std::size_t j= psz; j--;) {
-  const unsigned long long p= ps[j], M= P.N / p, q= p * p;
+ for(std::size_t jt= psz; jt--;) {
+  const unsigned long long p= ps[jt], M= P.N / p, q= p * p;
   const std::size_t t= P.K / p, u= std::min<unsigned long long>(P.K, P.N / q);
-  const T tk= P.X[p - 1];
-  for(unsigned long long i= q; i <= P.K; ++i) P.X[(std::size_t)i]+= (P.X[(std::size_t)((double)i / p)] - tk) * f(p, 1);
-  for(std::size_t i= u; i > t; --i) P.X[i + P.K]+= (P.X[(std::size_t)((double)M / i)] - tk) * f(p, 1);
-  for(std::size_t i= t; i; --i) P.X[i + P.K]+= (P.X[i * p + P.K] - tk) * f(p, 1);
+  const T tk= P.X[p - 1], fp= f(p, 1);
+  for(std::size_t j= p; j <= t; ++j) {
+   const T d= (P.X[j] - tk) * fp;
+   const std::size_t ie= std::min<std::size_t>(P.K, (std::size_t)(j * p + p - 1));
+   for(std::size_t i= j * p; i <= ie; ++i) P.X[i]+= d;
+  }
+  const unsigned long long th= std::clamp<unsigned long long>(3 * sum_on_primes_internal::isqrt(M), (unsigned long long)t, (unsigned long long)u);
+  for(unsigned long long i= t + 1; i <= th; ++i) P.X[(std::size_t)i + P.K]+= (P.X[(std::size_t)((double)M / i)] - tk) * fp;
+  sum_on_primes_internal::for_each_quotient_block(M, th + 1, u, [&](std::size_t j, unsigned long long n0, unsigned long long n1) {
+   const T d= (P.X[j] - tk) * fp;
+   for(std::size_t i= (std::size_t)n0 + P.K, ie= (std::size_t)n1 + P.K; i <= ie; ++i) P.X[i]+= d;
+  });
+  for(std::size_t i= t; i; --i) P.X[i + P.K]+= (P.X[i * p + P.K] - tk) * fp;
  }
  for(T& x: P.X) x+= T(1);
  auto dfs= [&](auto& rc, unsigned long long n, std::size_t bg, T cf) -> T {
@@ -193,7 +354,13 @@ template <class T, class F> T multiplicative_sum(CumSumQuotient<T> P, const F& f
    const unsigned long long p= ps[i], q= p * p;
    unsigned long long nn= n / q;
    if(!nn) break;
-   for(int e= 2; nn; nn/= p, ++e) ret+= rc(rc, nn, i + 1, cf * (f(p, e) - f(p, 1) * f(p, e - 1)));
+   const T fp= f(p, 1);
+   T prev= fp;  // f(p, e - 1) (e = 2 のとき f(p, 1))
+   for(int e= 2; nn; nn/= p, ++e) {
+    const T cur= f(p, e);
+    ret+= rc(rc, nn, i + 1, cf * (cur - fp * prev));
+    prev= cur;
+   }
   }
   return ret;
  };
