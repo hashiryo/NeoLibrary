@@ -3,6 +3,7 @@
 // ライブラリが受ける構造 (値の型と static 関数を並べた struct) の判定。名前は族ごとに決める。
 //   Semigroup:    using T と op(T, T) (単位元の要らない族。SparseTable など)
 //   Monoid:       Semigroup と ti() (演算が 1 つの族)
+//   Evaluable:    static eval(const T&, const X&) (T の値 f を X の値 x に当てる。SegmentTree と PathProduct の prod_eval)
 //   Action:       using T、using E、mp(T&, E)、cp(E&, E) (遅延セグメント木の作用)
 //   ActionLen:    mp(T&, E, int) の形 (作用が区間の長さを受ける。Euler Tour Tree と部分木の遅延用)
 //   Commutative:  using commute (可換であることの印)
@@ -14,6 +15,8 @@
 //   FloatingValue: using T の T が浮動小数点の型 (T を持たなければ偽)
 // 受ける範囲は、今の SegmentTree などの std::void_t と decltype(&M::op) の特殊化と同じにする。関数を呼ぶ式
 // (requires(typename M::T a) { M::op(a, a); }) では書かない。&M::op で、名前が 1 つの関数に決まることまで見る。
+// Evaluable だけは値の型 X ごとに M::eval(f, x) を呼べるかを見るので、呼ぶ式で書く (SegmentTree と PathProduct の
+// prod_eval の static_assert と同じ範囲を受ける)。
 // 構造 M から値の型 T と作用の型 E を取り出す ValueOf と ActionOf もここに置く。M が T (E) を持たなければ、
 // 値の型は M 自身 (int などの型を値として渡す口)、作用の型は char (作用なしの印) になる。
 // 作用を当てる呼び方 (mp の 4 つの形) は apply_action にそろえる。偽を返したら節に収まらなかった (Beats)。
@@ -26,6 +29,9 @@ template <class M>
 concept Monoid= Semigroup<M> && requires {
  &M::ti;
 };
+// M::T の値 f を X の値 x に当てる static な eval(f, x) を持つか。
+template <class M, class X>
+concept Evaluable= requires(const typename M::T& f, const X& x) { M::eval(f, x); };
 template <class M>
 concept Semiring= requires {
  typename M::T;

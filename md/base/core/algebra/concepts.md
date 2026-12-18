@@ -8,6 +8,7 @@ documentation_of: ../../neo/base/core/algebra/concepts.hpp
 ```cpp
 template <class M> concept Semigroup;    // using T、static T op(T, T)
 template <class M> concept Monoid;       // Semigroup と static T ti()
+template <class M, class X> concept Evaluable;  // Monoid と static eval(const T&, const X&)
 template <class M> concept Action;       // using T、using E、static void mp(...)、static void cp(E&, E)
 template <class M> concept Commutative;  // using commute
 template <class M> concept CpCommutative;  // using cp_commute
@@ -23,10 +24,12 @@ template <class M, class Len = int> bool apply_action(T &v, const E &x, Len len)
 
 `Semigroup` は単位元の要らない族 (`T`、`op`) で、[SparseTable](../../ds/range/SparseTable.md) などが受けます。`Monoid` はモノイド (`T`、`op`、`ti`)、`Action` は作用 (`T`、`E`、`mp`、`cp`) の決まりを満たすかを見ます。決まりの中身は `neo/base/ds/range/SegmentTree.hpp` と同じです。`Semiring` は半環 (`T`、`zero`、`one`、`add`、`mul`) で、`Ring` はそれに引き算 `sub` を足したものです。[Matrix](../linalg/Matrix.md)、[SquareMatrix](../linalg/SquareMatrix.md)、[closure](../linalg/closure.md) の入口と、[部分集合畳み込み](../../core/set_fps/subset_convolve.md) の道の振り分けが見ます。`FloatingValue` は値の型が浮動小数点の型かどうかで、接頭辞の差を取ると桁が落ちるので、[StaticRangeProduct](../../ds/range/StaticRangeProduct.md) と [WideGroupTree](../../ds/range/segtree/Group.md) が群の道から外すのに使います。`Commutative` は `using commute= void` があるかだけを見ます。`Idempotent` も同じく `using idempotent= void` (op(a, a) = a の印) があるかだけを見ます。[StaticRangeProduct](../../ds/range/StaticRangeProduct.md) が、この印を持つ M を塊の SparseTable に回します。`CpCommutative` は `using cp_commute= void` (作用の合成 cp が可換であることの印) があるかだけを見ます。[SubtreeAddLinkCutTree](../../ds/tree/SubtreeAddLinkCutTree.md) が、この印を持つ M を回転で遅延を押さない形に回します。`Group` はモノイドに `inv` を加えた群で、可換群は `Commutative` と組み合わせて見ます。
 
+`Evaluable<M, X>` は、`M::T` の値 `f` を `X` の値 `x` に当てる static な `eval(f, x)` を持つかを見ます。[SegmentTree](../../ds/range/SegmentTree.md) と [PathProduct](../../ds/tree/PathProduct.md) の `prod_eval` が、`M` がこの口を持つかをこの concept で確かめます。`eval(op(f, g), x) = eval(g, eval(f, x))` と `eval(ti(), x) = x` は値の性質なので、判定には入れません。
+
 `ValueOf<M>::type` は値の型で、`M` が `using T` を持てばその `T`、持たなければ `M` 自身です。`M` の代わりに `int` などの型を値として並べる口 (列の木、重み平衡木) のためにあります。`ActionOf<M>::type` は作用の型で、`M` が `using E` を持てばその `E`、持たなければ `char` (作用なしの印) です。セグメント木、列の木、重み平衡木、Euler Tour Tree、Link-Cut Tree が、この 2 つで値の型と作用の型を決めます。
 
 `apply_action<M>(v, x, len)` は、作用 `mp` の 4 つの形 (戻り値が `bool` の Beats の 2 つと `void` の 2 つ、長さつきと長さなし) を 1 つにそろえて呼びます。偽を返したら作用が節に収まらなかったので、呼ぶ側は子へ下りて作り直します (葉では必ず真を返します)。`len` の型は呼ぶ側が決めます。セグメント木、列の木、重み平衡木、動的セグメント木、永続遅延セグメント木、オンライン動的連結性が使います。
 
-判定は `&M::op` のような関数のアドレスで行い、`M::op(a, a)` を呼ぶ式では書きません。名前が 1 つの関数に決まることまで見るためです。関数を呼ぶ式にすると、引数の型が変換で合う型まで受けるようになり、受ける範囲が変わります。
+判定は `&M::op` のような関数のアドレスで行い、`M::op(a, a)` を呼ぶ式では書きません。名前が 1 つの関数に決まることまで見るためです。関数を呼ぶ式にすると、引数の型が変換で合う型まで受けるようになり、受ける範囲が変わります。`Evaluable` だけは値の型 `X` ごとに `M::eval(f, x)` を呼べるかを見るので、呼ぶ式で書きます。
 
 半環からモノイドを取る変換は [monoid](monoid/Additive.md)、演算子つきの型を構造に読み替える部品は [PlusTimes](PlusTimes.md) にあります。

@@ -1,6 +1,7 @@
 #pragma once
 #include <cassert>
 #include <vector>
+#include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
 // 今の提出が HeavyLightDecomposition と書いても組めるように、旧い名前の別名も見せる。
 #include "neo/base/ds/tree/HeavyLightDecomposition.hpp"
@@ -152,7 +153,7 @@ public:
  // 最後に逆の順で当てる (可換でないモノイドでも道の順が崩れない)。
  template <class X> [[gnu::always_inline]] X prod_eval(int u, int v, X val) const {
   assert(rt[pos[u]] == rt[pos[v]]);
-  static_assert(requires(const T& f, const X& y) { M::eval(f, y); }, "prod_eval は M が static な eval(f, x) を持つときだけ");
+  static_assert(Evaluable<M, X>, "prod_eval は M が static な eval(f, x) を持つときだけ");
   int x= pos[u], y= pos[v];
   u64 a= ch[x], b= ch[y];
   int st[256], k= 0;

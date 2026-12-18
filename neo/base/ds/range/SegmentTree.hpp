@@ -14,6 +14,7 @@
 //   モノイド: using T、static T ti() (単位元)、static T op(T a, T b)
 //   作用:     using E、static void mp(T& v, E x) か mp(T& v, E x, int len) (len は区間の長さ)、
 //             static void cp(E& pre, E suf) (pre を先に、suf をあとに当てる合成を pre に書く)
+//   eval:     static X eval(const T& f, const X& x) (prod_eval で使う。M が eval を持つときだけ prod_eval を使える)
 //   mp が bool を返す形は Beats で、偽なら子へ下りて作り直す (葉では必ず真を返すこと)。
 // モノイドだけなら点の更新と区間の積、両方あれば遅延セグ木、作用だけなら双対セグ木になる。
 // neo/base/ds/range/segtree/ の標準の構造体 (monoid::Sum など) を渡すと、そのヘッダが中身を速い形に替える。
@@ -169,7 +170,7 @@ public:
  // 覆う節は prod と同じく分岐なしで集め、左は見つけた順に、右は逆の順に x へ当てる。
  template <class X> [[gnu::always_inline]] X prod_eval(int l, int r, X x) {
   static_assert(MO, "prod_eval はモノイドがあるときだけ");
-  static_assert(requires(const T& f, const X& y) { M::eval(f, y); }, "prod_eval は M が static な eval(f, x) を持つときだけ");
+  static_assert(Evaluable<M, X>, "prod_eval は M が static な eval(f, x) を持つときだけ");
   l+= sz, r+= sz;
   if constexpr(AC) push_ends(l, r);
   int L[32], R[32], nl= 0, nr= 0;
