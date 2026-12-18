@@ -64,6 +64,7 @@
 
 - 1 つの働きだけの小さい関数（`isqrt`、`inv64`、`redc`、`jacobi`、`trim`、`splitmix64` など）は、使うヘッダの中に写さず、`base/core/nt/` か `base/core/util/` の小さいヘッダに 1 つだけ置き、読む側がそこから読みます。
 - 新しいヘッダを書く前に `base/core/` を grep し、読んでいるヘッダに同じ道具が無いかも見ます。
+- 乱数の式は `base/core/util/splitmix64.hpp` か `base/core/util/rng.hpp` を読み、ヘッダに式を書きません。
 
 ## 広く読まれるヘッダ
 
