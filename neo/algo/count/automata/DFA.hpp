@@ -22,6 +22,7 @@
 #include "neo/base/core/util/sort_unique.hpp"
 #include "neo/base/ds/hash/HashMap.hpp"
 #include "neo/base/core/util/mmap_alloc.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // 有限オートマトン (DFA) と、受理される長さ n の記号の列の上の DP。今の Library の Automaton (mylib/counting/Automaton.hpp)
 // の作り直しで、口 (遷移の関数から作る、NFA と ε 遷移、&、DP の op と f(値, 記号, 位置)) は同じにしてある。
 // 構築は、初期状態から幅優先にたどって状態に番号を振り、状態の数 × 記号の数の表にする。番号を引く表は、状態の型が
@@ -90,12 +91,7 @@ template <class T> u64 pack(const T& x) {
   return r;
  }
 }
-inline u64 mix(u64 x) {
- x+= 0x9e3779b97f4a7c15ull;
- x= (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
- x= (x ^ (x >> 27)) * 0x94d049bb133111ebull;
- return x ^ (x >> 31);
-}
+inline u64 mix(u64 x) { return splitmix64_internal::SplitMix64(x).next(); }
 template <class T> constexpr bool hashable() {
  if constexpr(packable<T> || std::is_integral_v<T> || std::is_floating_point_v<T>) return true;
  else if constexpr(is_pair<T>::value) return hashable<typename T::first_type>() && hashable<typename T::second_type>();

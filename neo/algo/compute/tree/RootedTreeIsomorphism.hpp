@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <vector>
 #include "neo/base/ds/tree/Tree.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // 根付き木 (森は受けない) の各部分木の同型の分類。骨格 Tree の根を根として、頂点 v の部分木に、同型なら同じ番号を振る。
 //   RootedSubtreeClasses rooted_subtree_classes(const Tree& t);
 // 返すもの:
@@ -14,11 +15,7 @@
 namespace rooted_subtree_classes_internal {
 using u64= unsigned long long;
 // splitmix64 の仕上げ。鍵のハッシュに使う。衝突は表で実際の列を比べて解くので、速さのためだけのもの。
-[[gnu::always_inline]] inline u64 mix(u64 x) {
- x^= x >> 30, x*= 0xBF58476D1CE4E5B9ULL;
- x^= x >> 27, x*= 0x94D049BB133111EBULL;
- return x ^ (x >> 31);
-}
+using splitmix64_internal::mix;
 }  // namespace rooted_subtree_classes_internal
 struct RootedSubtreeClasses {
  std::vector<int> cls;  // 頂点 → 部分木の類

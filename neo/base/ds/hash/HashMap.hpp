@@ -6,6 +6,7 @@
 #include <type_traits>
 #include <utility>
 #include "neo/base/core/util/mmap_alloc.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // u64 のキーから V への連想配列。開番地法の線形探索で、キーと値を別の配列に持ち、埋まりが半分を超えたら 2 倍にする。
 // キーは bit を反転して持ち、0 を空きの印にするので、calloc や mmap の 0 がそのまま空きになり、表を埋める手間が
 // 要らない。反転すると 0 になるキー 2^64 - 1 だけは表の外に置く。キーと値を別の配列にするので、探しているあいだに
@@ -16,14 +17,6 @@
 // なり、探す長さが乱択のキーの 2 倍から 3 倍になる (100 種のうち数種) ので、掛ける定数は黄金比に固定する。
 // 除くときは、後ろの組のうち動かせるものを詰め直す (墓標を置かない)。2 MB 以上の表は、Linux では 2 MB 境界の mmap
 // に置いて MADV_HUGEPAGE を頼む。procon-judge の yosupo-associative-array で書き比べた lp_hp を元にしたもの。
-namespace hash_map_internal {
-inline unsigned long long splitmix64(unsigned long long x) {
- x+= 0x9e3779b97f4a7c15ull;
- x= (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull;
- x= (x ^ (x >> 27)) * 0x94d049bb133111ebull;
- return x ^ (x >> 31);
-}
-}  // namespace hash_map_internal
 template <class V> class HashMap {
  static_assert(std::is_trivially_copyable_v<V>, "V must be trivially copyable (a zero-filled V must equal V())");
  using u64= unsigned long long;
@@ -76,7 +69,7 @@ template <class V> class HashMap {
  }
  void reset() { alloc_store(16), shift= 60, mask= 15, n= 0, has_top= false, top= V(); }
 public:
- HashMap(): seed(hash_map_internal::splitmix64(std::chrono::steady_clock::now().time_since_epoch().count())) { reset(); }
+ HashMap(): seed(splitmix64_internal::SplitMix64(std::chrono::steady_clock::now().time_since_epoch().count()).next()) { reset(); }
  ~HashMap() { release(); }
  HashMap(const HashMap&)= delete;
  HashMap& operator=(const HashMap&)= delete;

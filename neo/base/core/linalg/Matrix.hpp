@@ -17,6 +17,7 @@
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/algebra/structure.hpp"
 #include "neo/base/core/util/mmap_alloc.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // 行列。大きさを実行時に決め、行優先の 1 本の配列 a に持つ (a[i * w + j] が i 行 j 列)。a は 2^19 byte 以上なら、Linux では
 // 2 MB 境界の mmap に置いて huge page を頼む (linalg_internal::hvec)。テンプレート引数 X は構造の場所で、
 // neo/base/core/algebra/structure.hpp の読み替えで構造 M を決める。X が値の型 T を持てば X が構造 (要素の型は X::T)、
@@ -559,10 +560,8 @@ template <class Z> struct Frob {
   return r;
  }
  static u64 rng() {
-  static u64 s= u64(std::chrono::steady_clock::now().time_since_epoch().count());
-  u64 z= (s+= 0x9e3779b97f4a7c15ull);
-  z= (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull, z= (z ^ (z >> 27)) * 0x94d049bb133111ebull;
-  return z ^ (z >> 31);
+  static splitmix64_internal::SplitMix64 s(u64(std::chrono::steady_clock::now().time_since_epoch().count()));
+  return s.next();
  }
  // 乱数のベクトル v から Krylov の鎖 v, Av, A^2 v, ... を作り、それまでに集めたベクトルの張る空間に入ったところで止める。
  // 止まったときの関係 f(A) v = w (w は前の鎖の張る空間の元) から鎖の多項式 f が分かる。w が 0 でなければ、前の鎖ごとに w の

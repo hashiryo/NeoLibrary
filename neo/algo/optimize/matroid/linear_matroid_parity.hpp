@@ -8,6 +8,7 @@
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/linalg/Matrix.hpp"
 #include "neo/algo/compute/linalg/matrix_rank.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // 線形マトロイドのパリティ (matroid parity)。台集合は 0 から 2m-1 の番号で、2i と 2i+1 が組 i になっている。
 // 要素 x のベクトルは r 次元で、体は ZMod の法 (奇素数) の Z/MZ。
 // 組の集合 S が独立とは、S の組のベクトル 2|S| 本が線形独立なこと。独立になる組の数の最大を求める。
@@ -21,16 +22,7 @@
 namespace linear_matroid_parity_internal {
 using u64= std::uint64_t;
 // splitmix64。種から 64 bit の乱数を 1 つずつ作る。
-struct SplitMix {
- u64 x;
- explicit SplitMix(u64 s): x(s) {}
- u64 next() {
-  u64 z= (x+= 0x9e3779b97f4a7c15ull);
-  z= (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
-  z= (z ^ (z >> 27)) * 0x94d049bb133111ebull;
-  return z ^ (z >> 31);
- }
-};
+using SplitMix= splitmix64_internal::SplitMix64;
 // 奇素数 p の Z/pZ の元を、一様に近く、0 でないように選ぶ。
 template <class Z> Z random_nonzero(SplitMix& rng) {
  const unsigned m= Z::mod();

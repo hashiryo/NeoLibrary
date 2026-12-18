@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 #include "neo/base/ds/hash/HashMap.hpp"
 #include "neo/base/ds/tree/LinkCutTree.hpp"
 
@@ -98,15 +99,10 @@ class RandomizedOnlineDynamicConnectivity {
  std::vector<std::uint64_t> xval_;
  std::vector<MT> pval_;
  std::vector<int> vis_, side_;
- std::uint64_t rng_;
+ splitmix64_internal::SplitMix64 rng_;
  int stamp_= 0;
- static std::uint64_t mix(std::uint64_t z) {
-  z= (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-  z= (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-  return z ^ (z >> 31);
- }
  std::uint64_t next_random() {
-  std::uint64_t z= mix(rng_+= 0x9E3779B97F4A7C15ull);
+  std::uint64_t z= rng_.next();
   return z ? z : 1;
  }
  static std::uint64_t pair_key(int u, int v) {
@@ -169,7 +165,7 @@ class RandomizedOnlineDynamicConnectivity {
   if constexpr (product) pval_.assign(n, M::ti());
   for (int i= 0; i < n; ++i) lct_.set(i, value_of(i));
   const std::uint64_t t= (std::uint64_t)std::chrono::steady_clock::now().time_since_epoch().count();
-  rng_= mix(t ^ (std::uint64_t)(std::uintptr_t)this);
+  rng_.x= splitmix64_internal::mix(t ^ (std::uint64_t)(std::uintptr_t)this);
  }
  int size() const { return n_; }
  int component_count() const { return comps_; }

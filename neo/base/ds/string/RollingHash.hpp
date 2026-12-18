@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 #include "neo/base/core/util/mmap_alloc.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // 法 2^61 - 1 の多項式のローリングハッシュ。基数 B はプロセスごとに乱択し、すべてのインスタンスで同じものを使う (別の文字列の部分文字列
 // どうしも比べられる)。h[i] を s[0, i) のハッシュ、pw[i] を B^i として持ち、s[l, r) のハッシュは h[r] - h[l] B^(r - l)。2 つの部分文字列が
 // 等しいかは、h[a + len] - h[b + len] = (h[a] - h[b]) B^len で見る (掛け算 1 回)。表は 2 MB 以上なら Linux では 2 MB 境界の mmap に置いて
@@ -32,10 +33,7 @@ inline u64 base() {
  static const u64 B= [] {
   std::random_device rd;
   u64 z= (u64(rd()) << 32 | rd()) ^ u64(std::chrono::steady_clock::now().time_since_epoch().count());
-  z= (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-  z= (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-  z^= z >> 31;
-  return z % (M - 512) + 256;
+  return splitmix64_internal::mix(z) % (M - 512) + 256;
  }();
  return B;
 }

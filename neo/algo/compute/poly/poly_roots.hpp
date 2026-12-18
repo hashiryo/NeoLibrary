@@ -8,6 +8,7 @@
 #include "neo/base/core/convolve/ntt_common.hpp"
 #include "neo/base/core/poly/poly_divmod.hpp"
 #include "neo/base/core/poly/taylor_shift.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 #include "neo/base/core/util/trim.hpp"
 // 素数 p を法とする多項式 f の根を、重複なしで求める (順は決めていない)。Z は ZMod (法は素数)。f が 0 なら空を返す。
 // p - 1 = odd * 2^m の 2 の冪が足りる法 (NeoLibrary の NTT の核が使える法、998244353 など) で次数が小さければ、
@@ -136,18 +137,6 @@ template <class K> K pow_mod(K a, u64 e) {
  }
  return r;
 }
-
-// 決まった種の乱択 (splitmix64)。
-struct Rng {
- u64 x= 0x2545F4914F6CDD1Dull;
- u64 operator()() {
-  x+= 0x9E3779B97F4A7C15ull;
-  u64 z= x;
-  z= (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-  z= (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-  return z ^ (z >> 31);
- }
-};
 
 // 1 段の Graeffe 変換。(a, b) -> (A, B) で A(x^2) = a(x) a(-x)、
 // B(x^2) = (a(x) b(-x) + b(x) a(-x)) / 2。a = A_j、b = A_j' / 2^j のとき、
@@ -393,10 +382,11 @@ template <class Kern, class Z> void graeffe_roots(std::vector<Z>& f, std::vector
  using namespace poly_roots_graeffe_internal;
  GraeffeSolver<Kern, Z> solver;
  solver.init();
- Rng rng;
+ // 決まった種の乱択。
+ splitmix64_internal::SplitMix64 rng(0x2545F4914F6CDD1Dull);
  const u32 P= Z::mod();
  while (true) {
-  const u32 t= u32(rng() % (P - 1)) + 1;
+  const u32 t= u32(rng.next() % (P - 1)) + 1;
   std::vector<Z> g= taylor_shift<convolve_internal::Auto>(f, Z(t));
   if (!(g[0] == Z())) {
    solver.d_= int(g.size()) - 1, solver.shift_= Z(t);

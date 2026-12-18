@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 
 namespace online_dynamic_connectivity_internal {
 // 2 の冪の大きさの開番地法の表。キーに 0 は使えない。埋まりが半分を超えたら広げ、
@@ -415,15 +416,10 @@ class OnlineDynamicConnectivity {
  std::vector<Ett> ett;
  std::vector<LevelEdges> adj;
  std::uint64_t rng;
- static std::uint64_t mix(std::uint64_t z) {
-  z= (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-  z= (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-  return z ^ (z >> 31);
- }
  // 辺 (x, y) の乱数の値。同じ組には同じ値になるので、足すときと外すときで同じ値を引ける。
  std::uint64_t edge_random(int x, int y) const {
   if (x > y) std::swap(x, y);
-  return mix(((std::uint64_t)(unsigned)x << 32 | (unsigned)y) ^ rng);
+  return splitmix64_internal::mix(((std::uint64_t)(unsigned)x << 32 | (unsigned)y) ^ rng);
  }
  // 非木辺としての (x, y) の値を両端の頂点から入れる。mx、my は段 0 の非木辺の印
  // (1 で付ける、0 で外す、-1 でそのまま)。
@@ -461,7 +457,7 @@ class OnlineDynamicConnectivity {
   Ett::attach_vertex_values(xval.data());
   ett.emplace_back(N), adj.emplace_back(N);
   const std::uint64_t t= (std::uint64_t)std::chrono::steady_clock::now().time_since_epoch().count();
-  rng= mix(t ^ (std::uint64_t)(std::uintptr_t)this);
+  rng= splitmix64_internal::mix(t ^ (std::uint64_t)(std::uintptr_t)this);
  }
  void link(int x, int y) {
   if (ett[0].connected(x, y)) {

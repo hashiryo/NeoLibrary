@@ -8,6 +8,7 @@
 #include <vector>
 #include "neo/algo/compute/nt/factorize.hpp"
 #include "neo/base/core/nt/inv_gcd.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // x^k ≡ y (mod m) となる最小の k を求める。
 //
 // x と m が互いに素でない部分: k ≤ 32 は直に調べる。そこで見つからなければ、g = gcd(x, m) > 1 の間、y が g で割り切れる
@@ -112,13 +113,9 @@ struct OrderRLog {
 inline u64 rho_log(const Barrett& M, u64 zeta, u64 c, u64 r) {
  if(c == 1) return 0;
  constexpr int K= 32, W= 16;
- u64 seed= r * 0x9e3779b97f4a7c15ull ^ c ^ (zeta << 7);
- auto rnd= [&] {
-  u64 z= (seed+= 0x9e3779b97f4a7c15ull);
-  z= (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
-  z= (z ^ (z >> 27)) * 0x94d049bb133111ebull;
-  return z ^ (z >> 31);
- };
+ const u64 seed= r * 0x9e3779b97f4a7c15ull ^ c ^ (zeta << 7);
+ splitmix64_internal::SplitMix64 rng(seed);
+ auto rnd= [&] { return rng.next(); };
  u64 mx[K], ma[K], mb[K];
  for(int k= 0; k < K; ++k) ma[k]= rnd() % r, mb[k]= rnd() % r, mx[k]= M.mul(M.pow(zeta, ma[k]), M.pow(c, mb[k]));
  // 区別点の割合 2^{-t}: 1 本の歩みが区別点に着くまで √r / (8 W) 歩ほど

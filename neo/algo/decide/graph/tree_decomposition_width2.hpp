@@ -8,6 +8,7 @@
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/ds/hash/HashMap.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // 無向グラフの木幅が 2 以下かの判定と、2 以下なら幅 2 以下の木分解。
 // 直列・並列の縮約で、次数 0 と 1 の頂点は消し、次数 2 の頂点は消して残りの隣どうしを辺で結び、多重辺は 1 本にまとめる。
 // 次数 2 以下の頂点を消し続けて空になれば木幅は 2 以下、次数 3 以上の頂点が残れば 3 以上。
@@ -146,11 +147,7 @@ inline std::optional<TreeDecompositionWidth2> tree_decomposition_width2(int n, c
    }
   }
  };
- auto high_mix= [](std::uint64_t x) {
-  x^= x >> 30, x*= 0xbf58476d1ce4e5b9ull;
-  x^= x >> 27, x*= 0x94d049bb133111ebull;
-  return x ^ (x >> 31);
- };
+ auto high_mix= [](std::uint64_t x) { return splitmix64_internal::mix(x); };
  // 大きい次数どうしの辺の表。除かないので、空きの 0 に 1 度置いた鍵は動かさない。鍵は 0 にならない (端点の小さいほうを上位に置くので、端点が 2 つとも 0 の辺は無い)。
  // 最初の 1 回は次数の小さいほうのリストをそのまま走査し、2 回目に表を作る (遅延)。
  std::uint64_t high_last= ~std::uint64_t(0);

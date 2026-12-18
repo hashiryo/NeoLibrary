@@ -4,6 +4,7 @@
 #include <utility>
 #include "neo/algo/compute/nt/factorize.hpp"
 #include "neo/base/core/nt/mod64.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // 素数 p の原始根を 1 つ求める。n = p - 1 を factorize_pairs で分解し、n のどの素因数 q でも g^(n / q) ≠ 1 となる g を作る。
 //
 // q = 2 の条件は g が平方非剰余であることなので、小さい素数から Jacobi 記号で最初の平方非剰余 g_0 を探す。奇数の素因数
@@ -140,14 +141,11 @@ template <bool LAZY> u64 solve(u64 p) {
  for(int j= 0; j < k; ++j)
   if(sat >> j & 1) A[0]*= qe[j];
  int nc= 1;
- u64 st= p;  // splitmix64 の状態
+ splitmix64_internal::SplitMix64 rng(p);
  for(int j= 0; j < k; ++j) {
   if(sat >> j & 1) continue;
   for(const u64 e= n / qs[j];;) {
-   u64 z= (st+= 0x9e3779b97f4a7c15ull);
-   z= (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
-   z= (z ^ (z >> 27)) * 0x94d049bb133111ebull;
-   z= (z ^ (z >> 31)) % p;
+   u64 z= rng.next() % p;
    if(z == 0) continue;
    const u64 am= m.to(z);
    if(!m.is_one(m.pow(am, e))) {
