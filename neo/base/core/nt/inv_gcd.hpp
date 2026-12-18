@@ -2,6 +2,7 @@
 #include <cassert>
 #include <type_traits>
 #include <utility>
+#include "neo/base/core/nt/inv64.hpp"
 // Stein の方法の拡張版を Kaliski の almost inverse と同じ形で書く。値を 2^c で割る代わりにもう一方の係数を 2^c 倍し、
 // 最後に 2^{-k} を Montgomery の還元で掛けて戻す。値は neo の gcd と同じく
 // (大きいほう, 小さいほう) → (差 >> c, 小さいほう) の形で持つので、鎖は引き算、tzcnt、シフトの 3 段のまま。
@@ -15,20 +16,9 @@ namespace inv_gcd_internal {
 using u32= unsigned;
 using u64= unsigned long long;
 using u128= unsigned __int128;
+using inv64_internal::inv64;
+using inv64_internal::redc;
 constexpr int GAP= 8;
-constexpr u64 inv64(u64 n) {
- u64 x= (3 * n) ^ 2, y= 1 - n * x;
- x*= 1 + y, y*= y;
- x*= 1 + y, y*= y;
- x*= 1 + y, y*= y;
- return x * (1 + y);
-}
-// v 2^{-c} mod M を [0, M] で返す。0 <= c <= 64、v <= M、M は奇数、Minv = M^{-1} mod 2^64。
-constexpr u64 redc(u64 v, int c, u64 M, u64 Minv) {
- u128 t= (u128)v << (64 - c);
- u64 hi= u64(t >> 64), mh= u64((u128)(u64(t) * Minv) * M >> 64);
- return hi >= mh ? hi - mh : hi - mh + M;
-}
 // 割り算は幅に合わせる (32 bit の割り算のほうが速い CPU がある)。
 template <int W> constexpr u64 quo(u64 a, u64 b) {
  if constexpr(W == 32) return u32(a) / u32(b);

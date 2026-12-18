@@ -3,6 +3,7 @@
 #include <bit>
 #include <cmath>
 #include <type_traits>
+#include "neo/base/core/nt/inv64.hpp"
 // Baillie-PSW: 底 2 の強擬素数判定と extra strong Lucas 判定 (Q = 1、P は 3, 4, 5, ... で (P^2-4 / n) = -1 となる最初のもの)。
 // 2^64 未満に反例が無いことは、Feitsma の底 2 の擬素数の一覧で確かめられている (Math::Prime::Util 0.31 の Changes)。
 // 2 つの判定を 1 つのループで同時に回す。Lucas 側は V 列だけを梯子で求め、1 段は独立な積 2 回になる。
@@ -11,6 +12,7 @@ using u64= unsigned long long;
 using u32= unsigned;
 using u128= unsigned __int128;
 using i64= long long;
+using inv64_internal::inv64;
 template <u64 p> constexpr u32 divisible(u64 n) {
  constexpr u64 inv= [] {
   u64 x= p;
@@ -18,13 +20,6 @@ template <u64 p> constexpr u32 divisible(u64 n) {
   return x;
  }();
  return n * inv <= ~0ull / p;
-}
-constexpr u64 inv64(u64 n) {
- u64 x= (3 * n) ^ 2, y= 1 - n * x;
- x*= 1 + y, y*= y;
- x*= 1 + y, y*= y;
- x*= 1 + y, y*= y;
- return x * (1 + y);
 }
 constexpr u32 SMALL_P[8]= {2, 3, 5, 7, 11, 13, 17, 19};
 // P^2-4 の平方因子を除いた部分に SMALL_P[i] が現れるかの bit。P <= 20 では素因数がすべて 19 以下。

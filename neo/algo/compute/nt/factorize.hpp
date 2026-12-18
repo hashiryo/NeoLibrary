@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/nt/gcd.hpp"
+#include "neo/base/core/nt/inv64.hpp"
 #include "neo/base/core/nt/inv_gcd.hpp"
 #include "neo/base/core/nt/is_prime.hpp"
 // 2048 未満の素数で試し割りしてから、残りの合成数の因数を 1 つずつ見つけて再帰する。平方数は平方根で割り、
@@ -28,13 +29,7 @@
 namespace factorize_internal {
 using u64= unsigned long long;
 using u128= unsigned __int128;
-constexpr u64 inv64(u64 n) {
- u64 x= (3 * n) ^ 2, y= 1 - n * x;
- x*= 1 + y, y*= y;
- x*= 1 + y, y*= y;
- x*= 1 + y, y*= y;
- return x * (1 + y);
-}
+using inv64_internal::inv64;
 // n < 2^60。値は [0, 2n)、add と sub の結果は [0, 4n) で掛け算にだけ渡す。
 struct Lazy {
  u64 n, ninv, n2;

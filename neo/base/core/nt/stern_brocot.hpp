@@ -4,6 +4,7 @@
 #ifdef __x86_64__
 #include <immintrin.h>
 #endif
+#include "neo/base/core/nt/inv64.hpp"
 // Stern-Brocot 木の問を、1 ≤ a, b < 2^32 の既約分数について解く。道は連の長さを R、L、R、... の順に並べて表し、
 // 最初の R の連だけ 0 になりうる (a/b < 1 のとき)。どの問も a/b の連分数展開 [q_0; q_1, ..., q_m] (互除法の商) を使う。
 // a/b への道は R^{q_0} L^{q_1} R^{q_2} ... で、最後の連だけ q_m - 1。道の途中の節点は近似分数 h_i / k_i
@@ -15,6 +16,8 @@ namespace stern_brocot_internal {
 using u32= unsigned;
 using u64= unsigned long long;
 using u128= unsigned __int128;
+using inv64_internal::inv64;
+using inv64_internal::redc;
 // r > h なら s を、そうでなければ r を返し、f = (r > h) とする。gcc は三項演算子の選びを分岐に戻すので、x86 では asm で書く
 [[gnu::always_inline]] inline u32 pick(u32 r, u32 s, u32 h, u32& f) {
 #ifdef __x86_64__
@@ -32,19 +35,6 @@ using u128= unsigned __int128;
  f= r > h;
  return f ? s : r;
 #endif
-}
-inline u64 inv64(u64 n) {
- u64 x= (3 * n) ^ 2, y= 1 - n * x;
- x*= 1 + y, y*= y;
- x*= 1 + y, y*= y;
- x*= 1 + y, y*= y;
- return x * (1 + y);
-}
-// v 2^{-c} mod M を [0, M] で返す (0 <= c <= 64、v <= M、M は奇数、Minv = M^{-1} mod 2^64)
-inline u64 redc(u64 v, int c, u64 M, u64 Minv) {
- u128 t= (u128)v << (64 - c);
- u64 hi= u64(t >> 64), mh= u64((u128)(u64(t) * Minv) * M >> 64);
- return hi >= mh ? hi - mh : hi - mh + M;
 }
 // A x ≡ 1 (mod B) の x を [1, B] で返す。B は奇数、gcd(A, B) = 1、Binv = B^{-1} mod 2^64。
 // neo/base/core/nt/inv_gcd.hpp と同じ Kaliski の形の Stein の方法を、u32 と gcd = 1 に絞ったもの。k < 64 なので還元は 1 回。
