@@ -84,9 +84,11 @@ template <class K> struct Convex: Polygon<K> {
    else hi= mid;
   }
   if(hi == n || sgn(cross(ch[lo] - ch[0], p - ch[0])) == 0) return where_on_ray(lo, p);
-  // hi は sgn(cross(ch[hi] - ch[0], p - ch[0])) < 0 となる最初の番号なので、p は ch[0] から見て
-  // ch[hi] より時計回りにある。すると cross(ch[0] - ch[hi], p - ch[hi]) = -cross(ch[hi] - ch[0], p - ch[0]) は
-  // 正で、sgn を通しても +1 になる。この判定 (元の d) は要らない。
+  // hi は sgn(cross(ch[hi] - ch[0], p - ch[0])) < 0 となる最初の番号なので、p は ch[0] から見て ch[hi] より時計回りにある。
+  // すると cross(ch[0] - ch[hi], p - ch[hi]) = -cross(ch[hi] - ch[0], p - ch[0]) は正で、sgn を通しても +1 になる。
+  // この判定 (元の d) は要らない。
+  // 浮動小数の型では、境界の近くでこの 2 つの外積の丸めが食い違いうる。
+  // そのような点の内外は、どちらの式でも決まらない。
   int b= sgn(cross(ch[hi] - ch[lo], p - ch[lo]));
   if(b < 0) return -1;
   return b == 0 ? 0 : 1;
