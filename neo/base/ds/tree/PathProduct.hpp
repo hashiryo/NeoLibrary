@@ -146,4 +146,62 @@ public:
   else dn= M::op(frange(x + 1, y + 1), dn);
   return M::op(up, dn);
  }
+ // op(a[u], ..., a[v]) を求めずに、道の順に値を x へ当てた結果を返す。M が static な eval(f, x) を持つときだけ使える。
+ // eval(op(f, g), x) = eval(g, eval(f, x)) を仮定し、返す値は M::eval(prod(u, v), x) と同じ。
+ // u の側の鎖の頂点は見つけた順に当て、v の側の鎖の接頭辞と最後の鎖の区間の右側は、節の番号を積んでおいて
+ // 最後に逆の順で当てる (可換でないモノイドでも道の順が崩れない)。
+ template <class X> [[gnu::always_inline]] X prod_eval(int u, int v, X val) const {
+  assert(rt[pos[u]] == rt[pos[v]]);
+  static_assert(requires(const T& f, const X& y) { M::eval(f, y); }, "prod_eval は M が static な eval(f, x) を持つときだけ");
+  int x= pos[u], y= pos[v];
+  u64 a= ch[x], b= ch[y];
+  int st[256], k= 0;
+  while(hld_internal::head_of(a) != hld_internal::head_of(b)) {
+   if(hld_internal::head_of(a) > hld_internal::head_of(b)) {
+    for(int w= x + 1; w; w= nd[w].p)
+     if(w <= x + 1) val= M::eval(nd[w].tb, val);
+    x= hld_internal::up_of(a), a= ch[x];
+   } else {
+    for(int w= y + 1; w; w= nd[w].p)
+     if(w <= y + 1) st[k++]= w;
+    y= hld_internal::up_of(b), b= ch[y];
+   }
+  }
+  if(x >= y) {
+   const int l= y + 1, r= x + 1;
+   int p= l, q= r, ls[64], nl= 0;
+   while(p != q) {
+    if(pr[p] < pr[q]) {
+     if(l <= p) ls[nl++]= p;
+     p= nd[p].p;
+    } else {
+     if(q <= r) val= M::eval(nd[q].tb, val);
+     q= nd[q].p;
+    }
+   }
+   val= M::eval(nd[p].v, val);
+   while(nl--) {
+    const int w= ls[nl];
+    val= M::eval(nd[nd[w].r].b, val), val= M::eval(nd[w].v, val);
+   }
+  } else {
+   const int l= x + 1, r= y + 1;
+   int p= l, q= r;
+   while(p != q) {
+    if(pr[p] < pr[q]) {
+     if(l <= p) val= M::eval(nd[p].v, val), val= M::eval(nd[nd[p].r].f, val);
+     p= nd[p].p;
+    } else {
+     if(q <= r) st[k++]= q;
+     q= nd[q].p;
+    }
+   }
+   val= M::eval(nd[p].v, val);
+  }
+  while(k) {
+   const int w= st[--k];
+   val= M::eval(nd[w].tf, val);
+  }
+  return val;
+ }
 };

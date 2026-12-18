@@ -13,6 +13,7 @@ int size() const;
 T get(int v) const;
 void set(int v, T x);
 T prod(int u, int v) const;  // op(a[u], ..., a[v]) (u から v への道の順)
+template <class X> X prod_eval(int u, int v, X x) const;  // eval(prod(u, v), x) を合成せずに求める
 ```
 
 構造体 M は SegmentTree と同じモノイド (`using T`、`static T ti()`、`static T op(T a, T b)`) です。木は [Tree](Tree.md) で渡します。中身は写すので、作ったあとに捨ててかまいません。`prod` は同じ木の 2 頂点で使います。別の木の 2 頂点を渡したときのために、木ごとの根の位置を持ち、`prod` の先頭で `assert` で確かめます。
@@ -38,3 +39,15 @@ Tree の鎖ごとに二分木を組みます。中国の競プロで全局平衡
 節は、自分の値と、部分木の前向きの積と後ろ向きの積、左の部分木と自分の前向きの積と後ろ向きの積を持ちます。鎖の頂点から鎖の先頭までの積は、二分木の根へ上がりながら、位置がその頂点以下の祖先の積を集めて求めます。1 点の代入は、二分木の根まで上がりながら、節ごとに op を 4 回します。
 
 procon-judge の yosupo-vertex-set-path-composite ($N, Q \le 2 \times 10^5$) で比べました。相手は、HLD と `SegmentTree<monoid::Composite>` 2 本で書いた形です。Xeon 6975P-C の x64-gcc で、軽い辺を多く通るケースでは 106.4 ms と 153.7 ms でした (今の Library の HLD とセグメント木 2 本は 238.2 ms)。一方、一直線の木で代入が半分を占めるケースでは 104.2 ms と 54.6 ms で、セグメント木の方が速くなります。記録は algo-notes の notes/tree-queries.md にあります。
+
+## 関数を値に当てる (prod_eval)
+
+`prod_eval(u, v, x)` は、道の積を求めてから `x` に当てるかわりに、道の上の節の関数を `x` に道の順に当てて、`M::eval(prod(u, v), x)` と同じ値を返します。`M` が static な `eval(f, x)` を持つときだけ使えます。`op` が `f` を先に `g` をあとに当てる積なら、`eval(op(f, g), x) = eval(g, eval(f, x))` を前提にします。計算量は $O(\log N)$ です。
+
+u の側の鎖の頂点は見つけた順に `x` へ当て、v の側の鎖の接頭辞と、最後の鎖の区間の右側の節は、節の番号を積んでおいて最後に逆の順で当てます。鎖の区間の中で節の左右に分かれた部分も、当てる順に並べ直してから当てます。1 節あたり `eval` を 1 回呼ぶだけで、関数どうしの合成 (`op`) はしません。可換でないモノイドでも道の順が保たれます。`u = v` のときは `eval(a[u], x)` を返します。
+
+```cpp
+using M = monoid::Composite<ZMod<998244353>>;
+PathProduct<M> pp(t, f);
+Z y= pp.prod_eval(u, v, x);  // M::eval(pp.prod(u, v), x) と同じ
+```

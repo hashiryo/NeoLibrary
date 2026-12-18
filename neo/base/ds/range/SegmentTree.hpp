@@ -164,6 +164,23 @@ public:
   for(int i= 0; i < nr; ++i) sr= M::op(d[R[i]], sr);
   return M::op(sl, sr);
  }
+ // 区間 [l, r) の積を求めずに x に当てた結果を返す。M が static な eval(f, x) を持つときだけ使える。
+ // eval(op(f, g), x) = eval(g, eval(f, x)) を仮定し、返す値は M::eval(prod(l, r), x) と同じ。
+ // 覆う節は prod と同じく分岐なしで集め、左は見つけた順に、右は逆の順に x へ当てる。
+ template <class X> [[gnu::always_inline]] X prod_eval(int l, int r, X x) {
+  static_assert(MO, "prod_eval はモノイドがあるときだけ");
+  static_assert(requires(const T& f, const X& y) { M::eval(f, y); }, "prod_eval は M が static な eval(f, x) を持つときだけ");
+  l+= sz, r+= sz;
+  if constexpr(AC) push_ends(l, r);
+  int L[32], R[32], nl= 0, nr= 0;
+  for(; l < r; l>>= 1, r>>= 1) {
+   L[nl]= l, nl+= l & 1, l+= l & 1;
+   R[nr]= r - 1, nr+= r & 1, r-= r & 1;
+  }
+  for(int i= 0; i < nl; ++i) x= M::eval(d[L[i]], x);
+  while(nr) x= M::eval(d[R[--nr]], x);
+  return x;
+ }
  T all_prod() const {
   static_assert(MO, "all_prod はモノイドがあるときだけ");
   return d[1];

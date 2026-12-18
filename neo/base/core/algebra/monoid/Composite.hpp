@@ -1,7 +1,9 @@
 #pragma once
 #include <array>
 // 1 次関数の合成のモノイド monoid::Composite<Z>。値 {a, b} は x -> a x + b で、op(f, g) は f を先に、
-// g をあとに当てた関数。速い木は持たず、SegmentTree は二分木の汎用の形で受ける
+// g をあとに当てた関数。eval(f, x) は f(x) で、eval(op(f, g), x) = eval(g, eval(f, x)) が成り立つ。
+// SegmentTree と PathProduct の prod_eval はこの関係を使って、区間や道の関数を合成せずに x へ当てる。
+// 速い木は持たず、SegmentTree は二分木の汎用の形で受ける
 // (neo/base/ds/range/segtree/Composite.hpp はこのヘッダを読むだけ)。
 namespace monoid {
 template <class Z> struct Composite {

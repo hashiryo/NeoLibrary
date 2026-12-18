@@ -18,6 +18,7 @@ void mul(int i, T x);           // a[i] = op(a[i], x)
 void unsafe_set(int i, T x);    // 葉に書くだけで上を作り直さない
 void build();                   // unsafe_set で書いた葉から上を一度に作る
 T prod(int l, int r);           // op(a[l], ..., a[r - 1])
+template <class X> X prod_eval(int l, int r, X x);  // eval(prod(l, r), x) を合成せずに求める
 T all_prod();
 void apply(int l, int r, E x);  // 作用があるときだけ
 template <class C> int max_right(int l, const C& check);
@@ -77,3 +78,18 @@ seg.build();
 表の型の条件の外では、`SegmentTree<M>` は二分木になります。そのときの中身は `BinarySegmentTree<M>` です。`Wide...` の名前は、表の型の条件の外の型では static_assert で組めません。
 
 二分木は大きさを 2 の冪に揃えた ACL と同じ非再帰の形です。区間の積は、値の型が算術型なら、節が決まった段ですぐ畳みます。それ以外の型 (1 次関数の合成や行列) では、覆う節の番号を分岐なしで集めてから、左と右の 2 本の鎖で畳みます。重い演算では、分岐の予測の外れが無くなるぶん速くなります。作用が残っているかは別の配列の印で持つので、作用の型に恒等元は要りません。1 MB 以上の配列は 2 MB 境界に置いて huge page を頼みます (Linux のみ)。作用と印の配列は、先頭を 2 KB と 64 byte ずらします。値と作用の要素が同じ大きさだと、同じ添字の 2 つの要素の番地の下位 21 bit がいつもそろい、Xeon 6975P-C で 2 割遅かったためです。速さは今の Library の SegmentTree と同じくらいです。
+
+## 関数を値に当てる (prod_eval)
+
+`prod_eval(l, r, x)` は、区間の積を求めてから `x` に当てるかわりに、覆う節の関数を `x` に順に当てて、`M::eval(prod(l, r), x)` と同じ値を返します。`M` が static な `eval(f, x)` を持つときだけ使えます。`op` が `f` を先に `g` をあとに当てる積なら、`eval(op(f, g), x) = eval(g, eval(f, x))` を前提にします。計算量は $O(\log n)$ です。
+
+覆う節は `prod` と同じく分岐なしで集めます。左の端から集まる節は見つけた順に `x` へ当て、右の端から集まる節は節の番号を積んでおいて最後に逆の順で当てます。1 節あたり `eval` を 1 回呼ぶだけで、関数どうしの合成 (`op`) はしません。可換でないモノイドでも区間の順が保たれます。空の区間は `x` を返します。
+
+```cpp
+using Z= ZMod<998244353>;
+using CM= monoid::Composite<Z>;
+SegmentTree<CM> seg(f);
+Z y= seg.prod_eval(l, r, x);  // CM::eval(seg.prod(l, r), x) と同じ
+```
+
+`prod_eval` は二分木の汎用の形にだけあります。`segtree/` の速い木と 8 分の接頭辞積の木にはありません。[monoid::Composite](../../../core/algebra/monoid/Composite.md) の関数は `eval` を持つのでこの口を使えます。
