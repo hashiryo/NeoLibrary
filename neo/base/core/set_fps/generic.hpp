@@ -9,7 +9,8 @@
 // 集合冪級数の汎用の道。値の型 T の演算子 (+ と - と *、xor_convolve は 2^n での割り算) だけを使い、割り算を使わない
 // (ランク付きのゼータ変換)。法が奇数の ZMod は sps の各ヘッダが速い核 (ranked_xor.hpp) へ回すので、ここへ来るのはほかの環
 // (法が偶数の ZMod、整数、mod 2^64、実数など) と、速い核で受けない大きさのとき。今の Library (hashiryo/Library) の
-// mylib/algebra/set_power_series.hpp の写しで、名前空間と、後ろに足した半環の 3^n の形のほかは変えていない。
+// mylib/algebra/set_power_series.hpp の写しで、名前空間と、後ろに足した半環の 3^n の形と、egf_T(f, g) で g が
+// 空集合の 1 本だけのときの近道のほかは変えていない。
 namespace sps_generic {
 #define _ZETA(s, l) \
  if constexpr (!t) A[s + l]+= A[s]; \
@@ -314,6 +315,12 @@ template <class T> std::vector<T> egf_T(const std::vector<T>& f, std::vector<T> 
  const int N= f.size(), n= __builtin_ctz(N);
  assert(!(N & (N - 1)));
  if (n == 0) return {g[1]};
+ // g が空集合の 1 本だけなら、1 引数の道 (f の後ろ半分から始める) に回す。2 引数の道は f の全体を使うので、
+ // 同じ値でも段が 1 つ多く、一番上の段のランク付きの表 (n 2^{n-1} 語) を回すことになる。
+ if (g[0] == T(1) && std::none_of(g.begin() + 1, g.end(), [](const T& x) { return x != T(); })) {
+  std::copy(f.begin(), f.end(), g.begin());
+  return egf_T(std::move(g));
+ }
  return _egfT(f.data() + (N >> 1), g.data(), N >> 1, n);
 }
 

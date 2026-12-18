@@ -36,7 +36,7 @@ auto x = sps::only_biconnected(c);            // 連結なものの重みから�
 
 `edge_num`、`connected_component_num`、`cycle_space_rank`、`odd_deg_num`、`selfloop_num` は [graph_basic](graph_basic.md) に切り出しました。このヘッダはそれを読むので、5 つも同じ名前と意味で使えます。集合冪級数の共通部を読まずに 5 つだけ使いたいときは、graph_basic.hpp を直に include してください。
 
-完全マッチングの数 (辺の重みの積の和) は [hafnian](../../compute/set_fps/hafnian.md) を使います。集合冪級数の演算 (log、exp、部分集合畳み込み、逆元、$f^k/k!$ の表) は `sps` の関数を呼ぶので、法が奇数の `ZMod` なら速い核を通ります。
+完全マッチングの数 (辺の重みの積の和) は [hafnian](../../compute/set_fps/hafnian.md) を使います。集合冪級数の演算 (log、exp、部分集合畳み込み、逆元、$f^k/k!$ の表) は `sps` の関数を呼ぶので、法が奇数の `ZMod` なら速い核を通ります。法が奇数でない型 (`long long` など) は汎用の道 ([generic](../../../base/core/set_fps/generic.md)) を通ります。$f^k/k!$ の表 ([egf_transposed](../set_fps/power_projection.md)) で重みが全体集合 1 本のときは、汎用の道でも 1 段少ない形で回ります。
 
 ## 有向グラフ
 
