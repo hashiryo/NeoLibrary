@@ -2,18 +2,18 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/geo/Point.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // 最小包含円を、円を決める 1〜3 点 (支援集合) として返す。点をランダムな順に足し、いまの円の外に出た点があれば、
 // その点を円周に載せた形で作り直す。整数の座標なら、直径と外接円の内外を 1 段広い型の行列式で exact に判定する。
-// 浮動小数なら sgn の EPS で判定する。乱数は splitmix64 の固定の種を使うので、同じ入力なら同じ結果になる。
-// 円の中心と半径は、支援集合から sqrt で作る (中心と半径は浮動小数になる)。
+// 浮動小数なら sgn の EPS で判定する。乱数は splitmix64 の固定の種 (0x9E3779B97F4A7C15) を使うので、
+// 同じ入力なら同じ結果になる。円の中心と半径は、支援集合から sqrt で作る (中心と半径は浮動小数になる)。
 namespace mec_internal {
 using u64= unsigned long long;
-constexpr u64 xs64(u64& s) { return s^= s << 7, s^= s >> 9; }
 template <class K> void shuffle(std::vector<Point<K>>& a, u64 seed= 0x9E3779B97F4A7C15ULL) {
  if(a.size() <= 1) return;
- u64 s= seed;
+ splitmix64_internal::SplitMix64 rng(seed);
  for(int i= (int)a.size() - 1; i >= 1; --i) {
-  u64 r= xs64(s);
+  u64 r= rng.next();
   int j= (int)(r % (u64)(i + 1));
   if(i != j) std::swap(a[i], a[j]);
  }
