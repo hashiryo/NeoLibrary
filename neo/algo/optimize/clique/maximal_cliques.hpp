@@ -77,19 +77,20 @@ class Enumerator {
   }
   clique.push_back(v);
   bool stop= false;
-  if(any_p) stop= dfs(depth + 1, !any_x);
+  if(any_p) stop= dfs(depth + 1);
   else if(!any_x) stop= emit(out, clique);
   clique.pop_back();
   p_at(depth)[v >> 7]&= ~(u128(1) << (v & 127));
   x_at(depth)[v >> 7]|= u128(1) << (v & 127);
   return stop;
  }
- // 深さ depth の P と X から分枝する。P は空でない。X が空なら x_empty が true。止めるなら true を返す。
- bool dfs(int depth, bool x_empty) {
+ // 深さ depth の P と X から分枝する。P は空でない。止めるなら true を返す。
+ bool dfs(int depth) {
   reserve_depth(depth + 1);
   int best_u= -1, best_c= -1;
   {
    const u128* P= p_at(depth);
+   const int pcount= popcount_all(P, w);
    // P の頂点は自分自身と隣り合わないので、P との共通部分は pcount に届かない。
    for(int k= 0; k < w; ++k) {
     u64 lo= u64(P[k]), hi= u64(P[k] >> 64);
@@ -104,25 +105,20 @@ class Enumerator {
      if(c > best_c) best_c= c, best_u= u;
     }
    }
-   // X が空の節では、X 側の頂点が無いので pcount を取らず、X 側の走査もしない。
-   // ピボットは P の頂点だけで決まり、前の版と同じになる。
-   if(!x_empty) {
-    const int pcount= popcount_all(P, w);
-    // X の頂点は P のすべてと隣り合うことがあり、そのとき共通部分は pcount になる。届いたら打ち切る。
-    if(best_c < pcount) {
-     const u128* X= x_at(depth);
-     for(int k= 0; k < w && best_c < pcount; ++k) {
-      u64 lo= u64(X[k]), hi= u64(X[k] >> 64);
-      for(; lo && best_c < pcount; lo&= lo - 1) {
-       const int u= (k << 7) + __builtin_ctzll(lo);
-       const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
-       if(c > best_c) best_c= c, best_u= u;
-      }
-      for(; hi && best_c < pcount; hi&= hi - 1) {
-       const int u= (k << 7) + 64 + __builtin_ctzll(hi);
-       const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
-       if(c > best_c) best_c= c, best_u= u;
-      }
+   // X の頂点は P のすべてと隣り合うことがあり、そのとき共通部分は pcount になる。届いたら打ち切る。
+   if(best_c < pcount) {
+    const u128* X= x_at(depth);
+    for(int k= 0; k < w && best_c < pcount; ++k) {
+     u64 lo= u64(X[k]), hi= u64(X[k] >> 64);
+     for(; lo && best_c < pcount; lo&= lo - 1) {
+      const int u= (k << 7) + __builtin_ctzll(lo);
+      const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
+      if(c > best_c) best_c= c, best_u= u;
+     }
+     for(; hi && best_c < pcount; hi&= hi - 1) {
+      const int u= (k << 7) + 64 + __builtin_ctzll(hi);
+      const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
+      if(c > best_c) best_c= c, best_u= u;
      }
     }
    }
@@ -149,7 +145,7 @@ public:
   u128* X= x_at(0);
   for(int k= 0; k < w; ++k) P[k]= ~u128(0), X[k]= 0;
   if(n & 127) P[w - 1]= (u128(1) << (n & 127)) - 1;
-  dfs(0, true);
+  dfs(0);
  }
 };
 }  // namespace maximal_cliques_internal
