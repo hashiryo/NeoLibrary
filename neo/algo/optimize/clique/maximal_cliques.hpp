@@ -38,12 +38,6 @@ template <class F>
  }
  return c;
 }
-// w 語のビット列に立っているビットの数。
-[[gnu::always_inline]] inline int popcount_all(const u128* a, int w) {
- int c= 0;
- for(int k= 0; k < w; ++k) c+= __builtin_popcountll(u64(a[k] >> 64)) + __builtin_popcountll(u64(a[k]));
- return c;
-}
 // Bron–Kerbosch の探索。深さごとの P と X は、pbuf と xbuf の連続した w 語ずつに置く。
 // 子の再帰でバッファが伸びうるので、再帰のあとは添字から取り直す。
 template <class F>
@@ -90,36 +84,40 @@ class Enumerator {
   int best_u= -1, best_c= -1;
   {
    const u128* P= p_at(depth);
-   const int pcount= popcount_all(P, w);
    // P の頂点は自分自身と隣り合わないので、P との共通部分は pcount に届かない。
+   // pcount は P の頂点を数えながら取る。
+   int pcount= 0;
    for(int k= 0; k < w; ++k) {
     u64 lo= u64(P[k]), hi= u64(P[k] >> 64);
     for(; lo; lo&= lo - 1) {
+     ++pcount;
      const int u= (k << 7) + __builtin_ctzll(lo);
      const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
      if(c > best_c) best_c= c, best_u= u;
     }
     for(; hi; hi&= hi - 1) {
+     ++pcount;
      const int u= (k << 7) + 64 + __builtin_ctzll(hi);
      const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
      if(c > best_c) best_c= c, best_u= u;
     }
    }
    // X の頂点は P のすべてと隣り合うことがあり、そのとき共通部分は pcount になる。届いたら打ち切る。
-   if(best_c < pcount) {
-    const u128* X= x_at(depth);
-    for(int k= 0; k < w && best_c < pcount; ++k) {
-     u64 lo= u64(X[k]), hi= u64(X[k] >> 64);
-     for(; lo && best_c < pcount; lo&= lo - 1) {
-      const int u= (k << 7) + __builtin_ctzll(lo);
-      const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
-      if(c > best_c) best_c= c, best_u= u;
-     }
-     for(; hi && best_c < pcount; hi&= hi - 1) {
-      const int u= (k << 7) + 64 + __builtin_ctzll(hi);
-      const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
-      if(c > best_c) best_c= c, best_u= u;
-     }
+   // X の語が 0 の所は飛ばすので、X が空の節では X 側の頂点の走査をしない。
+   const u128* X= x_at(depth);
+   for(int k= 0; k < w && best_c < pcount; ++k) {
+    const u128 xk= X[k];
+    if(!xk) continue;
+    u64 lo= u64(xk), hi= u64(xk >> 64);
+    for(; lo && best_c < pcount; lo&= lo - 1) {
+     const int u= (k << 7) + __builtin_ctzll(lo);
+     const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
+     if(c > best_c) best_c= c, best_u= u;
+    }
+    for(; hi && best_c < pcount; hi&= hi - 1) {
+     const int u= (k << 7) + 64 + __builtin_ctzll(hi);
+     const int c= popcount_and(P, clique_internal::row(adj, w, u), w);
+     if(c > best_c) best_c= c, best_u= u;
     }
    }
   }
