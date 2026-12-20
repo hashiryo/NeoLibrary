@@ -13,10 +13,9 @@ using geo_internal::relative_eps;
 // 浮動小数では成分の大きさを向きの長さ |d| と比べ、|d.y| <= relative_eps * |d| なら 0 とみなす。
 template <class K> int half(const Point<K>& d) {
  if constexpr(std::is_floating_point_v<K>) {
-  using W= wide_t<K>;
-  constexpr W eps= W(relative_eps);
-  const W bound= eps * eps * norm2(d);
-  const W x= (W)d.x, y= (W)d.y;
+  constexpr double eps= (double)relative_eps;
+  const double x= (double)d.x, y= (double)d.y;
+  const double bound= eps * eps * (x * x + y * y);
   if(y * y > bound) return y < 0;
   if(x * x <= bound) return 0;
   return x < 0;
@@ -35,10 +34,10 @@ template <class K> bool same_direction(const Line<K>& l, const Line<K>& m) {
 // 直線 l の右側にあるか。浮動小数では直線までの符号付き距離 cross(l.d, p - l.p) / |l.d| を EPS と比べる。
 template <class K> bool on_right(const Line<K>& l, const Point<K>& p) {
  if constexpr(std::is_floating_point_v<K>) {
-  using W= wide_t<K>;
-  constexpr W eps= W(1e-9);
-  const W cr= cross(l.d, p - l.p);
-  return cr < 0 && cr * cr > eps * eps * norm2(l.d);
+  constexpr double eps= 1e-9;
+  const double cr= (double)cross(l.d, p - l.p);
+  const double x= (double)l.d.x, y= (double)l.d.y;
+  return cr < 0 && cr * cr > eps * eps * (x * x + y * y);
  } else return sgn(cross(l.d, p - l.p)) < 0;
 }
 // 同じ向きなら、相手の境界の点が自分の外側にある方がきつい (係数の大きさによらない)。
@@ -79,14 +78,14 @@ template <class K> Convex<K> solve(std::vector<Line<K>> ls) {
 }
 template <class K> Convex<K> half_plane_intersection(std::vector<Line<K>> ls) {
  if constexpr(std::is_floating_point_v<K>) {
-  using W= wide_t<K>;
-  using Dir= Point<W>;
-  constexpr W eps= W(geo_internal::relative_eps);
+  using Dir= Point<double>;
+  constexpr double eps= (double)geo_internal::relative_eps;
   const int n= (int)ls.size();
   std::vector<Dir> ds(n);
   for(int i= 0; i < n; ++i) {
-   const W len= std::sqrt((W)norm2(ls[i].d));
-   ds[i]= Dir{(W)ls[i].d.x / len, (W)ls[i].d.y / len};
+   const double x= (double)ls[i].d.x, y= (double)ls[i].d.y;
+   const double len= std::sqrt(x * x + y * y);
+   ds[i]= Dir{x / len, y / len};
   }
   std::vector<int> idx(n);
   for(int i= 0; i < n; ++i) idx[i]= i;

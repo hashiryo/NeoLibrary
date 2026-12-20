@@ -14,14 +14,17 @@ template <class K> constexpr int cross_sgn(const Point<K>& a, const Point<K>& b)
   const W cr= cross(a, b);
   if(cr == 0) return 0;
   const int s= cr > 0 ? 1 : -1;
-  const W ax= a.x < 0 ? -(W)a.x : (W)a.x, ay= a.y < 0 ? -(W)a.y : (W)a.y;
-  const W bx= b.x < 0 ? -(W)b.x : (W)b.x, by= b.y < 0 ? -(W)b.y : (W)b.y;
-  const W ma= ax > ay ? ax : ay, mb= bx > by ? bx : by;
-  constexpr W eps= W(relative_eps);
-  const W prod= ma * mb;
+  // 境の計算は double で行う (arm の long double は 128 ビットで遅い)。
+  const double ax= a.x < 0 ? -(double)a.x : (double)a.x, ay= a.y < 0 ? -(double)a.y : (double)a.y;
+  const double bx= b.x < 0 ? -(double)b.x : (double)b.x, by= b.y < 0 ? -(double)b.y : (double)b.y;
+  const double ma= ax > ay ? ax : ay, mb= bx > by ? bx : by;
+  constexpr double eps= (double)relative_eps;
+  const double prod= ma * mb, cd= (double)cr;
   // |a| |b| <= 2 max(|a|) max(|b|) なので、|cross| がこの境を超えれば符号は決まる。
-  if((cr < 0 ? -cr : cr) > W(2) * eps * prod) return s;
-  return cr * cr <= eps * eps * norm2(a) * norm2(b) ? 0 : s;
+  if((cd < 0 ? -cd : cd) > (2 * eps) * prod) return s;
+  const double na= (double)a.x * (double)a.x + (double)a.y * (double)a.y;
+  const double nb= (double)b.x * (double)b.x + (double)b.y * (double)b.y;
+  return cd * cd <= eps * eps * na * nb ? 0 : s;
  } else return sgn(cross(a, b));
 }
 }
