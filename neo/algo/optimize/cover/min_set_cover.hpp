@@ -20,11 +20,13 @@
 //   重く見る貪欲な被覆 (重みは残りの候補の数の逆数) の 2 つを作り、少ないほうで作る。探索でより少ない解が
 //   見つかるたびに更新する。
 // - 下界: 覆われていない要素の数を、残っている集合が覆える要素の数の最大で割って切り上げたものと、互いに
-//   同じ残りの集合で覆えない要素を貪欲に詰め込んだ数。大きいほうを使い、今までの最良の数とこの下界で枝を切る。
+//   同じ残りの集合で覆えない要素を貪欲に詰め込んだ数 (最初に MRV の要素を詰め、続けて残りの要素を添字の
+//   小さい順に詰めた数と大きい順に詰めた数の大きいほう)。大きいほうを使い、今までの最良の数とこの下界で
+//   枝を切る。
 // 要素と集合はビット列で持つ: elem_sets[e] は要素 e を覆う集合のビット列 (集合の数 R のビット)、set_elems[s] は
 // 集合 s が覆う要素のビット列 (要素の数 m のビット)。1 節の手数は、MRV の走査に (覆われていない要素の数) ×
 // ceil(R / 64) 語のビット積と popcount、下界 1 に R × ceil(m / 64) 語の走査、下界 2 に (詰め込んだ要素の候補の
-// 数) × ceil(m / 64) 語。時間は最悪で指数時間。作業領域は、2 本の表に (m × ceil(R / 64) + R × ceil(m / 64)) 語と、
+// 数) × ceil(m / 64) 語を 2 通りの順で。時間は最悪で指数時間。作業領域は、2 本の表に (m × ceil(R / 64) + R × ceil(m / 64)) 語と、
 // 探索の深さ (高々 min(m, R)) ごとに ceil(m / 64) + 2 × ceil(R / 64) 語ほど。
 namespace min_set_cover_internal {
 [[gnu::always_inline]] inline int popcount_bits(const std::uint64_t* a, int w) {
@@ -167,7 +169,7 @@ inline std::optional<std::vector<int>> minimum_set_cover(int m, const std::vecto
  for(int r: greedy) best_sol.push_back(orig[r]);
  const int maxd= std::min(m, R) + 2;
  std::vector<std::uint64_t> act(std::size_t(maxd) * Wr), unc(std::size_t(maxd) * Wm);
- std::vector<std::uint64_t> excl(std::size_t(maxd) * Wr), lbre(Wm), lbconf(Wm);
+ std::vector<std::uint64_t> excl(std::size_t(maxd) * Wr), lbre(Wm), lbr2(Wm), lbconf(Wm);
  std::vector<std::vector<std::pair<int, int>>> cand_stack(maxd);
  std::vector<int> chosen;
  chosen.reserve(best);
@@ -250,16 +252,27 @@ inline std::optional<std::vector<int>> minimum_set_cover(int m, const std::vecto
    for(int w= 0; w < Wm; ++w) ucnt+= __builtin_popcountll(u[w]);
    int lb= (ucnt + maxg - 1) / maxg;
    if(c + lb >= best) break;
-   // 下界 2: 互いに同じ残りの集合で覆えない要素を貪欲に詰め込む。
+   // 下界 2: 互いに同じ残りの集合で覆えない要素を貪欲に詰め込む。最初に MRV の要素を詰め、
+   // 続けて残りの要素を添字の小さい順に詰めた数と、大きい順に詰めた数の大きいほうを使う。
+   if(c + 1 >= best) break;
    std::copy(u, u + Wm, lbre.begin());
-   int pack= 0;
-   bool first= true;
+   {
+    const std::uint64_t* ce= es.data() + std::size_t(be) * Wr;
+    std::fill(lbconf.begin(), lbconf.end(), 0);
+    for(int t= 0; t < Wr; ++t)
+     for(std::uint64_t x= ce[t] & a[t]; x; x&= x - 1) {
+      const int r= (t << 6) + __builtin_ctzll(x);
+      const std::uint64_t* sr= se.data() + std::size_t(r) * Wm;
+      for(int w= 0; w < Wm; ++w) lbconf[w]|= sr[w];
+     }
+    for(int w= 0; w < Wm; ++w) lbre[w]&= ~lbconf[w];
+   }
+   std::copy(lbre.begin(), lbre.end(), lbr2.begin());
+   int pack= 1;
    for(;;) {
     int e= -1;
-    if(first) e= be, first= false;
-    else
-     for(int w= 0; w < Wm && e < 0; ++w)
-      if(lbre[w]) e= (w << 6) + __builtin_ctzll(lbre[w]);
+    for(int w= 0; w < Wm && e < 0; ++w)
+     if(lbre[w]) e= (w << 6) + __builtin_ctzll(lbre[w]);
     if(e < 0) break;
     ++pack;
     if(c + pack >= best) break;
@@ -272,6 +285,26 @@ inline std::optional<std::vector<int>> minimum_set_cover(int m, const std::vecto
       for(int w= 0; w < Wm; ++w) lbconf[w]|= sr[w];
      }
     for(int w= 0; w < Wm; ++w) lbre[w]&= ~lbconf[w];
+   }
+   if(pack > lb) lb= pack;
+   if(c + lb >= best) break;
+   pack= 1;
+   for(;;) {
+    int e= -1;
+    for(int w= Wm - 1; w >= 0 && e < 0; --w)
+     if(lbr2[w]) e= (w << 6) + 63 - __builtin_clzll(lbr2[w]);
+    if(e < 0) break;
+    ++pack;
+    if(c + pack >= best) break;
+    const std::uint64_t* ce= es.data() + std::size_t(e) * Wr;
+    std::fill(lbconf.begin(), lbconf.end(), 0);
+    for(int t= 0; t < Wr; ++t)
+     for(std::uint64_t x= ce[t] & a[t]; x; x&= x - 1) {
+      const int r= (t << 6) + __builtin_ctzll(x);
+      const std::uint64_t* sr= se.data() + std::size_t(r) * Wm;
+      for(int w= 0; w < Wm; ++w) lbconf[w]|= sr[w];
+     }
+    for(int w= 0; w < Wm; ++w) lbr2[w]&= ~lbconf[w];
    }
    if(pack > lb) lb= pack;
    if(c + lb >= best) break;
