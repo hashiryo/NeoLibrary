@@ -13,8 +13,9 @@ protected:
  std::vector<P> dat;
  void build() {
   if(dat.empty()) return;
-  a2= cross(dat.back(), dat[0]);
-  for(int i= this->size(); --i;) a2+= cross(dat[i - 1], dat[i]);
+  const P p0= dat[0];
+  a2= 0;
+  for(int i= this->size(); --i;) a2+= cross(dat[i - 1] - p0, dat[i] - p0);
   if(a2 < 0) std::reverse(dat.begin(), dat.end()), a2= -a2;
  }
  template <int opp> bool contain(const Segment<K>& s) const {
