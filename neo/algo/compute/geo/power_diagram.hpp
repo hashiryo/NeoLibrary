@@ -19,10 +19,8 @@
 // セルは反時計回りの Convex<R> で、空のセル (隠れた点) は空の Convex<R> にする。
 // 浮動小数の入力の版は、壁は p_i を引いた相対座標 y = x - p_i で 2 y . d <= |d|^2 - w_j + w_i
 // (d = p_j - p_i) と作り、最後に p_i を足して戻す。こうすると壁の定数が p_i の大きさに依らず、
-// 座標が大きくても桁が落ちない。半平面交差に渡す点の相対座標は、sgn の絶対値の EPS 1e-9 が 1 点に
-// 集まる壁の頂点のずれに負けないよう、2^16 倍する (向きは倍率を掛けない。向きまで倍率を掛けると、
-// 平行な壁の向きの外積に残る丸めが EPS を超えて、同じ向きの壁がまとまらない)。倍率は 2 の累乗なので
-// 座標の丸めは増えない。R は浮動小数。1 セルあたり N-1 本と box の辺の半平面を半平面交差で解くので
+// 座標が大きくても桁が落ちない。半平面交差の中の判定は浮動小数では相対なので、点の座標はそのまま渡す。
+// R は浮動小数。1 セルあたり N-1 本と box の辺の半平面を半平面交差で解くので
 // O(N^2 log N)。同じ点で同じ重みの点は、いちばん小さい添字の 1 つだけがセルを持つ。同じ点で重みが
 // 違う点は、重みの大きい方がセルを持ち、小さい方はセルが空になる。
 // 整数の入力の版は、点を (x, y, x^2 + y^2 - w) と 3 次元に持ち上げ、凸包の下側の面 (外向きの法線の
@@ -229,10 +227,7 @@ template <class R> requires(std::is_floating_point_v<R>) std::vector<Convex<R>> 
  const int n= (int)ps.size();
  std::vector<Convex<R>> ret(n);
  if(n == 0 || box.size() < 3 || !(box.area2() > 0)) return ret;
- constexpr int shift= 16;
- const R scale= (R)(1ULL << shift), inv_scale= 1 / scale;
  Affine<R> back;
- back.a00= back.a11= inv_scale;
  const auto bes= box.edges();
  // box の 2 倍の面積 (box[0] を引いた座標で計算する)。
  R box_a2= 0;
@@ -242,7 +237,7 @@ template <class R> requires(std::is_floating_point_v<R>) std::vector<Convex<R>> 
  }
  if(box_a2 < 0) box_a2= -box_a2;
  // 面積が box の 1e-12 倍以下のセル (0 面積の点・線分になる退化のセル) は空にする。
- const R tol= 1e-12 * box_a2 * scale * scale;
+ const R tol= 1e-12 * box_a2;
  for(int i= 0; i < n; ++i) {
   bool hidden= false;
   std::vector<Line<R>> ls;
@@ -261,12 +256,11 @@ template <class R> requires(std::is_floating_point_v<R>) std::vector<Convex<R>> 
    const P d0= ps[j] - pi;
    const R dd= (R)norm2(d0);
    const R c= dd - ws[j] + ws[i];
-   // 点は scale 倍、向きはそのまま。cross(!d0, Y - p0) = scale * (c / 2 - d0 . (Y / scale)) >= 0
-   // が 2 Y . d0 <= scale c と同じ (Y は scale 倍した相対座標)。
-   ls.emplace_back(d0 * (scale * c / (2 * dd)), !d0);
+   // cross(!d0, y - p0) = c / 2 - d0 . y >= 0 が 2 y . d0 <= c と同じ。
+   ls.emplace_back(d0 * (c / (2 * dd)), !d0);
   }
   if(hidden) continue;
-  for(const auto& e: bes) ls.emplace_back((e.p - pi) * scale, e.q - e.p);
+  for(const auto& e: bes) ls.emplace_back(e.p - pi, e.q - e.p);
   const Convex<R> cell= half_plane_intersection(std::move(ls));
   if(cell.size() < 3) continue;
   // 面積が 0 のセルを空にする。境界の頂点のずれでできる面積は tol より小さい。
@@ -303,10 +297,7 @@ template <class K, class R> requires(std::is_integral_v<K> && std::is_signed_v<K
  power_diagram_internal::check_bounds(ps, ws);
  if(n == 0 || box.size() < 3 || !(box.area2() > 0)) return ret;
  const auto rt= power_diagram_internal::build_rt(ps, ws);
- constexpr int shift= 16;
- const R scale= (R)(1ULL << shift), inv_scale= 1 / scale;
  Affine<R> back;
- back.a00= back.a11= inv_scale;
  const auto bes= box.edges();
  R box_a2= 0;
  for(size_t k= 0; k < box.size(); ++k) {
@@ -314,7 +305,7 @@ template <class K, class R> requires(std::is_integral_v<K> && std::is_signed_v<K
   box_a2+= a.x * b.y - a.y * b.x;
  }
  if(box_a2 < 0) box_a2= -box_a2;
- const R tol= 1e-12 * box_a2 * scale * scale;
+ const R tol= 1e-12 * box_a2;
  for(int i= 0; i < n; ++i) {
   if(!rt.visible[i]) continue;
   const P pi{(R)(long long)ps[i].x, (R)(long long)ps[i].y};
@@ -326,10 +317,9 @@ template <class K, class R> requires(std::is_integral_v<K> && std::is_signed_v<K
    const i128 dd= (i128)dx * dx + (i128)dy * dy;
    const i128 c= dd - (i128)(long long)ws[j] + (i128)(long long)ws[i];
    const P d0{(R)dx, (R)dy};
-   // 浮動小数の版と同じく、点は scale 倍、向きはそのまま。
-   ls.emplace_back(d0 * (scale * (R)c / (2 * (R)dd)), !d0);
+   ls.emplace_back(d0 * ((R)c / (2 * (R)dd)), !d0);
   }
-  for(const auto& e: bes) ls.emplace_back((e.p - pi) * scale, e.q - e.p);
+  for(const auto& e: bes) ls.emplace_back(e.p - pi, e.q - e.p);
   const Convex<R> cell= half_plane_intersection(std::move(ls));
   if(cell.size() < 3) continue;
   R a2= 0;

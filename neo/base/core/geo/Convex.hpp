@@ -2,6 +2,29 @@
 #include "neo/base/core/geo/Polygon.hpp"
 #include "neo/base/core/util/periodic_search.hpp"
 #include "neo/base/core/util/sort_unique.hpp"
+namespace geo_internal {
+// 外積の符号を相対で判定するときの EPS (向きの差の sin)。浮動小数の丸め (倍精度で 1e-16 ほど) より大きく、
+// 向きの差が 1e-8 ほどある向きは同じとみなさない大きさとして 1e-12 にする。
+inline constexpr long double relative_eps= 1e-12L;
+// 2 ベクトル a, b の外積の符号。浮動小数では |cross(a, b)| が relative_eps * |a| * |b| 以下のとき 0 とみなす
+// (向きの差の sin が relative_eps 以下)。整数の型では sgn(cross(a, b)) と同じで exact。
+template <class K> constexpr int cross_sgn(const Point<K>& a, const Point<K>& b) {
+ if constexpr(std::is_floating_point_v<K>) {
+  using W= wide_t<K>;
+  const W cr= cross(a, b);
+  if(cr == 0) return 0;
+  const int s= cr > 0 ? 1 : -1;
+  const W ax= a.x < 0 ? -(W)a.x : (W)a.x, ay= a.y < 0 ? -(W)a.y : (W)a.y;
+  const W bx= b.x < 0 ? -(W)b.x : (W)b.x, by= b.y < 0 ? -(W)b.y : (W)b.y;
+  const W ma= ax > ay ? ax : ay, mb= bx > by ? bx : by;
+  constexpr W eps= W(relative_eps);
+  const W prod= ma * mb;
+  // |a| |b| <= 2 max(|a|) max(|b|) なので、|cross| がこの境を超えれば符号は決まる。
+  if((cr < 0 ? -cr : cr) > W(2) * eps * prod) return s;
+  return cr * cr <= eps * eps * norm2(a) * norm2(b) ? 0 : s;
+ } else return sgn(cross(a, b));
+}
+}
 // 凸多角形。点の集合から凸包を作るか、空のまま作る。頂点は反時計回り。
 // 面積が正のとき、頂点 0 は角 (一直線に並んだ頂点の並びの途中でない頂点) にする。構築子 (辞書順の
 // 最小の頂点から始まる) と cut (頂点 0 が残ればそこから始まる) と Affine (鏡映を含むときは、頂点 0 の
@@ -19,9 +42,9 @@ template <class K> struct Convex: Polygon<K> {
   }
   ch.resize(2 * n);
   for(int i= 0; i < n; ch[k++]= ps[i++])
-   while(k > 1 && sgn(cross(ch[k - 1] - ch[k - 2], ps[i] - ch[k - 2])) < strict) --k;
+   while(k > 1 && geo_internal::cross_sgn(ch[k - 1] - ch[k - 2], ps[i] - ch[k - 2]) < strict) --k;
   for(int i= n - 1, t= k; i--; ch[k++]= ps[i])
-   while(k > t && sgn(cross(ch[k - 1] - ch[k - 2], ps[i] - ch[k - 2])) < strict) --k;
+   while(k > t && geo_internal::cross_sgn(ch[k - 1] - ch[k - 2], ps[i] - ch[k - 2]) < strict) --k;
   ch.resize(k - 1), this->build();
  }
  std::pair<P, P> farthest_pair() const {

@@ -7,17 +7,40 @@
 // 両端から要らなくなった半平面を落とす。K は浮動小数 (交点が有理数になるため)。共通部分の面積が 0 なら
 // 空の Convex を返す。共通部分が有界でないときは閉じた多角形にならないので、呼ぶ側で有界にしてから渡す。
 namespace half_plane_intersection_internal {
+using geo_internal::cross_sgn;
+using geo_internal::relative_eps;
 // 向きの半周。atan2 の (-pi, pi] の代わりに、[0, 2pi) の順に並べるための 0/1。
-template <class K> int half(const Point<K>& d) { return sgn(d.y) < 0 || (sgn(d.y) == 0 && sgn(d.x) < 0); }
-// 向きの順。同じ半周なら cross > 0 が前。
+// 浮動小数では成分の大きさを向きの長さ |d| と比べ、|d.y| <= relative_eps * |d| なら 0 とみなす。
+template <class K> int half(const Point<K>& d) {
+ if constexpr(std::is_floating_point_v<K>) {
+  using W= wide_t<K>;
+  constexpr W eps= W(relative_eps);
+  const W bound= eps * eps * norm2(d);
+  const W x= (W)d.x, y= (W)d.y;
+  if(y * y > bound) return y < 0;
+  if(x * x <= bound) return 0;
+  return x < 0;
+ } else return sgn(d.y) < 0 || (sgn(d.y) == 0 && sgn(d.x) < 0);
+}
+// 向きの順。同じ半周なら cross > 0 が前。浮動小数では cross / (|a| |b|) を relative_eps と比べる。
 template <class K> bool angle_less(const Point<K>& a, const Point<K>& b) {
  if(int ha= half(a), hb= half(b); ha != hb) return ha < hb;
- return sgn(cross(a, b)) > 0;
+ return cross_sgn(a, b) > 0;
 }
-// 同じ向きか (平行で、向きが逆でない)。
-template <class K> bool same_direction(const Line<K>& l, const Line<K>& m) { return !sgn(cross(l.d, m.d)) && sgn(dot(l.d, m.d)) > 0; }
-// 直線 l の右側にあるか。
-template <class K> bool on_right(const Line<K>& l, const Point<K>& p) { return sgn(cross(l.d, p - l.p)) < 0; }
+// 同じ向きか (平行で、向きが逆でない)。浮動小数では cross / (|a| |b|) を relative_eps と比べ、内積の符号で向きを見る。
+template <class K> bool same_direction(const Line<K>& l, const Line<K>& m) {
+ if constexpr(std::is_floating_point_v<K>) return !cross_sgn(l.d, m.d) && dot(l.d, m.d) > 0;
+ else return !sgn(cross(l.d, m.d)) && sgn(dot(l.d, m.d)) > 0;
+}
+// 直線 l の右側にあるか。浮動小数では直線までの符号付き距離 cross(l.d, p - l.p) / |l.d| を EPS と比べる。
+template <class K> bool on_right(const Line<K>& l, const Point<K>& p) {
+ if constexpr(std::is_floating_point_v<K>) {
+  using W= wide_t<K>;
+  constexpr W eps= W(1e-9);
+  const W cr= cross(l.d, p - l.p);
+  return cr < 0 && cr * cr > eps * eps * norm2(l.d);
+ } else return sgn(cross(l.d, p - l.p)) < 0;
+}
 // 同じ向きなら、相手の境界の点が自分の外側にある方がきつい (係数の大きさによらない)。
 template <class K> bool tighter(const Line<K>& l, const Line<K>& m) { return on_right(l, m.p); }
 // 平行でない 2 直線の交点。
@@ -55,6 +78,38 @@ template <class K> Convex<K> solve(std::vector<Line<K>> ls) {
 }
 }
 template <class K> Convex<K> half_plane_intersection(std::vector<Line<K>> ls) {
- std::sort(ls.begin(), ls.end(), [](const Line<K>& a, const Line<K>& b) { return half_plane_intersection_internal::angle_less(a.d, b.d); });
- return half_plane_intersection_internal::solve(std::move(ls));
+ if constexpr(std::is_floating_point_v<K>) {
+  using W= wide_t<K>;
+  using Dir= Point<W>;
+  constexpr W eps= W(geo_internal::relative_eps);
+  const int n= (int)ls.size();
+  std::vector<Dir> ds(n);
+  for(int i= 0; i < n; ++i) {
+   const W len= std::sqrt((W)norm2(ls[i].d));
+   ds[i]= Dir{(W)ls[i].d.x / len, (W)ls[i].d.y / len};
+  }
+  std::vector<int> idx(n);
+  for(int i= 0; i < n; ++i) idx[i]= i;
+  auto half_of= [&](int i) {
+   const Dir& d= ds[i];
+   return d.y < -eps || (d.y <= eps && d.x < -eps);
+  };
+  auto mid= std::partition(idx.begin(), idx.end(), [&](int i) { return !half_of(i); });
+  auto less= [&](int i, int j) {
+   const Dir &a= ds[i], &b= ds[j];
+   return a.x * b.y - a.y * b.x > eps;
+  };
+  std::sort(idx.begin(), mid, less);
+  std::sort(mid, idx.end(), less);
+  std::vector<Line<K>> sorted;
+  sorted.reserve(n);
+  for(int i: idx) sorted.push_back(ls[i]);
+  return half_plane_intersection_internal::solve(std::move(sorted));
+ } else {
+  auto mid= std::partition(ls.begin(), ls.end(), [](const Line<K>& l) { return !half_plane_intersection_internal::half(l.d); });
+  auto less= [](const Line<K>& a, const Line<K>& b) { return geo_internal::cross_sgn(a.d, b.d) > 0; };
+  std::sort(ls.begin(), mid, less);
+  std::sort(mid, ls.end(), less);
+  return half_plane_intersection_internal::solve(std::move(ls));
+ }
 }
