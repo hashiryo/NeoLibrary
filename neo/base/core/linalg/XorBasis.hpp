@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 #include "neo/base/core/util/simd.hpp"
 // GF(2) 上の線形空間の基底 (xor 基底)。U は 128 bit までの符号なし整数で、U の値を W bit (W は U の bit 数) のベクトルとみる。
@@ -51,6 +52,7 @@ private:
  U v[W]{}, piv= 0;  // v[0..r) が基底の元 (入れた順)、piv は要の集合
  int r= 0;
  template <class V> friend XorBasis<V> intersection(const XorBasis<V>&, const XorBasis<V>&);
+ template <class V, class Range> friend XorBasis<V> intersection(const XorBasis<V>&, const Range&);
  template <class V> friend class RangeXorBasis;
 public:
  // 基底の元の数 (張る空間の次元)。
@@ -166,6 +168,130 @@ template <class U> XorBasis<U> intersection(const XorBasis<U>& a, const XorBasis
  XorBasis<U> res;
  for(int i= 0; i < k; ++i) res.v[i]= out[k - 1 - i], res.piv|= U(1) << top(out[i]);
  res.r= k;
+ return res;
+}
+// 1 つの基底 a と、U の値の並び vs (range-for で回せるもの) が張る空間の共通部分の基底。
+// vs は線形独立とは限らない (0、重複、a の元、互いに従属する元が混ざってよい)。返す基底は XorBasis の不変条件 (あとの元は
+// 前の元の要を持たず、要は異なる) を満たすが、intersection(a, b) と違って要の並びは保証しない。
+// a の元で vs の元を消す段 (x だけを消す) は 32 本ずつまとめて独立に回す。先に足した行で残りを消す段は 4 本ずつまとめて回し、
+// x が 0 になった行の t は 4 本ためてから、返す基底に順に消して入れる。2W ≤ 64 なら後の段の行を 1 語 (x << W) | t に詰める。
+// a が [0, 2^ra) をすべて張り、vs の元がどれも 2^ra 未満なら、返すのは vs の張る空間の基底になる。
+// vs は複数回 range-for できる範囲 (std::vector、std::array、std::span など) を渡す。
+template <class U, class Range> XorBasis<U> intersection(const XorBasis<U>& a, const Range& vs) {
+ using namespace xor_basis_internal;
+ constexpr int W= XorBasis<U>::W, CH= 32, BUF= 4;
+ const int ra= a.r;
+ if(!ra) return XorBasis<U>();
+ // a が [0, 2^ra) をすべて張り、vs の元がどれも 2^ra 未満なら、vs は a に含まれる。
+ if(ra == W || a.piv == U((U(1) << ra) - 1)) {
+  bool in= true;
+  if(ra < W)
+   for(const U x: vs)
+    if(x >> ra) {
+     in= false;
+     break;
+    }
+  if(in) {
+   XorBasis<U> res;
+   for(const U x: vs) {
+    res.insert(x);
+    if(res.r == W) break;
+   }
+   return res;
+  }
+ }
+ XorBasis<U> res;
+ U buf[BUF]{};
+ int nb= 0;
+ std::uint64_t h[W];
+ U hx[W], ht[W];
+ int nh= 0;
+ auto flush= [&]() {
+  if(!nb) return;
+  U bs[BUF];
+  for(int i= 0; i < BUF; ++i) bs[i]= i < nb ? buf[i] : U(0);
+  for(int j= 0; j < res.r; ++j) {
+   const U v= res.v[j];
+   for(int k= 0; k < BUF; ++k) bs[k]= std::min<U>(bs[k], bs[k] ^ v);
+  }
+  int rr= res.r;
+  U pv= res.piv;
+  for(int i= 0; i < BUF; ++i) {
+   const U b= bs[i];
+   if(!b) continue;
+   res.v[rr]= b, pv|= U(1) << top(b), ++rr;
+   if(rr == W) break;
+   for(int k= 0; k < BUF; ++k) bs[k]= std::min<U>(bs[k], bs[k] ^ b);
+  }
+  res.r= rr, res.piv= pv, nb= 0;
+ };
+ U xs[CH]{}, ts[CH]{};
+ using std::begin;
+ using std::end;
+ auto it= begin(vs), en= end(vs);
+ for(; it != en;) {
+  int q= 0;
+  for(; q < CH && it != en; ++q, ++it) xs[q]= ts[q]= U(*it);
+  for(int j= 0; j < ra; ++j) {
+   const U v= a.v[j];
+   for(int k= 0; k < CH; ++k) xs[k]= std::min<U>(xs[k], xs[k] ^ v);
+  }
+  for(int base= 0; base < q; base+= 4) {
+   const int cnt= std::min(4, q - base), oldnh= nh;
+   if constexpr(2 * W <= 64) {
+    std::uint64_t z[4];
+    for(int k= 0; k < 4; ++k)
+     if(k < cnt) z[k]= std::uint64_t(xs[base + k]) << W | std::uint64_t(ts[base + k]);
+     else z[k]= 0;
+    for(int j= 0; j < oldnh; ++j) {
+     const std::uint64_t v= h[j];
+     z[0]= std::min(z[0], z[0] ^ v), z[1]= std::min(z[1], z[1] ^ v), z[2]= std::min(z[2], z[2] ^ v), z[3]= std::min(z[3], z[3] ^ v);
+    }
+    for(int r= 0; r < cnt; ++r) {
+     const std::uint64_t zr= z[r];
+     if((zr >> W) != 0) {
+      h[nh++]= zr;
+      for(int k= r + 1; k < cnt; ++k) z[k]= std::min(z[k], z[k] ^ zr);
+     } else {
+      buf[nb++]= U(zr);
+      if(nb == BUF) {
+       flush();
+       if(res.r == W) return res;
+      }
+     }
+    }
+   } else {
+    U x[4], t[4];
+    for(int k= 0; k < 4; ++k)
+     if(k < cnt) x[k]= xs[base + k], t[k]= ts[base + k];
+     else x[k]= t[k]= 0;
+    for(int j= 0; j < oldnh; ++j) {
+     const U hxj= hx[j], htj= ht[j];
+     for(int k= 0; k < 4; ++k) {
+      const U y= x[k] ^ hxj, m= U(0) - U(y < x[k]);
+      x[k]= std::min(x[k], y), t[k]^= htj & m;
+     }
+    }
+    for(int r= 0; r < cnt; ++r) {
+     if(x[r]) {
+      const U xr= x[r], tr= t[r];
+      hx[nh]= xr, ht[nh++]= tr;
+      for(int k= r + 1; k < cnt; ++k) {
+       const U y= x[k] ^ xr, m= U(0) - U(y < x[k]);
+       x[k]= std::min(x[k], y), t[k]^= tr & m;
+      }
+     } else {
+      buf[nb++]= t[r];
+      if(nb == BUF) {
+       flush();
+       if(res.r == W) return res;
+      }
+     }
+    }
+   }
+  }
+ }
+ flush();
  return res;
 }
 // 列 a の区間 [l, r) の元の張る空間を問う。接頭辞 a[0..r) ごとに、要 h ごとに最も右の元を残す基底 (欄 h の元 b[h] と、それを
