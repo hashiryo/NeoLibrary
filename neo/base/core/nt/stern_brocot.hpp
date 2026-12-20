@@ -15,7 +15,6 @@
 namespace stern_brocot_internal {
 using u32= unsigned;
 using u64= unsigned long long;
-using u128= unsigned __int128;
 using inv64_internal::inv64;
 using inv64_internal::redc;
 // r > h なら s を、そうでなければ r を返し、f = (r > h) とする。gcc は三項演算子の選びを分岐に戻すので、x86 では asm で書く

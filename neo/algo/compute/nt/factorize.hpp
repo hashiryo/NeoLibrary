@@ -1,8 +1,6 @@
 #pragma once
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <type_traits>
 #include <utility>
 #include <vector>
 #include "neo/base/core/nt/gcd.hpp"

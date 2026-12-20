@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/geo/Point3D.hpp"
+#include "neo/base/core/util/splitmix64.hpp"
 // 3 次元凸包 (面ごとに見える点の一覧 (競合の一覧) を持つ乱択の逐次添加、Clarkson–Shor)。
 // 整数の座標だけを受け、向きの判定は orient3d だけで exact に行う。
 // 返すのは凸包の表面の三角形の面で、頂点は入力の添字、外から見て反時計回り (外向き)。
@@ -20,18 +21,11 @@
 namespace convex_hull_3d_internal {
 using u64= unsigned long long;
 inline constexpr u64 shuffle_seed= 0x9E3779B97F4A7C15ULL;
-constexpr u64 splitmix64(u64& s) {
- s+= 0x9E3779B97F4A7C15ULL;
- u64 z= s;
- z= (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
- z= (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
- return z ^ (z >> 31);
-}
 template <class T> void shuffle(std::vector<T>& a, u64 seed= shuffle_seed) {
  if(a.size() <= 1) return;
- u64 s= seed;
+ splitmix64_internal::SplitMix64 rng(seed);
  for(int i= (int)a.size() - 1; i >= 1; --i) {
-  const u64 r= splitmix64(s);
+  const u64 r= rng.next();
   const int j= (int)(r % (u64)(i + 1));
   if(i != j) std::swap(a[i], a[j]);
  }

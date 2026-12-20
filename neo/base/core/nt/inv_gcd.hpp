@@ -15,7 +15,6 @@
 namespace inv_gcd_internal {
 using u32= unsigned;
 using u64= unsigned long long;
-using u128= unsigned __int128;
 using inv64_internal::inv64;
 using inv64_internal::redc;
 constexpr int GAP= 8;
