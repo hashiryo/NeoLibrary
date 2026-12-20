@@ -173,8 +173,8 @@ template <class U> XorBasis<U> intersection(const XorBasis<U>& a, const XorBasis
 // 1 つの基底 a と、U の値の並び vs (range-for で回せるもの) が張る空間の共通部分の基底。
 // vs は線形独立とは限らない (0、重複、a の元、互いに従属する元が混ざってよい)。返す基底は XorBasis の不変条件 (あとの元は
 // 前の元の要を持たず、要は異なる) を満たすが、intersection(a, b) と違って要の並びは保証しない。
-// a の元で vs の元を消す段 (x だけを消す) は、チャンクの本数 q が 8 本以下なら 8 本、16 本以下なら 16 本、それより多ければ
-// 32 本ずつまとめて独立に回す。先に足した行で残りを消す段は 2 本ずつまとめて回し、x が 0 になった行の t は 4 本ためてから、
+// a の元で vs の元を消す段 (x だけを消す) は、チャンクの本数 q が 4 本以下なら 4 本、8 本以下なら 8 本、16 本以下なら 16 本、
+// それより多ければ 32 本ずつまとめて独立に回す。先に足した行で残りを消す段は 2 本ずつまとめて回し、x が 0 になった行の t は 4 本ためてから、
 // 返す基底に順に消して入れる。2W ≤ 64 なら後の段の行を 1 語 (x << W) | t に詰める。
 // U が 32 bit のとき、ためた t を返す基底で消す部分と 4 本を基底に入れる部分は 4 本を 1 本の 128 bit ベクタに載せて回す。
 // a が [0, 2^ra) をすべて張り、vs の元がどれも 2^ra 未満なら、返すのは vs の張る空間の基底になる。
@@ -275,7 +275,12 @@ template <class U, class Range> XorBasis<U> intersection(const XorBasis<U>& a, c
  for(; it != en;) {
   int q= 0;
   for(; q < CH && it != en; ++q, ++it) xs[q]= ts[q]= U(*it);
-  if(q <= 8) {
+  if(q <= 4) {
+   for(int j= 0; j < ra; ++j) {
+    const U v= a.v[j];
+    for(int k= 0; k < 4; ++k) xs[k]= std::min<U>(xs[k], xs[k] ^ v);
+   }
+  } else if(q <= 8) {
    for(int j= 0; j < ra; ++j) {
     const U v= a.v[j];
     for(int k= 0; k < 8; ++k) xs[k]= std::min<U>(xs[k], xs[k] ^ v);
