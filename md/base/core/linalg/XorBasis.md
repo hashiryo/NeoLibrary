@@ -65,3 +65,14 @@ CI (run 50309687623、NeoLibrary `6b9125d`) の yosupo-intersection-of-f2-vector
 | arm-clang | 50309687623/arm/0 | Neoverse-N2 | 70.5 | 727.0 | 74.9 | 526.1 |
 
 4 環境とも、algo 最大は lib-neo.hpp が zassenhaus_min.hpp より小さく、algo 合計は zassenhaus_min.hpp のほうが小さいです。
+
+CI (run 50614673659、NeoLibrary `1cc4356`) の yosupo-intersection-of-f2-vector-spaces の 4 環境の値は次のとおりです (同じ束の記録、algo_time の最大と合計)。`lib-neo-range.hpp` が値の並びを直接受ける `intersection(a, vs)` を使う提出です。
+
+| 環境 | 束 | CPU | lib-neo-range.hpp algo 最大 ms | lib-neo-range.hpp algo 合計 ms | lib-neo.hpp algo 最大 ms | lib-neo.hpp algo 合計 ms | zassenhaus_min.hpp algo 最大 ms | zassenhaus_min.hpp algo 合計 ms |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| x64-gcc | 50614673659/x64/0 | Intel Xeon Platinum 8573C | 61.1 | 486.4 | 69.0 | 718.7 | 94.6 | 650.8 |
+| x64-clang | 50614673659/x64/0 | Intel Xeon Platinum 8573C | 43.2 | 369.5 | 66.8 | 745.0 | 68.8 | 492.1 |
+| arm-gcc | 50614673659/arm/0 | Neoverse-N2 | 68.8 | 514.3 | 82.3 | 869.1 | 90.5 | 640.4 |
+| arm-clang | 50614673659/arm/0 | Neoverse-N2 | 51.6 | 405.4 | 70.5 | 728.3 | 75.1 | 527.8 |
+
+4 環境とも、lib-neo-range.hpp は algo 最大と合計の両方で lib-neo.hpp と zassenhaus_min.hpp より小さいです。

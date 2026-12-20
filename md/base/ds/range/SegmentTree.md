@@ -92,4 +92,4 @@ SegmentTree<CM> seg(f);
 Z y= seg.prod_eval(l, r, x);  // CM::eval(seg.prod(l, r), x) と同じ
 ```
 
-`prod_eval` は二分木の汎用の形にだけあります。`segtree/` の速い木と 8 分の接頭辞積の木にはありません。[monoid::Composite](../../../core/algebra/monoid/Composite.md) の関数は `eval` を持つのでこの口を使えます。
+`prod_eval` は二分木の汎用の形にだけあります。`segtree/` の速い木と 8 分の接頭辞積の木にはありません。[monoid::Composite](../../core/algebra/monoid/Composite.md) の関数は `eval` を持つのでこの口を使えます。
