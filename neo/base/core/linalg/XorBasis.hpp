@@ -173,13 +173,15 @@ template <class U> XorBasis<U> intersection(const XorBasis<U>& a, const XorBasis
 // 1 つの基底 a と、U の値の並び vs (range-for で回せるもの) が張る空間の共通部分の基底。
 // vs は線形独立とは限らない (0、重複、a の元、互いに従属する元が混ざってよい)。返す基底は XorBasis の不変条件 (あとの元は
 // 前の元の要を持たず、要は異なる) を満たすが、intersection(a, b) と違って要の並びは保証しない。
-// a の元で vs の元を消す段 (x だけを消す) は 32 本ずつまとめて独立に回す。先に足した行で残りを消す段は 4 本ずつまとめて回し、
-// x が 0 になった行の t は 4 本ためてから、返す基底に順に消して入れる。2W ≤ 64 なら後の段の行を 1 語 (x << W) | t に詰める。
+// a の元で vs の元を消す段 (x だけを消す) は、チャンクの本数 q が 8 本以下なら 8 本、16 本以下なら 16 本、それより多ければ
+// 32 本ずつまとめて独立に回す。先に足した行で残りを消す段は 2 本ずつまとめて回し、x が 0 になった行の t は 4 本ためてから、
+// 返す基底に順に消して入れる。2W ≤ 64 なら後の段の行を 1 語 (x << W) | t に詰める。
+// U が 32 bit のとき、ためた t を返す基底で消す部分と 4 本を基底に入れる部分は 4 本を 1 本の 128 bit ベクタに載せて回す。
 // a が [0, 2^ra) をすべて張り、vs の元がどれも 2^ra 未満なら、返すのは vs の張る空間の基底になる。
 // vs は複数回 range-for できる範囲 (std::vector、std::array、std::span など) を渡す。
 template <class U, class Range> XorBasis<U> intersection(const XorBasis<U>& a, const Range& vs) {
  using namespace xor_basis_internal;
- constexpr int W= XorBasis<U>::W, CH= 32, BUF= 4;
+ constexpr int W= XorBasis<U>::W, CH= 32, G= 2, BUF= 4;
  const int ra= a.r;
  if(!ra) return XorBasis<U>();
  // a が [0, 2^ra) をすべて張り、vs の元がどれも 2^ra 未満なら、vs は a に含まれる。
@@ -208,22 +210,63 @@ template <class U, class Range> XorBasis<U> intersection(const XorBasis<U>& a, c
  int nh= 0;
  auto flush= [&]() {
   if(!nb) return;
-  U bs[BUF];
-  for(int i= 0; i < BUF; ++i) bs[i]= i < nb ? buf[i] : U(0);
-  for(int j= 0; j < res.r; ++j) {
-   const U v= res.v[j];
-   for(int k= 0; k < BUF; ++k) bs[k]= std::min<U>(bs[k], bs[k] ^ v);
+  if constexpr(sizeof(U) == 4 && BUF == 4) {
+   __m128i bv= _mm_setr_epi32((int)(nb > 0 ? buf[0] : U(0)), (int)(nb > 1 ? buf[1] : U(0)), (int)(nb > 2 ? buf[2] : U(0)), (int)(nb > 3 ? buf[3] : U(0)));
+   for(int j= 0; j < res.r; ++j) {
+    const __m128i v= _mm_set1_epi32((int)res.v[j]);
+    bv= _mm_min_epu32(bv, _mm_xor_si128(bv, v));
+   }
+   U b0= U(unsigned(_mm_extract_epi32(bv, 0))), b1= U(unsigned(_mm_extract_epi32(bv, 1))), b2= U(unsigned(_mm_extract_epi32(bv, 2))), b3= U(unsigned(_mm_extract_epi32(bv, 3)));
+   int rr= res.r;
+   U pv= res.piv;
+   if(rr <= W - 4) {
+    if(b0) {
+     res.v[rr]= b0, pv|= U(1) << top(b0), ++rr;
+     b1= std::min<U>(b1, b1 ^ b0), b2= std::min<U>(b2, b2 ^ b0), b3= std::min<U>(b3, b3 ^ b0);
+    }
+    if(b1) {
+     res.v[rr]= b1, pv|= U(1) << top(b1), ++rr;
+     b2= std::min<U>(b2, b2 ^ b1), b3= std::min<U>(b3, b3 ^ b1);
+    }
+    if(b2) {
+     res.v[rr]= b2, pv|= U(1) << top(b2), ++rr;
+     b3= std::min<U>(b3, b3 ^ b2);
+    }
+    if(b3) res.v[rr]= b3, pv|= U(1) << top(b3), ++rr;
+   } else {
+    if(b0) {
+     res.v[rr]= b0, pv|= U(1) << top(b0), ++rr;
+     if(rr < W) b1= std::min<U>(b1, b1 ^ b0), b2= std::min<U>(b2, b2 ^ b0), b3= std::min<U>(b3, b3 ^ b0);
+    }
+    if(rr < W && b1) {
+     res.v[rr]= b1, pv|= U(1) << top(b1), ++rr;
+     if(rr < W) b2= std::min<U>(b2, b2 ^ b1), b3= std::min<U>(b3, b3 ^ b1);
+    }
+    if(rr < W && b2) {
+     res.v[rr]= b2, pv|= U(1) << top(b2), ++rr;
+     if(rr < W) b3= std::min<U>(b3, b3 ^ b2);
+    }
+    if(rr < W && b3) res.v[rr]= b3, pv|= U(1) << top(b3), ++rr;
+   }
+   res.r= rr, res.piv= pv, nb= 0;
+  } else {
+   U bs[BUF];
+   for(int i= 0; i < BUF; ++i) bs[i]= i < nb ? buf[i] : U(0);
+   for(int j= 0; j < res.r; ++j) {
+    const U v= res.v[j];
+    for(int k= 0; k < BUF; ++k) bs[k]= std::min<U>(bs[k], bs[k] ^ v);
+   }
+   int rr= res.r;
+   U pv= res.piv;
+   for(int i= 0; i < BUF; ++i) {
+    const U b= bs[i];
+    if(!b) continue;
+    res.v[rr]= b, pv|= U(1) << top(b), ++rr;
+    if(rr == W) break;
+    for(int k= 0; k < BUF; ++k) bs[k]= std::min<U>(bs[k], bs[k] ^ b);
+   }
+   res.r= rr, res.piv= pv, nb= 0;
   }
-  int rr= res.r;
-  U pv= res.piv;
-  for(int i= 0; i < BUF; ++i) {
-   const U b= bs[i];
-   if(!b) continue;
-   res.v[rr]= b, pv|= U(1) << top(b), ++rr;
-   if(rr == W) break;
-   for(int k= 0; k < BUF; ++k) bs[k]= std::min<U>(bs[k], bs[k] ^ b);
-  }
-  res.r= rr, res.piv= pv, nb= 0;
  };
  U xs[CH]{}, ts[CH]{};
  using std::begin;
@@ -232,20 +275,32 @@ template <class U, class Range> XorBasis<U> intersection(const XorBasis<U>& a, c
  for(; it != en;) {
   int q= 0;
   for(; q < CH && it != en; ++q, ++it) xs[q]= ts[q]= U(*it);
-  for(int j= 0; j < ra; ++j) {
-   const U v= a.v[j];
-   for(int k= 0; k < CH; ++k) xs[k]= std::min<U>(xs[k], xs[k] ^ v);
+  if(q <= 8) {
+   for(int j= 0; j < ra; ++j) {
+    const U v= a.v[j];
+    for(int k= 0; k < 8; ++k) xs[k]= std::min<U>(xs[k], xs[k] ^ v);
+   }
+  } else if(q <= 16) {
+   for(int j= 0; j < ra; ++j) {
+    const U v= a.v[j];
+    for(int k= 0; k < 16; ++k) xs[k]= std::min<U>(xs[k], xs[k] ^ v);
+   }
+  } else {
+   for(int j= 0; j < ra; ++j) {
+    const U v= a.v[j];
+    for(int k= 0; k < CH; ++k) xs[k]= std::min<U>(xs[k], xs[k] ^ v);
+   }
   }
-  for(int base= 0; base < q; base+= 4) {
-   const int cnt= std::min(4, q - base), oldnh= nh;
+  for(int base= 0; base < q; base+= G) {
+   const int cnt= std::min(G, q - base), oldnh= nh;
    if constexpr(2 * W <= 64) {
-    std::uint64_t z[4];
-    for(int k= 0; k < 4; ++k)
+    std::uint64_t z[G];
+    for(int k= 0; k < G; ++k)
      if(k < cnt) z[k]= std::uint64_t(xs[base + k]) << W | std::uint64_t(ts[base + k]);
      else z[k]= 0;
     for(int j= 0; j < oldnh; ++j) {
      const std::uint64_t v= h[j];
-     z[0]= std::min(z[0], z[0] ^ v), z[1]= std::min(z[1], z[1] ^ v), z[2]= std::min(z[2], z[2] ^ v), z[3]= std::min(z[3], z[3] ^ v);
+     for(int k= 0; k < G; ++k) z[k]= std::min(z[k], z[k] ^ v);
     }
     for(int r= 0; r < cnt; ++r) {
      const std::uint64_t zr= z[r];
@@ -261,13 +316,13 @@ template <class U, class Range> XorBasis<U> intersection(const XorBasis<U>& a, c
      }
     }
    } else {
-    U x[4], t[4];
-    for(int k= 0; k < 4; ++k)
+    U x[G], t[G];
+    for(int k= 0; k < G; ++k)
      if(k < cnt) x[k]= xs[base + k], t[k]= ts[base + k];
      else x[k]= t[k]= 0;
     for(int j= 0; j < oldnh; ++j) {
      const U hxj= hx[j], htj= ht[j];
-     for(int k= 0; k < 4; ++k) {
+     for(int k= 0; k < G; ++k) {
       const U y= x[k] ^ hxj, m= U(0) - U(y < x[k]);
       x[k]= std::min(x[k], y), t[k]^= htj & m;
      }
