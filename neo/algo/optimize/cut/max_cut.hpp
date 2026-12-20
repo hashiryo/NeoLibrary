@@ -12,19 +12,29 @@
 // 算法は厳密な分枝限定。次の還元と上界を使う。
 // - 次数 0 の頂点を除く。次数 1 の頂点 v (隣 u) は、v を u と反対側に置く最適解があるので、辺 (u, v) を切り離して答えに 1 を足す。
 // - 残りを連結成分に分け、成分ごとに解いて足す。二部グラフの成分はすべての辺をまたがせられるので辺の数をそのまま足す。
+//   局所探索の下界が floor(n^2 / 4) 以上なら、Turán の上界と一致するのでそのまま返す。
 // - 分枝は、各成分の頂点を次数の大きい順に並べた固定の順で行う。頂点 v を側 0 と側 1 の両方に置いた子に分かれ、根では対称性から
 //   最初の頂点を側 0 に固定して枝を半分にする。
 // - 上界は、割り当てた頂点の間のカット cur、未割り当ての頂点 u ごとの「割り当てた側への辺で得られる最大 max(cnt0, cnt1)」の和 S、
 //   未割り当てどうしの辺の数 EU から、cur + S + EU を取る。前処理で辺素なクリークの詰め合わせを作り、クリーク K_k の残りの
 //   頂点数を r とすると、K_k の中の残りの辺 C(r, 2) 本のうちまたげるのは floor(r^2 / 4) 本以下なので、差 g(r) = floor((r - 1)^2 / 4)
 //   を詰め合わせ全体で EU から引く。詰め合わせは K_5 以上を次数の小さい頂点から貪欲に見つけ、残った辺からは辺素な三角形を貪欲に
-//   加える。未割り当ての頂点は固定の順の接尾辞なので、節約の和は深さだけで決まり、前処理で深さごとに前計算する。
-//   また、どんな n 頂点のグラフのカットも floor(n^2 / 4) 本以下である (Turán の定理) ので、これでも抑える。
+//   加える。頂点数が 20 以上 64 以下で辺が密な成分 (5 m >= n (n - 1)) では、頂点の並びの 2 箇所の入れ替えで詰め合わせを
+//   作り直し、深い深さに重みを置いた節約の和 (d が n / 2 - 3 以上 n - 8 以下の g(r_d) の和) が増える入れ替えを 40 回まで
+//   受け入れる。また、どんな n 頂点のグラフのカットも floor(n^2 / 4) 本以下である (Turán の定理) ので、これでも抑える。
+// - 未割り当ての集合 U は、64 頂点以下の成分ではビット列で持ち、クリークごとの残りの頂点数から節約の和を節ごとに更新する。
+//   残り頂点数が r のクリークを 1 頂点減らすと節約は g(r) - g(r - 1) = floor((r - 1) / 2) 減る。64 頂点を超える成分では、
+//   固定の順の接尾辞について深さごとに前計算した表を使う。
+// - 支配の規則で枝を減らす。未割り当ての頂点 u について cnt0[u] - cnt1[u] >= deg_U(u) (deg_U は u の U 内の次数) なら、
+//   u を側 1 に置く最適解がある。側 0 に置いた割り当てを反転すると、割り当てた頂点との辺で cnt0 - cnt1 得をし、U 内の辺で
+//   高々 deg_U 損をするため。逆に cnt1[u] - cnt0[u] >= deg_U(u) なら u を側 0 に置く最適解がある。固定した頂点の隣だけを
+//   次の候補にし、固定できる頂点が無くなるまで繰り返す (64 頂点以下の成分で行う)。
 // - 最初の下界は、固定の種の乱数 (splitmix64) で作った割り当てから、1 頂点の反転でカットが増える限り反転し、少し乱して繰り返す
 //   局所探索で求める。同じ入力なら答えも探索の順も同じになる。
 // 最悪は 2^n の手数。木や二部グラフ (次数 1 の還元と二部性の判定で解ける形) は n が大きくても O(n + m) で解ける。密な一般のグラフの
-// 目安は n <= 40 ほど。作業領域は、成分の隣接のビット列が n * ceil(n / 64) 語 (n = 40 で 1.3 KB、n = 1000 で 125 KB)、順の接尾辞の
-// ビット列 (n + 1) * ceil(n / 64) 語、クリークの詰め合わせ (頂点数が 512 以下の成分のときだけ作る) と、未割り当ての頂点ごとの数の列。
+// 目安は n <= 40 ほど。作業領域は、64 頂点以下の成分では隣接のビット列 n 語、U のビット列、クリークごとの残り頂点数と頂点ごとの
+// クリークの一覧、頂点ごとの数の列。64 頂点を超える成分では、隣接のビット列が n * ceil(n / 64) 語、順の接尾辞のビット列
+// (n + 1) * ceil(n / 64) 語、クリークの詰め合わせ (頂点数が 512 以下の成分のときだけ作る) と、未割り当ての頂点ごとの数の列。
 namespace max_cut_internal {
 using u64= unsigned long long;
 // 固定の種で 1 頂点反転の局所探索を行い、得られたカットの大きさの最大を返す。下界に使う。
@@ -69,6 +79,7 @@ inline int local_search(int n, const std::vector<std::vector<int>>& nbr) {
 }
 // クリーク K_r の残りの辺 C(r, 2) 本のうち、またげる本数の上界 floor(r^2 / 4) との差。
 inline int clique_saving(int r) { return r <= 1 ? 0 : ((r - 1) * (r - 1)) / 4; }
+inline int saving_diff(int r) { return r <= 2 ? 0 : (r - 1) / 2; }
 // 1 つの連結成分 (頂点 0..n-1、辺の隣接リスト nbr) の最大カットを求める。W は 1 行の語数で、1 なら 1 語の経路にし、0 なら実行時に決める。
 template <int W>
 class ComponentSolver {
@@ -250,12 +261,305 @@ public:
   return best;
  }
 };
+// 64 頂点以下の連結成分の最大カットを求める。U をビット列で持ち、支配の規則で固定できる頂点をまとめて割り当てる。
+class FastSolver {
+ static constexpr int kClqLimit= 512;
+ static constexpr int kClqMin= 5;
+ const int n, m;
+ std::vector<u64> adj;
+ std::vector<int> order;
+ std::vector<int> clq_off, clq_ids;
+ std::vector<int> cr;
+ std::vector<int> cnt0, cnt1, degU;
+ int best;
+ [[gnu::always_inline]] int turan_bound(int a0, int a1) const {
+  const int lo= a0, hi= n - a1, mid= n >> 1;
+  const int s= mid < lo ? lo : (mid > hi ? hi : mid);
+  return s * (n - s);
+ }
+ // 辺素なクリークの詰め合わせを、深さに重みを置いた節約の和が増えるよう作り直す。
+ void build_cliques(const std::vector<std::vector<int>>& nbr) {
+  std::vector<std::vector<int>> clq_of(n);
+  if(n > kClqLimit) {
+   cr.clear();
+   clq_off.assign(n + 1, 0);
+   clq_ids.clear();
+   return;
+  }
+  std::vector<int> pos(n);
+  for(int i= 0; i < n; ++i) pos[order[i]]= i;
+  int wgt[70]= {};
+  int wpre[72]= {};
+  for(int d= 0; d <= n; ++d) wgt[d]= (d >= n / 2 - 3 && d <= n - 8) ? 1 : 0;
+  for(int d= 0; d <= n; ++d) wpre[d + 1]= wpre[d] + wgt[d];
+  std::vector<u64> avail(n);
+  std::vector<std::vector<int>> best_pieces;
+  auto piece_value= [&](const int* vs, int k) -> long long {
+   int ps[64];
+   for(int i= 0; i < k; ++i) ps[i]= pos[vs[i]];
+   std::sort(ps, ps + k);
+   long long val= 0;
+   int prev= -1;
+   for(int j= 0; j < k; ++j) {
+    const int r= k - j;
+    val+= (long long)clique_saving(r) * (wpre[ps[j] + 1] - wpre[prev + 1]);
+    prev= ps[j];
+   }
+   return val;
+  };
+  auto run_pack= [&](const std::vector<int>& vorder, bool record) -> long long {
+   for(int i= 0; i < n; ++i) avail[i]= adj[i];
+   if(record) best_pieces.clear();
+   long long F= 0;
+   auto remove_edge= [&](int a, int b) {
+    avail[a]&= ~(u64(1) << b);
+    avail[b]&= ~(u64(1) << a);
+   };
+   int members[64];
+   auto add_piece= [&](int k) {
+    F+= piece_value(members, k);
+    if(record) best_pieces.emplace_back(members, members + k);
+    for(int a= 0; a < k; ++a)
+     for(int b= a + 1; b < k; ++b) remove_edge(members[a], members[b]);
+   };
+   for(int u: vorder)
+    for(int v: vorder) {
+     if(v <= u || !((avail[u] >> v) & 1)) continue;
+     int k= 2;
+     members[0]= u, members[1]= v;
+     u64 cand= avail[u] & avail[v];
+     while(cand) {
+      int x= -1, bscore= 1 << 30;
+      for(u64 z= cand; z; z&= z - 1) {
+       const int c= __builtin_ctzll(z);
+       const int deg= __builtin_popcountll(avail[c]);
+       if(deg < bscore || (deg == bscore && (x < 0 || c < x))) bscore= deg, x= c;
+      }
+      members[k++]= x;
+      cand&= avail[x];
+     }
+     if(k >= kClqMin) add_piece(k);
+    }
+   for(int u= 0; u < n; ++u)
+    for(int v= u + 1; v < n; ++v) {
+     if(!((avail[u] >> v) & 1)) continue;
+     const u64 c= avail[u] & avail[v];
+     if(!c) continue;
+     members[0]= u, members[1]= v, members[2]= __builtin_ctzll(c);
+     add_piece(3);
+    }
+   return F;
+  };
+  std::vector<int> vorder(n);
+  for(int i= 0; i < n; ++i) vorder[i]= i;
+  std::sort(vorder.begin(), vorder.end(), [&](int a, int b) {
+   const std::size_t da= nbr[a].size(), db= nbr[b].size();
+   return da != db ? da < db : a < b;
+  });
+  long long bestF= run_pack(vorder, true);
+  const bool do_ls= n >= 20 && n <= 64 && (long long)m * 5 >= (long long)n * (n - 1);
+  if(do_ls) {
+   splitmix64_internal::SplitMix64 rng(0x9e3779b97f4a7c15ull);
+   constexpr int kRounds= 40;
+   for(int it= 0; it < kRounds; ++it) {
+    const int i= int(rng.next() % u64(n)), j= int(rng.next() % u64(n));
+    if(i == j) continue;
+    std::swap(vorder[i], vorder[j]);
+    const long long f= run_pack(vorder, false);
+    if(f > bestF) { bestF= f; run_pack(vorder, true); }
+    else std::swap(vorder[i], vorder[j]);
+   }
+  }
+  std::vector<int> clq_size;
+  for(const auto& members: best_pieces) {
+   const int id= int(clq_size.size());
+   clq_size.push_back(int(members.size()));
+   for(int x: members) clq_of[x].push_back(id);
+  }
+  cr= clq_size;
+  clq_off.assign(n + 1, 0);
+  for(int i= 0; i < n; ++i) clq_off[i + 1]= clq_off[i] + int(clq_of[i].size());
+  clq_ids.resize(clq_off[n]);
+  for(int i= 0; i < n; ++i)
+   for(int j= 0; j < int(clq_of[i].size()); ++j) clq_ids[clq_off[i] + j]= clq_of[i][j];
+ }
+ [[gnu::always_inline]] int remove_clique(int x) {
+  int ds= 0;
+  for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) {
+   const int id= clq_ids[j];
+   const int r= cr[id];
+   ds+= saving_diff(r);
+   cr[id]= r - 1;
+  }
+  return ds;
+ }
+ [[gnu::always_inline]] void restore_clique(int x) {
+  for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) ++cr[clq_ids[j]];
+ }
+ void dfs(u64 U, int d, int cur, int S, int EU, int a0, int a1, int sav, u64 cand) {
+  int ub= cur + S + EU - sav;
+  const int tb= turan_bound(a0, a1);
+  if(tb < ub) ub= tb;
+  if(ub <= best) return;
+  if(EU == 0) {
+   if(cur + S > best) best= cur + S;
+   return;
+  }
+  int rem_n= 0;
+  int rem_v[64], rem_s[64];
+  u64 rem_nb[64];
+  while(cand) {
+   const int x= __builtin_ctzll(cand);
+   cand&= cand - 1;
+   const int diff= cnt0[x] - cnt1[x];
+   const int du= degU[x];
+   int s;
+   if(diff >= du) s= 1;
+   else if(-diff >= du) s= 0;
+   else continue;
+   const u64 rest= U ^ (u64(1) << x);
+   const u64 nb= adj[x] & rest;
+   cur+= s == 0 ? cnt1[x] : cnt0[x];
+   S-= cnt0[x] > cnt1[x] ? cnt0[x] : cnt1[x];
+   EU-= du;
+   if(s == 0) ++a0;
+   else ++a1;
+   int* cs= s == 0 ? cnt0.data() : cnt1.data();
+   const int* other= s == 0 ? cnt1.data() : cnt0.data();
+   int deltaS= 0;
+   for(u64 z= nb; z; z&= z - 1) {
+    const int u= __builtin_ctzll(z);
+    deltaS+= cs[u] >= other[u];
+    ++cs[u];
+    --degU[u];
+   }
+   S+= deltaS;
+   U= rest;
+   sav-= remove_clique(x);
+   rem_v[rem_n]= x, rem_s[rem_n]= s, rem_nb[rem_n]= nb, ++rem_n;
+   int u2= cur + S + EU - sav;
+   const int t2= turan_bound(a0, a1);
+   if(t2 < u2) u2= t2;
+   if(u2 <= best) goto cleanup;
+   if(EU == 0) {
+    if(cur + S > best) best= cur + S;
+    goto cleanup;
+   }
+   cand|= adj[x] & U;
+  }
+  if(U) {
+   while(d < n && !((U >> order[d]) & 1)) ++d;
+   const int v= order[d];
+   const u64 rest= U ^ (u64(1) << v);
+   const u64 nb= adj[v] & rest;
+   const int bd= degU[v];
+   int first= cnt1[v] >= cnt0[v] ? 0 : 1;
+   int nit= 2;
+   if(cnt0[v] - cnt1[v] >= bd) { first= 1; nit= 1; }
+   else if(cnt1[v] - cnt0[v] >= bd) { first= 0; nit= 1; }
+   const int mx= cnt0[v] > cnt1[v] ? cnt0[v] : cnt1[v];
+   const int baseS= S - mx;
+   const int baseEU= EU - bd;
+   const int c0v= cnt0[v], c1v= cnt1[v];
+   const int dsav= remove_clique(v);
+   // apply first side
+   {
+    const int s= first;
+    int* cs= s == 0 ? cnt0.data() : cnt1.data();
+    const int* other= s == 0 ? cnt1.data() : cnt0.data();
+    int deltaS= 0;
+    int deltaS2= 0;
+    for(u64 z= nb; z; z&= z - 1) {
+     const int u= __builtin_ctzll(z);
+     const int a= cs[u], b= other[u];
+     deltaS+= a >= b;
+     if(nit == 2) deltaS2+= b >= a;
+     ++cs[u];
+     --degU[u];
+    }
+    dfs(rest, d + 1, cur + (s == 0 ? c1v : c0v), baseS + deltaS, baseEU, a0 + (s == 0), a1 + (s == 1), sav - dsav, nb);
+    if(nit == 2) {
+     // convert state from side first to side 1-first; update degU stays
+     const int s2= 1 - s;
+     int* c2= s2 == 0 ? cnt0.data() : cnt1.data();
+     for(u64 z= nb; z; z&= z - 1) {
+      const int u= __builtin_ctzll(z);
+      --cs[u];
+      ++c2[u];
+     }
+     dfs(rest, d + 1, cur + (s2 == 0 ? c1v : c0v), baseS + deltaS2, baseEU, a0 + (s2 == 0), a1 + (s2 == 1), sav - dsav, nb);
+     for(u64 z= nb; z; z&= z - 1) {
+      const int u= __builtin_ctzll(z);
+      --c2[u];
+      ++degU[u];
+     }
+    } else {
+     for(u64 z= nb; z; z&= z - 1) {
+      const int u= __builtin_ctzll(z);
+      --cs[u];
+      ++degU[u];
+     }
+    }
+   }
+   restore_clique(v);
+  }
+cleanup:
+  for(int i= rem_n - 1; i >= 0; --i) {
+   const int x= rem_v[i], s= rem_s[i];
+   restore_clique(x);
+   int* cs= s == 0 ? cnt0.data() : cnt1.data();
+   for(u64 z= rem_nb[i]; z; z&= z - 1) {
+    const int u= __builtin_ctzll(z);
+    --cs[u];
+    ++degU[u];
+   }
+  }
+ }
+public:
+ FastSolver(int n_, const std::vector<std::vector<int>>& nbr)
+     : n(n_), m([&] {
+        int s= 0;
+        for(auto& a: nbr) s+= int(a.size());
+        return s / 2;
+       }()),
+       adj(n_, 0), order(n_), cnt0(n_, 0), cnt1(n_, 0), degU(n_, 0) {
+  for(int u= 0; u < n; ++u) {
+   for(int v: nbr[u]) adj[u]|= u64(1) << v;
+   degU[u]= int(nbr[u].size());
+  }
+  for(int i= 0; i < n; ++i) order[i]= i;
+  std::sort(order.begin(), order.end(), [&](int a, int b) {
+   const std::size_t da= nbr[a].size(), db= nbr[b].size();
+   return da != db ? da > db : a < b;
+  });
+  build_cliques(nbr);
+ }
+ int run(int lb) {
+  best= lb;
+  u64 U= n == 64 ? ~u64(0) : ((u64(1) << n) - 1);
+  int sav= 0;
+  for(int r: cr) sav+= clique_saving(r);
+  const int v0= order[0];
+  const u64 rest= U ^ (u64(1) << v0);
+  const u64 nb= adj[v0] & rest;
+  const int deg0= degU[v0];
+  for(u64 z= nb; z; z&= z - 1) {
+   const int u= __builtin_ctzll(z);
+   ++cnt0[u];
+   --degU[u];
+  }
+  sav-= remove_clique(v0);
+  dfs(rest, 1, 0, deg0, m - deg0, 1, 0, sav, nb);
+  return best;
+ }
+};
 // 1 つの連結成分の最大カットの大きさ。
 inline int solve_component(int n, const std::vector<std::vector<int>>& nbr) {
  if(n <= 1) return 0;
  const int lb= local_search(n, nbr);
+ if(1LL * (n / 2) * (n - n / 2) <= lb) return lb;
  if(n <= 64) {
-  ComponentSolver<1> solver(n, nbr);
+  FastSolver solver(n, nbr);
   return solver.run(lb);
  }
  ComponentSolver<0> solver(n, nbr);
