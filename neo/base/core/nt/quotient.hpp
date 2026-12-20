@@ -108,7 +108,7 @@ template <class T> struct CumSumQuotient {
  std::size_t K;
  std::vector<T> X;
  explicit CumSumQuotient(u64 N_): N(N_) {
-  u64 k= std::sqrt((long double)N_);
+  u64 k= isqrt_internal::isqrt(N_);
   while(k > 0 && k * k > N_) --k;
   while((k + 1) <= N_ / (k + 1)) ++k;
   K= k, X.assign(2 * K + 1, T());
