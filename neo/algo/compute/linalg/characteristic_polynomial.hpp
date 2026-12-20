@@ -1,4 +1,5 @@
 #pragma once
+// _mm256_mul_epu32 は下の 32 bit しか読まないので、_mm256_srli_epi64(x, 32) ではなく _mm256_shuffle_epi32(x, 0xF5) で上の 32 bit を下に写す (srli だと LLVM が上の 32 bit が 0 と知り、64 bit の掛け算に展開して命令が増える)。
 #include "neo/base/core/util/simd.hpp"
 #include <algorithm>
 #include <cassert>
@@ -117,7 +118,7 @@ using u32= unsigned;
 using u64= unsigned long long;
 constexpr int K= 8;
 using elim_row_internal::update_row;
-inline __m256i fold(__m256i x, __m256i Rv) { return _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(x, 32), Rv), _mm256_and_si256(x, _mm256_set1_epi64x(0xffffffffll))); }
+inline __m256i fold(__m256i x, __m256i Rv) { return _mm256_add_epi64(_mm256_mul_epu32(_mm256_shuffle_epi32(x, 0xF5), Rv), _mm256_and_si256(x, _mm256_set1_epi64x(0xffffffffll))); }
 // 4 個の u64 (どれも 2^62 + 2^32 未満) の和を M 未満で返す。
 template <class Z> u32 hsum(__m256i acc) {
  alignas(32) u64 t[4];
@@ -134,8 +135,8 @@ template <class Z> u32 fused(u32* __restrict row, const u32* __restrict P, const
  int t= 0;
  for(int j= j0; j < w; j+= 8) {
   __m256i x= _mm256_loadu_si256((const __m256i*)(row + j));
-  const __m256i p= _mm256_loadu_si256((const __m256i*)(P + j)), po= _mm256_srli_epi64(p, 32);
-  const __m256i qe= _mm256_srli_epi64(_mm256_mul_epu32(p, CS), 32), qo= _mm256_srli_epi64(_mm256_mul_epu32(po, CS), 32);
+  const __m256i p= _mm256_loadu_si256((const __m256i*)(P + j)), po= _mm256_shuffle_epi32(p, 0xF5);
+  const __m256i qe= _mm256_shuffle_epi32(_mm256_mul_epu32(p, CS), 0xF5), qo= _mm256_shuffle_epi32(_mm256_mul_epu32(po, CS), 0xF5);
   const __m256i te= _mm256_sub_epi64(_mm256_mul_epu32(p, C), _mm256_mul_epu32(qe, Mv));
   const __m256i to= _mm256_sub_epi64(_mm256_mul_epu32(po, C), _mm256_mul_epu32(qo, Mv));
   x= _mm256_add_epi32(x, _mm256_blend_epi32(te, _mm256_slli_epi64(to, 32), 0xaa));
@@ -143,7 +144,7 @@ template <class Z> u32 fused(u32* __restrict row, const u32* __restrict P, const
   _mm256_storeu_si256((__m256i*)(row + j), x);
   const __m256i fv= _mm256_loadu_si256((const __m256i*)(f + j));
   ae= _mm256_add_epi64(ae, _mm256_mul_epu32(x, fv));
-  ao= _mm256_add_epi64(ao, _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(fv, 32)));
+  ao= _mm256_add_epi64(ao, _mm256_mul_epu32(_mm256_shuffle_epi32(x, 0xF5), _mm256_shuffle_epi32(fv, 0xF5)));
   if(++t == 4) ae= fold(ae, Rv), ao= fold(ao, Rv), t= 0;
  }
  return (Z::raw(hsum<Z>(fold(ae, Rv))) + Z::raw(hsum<Z>(fold(ao, Rv)))).val();
@@ -156,7 +157,7 @@ template <class Z> u32 dot(const u32* __restrict row, const u32* __restrict f, i
  for(int j= j0; j < w; j+= 8) {
   const __m256i x= _mm256_loadu_si256((const __m256i*)(row + j)), fv= _mm256_loadu_si256((const __m256i*)(f + j));
   ae= _mm256_add_epi64(ae, _mm256_mul_epu32(x, fv));
-  ao= _mm256_add_epi64(ao, _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(fv, 32)));
+  ao= _mm256_add_epi64(ao, _mm256_mul_epu32(_mm256_shuffle_epi32(x, 0xF5), _mm256_shuffle_epi32(fv, 0xF5)));
   if(++t == 4) ae= fold(ae, Rv), ao= fold(ao, Rv), t= 0;
  }
  return (Z::raw(hsum<Z>(fold(ae, Rv))) + Z::raw(hsum<Z>(fold(ao, Rv)))).val();
