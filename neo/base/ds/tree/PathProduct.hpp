@@ -183,14 +183,16 @@ public:
    val= M::eval(nd[p].v, val);
    while(nl--) {
     const int w= ls[nl];
-    val= M::eval(nd[nd[w].r].b, val), val= M::eval(nd[w].v, val);
+    // eval の鎖を 1 本にするため、2 回の eval を op で 1 つの関数に合成してから当てる。
+    val= M::eval(M::op(nd[nd[w].r].b, nd[w].v), val);
    }
   } else {
    const int l= x + 1, r= y + 1;
    int p= l, q= r;
    while(p != q) {
     if(pr[p] < pr[q]) {
-     if(l <= p) val= M::eval(nd[p].v, val), val= M::eval(nd[nd[p].r].f, val);
+     // eval の鎖を 1 本にするため、2 回の eval を op で 1 つの関数に合成してから当てる。
+     if(l <= p) val= M::eval(M::op(nd[p].v, nd[nd[p].r].f), val);
      p= nd[p].p;
     } else {
      if(q <= r) st[k++]= q;
