@@ -1,4 +1,5 @@
 #pragma once
+// _mm256_mul_epu32 は下の 32 bit しか読まないので、_mm256_srli_epi64(x, 32) ではなく _mm256_shuffle_epi32(x, 0xF5) で上の 32 bit を下に写す (srli だと LLVM が上の 32 bit が 0 と知り、64 bit の掛け算に展開して命令が増える)。
 #include "neo/base/core/util/simd.hpp"
 #include <algorithm>
 #include <bit>
@@ -188,7 +189,7 @@ template <class Z, class O> inline O vout64(u64 x) {
 // x が 2^63 以上なら 2M 2^32 を引く。M の倍数なので剰余は変わらず、8 個の積 (8 M^2 < 2M 2^32) を足した値も 2^63 未満に戻る。
 inline __m256i keep(__m256i x, __m256i m2, __m256i top) { return _mm256_sub_epi64(x, _mm256_min_epu32(m2, _mm256_and_si256(top, x))); }
 // 2^63 未満の x を 2^32 の位で畳む: (x >> 32) (2^32 mod M) + (x mod 2^32) < 2^31 (M + 1)。
-inline __m256i fold(__m256i x, __m256i r32, __m256i lo) { return _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(x, 32), r32), _mm256_and_si256(x, lo)); }
+inline __m256i fold(__m256i x, __m256i r32, __m256i lo) { return _mm256_add_epi64(_mm256_mul_epu32(_mm256_shuffle_epi32(x, 0xF5), r32), _mm256_and_si256(x, lo)); }
 // 偶数番目の列の和 e と奇数番目の列の和 o を Montgomery の還元で 2^32 で割り、8 個の u32 に並べる。e、o が 2^31 (M + 1) 未満なら
 // 結果は 1.5M + 1 未満、M^2 未満なら 1.25M 未満。
 inline __m256i redc8(__m256i e, __m256i o, __m256i niv, __m256i m) {
@@ -204,7 +205,7 @@ inline __m256i shrk(__m256i x, __m256i m) { return _mm256_min_epu32(x, _mm256_su
  return _mm256_loadu_si256((const __m256i*)(p + 1));
 #else
  (void)p;
- return _mm256_srli_epi64(z, 32);
+ return _mm256_shuffle_epi32(z, 0xF5);
 #endif
 }
 inline __m256i dilt(__m256i x, __m256i m) { return _mm256_min_epu32(x, _mm256_add_epi32(x, m)); }
@@ -248,7 +249,7 @@ template <int MODE, class Z, class O> void tile(const u32* a, const u32* bp, int
      for(int j= 0; j < lim; ++j) dst[j]= vout64<Z, O>(j & 1 ? to[j >> 1] : te[j >> 1]);
     } else {
      __m256i v= shrk(redc8(fold(e, R32, LO), fold(o, R32, LO), NIV, M1), M1);
-     if constexpr(MODE == 1) v= shrk(redc8(_mm256_mul_epu32(v, R2), _mm256_mul_epu32(_mm256_srli_epi64(v, 32), R2), NIV, M1), M1);
+     if constexpr(MODE == 1) v= shrk(redc8(_mm256_mul_epu32(v, R2), _mm256_mul_epu32(_mm256_shuffle_epi32(v, 0xF5), R2), NIV, M1), M1);
      if(lim == 8) _mm256_storeu_si256((__m256i*)dst, v);
      else {
       _mm256_store_si256((__m256i*)t, v);
@@ -411,7 +412,7 @@ template <int SB, class Z> void s_unplace(const u32* src, int rows, int cols, st
   for(int i= 0; i < std::min(rows, SB); ++i)
    for(int j= 0; j < std::min(cols, SB); j+= 8) {
     const __m256i x= _mm256_loadu_si256((const __m256i*)(src + i * SB + j));
-    const __m256i y= shrk(redc8(_mm256_mul_epu32(x, r2), _mm256_mul_epu32(_mm256_srli_epi64(x, 32), r2), niv, m), m);
+    const __m256i y= shrk(redc8(_mm256_mul_epu32(x, r2), _mm256_mul_epu32(_mm256_shuffle_epi32(x, 0xF5), r2), niv, m), m);
     if(j + 8 <= cols) _mm256_storeu_si256((__m256i*)(dst + i * ld + j), y);
     else {
      _mm256_store_si256((__m256i*)t, y);
@@ -487,7 +488,7 @@ inline void fold_all(u64* y, int len, u64 r32) {
  int i= 0;
  for(; i + 4 <= len; i+= 4) {
   const __m256i v= _mm256_loadu_si256((const __m256i*)(y + i));
-  _mm256_storeu_si256((__m256i*)(y + i), _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(v, 32), R), _mm256_and_si256(v, LO)));
+  _mm256_storeu_si256((__m256i*)(y + i), _mm256_add_epi64(_mm256_mul_epu32(_mm256_shuffle_epi32(v, 0xF5), R), _mm256_and_si256(v, LO)));
  }
  for(; i < len; ++i) y[i]= (y[i] >> 32) * r32 + u32(y[i]);
 }
@@ -503,10 +504,10 @@ template <class Z> struct Frob {
   int i= 0, t= 0;
   for(; i + 4 <= n; i+= 4) {
    acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_cvtepu32_epi64(_mm_loadu_si128((const __m128i*)(x + i))), _mm256_cvtepu32_epi64(_mm_loadu_si128((const __m128i*)(y + i)))));
-   if(++t == 8) acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(acc, 32), Rv), _mm256_and_si256(acc, LO)), t= 0;
+   if(++t == 8) acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_shuffle_epi32(acc, 0xF5), Rv), _mm256_and_si256(acc, LO)), t= 0;
   }
-  acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(acc, 32), Rv), _mm256_and_si256(acc, LO));
-  acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(acc, 32), Rv), _mm256_and_si256(acc, LO));
+  acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_shuffle_epi32(acc, 0xF5), Rv), _mm256_and_si256(acc, LO));
+  acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_shuffle_epi32(acc, 0xF5), Rv), _mm256_and_si256(acc, LO));
   alignas(32) u64 s[4];
   _mm256_store_si256((__m256i*)s, acc);
   u64 q= s[0] + s[1] + s[2] + s[3];
