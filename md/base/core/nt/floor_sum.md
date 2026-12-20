@@ -1,6 +1,6 @@
 ---
 title: 線形関数の床の和と、床関数の累乗和
-documentation_of: ../../neo/algo/count/nt/floor_sum.hpp
+documentation_of: ../../neo/base/core/nt/floor_sum.hpp
 ---
 
 線形関数の床の和 $\sum_{i=0}^{n-1} \lfloor (a i + b) / m \rfloor$ と、その族の関数を並べています。

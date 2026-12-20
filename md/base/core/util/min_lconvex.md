@@ -1,6 +1,6 @@
 ---
 title: L 凸な関数の最小 (座標ごとの山登り)
-documentation_of: ../../neo/algo/optimize/search/min_lconvex.hpp
+documentation_of: ../../neo/base/core/util/min_lconvex.hpp
 ---
 
 L 凸な f の最小を、座標を alpha ずつ動かす山登りで求めます。alpha は改善しなくなるまで半分にしていきます。

@@ -1,6 +1,6 @@
 ---
 title: Alien Trick (WQS 二分探索)
-documentation_of: ../../neo/algo/optimize/search/alien_trick.hpp
+documentation_of: ../../neo/base/engine/search/alien_trick.hpp
 ---
 
 ちょうど $x$ 個を選ぶ制約つきの最小化を、1 個選ぶごとに罰金 $\lambda$ を足した、個数を制約しない最小化に置き換えて解きます。罰金つきの問題を解く関数 `solve` を渡すと、ちょうど $x$ 個のときの最適値を返します。WQS 二分探索とも呼びます。

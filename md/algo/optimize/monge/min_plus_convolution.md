@@ -14,9 +14,9 @@ std::vector<std::uint32_t> min_plus_convolution_concave_shifted(const std::uint3
 
 `min_plus_convolution_convex_convex` は、a と b の両方が凸 (差分が広義単調増加) のときに使えます。差分の列を併合するので O(n + m) です。
 
-`min_plus_convolution_convex` は、a が凸で b が任意のときに使えます。行 k 列 j の値を a[k-j] + b[j] にすると行の最小の列が行について単調になるので、[分割統治](monotone_minima.md) で作ります。候補の範囲は、行 k の有効な列 [max(0, k-(n-1)), min(m-1, k)] に切り落とします。a[i] + b[j] が `T` に収まる必要があります。
+`min_plus_convolution_convex` は、a が凸で b が任意のときに使えます。行 k 列 j の値を a[k-j] + b[j] にすると行の最小の列が行について単調になるので、[分割統治](../../../base/core/util/monotone_minima.md) で作ります。候補の範囲は、行 k の有効な列 [max(0, k-(n-1)), min(m-1, k)] に切り落とします。a[i] + b[j] が `T` に収まる必要があります。
 
-中身は [SMAWK](smawk.md) でも作れます。評価回数は SMAWK のほうが少ないですが、計測では 1 候補 1 評価の分割統治のほうが x64 の gcc と clang の両方で 1.6 倍速かったため、分割統治にしています (記録は algo-notes の notes/dp-optimization.md)。
+中身は [SMAWK](../../../base/core/util/smawk.md) でも作れます。評価回数は SMAWK のほうが少ないですが、計測では 1 候補 1 評価の分割統治のほうが x64 の gcc と clang の両方で 1.6 倍速かったため、分割統治にしています (記録は algo-notes の notes/dp-optimization.md)。
 
 `min_plus_convolution_concave` は、a が凹 (差分が広義単調減少) で b が任意のときに使えます。列 j を曲線 $f_j(x) = a_{x-j} + b_j$ とみなします。a の傾きが広義単調減少なので、2 列 $j < j'$ の値の差は x について単調になり、包絡は 1 回しか交わりません (この問題の行列は反 Monge で、有効な列の階段の上では行最小の列が行について単調になりません。反例: a = -19 -16 -13 -11 -10 -14、b = -3 -7 -6 -3)。
 
@@ -24,7 +24,7 @@ std::vector<std::uint32_t> min_plus_convolution_concave_shifted(const std::uint3
 
 この覆いは、a の傾きが広義単調減少であることを使っています。傾きが広義単調減少でない入力では、$n m$ が 2^20 以下のときに限り、全域の走査 $O(n m)$ で正確な答えを返します (それより大きいときは走査の答えを返し、範囲外の読み込みはしません)。
 
-整数で値の幅が 32 bit に収まるときは、a と b をそれぞれの最小値で 0 に寄せた値を u32 に入れ、8 行ずつの比較を 8 レーンのベクトルで回します (x86 は AVX2、ほかは SIMDe で同じ道)。32 bit に収まらないときは、値をそのままの型で、傾きと閾値を 128 bit で持って比較をスカラーで回します。浮動小数点数の費用は、前の形 (階段を長いほうの辺で半分に切る分割統治と [monotone_minima](monotone_minima.md)) のままです。
+整数で値の幅が 32 bit に収まるときは、a と b をそれぞれの最小値で 0 に寄せた値を u32 に入れ、8 行ずつの比較を 8 レーンのベクトルで回します (x86 は AVX2、ほかは SIMDe で同じ道)。32 bit に収まらないときは、値をそのままの型で、傾きと閾値を 128 bit で持って比較をスカラーで回します。浮動小数点数の費用は、前の形 (階段を長いほうの辺で半分に切る分割統治と [monotone_minima](../../../base/core/util/monotone_minima.md)) のままです。
 
 `min_plus_convolution_concave_shifted` は、呼ぶ側が型の直しを計測区間の外で済ませてあるときの口です。a と b はそれぞれの最小値 (amin, bmin) で 0 に寄せた u32 の列で、a は n 個の値の前後 8 個ずつを余白に取った先頭を渡します。返すのは 0 に寄せた答えで、呼ぶ側が amin + bmin を足すと元の値の和になります。中では `min_plus_convolution_concave` と同じ核を直に呼ぶので、最小と最大の走査と u32 への直しをしません。32 bit の道に入る条件 (a の幅 < 2^30、a の幅 + b の幅 + n + m < 2^31) を満たすことは呼ぶ側の責任で、この口では確かめません。
 

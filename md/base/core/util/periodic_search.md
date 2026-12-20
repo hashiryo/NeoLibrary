@@ -14,7 +14,7 @@ template <class Less> long long periodic_local_min_by(const Less& less, long lon
 template <class Less> long long periodic_local_max_by(const Less& less, long long n);  // 添字
 ```
 
-値の形は [fibonacci_search](../../algo/optimize/search/fibonacci_search.md) と同じく、添字と f(添字) の組を返します。添字は 0 以上 n 未満です。`n == 1` のときは 0 を返し、f を 1 回だけ呼びます。
+値の形は [fibonacci_search](fibonacci_search.md) と同じく、添字と f(添字) の組を返します。添字は 0 以上 n 未満です。`n == 1` のときは 0 を返し、f を 1 回だけ呼びます。
 
 比べる形は、`less(i, j)` が $f(i) < f(j)$ を返すように渡し、添字だけを返します。値を作らずに比べたいとき (凸多角形の頂点の内積を外積で比べるなど) に使います。極小点と極大点のどちらも同じ `less` を渡します。
 

@@ -1,6 +1,6 @@
 ---
 title: 単調な行最小 (SMAWK)
-documentation_of: ../../neo/algo/optimize/monge/smawk.hpp
+documentation_of: ../../neo/base/core/util/smawk.hpp
 ---
 
 行の最小の列が行について単調な行列の、各行の最小の列を SMAWK で求めます。`value` の評価は O(h + w) 回です。

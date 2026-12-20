@@ -1,6 +1,6 @@
 ---
 title: Fibonacci 探索 (整数)
-documentation_of: ../../neo/algo/optimize/search/fibonacci_search.hpp
+documentation_of: ../../neo/base/core/util/fibonacci_search.hpp
 ---
 
 区間 [l, r] の整数の上で、f の極小点か極大点を 1 つ求めます。f の評価は O(log(r - l)) 回です。
@@ -22,4 +22,4 @@ f を呼ぶ回数は、N = r - l + 1 として、F_{k+2} >= N + 1 となる最�
 auto [x, fx] = fibonacci_search<true>(f, 0, 2000000000LL);
 ```
 
-実数の上で探すときは [golden_search](golden_search.md) を使います。周期 n の数列の上で探すときは [periodic_local_min](../../../base/core/util/periodic_search.md) を使います。
+実数の上で探すときは [golden_search](golden_search.md) を使います。周期 n の数列の上で探すときは [periodic_local_min](periodic_search.md) を使います。

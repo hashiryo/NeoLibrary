@@ -1,6 +1,6 @@
 ---
 title: 黄金分割探索 (実数)
-documentation_of: ../../neo/algo/optimize/search/golden_search.hpp
+documentation_of: ../../neo/base/core/util/golden_search.hpp
 ---
 
 区間 [l, r] の実数の上で、単峰な f の最大か最小を求めます。区間を `iter` 回縮めるので、f の評価は 2 + iter 回です。

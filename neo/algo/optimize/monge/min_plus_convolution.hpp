@@ -5,7 +5,7 @@
 #include <limits>
 #include <type_traits>
 #include <vector>
-#include "neo/algo/optimize/monge/monotone_minima.hpp"
+#include "neo/base/core/util/monotone_minima.hpp"
 #include "neo/base/core/util/simd.hpp"
 // 凸な列どうしの min-plus convolution。c[k] = min_{i+j=k} a[i] + b[j]。
 // 差分の列 a[i+1]-a[i] と b[j+1]-b[j] はどちらも広義単調増加なので、2 つを併合した列の前からの累積和が

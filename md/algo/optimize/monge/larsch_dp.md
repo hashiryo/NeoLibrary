@@ -22,7 +22,7 @@ auto w = [&](int i, int j) {
 std::vector<long long> dp = larsch_dp<long long>(n, w);
 ```
 
-行を 1 つずつ確定させるので、w が dp[j] を使う形でも解けます。行 i の dp を全部の j について引く [分割統治](monotone_minima.md) は、行の順に dp が決まっている必要があります。
+行を 1 つずつ確定させるので、w が dp[j] を使う形でも解けます。行 i の dp を全部の j について引く [分割統治](../../../base/core/util/monotone_minima.md) は、行の順に dp が決まっている必要があります。
 
 ## 使い分け
 

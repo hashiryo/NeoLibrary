@@ -1,6 +1,6 @@
 ---
 title: 単調な行最小 (分割統治)
-documentation_of: ../../neo/algo/optimize/monge/monotone_minima.hpp
+documentation_of: ../../neo/base/core/util/monotone_minima.hpp
 ---
 
 行の最小の列が行について単調な行列の、各行の最小の列を分割統治で求めます。`value` の評価は O(h log w) 回です。

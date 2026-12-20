@@ -1,6 +1,6 @@
 ---
 title: 分数計画 (Dinkelbach)
-documentation_of: ../../neo/algo/optimize/search/dinkelbach.hpp
+documentation_of: ../../neo/base/engine/search/dinkelbach.hpp
 ---
 
 分母が正の実行可能解のうち、比 (分子 / 分母) の最大を求める分数計画を、Dinkelbach の方法で解きます。比 $t$ を固定して (分子 $- t \times$ 分母) を最大化する関数 `solve` を渡すと、最適な比を既約分数で返します。

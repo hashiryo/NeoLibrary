@@ -15,7 +15,7 @@ template <class F> void online_offline_dp(int n, const F& induce);
 
 ## 使い方 (Monge の min)
 
-`dp[j] = min_{i < j} (dp[i] + w(i, j))` で、$w$ の行の最小の列が行について単調 (Monge) なときは、`induce` の中で [単調な行最小](../../../algo/optimize/monge/monotone_minima.md) を呼びます。右半分の各行について、左半分の列の中の最小を求めます。
+`dp[j] = min_{i < j} (dp[i] + w(i, j))` で、$w$ の行の最小の列が行について単調 (Monge) なときは、`induce` の中で [単調な行最小](../../core/util/monotone_minima.md) を呼びます。右半分の各行について、左半分の列の中の最小を求めます。
 
 ```cpp
 // dp[j] = min_{i < j} dp[i] + (S_j - S_i - L)^2
