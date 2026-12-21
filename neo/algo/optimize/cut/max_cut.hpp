@@ -13,8 +13,9 @@
 // - 次数 0 の頂点を除く。次数 1 の頂点 v (隣 u) は、v を u と反対側に置く最適解があるので、辺 (u, v) を切り離して答えに 1 を足す。
 // - 残りを連結成分に分け、成分ごとに解いて足す。二部グラフの成分はすべての辺をまたがせられるので辺の数をそのまま足す。
 //   局所探索の下界が floor(n^2 / 4) 以上なら、Turán の上界と一致するのでそのまま返す。
-// - 分枝は、各成分の頂点を次数の大きい順 (同じ次数なら番号の大きい順) に並べた固定の順で行う。頂点 v を側 0 と側 1 の両方に
-//   置いた子に分かれ、根では対称性から最初の頂点を側 0 に固定して枝を半分にする。
+// - 分枝は、各成分の頂点を次数の大きい順 (64 頂点以下の成分では同じ次数なら番号の大きい順、65 頂点以上の成分では番号の
+//   小さい順) に並べた固定の順で行う。頂点 v を側 0 と側 1 の両方に置いた子に分かれ、根では対称性から最初の頂点を側 0 に
+//   固定して枝を半分にする。
 // - 上界は、割り当てた頂点の間のカット cur、未割り当ての頂点 u ごとの「割り当てた側への辺で得られる最大 max(cnt0, cnt1)」の和 S、
 //   未割り当てどうしの辺の数 EU から、cur + S + EU を取る。前処理で辺素なクリークの詰め合わせを作り、クリーク K_k の残りの
 //   頂点数を r とすると、K_k の中の残りの辺 C(r, 2) 本のうちまたげるのは floor(r^2 / 4) 本以下なので、差 g(r) = floor((r - 1)^2 / 4)
@@ -22,26 +23,27 @@
 //   加える。頂点数が 20 以上 64 以下で辺が密な成分 (5 m >= n (n - 1)) では、頂点の並びの 2 箇所の入れ替えで詰め合わせを
 //   作り直し、深い深さに重みを置いた節約の和 (d が n / 2 - 3 以上 n - 8 以下の g(r_d) の和) が増える入れ替えを 40 回まで
 //   受け入れる。また、どんな n 頂点のグラフのカットも floor(n^2 / 4) 本以下である (Turán の定理) ので、これでも抑える。
-// - 未割り当ての集合 U は、64 頂点以下の成分ではビット列で持ち、クリークごとの残りの頂点数から節約の和を節ごとに更新する。
-//   残り頂点数が r のクリークを 1 頂点減らすと節約は g(r) - g(r - 1) = floor((r - 1) / 2) 減る。64 頂点を超える成分では、
-//   固定の順の接尾辞について深さごとに前計算した表を使う。
+// - 未割り当ての集合 U は、64 頂点以下の成分ではビット列で持ち、64 頂点を超える成分でもビット列で持つ。クリークごとの残りの
+//   頂点数 cr と節約の和 sav は、頂点を割り当てるたびにその頂点を含むクリークだけ更新する。残り頂点数が r のクリークを
+//   1 頂点減らすと節約は g(r) - g(r - 1) = floor((r - 1) / 2) 減る。
 // - 上界を優先度つきクリーク上界で強める。未割り当ての頂点 u の選び好み d_u = cnt0[u] - cnt1[u] を上界に取り込む。
-//   詰め合わせは頂点を共有しうるので、各頂点の損 |d_u| を、u を含む詰め合わせの数 k_u で等分して分け合う (k_u 個の和が |d_u|)。
-//   これで足し合わせた上界は最大カットを超えない。ここでは残りの頂点数が 2 の詰め合わせだけを見る。端点 x, y が同じ側を
-//   好むとき、分けて置くときの損 min(|d_x| / k_x, |d_y| / k_y) と同じ側に置くときの損 1 の小さいほうが、上界を強める分に
-//   なる。整数で扱うため L = lcm(k_u) を掛け、L で割って切り上げる。詰め合わせが 64 個以下で成分が密 (3 m >= n (n - 1)) の
-//   ときにだけ使い、上界と best の差が kPrioGap 以下のときだけ評価する。詰め合わせの残り頂点数が 2 のものはビット列で
-//   持ち、残り頂点数が変わるときにそのビットだけを更新する。
+//   詰め合わせは頂点を共有しうるので、各頂点の損 |d_u| を、u を含む「残り頂点数が 2 か 3 の詰め合わせ」の数 k_u で等分して
+//   分け合う (k_u 個の和が |d_u|)。これで足し合わせた上界は最大カットを超えない。残りの頂点数が 2 の詰め合わせでは、端点 x, y が
+//   同じ側を好むとき min(1, |d_x| / k_x, |d_y| / k_y) が上界を強める分になる。残りの頂点数が 3 の詰め合わせでは、3 頂点が
+//   同じ側を好むとき min(2, |d_x| / k_x, |d_y| / k_y, |d_z| / k_z) になる。整数で扱うため L = lcm(1, ..., max k_u) を掛け、
+//   L で割って切り上げる。詰め合わせが 64 個以下で L <= 2^20 の成分にだけ使い、Turán の上界と min を取る前の上界と best の
+//   差に 3 を掛けたものが詰め合わせの数以下のときだけ評価する。残り頂点数が 2 か 3 の詰め合わせはビット列 m2, m3 で持ち、
+//   残り頂点数が変わるときにそのビットだけを更新する。
 // - 支配の規則で枝を減らす。未割り当ての頂点 u について cnt0[u] - cnt1[u] >= deg_U(u) (deg_U は u の U 内の次数) なら、
 //   u を側 1 に置く最適解がある。側 0 に置いた割り当てを反転すると、割り当てた頂点との辺で cnt0 - cnt1 得をし、U 内の辺で
 //   高々 deg_U 損をするため。逆に cnt1[u] - cnt0[u] >= deg_U(u) なら u を側 0 に置く最適解がある。固定した頂点の隣だけを
-//   次の候補にし、固定できる頂点が無くなるまで繰り返す (64 頂点以下の成分で行う)。
+//   次の候補にし、固定できる頂点が無くなるまで繰り返す (64 頂点以下の成分でも 65 頂点以上の成分でも行う)。
 // - 最初の下界は、固定の種の乱数 (splitmix64) で作った割り当てから、1 頂点の反転でカットが増える限り反転し、少し乱して繰り返す
 //   局所探索で求める。同じ入力なら答えも探索の順も同じになる。
 // 最悪は 2^n の手数。木や二部グラフ (次数 1 の還元と二部性の判定で解ける形) は n が大きくても O(n + m) で解ける。密な一般のグラフの
 // 目安は n <= 40 ほど。作業領域は、64 頂点以下の成分では隣接のビット列 n 語、U のビット列、クリークごとの残り頂点数と頂点ごとの
-// クリークの一覧、頂点ごとの数の列。64 頂点を超える成分では、隣接のビット列が n * ceil(n / 64) 語、順の接尾辞のビット列
-// (n + 1) * ceil(n / 64) 語、クリークの詰め合わせ (頂点数が 512 以下の成分のときだけ作る) と、未割り当ての頂点ごとの数の列。
+// クリークの一覧、頂点ごとの数の列。64 頂点を超える成分では、隣接のビット列が n * ceil(n / 64) 語、頂点ごとの数の列と候補の
+// ビット列、クリークの詰め合わせ (頂点数が 512 以下の成分のときだけ作る) と頂点ごとのクリークの一覧、固定した頂点の列。
 namespace max_cut_internal {
 using u64= unsigned long long;
 // 固定の種で 1 頂点反転の局所探索を行い、得られたカットの大きさの最大を返す。下界に使う。
@@ -95,13 +97,13 @@ class ComponentSolver {
  const int n, w, m;
  std::vector<u64> adj;      // n 行 × w 語の隣接のビット列
  std::vector<int> order;    // 分枝の順 (次数の大きい順、同じなら番号の小さい順)
- std::vector<u64> suffix;   // (n + 1) 行 × w 語。suffix[d] は order[d..n-1] の頂点のビット列
- std::vector<int> cnt0, cnt1;
- std::vector<std::vector<int>> clq_of;  // 頂点を含むクリークの番号
- std::vector<int> saving;               // saving[d] は深さ d の未割り当て (suffix[d]) での節約の和
+ std::vector<int> cnt0, cnt1, degU;
+ std::vector<int> clq_off, clq_ids, cr;
+ int sav0= 0;
+ std::vector<u64> ubits, candbuf;
+ std::vector<int> fv, fs;
  int best;
  [[gnu::always_inline]] int nwords() const { return W == 1 ? 1 : w; }
- // 割り当てた頂点の側の数 a0, a1 から、floor(n^2 / 4) の上界を区間 [a0, n - a1] で抑えたもの。
  [[gnu::always_inline]] int turan_bound(int a0, int a1) const {
   const int lo= a0, hi= n - a1, mid= n >> 1;
   const int s= mid < lo ? lo : (mid > hi ? hi : mid);
@@ -109,12 +111,15 @@ class ComponentSolver {
  }
  // 辺素なクリークの詰め合わせを作る。頂点を次数の小さい順に見て、辺 (u, v) から残りの辺の上で次数が最小の頂点を選びながら
  // 極大クリークに広げ、K_5 以上のものだけを取る。残った辺からは辺素な三角形を貪欲に加える。
- // 深さ d の未割り当ては suffix[d] なので、節約の和は頂点を順に足していって前計算できる。
  void build_cliques(const std::vector<std::vector<int>>& nbr) {
-  saving.assign(n + 1, 0);
+  clq_off.assign(n + 1, 0);
+  clq_ids.clear();
+  cr.clear();
+  sav0= 0;
   if(n > kClqLimit) return;
-  clq_of.assign(n, {});
-  std::vector<int> vorder(n), clq_size;
+  std::vector<std::vector<int>> clq_of(n);
+  std::vector<int> vorder, clq_size;
+  vorder.resize(n);
   for(int i= 0; i < n; ++i) vorder[i]= i;
   std::sort(vorder.begin(), vorder.end(), [&](int a, int b) {
    const std::size_t da= nbr[a].size(), db= nbr[b].size();
@@ -172,21 +177,31 @@ class ComponentSolver {
     members.assign({u, v, x});
     add_clique(members);
    }
-  std::vector<int> rem(clq_size.size(), 0);
-  int cur= 0;
-  for(int d= n - 1; d >= 0; --d) {
-   for(int id: clq_of[order[d]]) {
-    const int r= rem[id];
-    cur+= clique_saving(r + 1) - clique_saving(r);
-    rem[id]= r + 1;
-   }
-   saving[d]= cur;
-  }
+  cr= clq_size;
+  clq_off.assign(n + 1, 0);
+  for(int i= 0; i < n; ++i) clq_off[i + 1]= clq_off[i] + int(clq_of[i].size());
+  clq_ids.resize(clq_off[n]);
+  for(int i= 0; i < n; ++i)
+   for(int j= 0; j < int(clq_of[i].size()); ++j) clq_ids[clq_off[i] + j]= clq_of[i][j];
+  for(const int sz: cr) sav0+= clique_saving(sz);
  }
- // 深さ d の節。order[0..d-1] は割り当て済みで、未割り当ては suffix[d]。cur は割り当てた頂点の間のカット、
- // S は未割り当ての頂点ごとの max(cnt0, cnt1) の和、EU は未割り当てどうしの辺の数。
- void dfs(int d, int cur, int S, int EU, int a0, int a1) {
-  int ub= cur + S + EU - saving[d];
+ [[gnu::always_inline]] int remove_clique(int x) {
+  int ds= 0;
+  for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) {
+   const int id= clq_ids[j];
+   const int r= cr[id];
+   ds+= saving_diff(r);
+   cr[id]= r - 1;
+  }
+  return ds;
+ }
+ [[gnu::always_inline]] void restore_clique(int x) {
+  for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) ++cr[clq_ids[j]];
+ }
+ // 深さ d の節。cur は割り当てた頂点の間のカット、S は未割り当ての頂点ごとの max(cnt0, cnt1) の和、
+ // EU は未割り当てどうしの辺の数。支配の規則で固定できる頂点をまとめて割り当てる。
+ void dfs_impl(int d, int cur, int S, int EU, int a0, int a1, int sav) {
+  int ub= cur + S + EU - sav;
   const int tb= turan_bound(a0, a1);
   if(tb < ub) ub= tb;
   if(ub <= best) return;
@@ -194,44 +209,119 @@ class ComponentSolver {
    if(cur + S > best) best= cur + S;
    return;
   }
-  const int v= order[d];
-  const u64* av= adj.data() + std::size_t(v) * w;
-  const u64* U2= suffix.data() + std::size_t(d + 1) * w;
-  int bd= 0;
-  if constexpr(W == 1) bd= __builtin_popcountll(av[0] & U2[0]);
-  else
-   for(int k= 0; k < w; ++k) bd+= __builtin_popcountll(av[k] & U2[k]);
-  const int newEU= EU - bd;
-  const int newS= S - (cnt0[v] > cnt1[v] ? cnt0[v] : cnt1[v]);
-  const int first= cnt1[v] >= cnt0[v] ? 0 : 1;
-  for(int it= 0; it < 2; ++it) {
-   const int s= it == 0 ? first : 1 - first;
-   const int ncur= cur + (s == 0 ? cnt1[v] : cnt0[v]);
-   int* cs= s == 0 ? cnt0.data() : cnt1.data();
-   int deltaS= 0;
-   if constexpr(W == 1) {
-    const u64 nb= av[0] & U2[0];
-    for(u64 x= nb; x; x&= x - 1) {
-     const int u= __builtin_ctzll(x);
-     const int before= cnt0[u] > cnt1[u] ? cnt0[u] : cnt1[u];
-     ++cs[u];
-     deltaS+= (cnt0[u] > cnt1[u] ? cnt0[u] : cnt1[u]) - before;
+  const int ww= nwords();
+  const std::size_t sp0= fv.size();
+  for(;;) {
+   int xi= -1;
+   for(int k= 0; k < ww; ++k)
+    if(candbuf[k]) {
+     xi= (k << 6) + __builtin_ctzll(candbuf[k]);
+     candbuf[k]&= candbuf[k] - 1;
+     break;
     }
-    dfs(d + 1, ncur, newS + deltaS, newEU, a0 + (s == 0), a1 + (s == 1));
-    for(u64 x= nb; x; x&= x - 1) --cs[__builtin_ctzll(x)];
-   } else {
-    for(int k= 0; k < w; ++k)
-     for(u64 x= av[k] & U2[k]; x; x&= x - 1) {
-      const int u= (k << 6) + __builtin_ctzll(x);
-      const int before= cnt0[u] > cnt1[u] ? cnt0[u] : cnt1[u];
-      ++cs[u];
-      deltaS+= (cnt0[u] > cnt1[u] ? cnt0[u] : cnt1[u]) - before;
-     }
-    dfs(d + 1, ncur, newS + deltaS, newEU, a0 + (s == 0), a1 + (s == 1));
-    for(int k= 0; k < w; ++k)
-     for(u64 x= av[k] & U2[k]; x; x&= x - 1) --cs[(k << 6) + __builtin_ctzll(x)];
+   if(xi < 0) break;
+   const int x= xi;
+   const int diff= cnt0[x] - cnt1[x];
+   int s;
+   if(diff >= degU[x]) s= 1;
+   else if(-diff >= degU[x]) s= 0;
+   else continue;
+   const u64* av= adj.data() + std::size_t(x) * w;
+   const int du= degU[x];
+   cur+= s == 0 ? cnt1[x] : cnt0[x];
+   S-= cnt0[x] > cnt1[x] ? cnt0[x] : cnt1[x];
+   EU-= du;
+   if(s == 0) ++a0;
+   else ++a1;
+   ubits[x >> 6]&= ~(u64(1) << (x & 63));
+   int* cs= s == 0 ? cnt0.data() : cnt1.data();
+   const int* other= s == 0 ? cnt1.data() : cnt0.data();
+   int deltaS= 0;
+   for(int k= 0; k < ww; ++k)
+    for(u64 z= av[k] & ubits[k]; z; z&= z - 1) {
+     const int u= (k << 6) + __builtin_ctzll(z);
+     deltaS+= cs[u] >= other[u];
+     ++cs[u];
+     --degU[u];
+     const int dd= cs[u] - other[u];
+     const int duu= degU[u];
+     if(dd >= duu || -dd >= duu) candbuf[u >> 6]|= u64(1) << (u & 63);
+    }
+   S+= deltaS;
+   sav-= remove_clique(x);
+   fv.push_back(x), fs.push_back(s);
+   int u2= cur + S + EU - sav;
+   const int t2= turan_bound(a0, a1);
+   if(t2 < u2) u2= t2;
+   if(u2 <= best) goto cleanup;
+   if(EU == 0) {
+    if(cur + S > best) best= cur + S;
+    goto cleanup;
    }
   }
+  {
+   int dd= d;
+   while(dd < n && !((ubits[order[dd] >> 6] >> (order[dd] & 63)) & 1)) ++dd;
+   if(dd < n) {
+    const int v= order[dd];
+    ubits[v >> 6]&= ~(u64(1) << (v & 63));
+    const u64* av= adj.data() + std::size_t(v) * w;
+    const int bd= degU[v];
+    const int mx= cnt0[v] > cnt1[v] ? cnt0[v] : cnt1[v];
+    const int baseS= S - mx;
+    const int baseEU= EU - bd;
+    const int first= cnt1[v] >= cnt0[v] ? 0 : 1;
+    const int dsav= remove_clique(v);
+    for(int it= 0; it < 2; ++it) {
+     const int s= it == 0 ? first : 1 - first;
+     int* cs= s == 0 ? cnt0.data() : cnt1.data();
+     const int* other= s == 0 ? cnt1.data() : cnt0.data();
+     int deltaS= 0;
+     for(int k= 0; k < ww; ++k)
+      for(u64 z= av[k] & ubits[k]; z; z&= z - 1) {
+       const int u= (k << 6) + __builtin_ctzll(z);
+       deltaS+= cs[u] >= other[u];
+       ++cs[u];
+       --degU[u];
+       const int dd2= cs[u] - other[u];
+       const int duu= degU[u];
+       if(dd2 >= duu || -dd2 >= duu) candbuf[u >> 6]|= u64(1) << (u & 63);
+      }
+     dfs(dd + 1, cur + (s == 0 ? cnt1[v] : cnt0[v]), baseS + deltaS, baseEU, a0 + (s == 0), a1 + (s == 1), sav - dsav);
+     for(int k= 0; k < ww; ++k)
+      for(u64 z= av[k] & ubits[k]; z; z&= z - 1) {
+       const int u= (k << 6) + __builtin_ctzll(z);
+       --cs[u];
+       ++degU[u];
+      }
+    }
+    ubits[v >> 6]|= u64(1) << (v & 63);
+    restore_clique(v);
+   }
+  }
+cleanup:
+  for(int k= 0; k < ww; ++k) candbuf[k]= 0;
+  while(fv.size() > sp0) {
+   const int x= fv.back();
+   fv.pop_back();
+   const int s= fs.back();
+   fs.pop_back();
+   restore_clique(x);
+   const u64* av= adj.data() + std::size_t(x) * w;
+   int* cs= s == 0 ? cnt0.data() : cnt1.data();
+   for(int k= 0; k < ww; ++k)
+    for(u64 z= av[k] & ubits[k]; z; z&= z - 1) {
+     const int u= (k << 6) + __builtin_ctzll(z);
+     --cs[u];
+     ++degU[u];
+    }
+   ubits[x >> 6]|= u64(1) << (x & 63);
+  }
+ }
+ void dfs(int d, int cur, int S, int EU, int a0, int a1, int sav) {
+  dfs_impl(d, cur, S, EU, a0, a1, sav);
+  const int ww= nwords();
+  for(int k= 0; k < ww; ++k) candbuf[k]= 0;
  }
 public:
  ComponentSolver(int n_, const std::vector<std::vector<int>>& nbr)
@@ -240,31 +330,40 @@ public:
         for(auto& a: nbr) s+= int(a.size());
         return s / 2;
        }()),
-       adj(std::size_t(n_) * w), order(n), suffix(std::size_t(n_ + 1) * w), cnt0(n), cnt1(n) {
-  for(int u= 0; u < n; ++u)
+       adj(std::size_t(n_) * w), order(n), cnt0(n), cnt1(n), degU(n) {
+  for(int u= 0; u < n; ++u) {
    for(int v: nbr[u]) adj[std::size_t(u) * w + (v >> 6)]|= u64(1) << (v & 63);
+   degU[u]= int(nbr[u].size());
+  }
   for(int i= 0; i < n; ++i) order[i]= i;
   std::sort(order.begin(), order.end(), [&](int a, int b) {
    const std::size_t da= nbr[a].size(), db= nbr[b].size();
    return da != db ? da > db : a < b;
   });
-  for(int d= n - 1; d >= 0; --d) {
-   u64* dst= suffix.data() + std::size_t(d) * w;
-   const u64* src= suffix.data() + std::size_t(d + 1) * w;
-   for(int k= 0; k < nwords(); ++k) dst[k]= src[k];
-   const int v= order[d];
-   dst[v >> 6]|= u64(1) << (v & 63);
-  }
+  ubits.assign(w, 0);
+  candbuf.assign(w, 0);
   build_cliques(nbr);
  }
  int run(int lb) {
   best= lb;
+  const int ww= nwords();
+  for(int i= 0; i < n; ++i) ubits[i >> 6]|= u64(1) << (i & 63);
   const int v0= order[0];
+  ubits[v0 >> 6]&= ~(u64(1) << (v0 & 63));
+  const u64* av= adj.data() + std::size_t(v0) * w;
   int deg0= 0;
-  for(int k= 0; k < nwords(); ++k) deg0+= __builtin_popcountll(adj[std::size_t(v0) * w + k]);
-  for(int k= 0; k < nwords(); ++k)
-   for(u64 x= adj[std::size_t(v0) * w + k]; x; x&= x - 1) ++cnt0[(k << 6) + __builtin_ctzll(x)];
-  dfs(1, 0, deg0, m - deg0, 1, 0);
+  for(int k= 0; k < ww; ++k)
+   for(u64 z= av[k] & ubits[k]; z; z&= z - 1) {
+    const int u= (k << 6) + __builtin_ctzll(z);
+    ++deg0;
+    ++cnt0[u];
+    --degU[u];
+    const int dd= cnt0[u] - cnt1[u];
+    const int duu= degU[u];
+    if(dd >= duu || -dd >= duu) candbuf[u >> 6]|= u64(1) << (u & 63);
+   }
+  const int sav= sav0 - remove_clique(v0);
+  dfs(1, 0, deg0, m - deg0, 1, 0, sav);
   return best;
  }
 };
@@ -272,15 +371,15 @@ public:
 class FastSolver {
  static constexpr int kClqLimit= 512;
  static constexpr int kClqMin= 5;
- static constexpr int kPrioGap= 6;
  const int n, m;
  std::vector<u64> adj;
  std::vector<int> order;
  std::vector<int> clq_off, clq_ids;
  std::vector<int> cr;
  std::vector<u64> pmask;
- std::vector<int> winv;
- u64 m2= 0;
+ std::vector<u64> clqmask;
+ int invtab[65]= {};
+ u64 m2= 0, m3= 0;
  long long Lscale= 0;
  unsigned long long invL= 0;
  std::vector<int> cnt0, cnt1, degU;
@@ -398,33 +497,35 @@ class FastSolver {
   pmask.assign(cr.size(), 0);
   for(int i= 0; i < n; ++i)
    for(int j= clq_off[i]; j < clq_off[i + 1]; ++j) pmask[clq_ids[j]]|= u64(1) << i;
-  winv.assign(n, 0);
-  m2= 0;
+  clqmask.assign(n, 0);
+  m2= 0, m3= 0;
   Lscale= 0;
-  if(cr.size() <= 64 && (long long)m * 3 >= (long long)n * (n - 1)) {
-   long long L= 1;
+  if(cr.size() <= 64) {
+   for(int i= 0; i < n; ++i)
+    for(int j= clq_off[i]; j < clq_off[i + 1]; ++j) clqmask[i]|= u64(1) << (clq_ids[j] & 63);
+   int kmax= 0;
    for(int i= 0; i < n; ++i) {
-    const long long k= clq_off[i + 1] - clq_off[i];
-    if(k > 0) {
-     long long a= L, b= k;
-     while(b) { const long long t= a % b; a= b; b= t; }
-     L= L / a * k;
-     if(L > (1ll << 20)) { L= 0; break; }
-    }
+    const int k= clq_off[i + 1] - clq_off[i];
+    if(k > kmax) kmax= k;
+   }
+   long long L= 1;
+   for(int k= 1; k <= kmax; ++k) {
+    long long a= L, b= k;
+    while(b) { const long long t= a % b; a= b; b= t; }
+    L= L / a * k;
+    if(L > (1ll << 20)) { L= 0; break; }
    }
    Lscale= L;
-   if(Lscale > 0) {
-    for(int i= 0; i < n; ++i) {
-     const long long k= clq_off[i + 1] - clq_off[i];
-     if(k > 0) winv[i]= int(Lscale / k);
-    }
+   if(Lscale > 0 && kmax > 0) {
+    for(int k= 1; k <= kmax; ++k) invtab[k]= int(Lscale / k);
     invL= (1ull << 40) / (unsigned long long)Lscale;
-   }
+   } else Lscale= 0;
   }
  }
  [[gnu::always_inline]] int refined_extra(u64 U) const {
   if(Lscale == 0) return 0;
   const int L= int(Lscale);
+  const u64 act= m2 | m3;
   int acc= 0;
   for(u64 z= m2; z; z&= z - 1) {
    const int id= __builtin_ctzll(z);
@@ -433,13 +534,35 @@ class FastSolver {
    rem&= rem - 1;
    const int y= __builtin_ctzll(rem);
    const int d1= cnt0[x] - cnt1[x], d2= cnt0[y] - cnt1[y];
-   if((d1 > 0) != (d2 > 0)) continue;
    const int a1= d1 < 0 ? -d1 : d1;
    const int a2= d2 < 0 ? -d2 : d2;
-   int e= a1 * winv[x];
-   const int e2= a2 * winv[y];
+   int e= a1 * invtab[__builtin_popcountll(clqmask[x] & act)];
+   const int e2= a2 * invtab[__builtin_popcountll(clqmask[y] & act)];
    if(e2 < e) e= e2;
    if(e > L) e= L;
+   e&= -(int)((d1 > 0) == (d2 > 0));
+   acc+= e;
+  }
+  const int cap3= 2 * L;
+  for(u64 z= m3; z; z&= z - 1) {
+   const int id= __builtin_ctzll(z);
+   u64 rem= pmask[id] & U;
+   const int x= __builtin_ctzll(rem);
+   rem&= rem - 1;
+   const int y= __builtin_ctzll(rem);
+   rem&= rem - 1;
+   const int w= __builtin_ctzll(rem);
+   const int d1= cnt0[x] - cnt1[x], d2= cnt0[y] - cnt1[y], d3= cnt0[w] - cnt1[w];
+   const int a1= d1 < 0 ? -d1 : d1;
+   const int a2= d2 < 0 ? -d2 : d2;
+   const int a3= d3 < 0 ? -d3 : d3;
+   int e= a1 * invtab[__builtin_popcountll(clqmask[x] & act)];
+   const int ex2= a2 * invtab[__builtin_popcountll(clqmask[y] & act)];
+   if(ex2 < e) e= ex2;
+   const int ex3= a3 * invtab[__builtin_popcountll(clqmask[w] & act)];
+   if(ex3 < e) e= ex3;
+   if(e > cap3) e= cap3;
+   e&= -(int)((d1 > 0 && d2 > 0 && d3 > 0) || (d1 < 0 && d2 < 0 && d3 < 0));
    acc+= e;
   }
   if(acc <= 0) return 0;
@@ -447,23 +570,38 @@ class FastSolver {
  }
  [[gnu::always_inline]] int remove_clique(int x) {
   int ds= 0;
-  for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) {
-   const int id= clq_ids[j];
-   const int r= cr[id];
-   ds+= saving_diff(r);
-   cr[id]= r - 1;
-   const u64 bit= u64(1) << (id & 63);
-   m2= (m2 & ~bit) | ((u64)(r == 3) << id);
+  if(Lscale) {
+   for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) {
+    const int id= clq_ids[j];
+    const int r= cr[id];
+    ds+= saving_diff(r);
+    cr[id]= r - 1;
+    const u64 bit= u64(1) << (id & 63);
+    m2= (m2 & ~bit) | ((u64)(r == 3) << (id & 63));
+    m3= (m3 & ~bit) | ((u64)(r == 4) << (id & 63));
+   }
+  } else {
+   for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) {
+    const int id= clq_ids[j];
+    const int r= cr[id];
+    ds+= saving_diff(r);
+    cr[id]= r - 1;
+   }
   }
   return ds;
  }
  [[gnu::always_inline]] void restore_clique(int x) {
-  for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) {
-   const int id= clq_ids[j];
-   const int r= cr[id];
-   cr[id]= r + 1;
-   const u64 bit= u64(1) << (id & 63);
-   m2= (m2 & ~bit) | ((u64)(r == 1) << id);
+  if(Lscale) {
+   for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) {
+    const int id= clq_ids[j];
+    const int r= cr[id];
+    cr[id]= r + 1;
+    const u64 bit= u64(1) << (id & 63);
+    m2= (m2 & ~bit) | ((u64)(r == 1) << (id & 63));
+    m3= (m3 & ~bit) | ((u64)(r == 2) << (id & 63));
+   }
+  } else {
+   for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) ++cr[clq_ids[j]];
   }
  }
  void dfs(u64 U, int d, int cur, int S, int EU, int a0, int a1, int sav, u64 cand) {
@@ -471,10 +609,11 @@ class FastSolver {
   const int tb= turan_bound(a0, a1);
   if(tb < ub) ub= tb;
   if(ub <= best) return;
-  if(ub - best <= kPrioGap) {
-   const int b2= cur + S + EU - sav - refined_extra(U);
-   ub= tb < b2 ? tb : b2;
-   if(ub <= best) return;
+  {
+   const int need= cur + S + EU - sav - best;
+   if(Lscale && need * 3 <= int(cr.size())) {
+    if(refined_extra(U) >= need) return;
+   }
   }
   if(EU == 0) {
    if(cur + S > best) best= cur + S;
@@ -516,10 +655,11 @@ class FastSolver {
    const int t2= turan_bound(a0, a1);
    if(t2 < u2) u2= t2;
    if(u2 <= best) goto cleanup;
-   if(u2 - best <= kPrioGap) {
-    const int b2= cur + S + EU - sav - refined_extra(U);
-    u2= t2 < b2 ? t2 : b2;
-    if(u2 <= best) goto cleanup;
+   {
+    const int need= cur + S + EU - sav - best;
+    if(Lscale && need * 3 <= int(cr.size())) {
+     if(refined_extra(U) >= need) goto cleanup;
+    }
    }
    if(EU == 0) {
     if(cur + S > best) best= cur + S;
