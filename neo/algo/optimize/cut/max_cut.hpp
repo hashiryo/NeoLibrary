@@ -13,8 +13,8 @@
 // - 次数 0 の頂点を除く。次数 1 の頂点 v (隣 u) は、v を u と反対側に置く最適解があるので、辺 (u, v) を切り離して答えに 1 を足す。
 // - 残りを連結成分に分け、成分ごとに解いて足す。二部グラフの成分はすべての辺をまたがせられるので辺の数をそのまま足す。
 //   局所探索の下界が floor(n^2 / 4) 以上なら、Turán の上界と一致するのでそのまま返す。
-// - 分枝は、各成分の頂点を次数の大きい順に並べた固定の順で行う。頂点 v を側 0 と側 1 の両方に置いた子に分かれ、根では対称性から
-//   最初の頂点を側 0 に固定して枝を半分にする。
+// - 分枝は、各成分の頂点を次数の大きい順 (同じ次数なら番号の大きい順) に並べた固定の順で行う。頂点 v を側 0 と側 1 の両方に
+//   置いた子に分かれ、根では対称性から最初の頂点を側 0 に固定して枝を半分にする。
 // - 上界は、割り当てた頂点の間のカット cur、未割り当ての頂点 u ごとの「割り当てた側への辺で得られる最大 max(cnt0, cnt1)」の和 S、
 //   未割り当てどうしの辺の数 EU から、cur + S + EU を取る。前処理で辺素なクリークの詰め合わせを作り、クリーク K_k の残りの
 //   頂点数を r とすると、K_k の中の残りの辺 C(r, 2) 本のうちまたげるのは floor(r^2 / 4) 本以下なので、差 g(r) = floor((r - 1)^2 / 4)
@@ -25,6 +25,13 @@
 // - 未割り当ての集合 U は、64 頂点以下の成分ではビット列で持ち、クリークごとの残りの頂点数から節約の和を節ごとに更新する。
 //   残り頂点数が r のクリークを 1 頂点減らすと節約は g(r) - g(r - 1) = floor((r - 1) / 2) 減る。64 頂点を超える成分では、
 //   固定の順の接尾辞について深さごとに前計算した表を使う。
+// - 上界を優先度つきクリーク上界で強める。未割り当ての頂点 u の選び好み d_u = cnt0[u] - cnt1[u] を上界に取り込む。
+//   詰め合わせは頂点を共有しうるので、各頂点の損 |d_u| を、u を含む詰め合わせの数 k_u で等分して分け合う (k_u 個の和が |d_u|)。
+//   これで足し合わせた上界は最大カットを超えない。ここでは残りの頂点数が 2 の詰め合わせだけを見る。端点 x, y が同じ側を
+//   好むとき、分けて置くときの損 min(|d_x| / k_x, |d_y| / k_y) と同じ側に置くときの損 1 の小さいほうが、上界を強める分に
+//   なる。整数で扱うため L = lcm(k_u) を掛け、L で割って切り上げる。詰め合わせが 64 個以下で成分が密 (3 m >= n (n - 1)) の
+//   ときにだけ使い、上界と best の差が kPrioGap 以下のときだけ評価する。詰め合わせの残り頂点数が 2 のものはビット列で
+//   持ち、残り頂点数が変わるときにそのビットだけを更新する。
 // - 支配の規則で枝を減らす。未割り当ての頂点 u について cnt0[u] - cnt1[u] >= deg_U(u) (deg_U は u の U 内の次数) なら、
 //   u を側 1 に置く最適解がある。側 0 に置いた割り当てを反転すると、割り当てた頂点との辺で cnt0 - cnt1 得をし、U 内の辺で
 //   高々 deg_U 損をするため。逆に cnt1[u] - cnt0[u] >= deg_U(u) なら u を側 0 に置く最適解がある。固定した頂点の隣だけを
@@ -265,11 +272,17 @@ public:
 class FastSolver {
  static constexpr int kClqLimit= 512;
  static constexpr int kClqMin= 5;
+ static constexpr int kPrioGap= 6;
  const int n, m;
  std::vector<u64> adj;
  std::vector<int> order;
  std::vector<int> clq_off, clq_ids;
  std::vector<int> cr;
+ std::vector<u64> pmask;
+ std::vector<int> winv;
+ u64 m2= 0;
+ long long Lscale= 0;
+ unsigned long long invL= 0;
  std::vector<int> cnt0, cnt1, degU;
  int best;
  [[gnu::always_inline]] int turan_bound(int a0, int a1) const {
@@ -382,6 +395,55 @@ class FastSolver {
   clq_ids.resize(clq_off[n]);
   for(int i= 0; i < n; ++i)
    for(int j= 0; j < int(clq_of[i].size()); ++j) clq_ids[clq_off[i] + j]= clq_of[i][j];
+  pmask.assign(cr.size(), 0);
+  for(int i= 0; i < n; ++i)
+   for(int j= clq_off[i]; j < clq_off[i + 1]; ++j) pmask[clq_ids[j]]|= u64(1) << i;
+  winv.assign(n, 0);
+  m2= 0;
+  Lscale= 0;
+  if(cr.size() <= 64 && (long long)m * 3 >= (long long)n * (n - 1)) {
+   long long L= 1;
+   for(int i= 0; i < n; ++i) {
+    const long long k= clq_off[i + 1] - clq_off[i];
+    if(k > 0) {
+     long long a= L, b= k;
+     while(b) { const long long t= a % b; a= b; b= t; }
+     L= L / a * k;
+     if(L > (1ll << 20)) { L= 0; break; }
+    }
+   }
+   Lscale= L;
+   if(Lscale > 0) {
+    for(int i= 0; i < n; ++i) {
+     const long long k= clq_off[i + 1] - clq_off[i];
+     if(k > 0) winv[i]= int(Lscale / k);
+    }
+    invL= (1ull << 40) / (unsigned long long)Lscale;
+   }
+  }
+ }
+ [[gnu::always_inline]] int refined_extra(u64 U) const {
+  if(Lscale == 0) return 0;
+  const int L= int(Lscale);
+  int acc= 0;
+  for(u64 z= m2; z; z&= z - 1) {
+   const int id= __builtin_ctzll(z);
+   u64 rem= pmask[id] & U;
+   const int x= __builtin_ctzll(rem);
+   rem&= rem - 1;
+   const int y= __builtin_ctzll(rem);
+   const int d1= cnt0[x] - cnt1[x], d2= cnt0[y] - cnt1[y];
+   if((d1 > 0) != (d2 > 0)) continue;
+   const int a1= d1 < 0 ? -d1 : d1;
+   const int a2= d2 < 0 ? -d2 : d2;
+   int e= a1 * winv[x];
+   const int e2= a2 * winv[y];
+   if(e2 < e) e= e2;
+   if(e > L) e= L;
+   acc+= e;
+  }
+  if(acc <= 0) return 0;
+  return int(((unsigned long long)(acc + L - 1) * invL) >> 40);
  }
  [[gnu::always_inline]] int remove_clique(int x) {
   int ds= 0;
@@ -390,17 +452,30 @@ class FastSolver {
    const int r= cr[id];
    ds+= saving_diff(r);
    cr[id]= r - 1;
+   const u64 bit= u64(1) << (id & 63);
+   m2= (m2 & ~bit) | ((u64)(r == 3) << id);
   }
   return ds;
  }
  [[gnu::always_inline]] void restore_clique(int x) {
-  for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) ++cr[clq_ids[j]];
+  for(int j= clq_off[x]; j < clq_off[x + 1]; ++j) {
+   const int id= clq_ids[j];
+   const int r= cr[id];
+   cr[id]= r + 1;
+   const u64 bit= u64(1) << (id & 63);
+   m2= (m2 & ~bit) | ((u64)(r == 1) << id);
+  }
  }
  void dfs(u64 U, int d, int cur, int S, int EU, int a0, int a1, int sav, u64 cand) {
   int ub= cur + S + EU - sav;
   const int tb= turan_bound(a0, a1);
   if(tb < ub) ub= tb;
   if(ub <= best) return;
+  if(ub - best <= kPrioGap) {
+   const int b2= cur + S + EU - sav - refined_extra(U);
+   ub= tb < b2 ? tb : b2;
+   if(ub <= best) return;
+  }
   if(EU == 0) {
    if(cur + S > best) best= cur + S;
    return;
@@ -441,6 +516,11 @@ class FastSolver {
    const int t2= turan_bound(a0, a1);
    if(t2 < u2) u2= t2;
    if(u2 <= best) goto cleanup;
+   if(u2 - best <= kPrioGap) {
+    const int b2= cur + S + EU - sav - refined_extra(U);
+    u2= t2 < b2 ? t2 : b2;
+    if(u2 <= best) goto cleanup;
+   }
    if(EU == 0) {
     if(cur + S > best) best= cur + S;
     goto cleanup;
@@ -530,7 +610,7 @@ public:
   for(int i= 0; i < n; ++i) order[i]= i;
   std::sort(order.begin(), order.end(), [&](int a, int b) {
    const std::size_t da= nbr[a].size(), db= nbr[b].size();
-   return da != db ? da > db : a < b;
+   return da != db ? da > db : a > b;
   });
   build_cliques(nbr);
  }
