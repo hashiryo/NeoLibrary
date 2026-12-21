@@ -11,14 +11,17 @@
 // 終点の順の走査の写像は、しきい値 x からその範囲の区間を終点の順に見て l >= x なら取って x = r に進む走査が (取る数, 最後の x) を返す写像で、範囲を分けると写像の合成でつながる。
 // 区間を (r, 取っ手) の順に並べ、長さ B から 2B ほどのブロックに分ける (B = max(16, floor(0.35 sqrt(n)) + 1))。
 // 更新で変わったブロックは写像を作らずに区間を直接なめて評価する (scan)。
-// ブロックは l の最大値と、直近の scan の結果 (入力 x、出力、取った区間の位置) を持ち、挿入や削除のときに scan の結果を差分で直す。
-// 取った区間が 16 本を超えるブロックは、この記録を持たずに普通になめる。
+// ブロックは l の最大値と、直近の scan の結果 (入力 x、出力、取った区間の位置のビット列) を持ち、挿入や削除のときに scan の結果を差分で直す。
+// 区間の数が 128 を超えるブロックは、この記録を持たずに普通になめる。
+// 取った区間をなめる続きは、x がブロックの l の最大値を超えたらそこで止める。
 // 各ブロックの写像は x の区間ごとの (取る数, 最後の x) の列で、区間の数が s のブロックでは高々 s + 1 個である。
 // 終点のいちばん遅い区間から順に、境界 l で前の区間を押しのけながら重ねると写像は O(s) で作れる。
 // 写像は後ろへ伝える評価がブロックに届いたときに作り、写像を作らずになめる回数が 8 回を超えたときに作る。
 // 全体の答えは、前のブロックの最後の x を次のブロックに渡しながらブロックを順に評価して求める。
 // 更新のときは、変わったブロックから後ろへ評価を進め、出力 (最後の x) が前の評価と等しくなったブロックで止める。
 // それより後ろのブロックは入力も写像も変わらないので、前の評価のままになる。
+// 出力が入力と同じになる (0, x) のブロックは、印を立ててブロックの値を書き換えずにまとめて扱う (遅延の印)。
+// 伝播の残りがすべて印の立ったブロックで、入力がそれらの l の最大値を超えるなら、残りをまとめて印の立ったブロックにする。
 // 写像の評価は、しきい値 x がブロックの l の最大値を超えるなら (0, x)、いちばん小さい境界以下なら末尾の区間の値をそのまま返す。
 // 写像は直近の 2 つの入力の評価結果も覚えておく。
 // 論文の永続な木と版の仕組みは使わず、変わったブロックを素直に作り直す簡略化をしている。詳細は md を参照。
@@ -54,6 +57,7 @@ public:
   if(blocks_.empty()) {
    blocks_.emplace_back();
    trace_.emplace_back();
+   if(lazy_.empty()) lazy_.push_back(0);
    blocks_.back().items.push_back(it);
    blocks_.back().max_l_= l;
    last_.push_back({r, h});
@@ -61,6 +65,7 @@ public:
   } else {
    int bi= first_block_at_or_after(r, h);
    if(bi == (int)blocks_.size()) --bi;
+   expose(bi);
    std::vector<Item>& v= blocks_[bi].items;
    const int pos= lower_bound_item(v, r, h);
    v.insert(v.begin() + pos, it);
@@ -81,6 +86,7 @@ public:
   alive_[h]= 0, free_.push_back(h), --size_;
   const int bi= first_block_at_or_after(r, h);
   assert(bi < (int)blocks_.size());
+  expose(bi);
   {
    std::vector<Item>& v= blocks_[bi].items;
    const int pos= lower_bound_item(v, r, h);
@@ -91,6 +97,7 @@ public:
   if(blocks_[bi].items.empty()) {
    ans_-= blocks_[bi].out_c;
    blocks_.erase(blocks_.begin() + bi);
+   bits_erase(bi);
    trace_.erase(trace_.begin() + bi);
    last_.erase(last_.begin() + bi);
    if(bi < (int)blocks_.size()) refresh_from(bi);
@@ -125,16 +132,29 @@ private:
   long long fin;  // 最後の x
   int cnt;        // 取る数
  };
- // 最後に scan したときの入力 x・出力と、取った区間の位置。更新のときに差分で直す。
- // 取った区間が TRACE_CAP 本を超えるブロックは残さない (大きな配列を持たず、普通になめる)。
- static constexpr int TRACE_CAP= 16;
+ // 最後に scan したときの入力 x・出力と、取った区間の位置のビット列。更新のときに差分で直す。
+ // 位置は TRACE_BITS 個までのブロックでだけ持つ。超えたら trace を持たない (普通になめる)。
+ using Bits= unsigned __int128;
+ static constexpr int TRACE_BITS= 128;
  struct Trace {
-  int pos[TRACE_CAP];
+  Bits bits= 0;  // 位置 k の区間を取っていれば bit k
   long long x= 0, f= 0;
-  int c= 0;   // 取った区間の数 (= pos の有効な個数。ok のときは c <= TRACE_CAP)
+  int c= 0;      // 取った区間の数
   bool ok= false;
-  bool off= false;  // TRACE_CAP 本を超えたので、以後は trace を持たない
+  bool off= false;  // TRACE_BITS 個を超えたので、以後は trace を持たない
  };
+ [[gnu::always_inline]] static int pc128(Bits b) {
+  return __builtin_popcountll((unsigned long long)b) + __builtin_popcountll((unsigned long long)(b >> 64));
+ }
+ // いちばん上の立ったビットの位置 (b != 0)。
+ [[gnu::always_inline]] static int hi128(Bits b) {
+  const unsigned long long h= (unsigned long long)(b >> 64);
+  return h ? 64 + 63 - __builtin_clzll(h) : 63 - __builtin_clzll((unsigned long long)b);
+ }
+ // 位置 pos より下のビットのマスク。pos <= TRACE_BITS。
+ [[gnu::always_inline]] static Bits below_mask(int pos) { return pos == 0 ? (Bits)0 : pos >= TRACE_BITS ? ~(Bits)0 : (((Bits)1 << pos) - 1); }
+ // 位置 pos 以上のビットのマスク。
+ [[gnu::always_inline]] static Bits above_mask(int pos) { return pos >= TRACE_BITS ? (Bits)0 : ~(((Bits)1 << pos) - 1); }
  struct alignas(128) Block {
   // 伝播のループで毎回読む値と、評価の速い道で使う値を前半に詰める。
   long long out_f= LLONG_MIN;  // 最後に評価したときの最後の x
@@ -188,24 +208,24 @@ private:
     if(p[k].l >= x) ++cnt_, x= p[k].r;
    c= cnt_, f= x;
   }
-  // 間に取った区間の位置を残しながら scan する。TRACE_CAP 本を超えたら ok を外す。
+  // 間に取った区間の位置をビット列で残しながら scan する。区間の数が TRACE_BITS を超えたら ok を外す。
   void scan_traced(long long x, Trace& tr) const {
    int cnt= 0;
    long long xx= x;
    if(x > max_l_) {
-    tr.x= x, tr.f= x, tr.c= 0, tr.ok= true, tr.off= false;
+    tr.x= x, tr.f= x, tr.c= 0, tr.bits= 0, tr.ok= true, tr.off= false;
     return;
    }
    const Item* p= items.data();
    const int s= (int)items.size();
-   bool ok= true;
+   const bool ok= s <= TRACE_BITS;
+   Bits nb= 0;
    for(int k= 0; k < s; ++k)
     if(p[k].l >= xx) {
-     if(cnt < TRACE_CAP) tr.pos[cnt]= k;
-     else ok= false;
+     if(k < TRACE_BITS) nb|= (Bits)1 << k;
      ++cnt, xx= p[k].r;
     }
-   tr.x= x, tr.f= xx, tr.c= cnt, tr.ok= ok && cnt <= TRACE_CAP, tr.off= !tr.ok;
+   tr.x= x, tr.f= xx, tr.c= cnt, tr.bits= nb, tr.ok= ok, tr.off= !ok;
   }
   // hi で x 以上の要素の数 (降順の配列で、条件を満たす先頭からの個数)。
   [[gnu::always_inline]] int count_ge(long long x) const {
@@ -256,6 +276,11 @@ private:
  std::vector<Block> blocks_;
  std::vector<Trace> trace_;  // blocks_ と同じ長さ
  std::vector<Key> last_;  // 各ブロックの最後の区間の (r, h)。二分探索を詰めて読むために写す
+ // 遅延した恒等写像のブロックの印 (1 ビットずつ)。印の立ったブロックは、評価の出力が入力と同じ (0, tx_)
+ // で、out_c=0、valid=true として扱い、ブロックの値は古いままでよい。tmax_ はその max_l_ の最大 (上界でもよい)。
+ std::vector<unsigned long long> lazy_;
+ int lazy_cnt_= 0;
+ long long tx_= 0, tmax_= LLONG_MIN;
  // (r, h) が token 以上の最初のブロック。無ければ blocks_.size()。
  [[gnu::always_inline]] int first_block_at_or_after(long long r, int h) const {
   int lo= 0, hi= (int)last_.size();
@@ -282,76 +307,64 @@ private:
   }
   return lo;
  }
- // 区間を pos に挿入したあとに、trace の結果を差分で直す。TRACE_CAP 本を超えたら ok を外す。
+ // 区間を pos に挿入したあとに、trace の結果を差分で直す。TRACE_BITS 個を超えたら ok を外す。
  [[gnu::always_inline]] void trace_insert(int bi, int pos, long long l, long long r) {
   Trace& tr= trace_[bi];
   if(!tr.ok) return;
   const std::vector<Item>& v= blocks_[bi].items;
-  int* cs= tr.pos;
-  const int m= tr.c;
-  int jl= 0, jh= m;
-  while(jl < jh) {
-   const int jm= (jl + jh) >> 1;
-   if(cs[jm] < pos) jl= jm + 1;
-   else jh= jm;
-  }
-  const int j= jl;
-  const long long x_before= j == 0 ? tr.x : v[cs[j - 1]].r;
-  if(l < x_before) {
-   for(int k= j; k < m; ++k) ++cs[k];
-   return;
-  }
-  if(j == TRACE_CAP) {
+  if((int)v.size() > TRACE_BITS) {
    tr.ok= false, tr.off= true;
    return;
   }
-  cs[j]= pos;
+  const Bits bits= tr.bits;
+  const Bits low= bits & below_mask(pos);
+  const int j= pc128(low);
+  const long long x_before= j == 0 ? tr.x : v[hi128(low)].r;
+  if(l < x_before) {
+   tr.bits= low | ((bits & above_mask(pos)) << 1);
+   return;
+  }
+  // 取るなら、pos より後ろは新しいしきい値で取り直す。
+  Bits nb= low | ((Bits)1 << pos);
   int cnt= j + 1;
   long long x= r;
   const Item* p= v.data();
   const int s= (int)v.size();
-  for(int k= pos + 1; k < s; ++k)
-   if(p[k].l >= x) {
-    if(cnt == TRACE_CAP) {
-     tr.ok= false, tr.off= true;
-     return;
+  if(x <= blocks_[bi].max_l_)
+   for(int k= pos + 1; k < s; ++k)
+    if(p[k].l >= x) {
+     nb|= (Bits)1 << k, ++cnt, x= p[k].r;
+     if(x > blocks_[bi].max_l_) break;
     }
-    cs[cnt++]= k, x= p[k].r;
-   }
-  tr.c= cnt, tr.f= x;
+  tr.bits= nb, tr.c= cnt, tr.f= x;
  }
- // 区間を pos から消したあとに、trace の結果を差分で直す。TRACE_CAP 本を超えたら ok を外す。
+ // 区間を pos から消したあとに、trace の結果を差分で直す。
  [[gnu::always_inline]] void trace_erase(int bi, int pos) {
   Trace& tr= trace_[bi];
   if(!tr.ok) return;
   const std::vector<Item>& v= blocks_[bi].items;
-  int* cs= tr.pos;
-  const int m= tr.c;
-  int jl= 0, jh= m;
-  while(jl < jh) {
-   const int jm= (jl + jh) >> 1;
-   if(cs[jm] < pos) jl= jm + 1;
-   else jh= jm;
-  }
-  const int j= jl;
-  if(j == m || cs[j] > pos) {
-   for(int k= j; k < m; ++k) --cs[k];
+  const Bits bits= tr.bits;
+  const bool taken= (bits >> pos) & 1;
+  const Bits low= bits & below_mask(pos);
+  const Bits nb= low | ((bits & above_mask(pos + 1)) >> 1);
+  if(!taken) {
+   tr.bits= nb;
    return;
   }
-  const long long x_before= j == 0 ? tr.x : v[cs[j - 1]].r;
+  const int j= pc128(low);
+  const long long x_before= j == 0 ? tr.x : v[hi128(low)].r;
   int cnt= j;
   long long x= x_before;
   const Item* p= v.data();
   const int s= (int)v.size();
-  for(int k= pos; k < s; ++k)
-   if(p[k].l >= x) {
-    if(cnt == TRACE_CAP) {
-     tr.ok= false, tr.off= true;
-     return;
+  Bits nb2= low;
+  if(x <= blocks_[bi].max_l_)
+   for(int k= pos; k < s; ++k)
+    if(p[k].l >= x) {
+     nb2|= (Bits)1 << k, ++cnt, x= p[k].r;
+     if(x > blocks_[bi].max_l_) break;
     }
-    cs[cnt++]= k, x= p[k].r;
-   }
-  tr.c= cnt, tr.f= x;
+  tr.bits= nb2, tr.c= cnt, tr.f= x;
  }
  void split_block(int bi) {
   const int mid= (int)blocks_[bi].items.size() >> 1;
@@ -368,6 +381,7 @@ private:
    nb.max_l_= mb;
   }
   blocks_.insert(blocks_.begin() + bi + 1, std::move(nb));
+  bits_insert(bi + 1);
   trace_.insert(trace_.begin() + bi + 1, Trace{});
   trace_[bi].ok= false, trace_[bi].off= false;
   const Item& lb= blocks_[bi].items.back();
@@ -377,6 +391,8 @@ private:
  }
  void merge_blocks(int a, int b) {
   assert(a + 1 == b && 0 <= a && b < (int)blocks_.size());
+  expose(a);
+  expose(b);
   // まとめたブロックの古い出力は、後ろのブロックの評価とつながっていない。
   ans_-= blocks_[b].out_c;
   blocks_[a].valid= false;
@@ -384,6 +400,7 @@ private:
   va.insert(va.end(), blocks_[b].items.begin(), blocks_[b].items.end());
   blocks_[a].max_l_= std::max(blocks_[a].max_l_, blocks_[b].max_l_);
   blocks_.erase(blocks_.begin() + b);
+  bits_erase(b);
   trace_.erase(trace_.begin() + b);
   trace_[a].ok= false, trace_[a].off= false;
   last_.erase(last_.begin() + b);
@@ -391,36 +408,169 @@ private:
   blocks_[a].mapped= false;
   if((int)blocks_[a].items.size() > limit_) split_block(a);
  }
+ // 遅延の印が立ったブロックのビット列の操作。
+ [[gnu::always_inline]] bool is_lazy(int i) const { return (lazy_[i >> 6] >> (i & 63)) & 1ULL; }
+ [[gnu::always_inline]] void clear_lazy(int i) {
+  lazy_[i >> 6]&= ~(1ULL << (i & 63));
+  if(--lazy_cnt_ == 0) tmax_= LLONG_MIN;
+ }
+ void set_lazy_range(int l, int r) {
+  if(l >= r) return;
+  lazy_cnt_+= r - l;
+  const int w0= l >> 6, w1= (r - 1) >> 6;
+  const unsigned long long b0= ~0ULL << (l & 63), b1= ~0ULL >> (63 - ((r - 1) & 63));
+  if(w0 == w1) {
+   lazy_[w0]|= b0 & b1;
+   return;
+  }
+  lazy_[w0]|= b0;
+  for(int w= w0 + 1; w < w1; ++w) lazy_[w]= ~0ULL;
+  lazy_[w1]|= b1;
+ }
+ bool all_lazy_from(int l, int r) const {
+  const int w0= l >> 6, w1= (r - 1) >> 6;
+  const unsigned long long b0= ~0ULL << (l & 63), b1= ~0ULL >> (63 - ((r - 1) & 63));
+  if(w0 == w1) {
+   const unsigned long long m= b0 & b1;
+   return (lazy_[w0] & m) == m;
+  }
+  if((lazy_[w0] & b0) != b0) return false;
+  for(int w= w0 + 1; w < w1; ++w)
+   if(lazy_[w] != ~0ULL) return false;
+  return (lazy_[w1] & b1) == b1;
+ }
+ // ブロックを 1 つ入れたあとに、pos 以降のビットを 1 つずらす。
+ void bits_insert(int pos) {
+  const int nw= ((int)blocks_.size() + 63) >> 6;
+  lazy_.resize(nw, 0);
+  const int w= pos >> 6, b= pos & 63;
+  const unsigned long long lowm= (1ULL << b) - 1;
+  const unsigned long long high= lazy_[w] & ~lowm;
+  lazy_[w]= (lazy_[w] & lowm) | (high << 1);
+  unsigned long long carry= high >> 63;
+  for(int k= w + 1; k < nw; ++k) {
+   const unsigned long long c= lazy_[k];
+   lazy_[k]= (c << 1) | carry;
+   carry= c >> 63;
+  }
+ }
+ // blocks_ から位置 pos のブロックを消したあとに、ビットを 1 つずらす。
+ void bits_erase(int pos) {
+  const int nw= (int)lazy_.size();
+  const int w= pos >> 6, b= pos & 63;
+  const unsigned long long lowm= (1ULL << b) - 1;
+  unsigned long long next0= w + 1 < nw ? (lazy_[w + 1] & 1ULL) : 0;
+  lazy_[w]= (lazy_[w] & lowm) | ((lazy_[w] >> 1) & ~lowm) | (next0 << 63);
+  for(int k= w + 1; k < nw; ++k) {
+   next0= k + 1 < nw ? (lazy_[k + 1] & 1ULL) : 0;
+   lazy_[k]= (lazy_[k] >> 1) | (next0 << 63);
+  }
+  const int nw_new= ((int)blocks_.size() + 63) >> 6;
+  if(nw_new < nw) lazy_.resize(nw_new);
+ }
+ // ブロック p を書き換える前に呼ぶ。p が遅延のブロックなら、古い値をブロックに書き戻して印を外す。
+ void expose(int p) {
+  if(!is_lazy(p)) return;
+  Block& b= blocks_[p];
+  b.out_c= 0, b.out_f= tx_, b.valid= true;
+  clear_lazy(p);
+ }
  // ブロック bi の評価をやり直し、後ろへ伝える。
  // 出力 (最後の x) が前と同じなら、それより後ろのブロックは入力も写像も変わらないので止める。
  void refresh_from(int bi) {
   Block* const p= blocks_.data();
   const int K= (int)blocks_.size();
-  long long x= bi == 0 ? LLONG_MIN : p[bi - 1].out_f;
   int delta= 0;
-  for(int i= bi;;) {
+  if(lazy_cnt_ == 0) {
+   // 遅延の印が立ったブロックが無いときは、前から順に評価して伝える。
+   long long x= bi == 0 ? LLONG_MIN : p[bi - 1].out_f;
+   for(int i= bi;;) {
+    Block& b= p[i];
+    int c;
+    long long f;
+    if(!b.mapped) {
+     Trace& tr= trace_[i];
+     if(tr.ok && tr.x == x) c= tr.c, f= tr.f;
+     else if(i == bi || b.evals_ < 8) {
+      if(i != bi) ++b.evals_;
+      if(tr.off) b.scan(x, c, f);
+      else b.scan_traced(x, tr), c= tr.c, f= tr.f;
+     } else b.build(), b.eval(x, c, f);
+    } else b.eval(x, c, f);
+    delta+= c - b.out_c;
+    const bool stop= b.valid && f == b.out_f;
+    b.out_c= c, b.out_f= f, b.valid= true;
+    if(stop || ++i == K) break;
+    x= f;
+   }
+   ans_+= delta;
+   // 末尾に残った恒等写像のブロックの列に、遅延の印を立てる。
+   int t= K;
+   long long mx= LLONG_MIN;
+   while(t > 0) {
+    const Block& b= p[t - 1];
+    const long long inx= t == 1 ? LLONG_MIN : p[t - 2].out_f;
+    if(b.out_c != 0 || b.out_f != inx) break;
+    mx= std::max(mx, b.max_l_);
+    --t;
+   }
+   if(t < K) set_lazy_range(t, K), tx_= p[K - 1].out_f, tmax_= mx;
+   return;
+  }
+  // 遅延の印が立ったブロックは、古い値を (0, tx_, valid) として伝える。
+  long long x= bi == 0 ? LLONG_MIN : (is_lazy(bi - 1) ? tx_ : p[bi - 1].out_f);
+  int run_start= bi;
+  long long run_x= x, run_max= LLONG_MIN;
+  int i= bi;
+  for(;;) {
    Block& b= p[i];
    int c;
    long long f;
    if(!b.mapped) {
     Trace& tr= trace_[i];
-    if(tr.ok && tr.x == x) {
-     c= tr.c, f= tr.f;
-    } else if(i == bi || b.evals_ < 8) {
+    if(tr.ok && tr.x == x) c= tr.c, f= tr.f;
+    else if(i == bi || b.evals_ < 8) {
      if(i != bi) ++b.evals_;
      if(tr.off) b.scan(x, c, f);
      else b.scan_traced(x, tr), c= tr.c, f= tr.f;
-    } else {
-     b.build(), b.eval(x, c, f);
-    }
-   } else {
-    b.eval(x, c, f);
-   }
-   delta+= c - b.out_c;
-   const bool stop= b.valid && f == b.out_f;
+    } else b.build(), b.eval(x, c, f);
+   } else b.eval(x, c, f);
+   const bool inold= is_lazy(i);
+   const int oc= inold ? 0 : b.out_c;
+   const bool ov= inold ? true : b.valid;
+   const long long of= inold ? tx_ : b.out_f;
+   if(inold) clear_lazy(i);
+   delta+= c - oc;
+   const bool stop= ov && f == of;
    b.out_c= c, b.out_f= f, b.valid= true;
-   if(stop || ++i == K) break;
+   if(f == x) run_max= std::max(run_max, b.max_l_);
+   else run_start= i + 1, run_x= f, run_max= LLONG_MIN;
+   if(stop) {
+    if(run_start <= i && (lazy_cnt_ == 0 || tx_ == f)) {
+     tmax_= lazy_cnt_ == 0 ? run_max : std::max(tmax_, run_max);
+     set_lazy_range(run_start, i + 1), tx_= f;
+    }
+    ans_+= delta;
+    return;
+   }
+   if(++i == K) break;
+   // 残りの [i, K) がすべて遅延の印のブロックで、入力 f がどの max_l_ も超えるなら、
+   // まとめて遅延の印を立てる。
+   if(f > tmax_ && all_lazy_from(i, K)) {
+    const int other= lazy_cnt_ - (K - i);
+    if(other == 0 || tx_ == f) {
+     tmax_= std::max(tmax_, run_max);
+     set_lazy_range(run_start, i), tx_= f;
+     ans_+= delta;
+     return;
+    }
+   }
    x= f;
+  }
+  // K まで届いた。処理したブロックの印は外れているので、残っている印は bi より前にある。
+  if(run_start < K && (lazy_cnt_ == 0 || tx_ == run_x)) {
+   tmax_= lazy_cnt_ == 0 ? run_max : std::max(tmax_, run_max);
+   set_lazy_range(run_start, K), tx_= run_x;
   }
   ans_+= delta;
  }
