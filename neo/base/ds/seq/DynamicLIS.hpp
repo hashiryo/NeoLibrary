@@ -23,7 +23,7 @@ class DynamicLIS {
  public:
   explicit DynamicLIS(int n) : cap_(n), len_(0), ans_(0) {
     assert(n >= 0);
-    base_ = std::max(16, (int)(std::sqrt((double)n) * 0.50) + 1);
+    base_ = std::max(16, (int)(std::sqrt((double)n) * 0.60) + 1);
     limit_ = 2 * base_;
   }
   int size() const { return len_; }
@@ -46,7 +46,7 @@ class DynamicLIS {
     assert(0 <= off && off <= (int)b.w.size());
     Frontier old_out = std::move(b.out);
     meta_insert(b, off, x);
-    b.w.insert(b.w.begin() + off, x);
+    vec_insert(b.w, off, x);
     ++len_;
     finish_edit(bi, std::move(old_out));
   }
@@ -60,7 +60,7 @@ class DynamicLIS {
     assert(0 <= off && off < (int)b.w.size());
     Frontier old_out = std::move(b.out);
     meta_erase(b, off);
-    b.w.erase(b.w.begin() + off);
+    vec_erase(b.w, off);
     --len_;
     if (b.w.empty()) {
       // 空のブロックは外す。出力は入力と同じ。
@@ -193,6 +193,49 @@ class DynamicLIS {
       const int c = lo;
       if (ch[c][csz[c] - 1] < y) return sz;
       return pref[c] + ub_count_lt_p(ch[c].data(), csz[c], y);
+    }
+    // y 以下の要素の数が [lo, hi] にあると分かっているとき、その範囲だけを探す。
+    int count_le_bnd(int y, int lo, int hi) const {
+      if (!ck) return ub_count_p_bnd(v.data(), lo, hi, y);
+      return count_le_ch_bnd(y, lo, hi);
+    }
+    [[gnu::noinline]] int count_le_ch_bnd(int y, int lo, int hi) const {
+      if (lo >= hi) return lo;
+      const auto& ch = ck->ch;
+      const auto& csz = ck->csz;
+      const auto& pref = ck->pref;
+      const int nc = (int)csz.size();
+      int a = 0, b = nc - 1;
+      while (a < b) {
+        const int mid = (a + b) >> 1;
+        if (pref[mid + 1] <= lo)
+          a = mid + 1;
+        else
+          b = mid;
+      }
+      const int cl = a;
+      a = cl, b = nc - 1;
+      while (a < b) {
+        const int mid = (a + b) >> 1;
+        if (pref[mid + 1] <= hi - 1)
+          a = mid + 1;
+        else
+          b = mid;
+      }
+      const int chh = a;
+      if (ch[chh][csz[chh] - 1] <= y) return hi;
+      int c0 = cl, c1 = chh;
+      while (c0 < c1) {
+        const int mid = (c0 + c1) >> 1;
+        if (ch[mid][csz[mid] - 1] <= y)
+          c0 = mid + 1;
+        else
+          c1 = mid;
+      }
+      const int c = c0;
+      const int olo = c == cl ? lo - pref[cl] : 0;
+      const int ohi = c == chh ? hi - pref[chh] : csz[c];
+      return pref[c] + ub_count_p_bnd(ch[c].data(), olo, ohi, y);
     }
     // 平坦な列から塊の並びへ移す。
     [[gnu::noinline]] void to_chunks() {
@@ -552,6 +595,7 @@ class DynamicLIS {
     }
     uint64_t M[MAXM][W];
     std::memset(M, 0, sizeof(uint64_t) * (size_t)m * W);
+    int hi = -1;  // t > hi では M[t] は 0
     for (int j = 0; j < d; ++j) {
       const int c = b.idx[j];
       uint64_t active[W];
@@ -560,7 +604,7 @@ class DynamicLIS {
         active[k] = le[c][k] & ~M[c][k];
         any |= active[k];
       }
-      for (int t = c + 1; t < m && any; ++t) {
+      for (int t = c + 1; t <= hi && any; ++t) {
         uint64_t a2 = 0;
         for (int k = 0; k < W; ++k) {
           const uint64_t hit = active[k] & M[t][k];
@@ -571,6 +615,7 @@ class DynamicLIS {
         any = a2;
       }
       for (int k = 0; k < W; ++k) M[c][k] |= le[c][k];
+      if (c > hi) hi = c;
     }
     uint64_t rowbits[MAXM][W];
     std::memset(rowbits, 0, sizeof(uint64_t) * (size_t)m * W);
@@ -627,22 +672,22 @@ class DynamicLIS {
     const int m = b.m;
     const int r = ub_count_lt_p(b.ks.data(), m, x);
     if (r == m || b.ks[r] != x) {
-      b.ks.insert(b.ks.begin() + r, x);
-      b.cnt.insert(b.cnt.begin() + r, 0);
+      vec_insert(b.ks, r, x);
+      vec_insert(b.cnt, r, 0);
       for (int& v : b.idx)
         if (v >= r) ++v;
       b.m = m + 1;
     }
-    b.idx.insert(b.idx.begin() + off, r);
+    vec_insert(b.idx, off, r);
     ++b.cnt[r];
   }
   // w[off] を消したときの ks, idx, cnt の更新 (w の削除の前に呼ぶ)。
   static void meta_erase(Block& b, int off) {
     const int r = b.idx[off];
-    b.idx.erase(b.idx.begin() + off);
+    vec_erase(b.idx, off);
     if (--b.cnt[r] == 0) {
-      b.ks.erase(b.ks.begin() + r);
-      b.cnt.erase(b.cnt.begin() + r);
+      vec_erase(b.ks, r);
+      vec_erase(b.cnt, r);
       for (int& v : b.idx)
         if (v > r) --v;
       --b.m;
@@ -652,8 +697,8 @@ class DynamicLIS {
   static void meta_replace(Block& b, int off, int x) {
     const int oldr = b.idx[off];
     if (--b.cnt[oldr] == 0) {
-      b.ks.erase(b.ks.begin() + oldr);
-      b.cnt.erase(b.cnt.begin() + oldr);
+      vec_erase(b.ks, oldr);
+      vec_erase(b.cnt, oldr);
       for (int j = 0; j < (int)b.idx.size(); ++j)
         if (j != off && b.idx[j] > oldr) --b.idx[j];
       --b.m;
@@ -661,8 +706,8 @@ class DynamicLIS {
     const int m = b.m;
     const int r = ub_count_lt_p(b.ks.data(), m, x);
     if (r == m || b.ks[r] != x) {
-      b.ks.insert(b.ks.begin() + r, x);
-      b.cnt.insert(b.cnt.begin() + r, 0);
+      vec_insert(b.ks, r, x);
+      vec_insert(b.cnt, r, 0);
       for (int j = 0; j < (int)b.idx.size(); ++j)
         if (j != off && b.idx[j] >= r) ++b.idx[j];
       b.m = m + 1;
@@ -690,16 +735,18 @@ class DynamicLIS {
       // 128 bit の版と同じ計算を、1 語 (64 bit) で行う。
       uint64_t M[64];
       for (int t = 0; t < m; ++t) M[t] = 0;
+      int hi = -1;  // t > hi では M[t] は 0
       for (int j = 0; j < d; ++j) {
         const int c = b.idx[j];
         const uint64_t mask = c >= 63 ? ~0ULL : ((1ULL << (c + 1)) - 1);
         uint64_t active = mask & ~M[c];
-        for (int t = c + 1; t < m && active; ++t) {
+        for (int t = c + 1; t <= hi && active; ++t) {
           const uint64_t hit = active & M[t];
           M[t] ^= hit;
           active ^= hit;
         }
         M[c] |= mask;
+        if (c > hi) hi = c;
       }
       // 行 i は M[t] の第 i bit が立つ t を昇順に見て、そこまでの頂上の数を L に書く。
       // 4 行ずつ並べて書き、M[t] の読み出しとループの回数を 4 分の 1 にする。
@@ -747,16 +794,18 @@ class DynamicLIS {
     } else if (m <= 128) {
       u128 M[128];
       for (int t = 0; t < m; ++t) M[t] = 0;
+      int hi = -1;  // t > hi では M[t] は 0
       for (int j = 0; j < d; ++j) {
         const int c = b.idx[j];
         const u128 mask = c >= 127 ? ~(u128)0 : (((u128)1 << (c + 1)) - 1);
         u128 active = mask & ~M[c];
-        for (int t = c + 1; t < m && active; ++t) {
+        for (int t = c + 1; t <= hi && active; ++t) {
           const u128 hit = active & M[t];
           M[t] ^= hit;
           active ^= hit;
         }
         M[c] |= mask;
+        if (c > hi) hi = c;
       }
       // 行 i は M[t] の第 i bit が立つ t を昇順に見て、そこまでの頂上の数を L に書く。
       // 4 行ずつ並べて書き、M[t] の読み出しとループの回数を 4 分の 1 にする。
@@ -856,6 +905,63 @@ class DynamicLIS {
     }
   }
 
+  // p[0..n) の pos に y を入れる (領域は n+1 以上ある)。後ろから 4 個ずつ写す。
+  [[gnu::always_inline]] static void insert_shift(int* __restrict p, int n, int pos, int y) {
+    int k = n;
+    while (k - 4 >= pos) {
+      k -= 4;
+      uint64_t a, b;
+      std::memcpy(&a, p + k, 8);
+      std::memcpy(&b, p + k + 2, 8);
+      std::memcpy(p + k + 1, &a, 8);
+      std::memcpy(p + k + 3, &b, 8);
+    }
+    for (; k > pos; --k) p[k] = p[k - 1];
+    p[pos] = y;
+  }
+  // p[0..n) の pos を消して pos+1..n-1 を前に寄せる。前から 4 個ずつ写す。
+  [[gnu::always_inline]] static void erase_shift(int* __restrict p, int n, int pos) {
+    int k = pos;
+    while (k + 4 < n) {
+      uint64_t a, b;
+      std::memcpy(&a, p + k + 1, 8);
+      std::memcpy(&b, p + k + 3, 8);
+      std::memcpy(p + k, &a, 8);
+      std::memcpy(p + k + 2, &b, 8);
+      k += 4;
+    }
+    for (; k < n - 1; ++k) p[k] = p[k + 1];
+  }
+  [[gnu::always_inline]] static void vec_insert(std::vector<int>& v, int pos, int x) {
+    const int n = (int)v.size();
+    if (n == (int)v.capacity()) v.reserve(n < 8 ? 16 : n * 2);
+    v.resize((size_t)n + 1);
+    insert_shift(v.data(), n, pos, x);
+  }
+  [[gnu::always_inline]] static void vec_erase(std::vector<int>& v, int pos) {
+    erase_shift(v.data(), (int)v.size(), pos);
+    v.pop_back();
+  }
+  // 小さい範囲の int の写し。短い範囲で libc の memcpy を呼ぶ費用を避け、8 個か 4 個ずつ写す。
+  [[gnu::always_inline]] static void copy_ints(int* __restrict d, const int* __restrict s, int n) {
+    int k = 0;
+    for (; k + 8 <= n; k += 8) {
+      unsigned __int128 a, b;
+      std::memcpy(&a, s + k, 16);
+      std::memcpy(&b, s + k + 4, 16);
+      std::memcpy(d + k, &a, 16);
+      std::memcpy(d + k + 4, &b, 16);
+    }
+    for (; k + 4 <= n; k += 4) {
+      uint64_t x0, x1;
+      std::memcpy(&x0, s + k, 8);
+      std::memcpy(&x1, s + k + 2, 8);
+      std::memcpy(d + k, &x0, 8);
+      std::memcpy(d + k + 2, &x1, 8);
+    }
+    for (; k < n; ++k) d[k] = s[k];
+  }
+
   // 節の profile の配列の先頭。葉 (id < 0) は静的 profile の行 L[row]。
   static const int* node_ptr(const Block& b, int id) {
     if (id < 0) return b.L.data() + (size_t)(-id - 1) * b.m;
@@ -871,7 +977,7 @@ class DynamicLIS {
     const int* __restrict rp = node_ptr(b, ri);
     const int m = b.m;
     // この節の左端 l より左の t は祖先から読まれないので、l..p だけを写す。
-    std::memcpy(dst + l, lp + l, (size_t)(p - l) * sizeof(int));
+    copy_ints(dst + l, lp + l, p - l);
     for (int t = p; t < m; ++t) {
       const int rv = rp[t] + shift;
       dst[t] = lp[t] > rv ? lp[t] : rv;
@@ -1269,7 +1375,8 @@ class DynamicLIS {
     return any;
   }
 
-  // 少なくとも片方が塊の並びのとき。
+  // 少なくとも片方が塊の並びのとき。平坦な版と同じく、外側の 2 分探索で分かっている
+  // 順位の範囲に、内側の数え上げを狭める。
   static bool find_changed_output_generic(const Block& b, const Frontier& T, int a0, int& y, int sign) {
     const Frontier& out = b.out;
     const std::vector<int>& ks = b.ks;
@@ -1287,37 +1394,78 @@ class DynamicLIS {
     };
     if (sign > 0) {
       if (m > 0) {
-        auto pred_ks = [&](int i) -> bool {
-          const int yy = ksp[i];
-          const int ro = out.count_le(yy);
-          const int v = a0 + rootp[i];
-          if (v > ro) return true;
-          const int rt = T.count_le(yy);
-          return ro != (v > rt ? v : rt);
-        };
-        if (pred_ks(m - 1)) {
-          int lo = 0, hi = m - 1;
+        const int hi0 = m - 1;
+        int ro_hi = out.count_le(ksp[hi0]);
+        int rt_hi = -1;
+        bool pr;
+        {
+          const int v = a0 + rootp[hi0];
+          if (v > ro_hi) {
+            pr = true;
+          } else {
+            rt_hi = T.count_le(ksp[hi0]);
+            pr = ro_hi != (v > rt_hi ? v : rt_hi);
+          }
+        }
+        if (pr) {
+          int lo = 0, hi = hi0;
+          int ro_lo = 0, rt_lo = 0;
+          int rt_hi_b = rt_hi >= 0 ? rt_hi : nt;
           while (lo < hi) {
             const int mid = (lo + hi) >> 1;
-            if (pred_ks(mid))
+            const int yy = ksp[mid];
+            const int ro = out.count_le_bnd(yy, ro_lo, ro_hi);
+            const int v = a0 + rootp[mid];
+            bool prm;
+            int rt = -1;
+            if (v > ro) {
+              prm = true;
+            } else {
+              rt = T.count_le_bnd(yy, rt_lo, rt_hi_b);
+              prm = ro != (v > rt ? v : rt);
+            }
+            if (prm) {
               hi = mid;
-            else
+              ro_hi = ro;
+              if (rt >= 0) {
+                rt_hi = rt;
+                rt_hi_b = rt;
+              }
+            } else {
               lo = mid + 1;
+              ro_lo = ro;
+              rt_lo = rt;
+            }
           }
           take(ksp[lo]);
         }
       }
       if (nt > 0) {
+        int ro_lo = 0, ro_hi = no;
+        int rk_lo = 0, rk_hi = m;
         auto pred_t_val = [&](int yy, int rt_rank) -> bool {
-          const int ro = out.count_le(yy);
-          if (rt_rank > ro) return true;
-          const int rk = ub_count_p(ksp, m, yy);
-          int rnew = rt_rank;
-          if (rk > 0) {
-            const int v = a0 + rootp[rk - 1];
-            if (v > rnew) rnew = v;
+          const int ro = out.count_le_bnd(yy, ro_lo, ro_hi);
+          bool res;
+          int rk = -1;
+          if (rt_rank > ro) {
+            res = true;
+          } else {
+            rk = ub_count_p_bnd(ksp, rk_lo, rk_hi, yy);
+            int rnew = rt_rank;
+            if (rk > 0) {
+              const int v = a0 + rootp[rk - 1];
+              if (v > rnew) rnew = v;
+            }
+            res = ro != rnew;
           }
-          return ro != rnew;
+          if (res) {
+            ro_hi = ro;
+            if (rk >= 0) rk_hi = rk;
+          } else {
+            ro_lo = ro;
+            rk_lo = rk;
+          }
+          return res;
         };
         int val = 0;
         // ks の列で見つかった候補より大きい T の要素は、候補を更新できない。
@@ -1326,13 +1474,29 @@ class DynamicLIS {
       }
     } else {
       if (no > 0) {
+        int rk_lo = 0, rk_hi = m;
+        int rt_lo = 0, rt_hi = nt;
         auto pred_out_val = [&](int yy, int ro_rank) -> bool {
-          const int rk = ub_count_p(ksp, m, yy);
+          const int rk = ub_count_p_bnd(ksp, rk_lo, rk_hi, yy);
           const int v = rk > 0 ? a0 + rootp[rk - 1] : 0;
-          if (v > ro_rank) return true;
-          if (v == ro_rank) return false;
-          const int rt = T.count_le(yy);
-          return rt != ro_rank;
+          bool res;
+          int rt = -1;
+          if (v > ro_rank) {
+            res = true;
+          } else if (v == ro_rank) {
+            res = false;
+          } else {
+            rt = T.count_le_bnd(yy, rt_lo, rt_hi);
+            res = rt != ro_rank;
+          }
+          if (res) {
+            rk_hi = rk;
+            if (rt >= 0) rt_hi = rt;
+          } else {
+            rk_lo = rk;
+            if (rt >= 0) rt_lo = rt;
+          }
+          return res;
         };
         int val = 0;
         if (out.find_first_lim(pred_out_val, no, val)) take(val);
@@ -1342,19 +1506,38 @@ class DynamicLIS {
     return any;
   }
 
-  // 平坦な入力の列を使う版の木の道の修復。
+  // 平坦な入力の列を使う版の木の道の修復。根から葉までの道を覚えておき、下から節を作り直す。
   static void repair_node_vec(Block& b, int base, int l, int r, int c, const std::vector<int>& T, int a_l) {
     if (c <= l || c >= r) return;
-    const int p = l + (r - l) / 2;
-    const int a_p = ub_count_lt(T, b.ks[p]);
-    if (c < p) {
-      repair_node_vec(b, base, l, p, c, T, a_l);
-    } else if (c > p) {
-      repair_node_vec(b, base + (p - l - 1), p, r, c, T, a_p);
+    int st_l[24], st_r[24], st_base[24], st_p[24], st_al[24], st_ap[24];
+    int dep = 0;
+    while (r - l > 1) {
+      const int p = l + (r - l) / 2;
+      const int a_p = ub_count_lt(T, b.ks[p]);
+      st_l[dep] = l;
+      st_r[dep] = r;
+      st_base[dep] = base;
+      st_p[dep] = p;
+      st_al[dep] = a_l;
+      st_ap[dep] = a_p;
+      ++dep;
+      if (c < p) {
+        r = p;
+      } else if (c > p) {
+        base += p - l - 1;
+        l = p;
+        a_l = a_p;
+      } else {
+        break;
+      }
     }
-    const int li = p - l == 1 ? -(l + 1) : base + (p - l) - 2;
-    const int ri = r - p == 1 ? -(p + 1) : base + (r - l) - 3;
-    recompute_node(b, base + (r - l) - 2, l, p, li, ri, a_p - a_l);
+    while (dep > 0) {
+      --dep;
+      const int ll = st_l[dep], rr = st_r[dep], bb = st_base[dep], p = st_p[dep];
+      const int li = p - ll == 1 ? -(ll + 1) : bb + (p - ll) - 2;
+      const int ri = rr - p == 1 ? -(p + 1) : bb + (rr - ll) - 3;
+      recompute_node(b, bb + (rr - ll) - 2, ll, p, li, ri, st_ap[dep] - st_al[dep]);
+    }
   }
 
   // 入力が 1 要素増減した 1 本の変化を、next_idx から後ろのブロックへ伝える。
