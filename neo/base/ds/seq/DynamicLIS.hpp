@@ -34,19 +34,18 @@ class DynamicLIS {
   void insert(int pos, int x) {
     assert(0 <= pos && pos <= len_);
     assert(len_ < cap_);
-    int bi;
+    int bi, off;
     if (blocks_.empty()) {
       blocks_.emplace_back();
       bi = 0;
+      off = 0;
     } else {
-      bi = locate_insert(pos);
+      bi = locate_insert(pos, off);
     }
-    // locate_insert は blocks_[bi] の中の位置を返す。pos を引き直す。
-    int off = pos;
-    for (int i = 0; i < bi; ++i) off -= (int)blocks_[i].w.size();
     Block& b = blocks_[bi];
     assert(0 <= off && off <= (int)b.w.size());
     Frontier old_out = std::move(b.out);
+    meta_insert(b, off, x);
     b.w.insert(b.w.begin() + off, x);
     ++len_;
     finish_edit(bi, std::move(old_out));
@@ -55,12 +54,12 @@ class DynamicLIS {
   // 先頭から数えて pos 番目の要素 (0 <= pos < size()) を消す。
   void erase(int pos) {
     assert(0 <= pos && pos < len_);
-    const int bi = locate_rank(pos);
-    int off = pos;
-    for (int i = 0; i < bi; ++i) off -= (int)blocks_[i].w.size();
+    int off;
+    const int bi = locate_rank(pos, off);
     Block& b = blocks_[bi];
     assert(0 <= off && off < (int)b.w.size());
     Frontier old_out = std::move(b.out);
+    meta_erase(b, off);
     b.w.erase(b.w.begin() + off);
     --len_;
     if (b.w.empty()) {
@@ -78,12 +77,12 @@ class DynamicLIS {
   // pos 番目の要素 (0 <= pos < size()) を x に置き換える。
   void replace(int pos, int x) {
     assert(0 <= pos && pos < size());
-    const int bi = locate_rank(pos);
-    int off = pos;
-    for (int i = 0; i < bi; ++i) off -= (int)blocks_[i].w.size();
+    int off;
+    const int bi = locate_rank(pos, off);
     Block& blk = blocks_[bi];
     if (blk.w[off] == x) return;
     Frontier old_out = std::move(blk.out);
+    meta_replace(blk, off, x);
     blk.w[off] = x;
     finish_edit(bi, std::move(old_out));
   }
@@ -459,10 +458,10 @@ class DynamicLIS {
     int m = 0;              // ks.size()
     std::vector<int> L;     // 静的 profile の表。L[i * m + t] = L_i(k_t) (i <= t)
     std::vector<int> prof;  // 正規化した木の内部節の profile。(内部節の数) * m
-    std::vector<int> lc, rc;  // 節の子。負なら葉 -(row + 1)
     int root = -1;          // 正規化した木の根。負なら葉
     Frontier out;   // 出力の frontier (山の頂上、昇順)
-    std::vector<int> idx;   // 静的 profile を作るときの作業用
+    std::vector<int> idx;   // 各位置の値の ks での順位 (w と同じ長さ)
+    std::vector<int> cnt;   // 各キーの出現数 (ks と同じ長さ)
   };
 
   // 昇順の配列 p[0..n) で p[i] <= y の要素の数 (std::upper_bound と同じ)。分岐を予測に頼らない形。
@@ -476,6 +475,20 @@ class DynamicLIS {
       len = le ? len - half - 1 : half;
     }
     return lo;
+  }
+  // y 以下の要素の数が [lo, hi] にあると分かっているとき、その範囲だけを探す。
+  [[gnu::always_inline]] static int ub_count_p_bnd(const int* __restrict p, int lo, int hi, int y) {
+    int len = hi - lo;
+    int off = 0;
+    const int* __restrict q = p + lo;
+    while (len > 0) {
+      const int half = len >> 1;
+      const int mid = off + half;
+      const bool le = q[mid] <= y;
+      off = le ? mid + 1 : off;
+      len = le ? len - half - 1 : half;
+    }
+    return lo + off;
   }
   [[gnu::always_inline]] static int ub_count_lt_p(const int* __restrict p, int n, int y) {
     int lo = 0, len = n;
@@ -495,23 +508,32 @@ class DynamicLIS {
   int base_, limit_;
   std::vector<Block> blocks_;
 
-  // 挿入の位置を、境界は左のブロックに寄せて選ぶ。ブロックの添字を返す。
-  int locate_insert(int pos) const {
+  // 挿入の位置を、境界は左のブロックに寄せて選ぶ。ブロックの添字を返し、off に中での位置を入れる。
+  int locate_insert(int pos, int& off) const {
     for (int i = 0; i < (int)blocks_.size(); ++i) {
-      int sz = (int)blocks_[i].w.size();
-      if (pos <= sz) return i;
-      pos -= sz;
-    }
-    return (int)blocks_.size() - 1;
-  }
-  // 削除・置換の位置を選ぶ。境界は次のブロックへ送る。
-  int locate_rank(int pos) const {
-    for (int i = 0; i < (int)blocks_.size(); ++i) {
-      int sz = (int)blocks_[i].w.size();
-      if (pos < sz) return i;
+      const int sz = (int)blocks_[i].w.size();
+      if (pos <= sz) {
+        off = pos;
+        return i;
+      }
       pos -= sz;
     }
     assert(false);
+    off = 0;
+    return (int)blocks_.size() - 1;
+  }
+  // 削除・置換の位置を選ぶ。境界は次のブロックへ送る。
+  int locate_rank(int pos, int& off) const {
+    for (int i = 0; i < (int)blocks_.size(); ++i) {
+      const int sz = (int)blocks_[i].w.size();
+      if (pos < sz) {
+        off = pos;
+        return i;
+      }
+      pos -= sz;
+    }
+    assert(false);
+    off = 0;
     return (int)blocks_.size() - 1;
   }
   void update_ans() { ans_ = blocks_.empty() ? 0 : (int)blocks_.back().out.size(); }
@@ -579,28 +601,89 @@ class DynamicLIS {
     }
   }
 
-  // 値の列から静的 profile L を作る。L_i(y) は、値が [k_i, y] の部分列の LIS の長さ。
-  // m <= 64 のときは 64 bit、m <= 128 のときは 128 bit の列で、行 (キーのしきい値) をまとめて進める。
-  // M[t] の第 i bit は、行 i (値が k_i 以上の要素だけの列) の山の頂上に k_t があることを表す。
-  // 位置の値 c を 1 つ読むと、行 0..c のうち c をまだ頂上に持たない行それぞれで、
-  // c より大きい最小の頂上 t を探して消し、c を足す。t を c+1 から昇順に見れば、
-  // まだ t に会っていない行の集合 (active) と M[t] の積が、その t を消す行になる。
-  static void build_static(Block& b) {
+  // ブロックの値の列 w から、キー ks、m、各位置の順位 idx、キーの出現数 cnt を作る。
+  // ブロックを割ったときの作り直しで使う。ふだんの編集では meta_insert などで差分だけ直す。
+  static void build_meta(Block& b) {
     const int d = (int)b.w.size();
     b.ks.assign(b.w.begin(), b.w.end());
     std::sort(b.ks.begin(), b.ks.end());
     b.ks.erase(std::unique(b.ks.begin(), b.ks.end()), b.ks.end());
     const int m = (int)b.ks.size();
     b.m = m;
+    b.idx.resize(d);
+    b.cnt.assign(m, 0);
+    if (m == 0) return;
+    const int* __restrict ksp = b.ks.data();
+    int* __restrict idxp = b.idx.data();
+    int* __restrict cntp = b.cnt.data();
+    for (int i = 0; i < d; ++i) {
+      const int r = ub_count_lt_p(ksp, m, b.w[i]);
+      idxp[i] = r;
+      ++cntp[r];
+    }
+  }
+  // w[off] に x を足したときの ks, idx, cnt の更新 (w の挿入の前に呼ぶ)。
+  static void meta_insert(Block& b, int off, int x) {
+    const int m = b.m;
+    const int r = ub_count_lt_p(b.ks.data(), m, x);
+    if (r == m || b.ks[r] != x) {
+      b.ks.insert(b.ks.begin() + r, x);
+      b.cnt.insert(b.cnt.begin() + r, 0);
+      for (int& v : b.idx)
+        if (v >= r) ++v;
+      b.m = m + 1;
+    }
+    b.idx.insert(b.idx.begin() + off, r);
+    ++b.cnt[r];
+  }
+  // w[off] を消したときの ks, idx, cnt の更新 (w の削除の前に呼ぶ)。
+  static void meta_erase(Block& b, int off) {
+    const int r = b.idx[off];
+    b.idx.erase(b.idx.begin() + off);
+    if (--b.cnt[r] == 0) {
+      b.ks.erase(b.ks.begin() + r);
+      b.cnt.erase(b.cnt.begin() + r);
+      for (int& v : b.idx)
+        if (v > r) --v;
+      --b.m;
+    }
+  }
+  // w[off] を x に置き換えたときの ks, idx, cnt の更新 (w の置換の前に呼ぶ)。
+  static void meta_replace(Block& b, int off, int x) {
+    const int oldr = b.idx[off];
+    if (--b.cnt[oldr] == 0) {
+      b.ks.erase(b.ks.begin() + oldr);
+      b.cnt.erase(b.cnt.begin() + oldr);
+      for (int j = 0; j < (int)b.idx.size(); ++j)
+        if (j != off && b.idx[j] > oldr) --b.idx[j];
+      --b.m;
+    }
+    const int m = b.m;
+    const int r = ub_count_lt_p(b.ks.data(), m, x);
+    if (r == m || b.ks[r] != x) {
+      b.ks.insert(b.ks.begin() + r, x);
+      b.cnt.insert(b.cnt.begin() + r, 0);
+      for (int j = 0; j < (int)b.idx.size(); ++j)
+        if (j != off && b.idx[j] >= r) ++b.idx[j];
+      b.m = m + 1;
+    }
+    b.idx[off] = r;
+    ++b.cnt[r];
+  }
+
+  // 値の列から静的 profile L を作る。L_i(y) は、値が [k_i, y] の部分列の LIS の長さ。
+  // m <= 64 のときは 64 bit、m <= 128 のときは 128 bit の列で、行 (キーのしきい値) をまとめて進める。
+  // M[t] の第 i bit は、行 i (値が k_i 以上の要素だけの列) の山の頂上に k_t があることを表す。
+  // 位置の値 c を 1 つ読むと、行 0..c のうち c をまだ頂上に持たない行それぞれで、
+  // c より大きい最小の頂上 t を探して消し、c を足す。t を c+1 から昇順に見れば、
+  // まだ t に会っていない行の集合 (active) と M[t] の積が、その t を消す行になる。
+  // ks, idx は直前の編集で更新されているものとして読む。
+  static void build_static(Block& b) {
+    const int d = (int)b.w.size();
+    const int m = b.m;
     if (m == 0) {
       b.L.clear();
       return;
-    }
-    b.idx.resize(d);
-    {
-      const int* __restrict ksp = b.ks.data();
-      int* __restrict idxp = b.idx.data();
-      for (int i = 0; i < d; ++i) idxp[i] = ub_count_lt_p(ksp, m, b.w[i]);
     }
     b.L.resize((size_t)m * m);
     if (m <= 64) {
@@ -619,12 +702,46 @@ class DynamicLIS {
         M[c] |= mask;
       }
       // 行 i は M[t] の第 i bit が立つ t を昇順に見て、そこまでの頂上の数を L に書く。
-      for (int i = 0; i < m; ++i) {
+      // 4 行ずつ並べて書き、M[t] の読み出しとループの回数を 4 分の 1 にする。
+      int i = 0;
+      for (; i + 3 < m; i += 4) {
         int* __restrict row = b.L.data() + (size_t)i * m;
-        int cnt = 0;
-        for (int t = i; t < m; ++t) {
-          cnt += (int)((M[t] >> i) & 1ULL);
-          row[t] = cnt;
+        int c0 = (int)((M[i] >> i) & 1ULL);
+        row[i] = c0;
+        int c1 = 0, c2 = 0, c3 = 0;
+        for (int t = i + 1; t < m; ++t) {
+          const uint64_t w = M[t] >> i;
+          c0 += (int)(w & 1ULL);
+          row[t] = c0;
+          c1 += (int)((w >> 1) & 1ULL);
+          row[m + t] = c1;
+          c2 += (int)((w >> 2) & 1ULL);
+          row[2 * m + t] = c2;
+          c3 += (int)((w >> 3) & 1ULL);
+          row[3 * m + t] = c3;
+        }
+      }
+      for (; i < m; i += 2) {
+        if (i + 1 < m) {
+          int* __restrict row0 = b.L.data() + (size_t)i * m;
+          int* __restrict row1 = row0 + m;
+          int c0 = (int)((M[i] >> i) & 1ULL);
+          row0[i] = c0;
+          int c1 = 0;
+          for (int t = i + 1; t < m; ++t) {
+            const uint64_t w = M[t] >> i;
+            c0 += (int)(w & 1ULL);
+            row0[t] = c0;
+            c1 += (int)((w >> 1) & 1ULL);
+            row1[t] = c1;
+          }
+        } else {
+          int* __restrict row = b.L.data() + (size_t)i * m;
+          int cnt = 0;
+          for (int t = i; t < m; ++t) {
+            cnt += (int)((M[t] >> i) & 1ULL);
+            row[t] = cnt;
+          }
         }
       }
     } else if (m <= 128) {
@@ -642,20 +759,65 @@ class DynamicLIS {
         M[c] |= mask;
       }
       // 行 i は M[t] の第 i bit が立つ t を昇順に見て、そこまでの頂上の数を L に書く。
-      for (int i = 0; i < m; ++i) {
+      // 4 行ずつ並べて書き、M[t] の読み出しとループの回数を 4 分の 1 にする。
+      int i = 0;
+      for (; i + 3 < 64; i += 4) {
+        int* __restrict row = b.L.data() + (size_t)i * m;
+        int c0 = (int)(((uint64_t)M[i] >> i) & 1ULL);
+        row[i] = c0;
+        int c1 = 0, c2 = 0, c3 = 0;
+        for (int t = i + 1; t < m; ++t) {
+          const uint64_t w = (uint64_t)M[t] >> i;
+          c0 += (int)(w & 1ULL);
+          row[t] = c0;
+          c1 += (int)((w >> 1) & 1ULL);
+          row[m + t] = c1;
+          c2 += (int)((w >> 2) & 1ULL);
+          row[2 * m + t] = c2;
+          c3 += (int)((w >> 3) & 1ULL);
+          row[3 * m + t] = c3;
+        }
+      }
+      for (; i + 3 < m; i += 4) {
+        const int sh = i - 64;
+        int* __restrict row = b.L.data() + (size_t)i * m;
+        int c0 = (int)(((uint64_t)(M[i] >> 64) >> sh) & 1ULL);
+        row[i] = c0;
+        int c1 = 0, c2 = 0, c3 = 0;
+        for (int t = i + 1; t < m; ++t) {
+          const uint64_t w = (uint64_t)(M[t] >> 64) >> sh;
+          c0 += (int)(w & 1ULL);
+          row[t] = c0;
+          c1 += (int)((w >> 1) & 1ULL);
+          row[m + t] = c1;
+          c2 += (int)((w >> 2) & 1ULL);
+          row[2 * m + t] = c2;
+          c3 += (int)((w >> 3) & 1ULL);
+          row[3 * m + t] = c3;
+        }
+      }
+      if (i + 1 < m) {
+        const int sh = i - 64;
+        int* __restrict row0 = b.L.data() + (size_t)i * m;
+        int c0 = (int)(((uint64_t)(M[i] >> 64) >> sh) & 1ULL);
+        row0[i] = c0;
+        int c1 = 0;
+        for (int t = i + 1; t < m; ++t) {
+          const uint64_t w = (uint64_t)(M[t] >> 64) >> sh;
+          c0 += (int)(w & 1ULL);
+          row0[t] = c0;
+          c1 += (int)((w >> 1) & 1ULL);
+          row0[m + t] = c1;
+        }
+        i += 2;
+      }
+      if (i < m) {
+        const int sh = i - 64;
         int* __restrict row = b.L.data() + (size_t)i * m;
         int cnt = 0;
-        if (i < 64) {
-          for (int t = i; t < m; ++t) {
-            cnt += (int)(((uint64_t)M[t] >> i) & 1ULL);
-            row[t] = cnt;
-          }
-        } else {
-          const int sh = i - 64;
-          for (int t = i; t < m; ++t) {
-            cnt += (int)(((uint64_t)(M[t] >> 64) >> sh) & 1ULL);
-            row[t] = cnt;
-          }
+        for (int t = i; t < m; ++t) {
+          cnt += (int)(((uint64_t)(M[t] >> 64) >> sh) & 1ULL);
+          row[t] = cnt;
         }
       }
     } else if (m <= 192) {
@@ -703,12 +865,13 @@ class DynamicLIS {
   // 節 [l, p) と [p, r) から [l, r) の正規化した profile を計算する。
   // E_{l,r}(y) = max(0, max_{l <= j < r, k_j <= y} (a_j - a_l + L_j(y))) で、a_j = |{z in T : z < k_j}|。
   // shift = a_p - a_l。左の子が区間の前半 (t < p)、右の子が後半 (t >= p) を受け持つ。
-  static void recompute_node(Block& b, int id, int p, int li, int ri, int shift) {
+  static void recompute_node(Block& b, int id, int l, int p, int li, int ri, int shift) {
     int* __restrict dst = b.prof.data() + (size_t)id * b.m;
     const int* __restrict lp = node_ptr(b, li);
     const int* __restrict rp = node_ptr(b, ri);
     const int m = b.m;
-    std::memcpy(dst, lp, (size_t)p * sizeof(int));
+    // この節の左端 l より左の t は祖先から読まれないので、l..p だけを写す。
+    std::memcpy(dst + l, lp + l, (size_t)(p - l) * sizeof(int));
     for (int t = p; t < m; ++t) {
       const int rv = rp[t] + shift;
       dst[t] = lp[t] > rv ? lp[t] : rv;
@@ -716,32 +879,34 @@ class DynamicLIS {
   }
 
   // a_l は節の左端 l での |{z in T : z < k_l}|。右の子へは、この節で求めた a_p を渡す。
+  // 内部節の番号は木の形だけで決まる (後順に base から振る)。葉は -(row + 1)。
+  // 節 [l, r) の根は base + (r - l) - 2、左の子は base + (p - l) - 2、右の子は base + (r - l) - 3。
+  // a_r は節の右端 r での |{z in T : z < k}| (r == m では |T|)。平坦な T では a_p を [a_l, a_r) で探す。
   template <bool CH>
-  static int build_node(Block& b, int l, int r, const Frontier& T, int a_l) {
-    if (r - l == 1) return -(l + 1);
+  static void build_node(Block& b, int l, int r, int base, const Frontier& T, int a_l, int a_r) {
+    if (r - l == 1) return;
     const int p = l + (r - l) / 2;
-    const int a_p = CH ? T.count_lt_ch(b.ks[p]) : ub_count_lt_p(T.v.data(), T.sz, b.ks[p]);
-    const int li = build_node<CH>(b, l, p, T, a_l);
-    const int ri = build_node<CH>(b, p, r, T, a_p);
-    const int id = (int)b.lc.size();
-    b.lc.push_back(li);
-    b.rc.push_back(ri);
-    recompute_node(b, id, p, li, ri, a_p - a_l);
-    return id;
+    const int a_p = CH ? T.count_lt_ch(b.ks[p]) : a_l + ub_count_lt_p(T.v.data() + a_l, a_r - a_l, b.ks[p]);
+    build_node<CH>(b, l, p, base, T, a_l, a_p);
+    build_node<CH>(b, p, r, base + (p - l - 1), T, a_p, a_r);
+    const int li = p - l == 1 ? -(l + 1) : base + (p - l) - 2;
+    const int ri = r - p == 1 ? -(p + 1) : base + (r - l) - 3;
+    recompute_node(b, base + (r - l) - 2, l, p, li, ri, a_p - a_l);
   }
 
   template <bool CH>
-  static void repair_node(Block& b, int id, int l, int r, int c, const Frontier& T, int a_l) {
-    if (id < 0) return;
+  static void repair_node(Block& b, int base, int l, int r, int c, const Frontier& T, int a_l) {
     if (c <= l || c >= r) return;
     const int p = l + (r - l) / 2;
     const int a_p = CH ? T.count_lt_ch(b.ks[p]) : ub_count_lt_p(T.v.data(), T.sz, b.ks[p]);
     if (c < p) {
-      repair_node<CH>(b, b.lc[id], l, p, c, T, a_l);
+      repair_node<CH>(b, base, l, p, c, T, a_l);
     } else if (c > p) {
-      repair_node<CH>(b, b.rc[id], p, r, c, T, a_p);
+      repair_node<CH>(b, base + (p - l - 1), p, r, c, T, a_p);
     }
-    recompute_node(b, id, p, b.lc[id], b.rc[id], a_p - a_l);
+    const int li = p - l == 1 ? -(l + 1) : base + (p - l) - 2;
+    const int ri = r - p == 1 ? -(p + 1) : base + (r - l) - 3;
+    recompute_node(b, base + (r - l) - 2, l, p, li, ri, a_p - a_l);
   }
 
   static int query_root(const Block& b, int t) { return node_ptr(b, b.root)[t]; }
@@ -772,7 +937,8 @@ class DynamicLIS {
       for (int r = 0; r < m; ++r) {
         const int bcnt = a + (a < tn && tp[a] == ksp[r] ? 1 : 0);  // |{z in T : z <= k_r}|
         const int Mr = a0 + rootp[r];
-        const int nexta = r + 1 < m ? ub_count_lt_p(tp, tn, ksp[r + 1]) : tn;
+        // キーは昇順なので、前のキーまでの要素 (a 個) は数え直さない。
+        const int nexta = r + 1 < m ? ub_count_lt_p(tp + a, tn - a, ksp[r + 1]) + a : tn;
         const int cur = bcnt > Mr ? bcnt : Mr;
         if (cur > prev) out.v.push_back(ksp[r]);
         if (cur > prev) prev = cur;
@@ -885,8 +1051,6 @@ class DynamicLIS {
   static void rebuild(Block& b, const Frontier& T) {
     build_static(b);
     const int m = b.m;
-    b.lc.clear();
-    b.rc.clear();
     if (m == 0) {
       b.root = -1;
       b.prof.clear();
@@ -899,8 +1063,11 @@ class DynamicLIS {
     } else {
       b.prof.resize((size_t)(m - 1) * m);
       const int a0r = T.count_lt(b.ks[0]);
-      b.root = T.chunked() ? build_node<true>(b, 0, m, T, a0r) : build_node<false>(b, 0, m, T, a0r);
-      assert((int)b.lc.size() == m - 1);
+      b.root = m - 2;
+      if (T.chunked())
+        build_node<true>(b, 0, m, 0, T, a0r, T.size());
+      else
+        build_node<false>(b, 0, m, 0, T, a0r, T.sz);
     }
     b.out = compute_output(b, T);
   }
@@ -917,6 +1084,8 @@ class DynamicLIS {
   }
 
   // 入力も出力も平坦な列のとき。tp は入力の列 (長さ nt)。
+  // 探す列 (ks, T, out) 上の 2 分探索では、順位を引く内側の 2 分探索の範囲を、外側の両端で分かっている
+  // 順位の間に狭める (どちらの列も値について昇順なので順位も単調)。評価は真偽に加えて内側の順位を返す。
   static bool find_changed_output_flat(const Block& b, const int* __restrict tp, int nt, int a0, int& y, int sign) {
     const std::vector<int>& out = b.out.v;
     const std::vector<int>& ks = b.ks;
@@ -933,62 +1102,167 @@ class DynamicLIS {
         any = true;
       }
     };
-    auto search = [&](auto&& pred, const int* arr, int n) {
-      if (n <= 0) return;
-      if (!pred(n - 1)) return;
-      int lo = 0, hi = n - 1;
-      while (lo < hi) {
-        const int mid = (lo + hi) >> 1;
-        if (pred(mid))
-          hi = mid;
-        else
-          lo = mid + 1;
-      }
-      take(arr[lo]);
-    };
     if (sign > 0) {
       if (m > 0) {
-        auto pred_ks = [&](int i) -> bool {
-          const int yy = ksp[i];
-          const int ro = ub_count_p(outp, no, yy);
-          const int rt = ub_count_p(tp, nt, yy);
-          int rnew = rt;
-          const int v = a0 + rootp[i];
-          if (v > rnew) rnew = v;
-          return ro != rnew;
-        };
-        search(pred_ks, ksp, m);
+        // 探索は arr[i] について単調なので、両端で分かっている順位を内側の探索の範囲に使う。
+        const int hi0 = m - 1;
+        int ro_hi = ub_count_p(outp, no, ksp[hi0]);
+        int rt_hi = -1;
+        bool pr;
+        {
+          const int v = a0 + rootp[hi0];
+          if (v > ro_hi) {
+            pr = true;
+          } else {
+            rt_hi = ub_count_p(tp, nt, ksp[hi0]);
+            pr = ro_hi != (v > rt_hi ? v : rt_hi);
+          }
+        }
+        if (pr) {
+          int lo = 0, hi = hi0;
+          int ro_lo = 0, rt_lo = 0;
+          int rt_hi_b = rt_hi >= 0 ? rt_hi : nt;
+          while (lo < hi) {
+            const int mid = (lo + hi) >> 1;
+            const int yy = ksp[mid];
+            const int ro = ub_count_p_bnd(outp, ro_lo, ro_hi, yy);
+            const int v = a0 + rootp[mid];
+            bool prm;
+            int rt = -1;
+            if (v > ro) {
+              prm = true;
+            } else {
+              rt = ub_count_p_bnd(tp, rt_lo, rt_hi_b, yy);
+              prm = ro != (v > rt ? v : rt);
+            }
+            if (prm) {
+              hi = mid;
+              ro_hi = ro;
+              if (rt >= 0) {
+                rt_hi = rt;
+                rt_hi_b = rt;
+              }
+            } else {
+              lo = mid + 1;
+              ro_lo = ro;
+              rt_lo = rt;
+            }
+          }
+          take(ksp[lo]);
+        }
       }
       if (nt > 0) {
-        auto pred_t = [&](int i) -> bool {
-          const int yy = tp[i];
-          const int ro = ub_count_p(outp, no, yy);
-          const int rk = ub_count_p(ksp, m, yy);
-          int rnew = i + 1;
-          if (rk > 0) {
-            const int v = a0 + rootp[rk - 1];
-            if (v > rnew) rnew = v;
-          }
-          return ro != rnew;
-        };
         // ks の列で見つかった候補より大きい T の要素は、候補を更新できない。
         const int lim = any ? ub_count_lt_p(tp, nt, best) : nt;
-        search(pred_t, tp, lim);
+        if (lim > 0) {
+          const int hi0 = lim - 1;
+          int ro_hi = ub_count_p(outp, no, tp[hi0]);
+          int rk_hi = -1;
+          bool pr;
+          if (hi0 + 1 > ro_hi) {
+            pr = true;
+          } else {
+            const int yy = tp[hi0];
+            const int rk = ub_count_p(ksp, m, yy);
+            rk_hi = rk;
+            int rnew = hi0 + 1;
+            if (rk > 0) {
+              const int v = a0 + rootp[rk - 1];
+              if (v > rnew) rnew = v;
+            }
+            pr = ro_hi != rnew;
+          }
+          if (pr) {
+            int lo = 0, hi = hi0;
+            int ro_lo = 0, rk_lo = 0;
+            int rk_hi_b = rk_hi >= 0 ? rk_hi : m;
+            while (lo < hi) {
+              const int mid = (lo + hi) >> 1;
+              const int yy = tp[mid];
+              const int ro = ub_count_p_bnd(outp, ro_lo, ro_hi, yy);
+              bool prm;
+              int rk = -1;
+              if (mid + 1 > ro) {
+                prm = true;
+              } else {
+                rk = ub_count_p_bnd(ksp, rk_lo, rk_hi_b, yy);
+                int rnew = mid + 1;
+                if (rk > 0) {
+                  const int v = a0 + rootp[rk - 1];
+                  if (v > rnew) rnew = v;
+                }
+                prm = ro != rnew;
+              }
+              if (prm) {
+                hi = mid;
+                ro_hi = ro;
+                if (rk >= 0) {
+                  rk_hi = rk;
+                  rk_hi_b = rk;
+                }
+              } else {
+                lo = mid + 1;
+                ro_lo = ro;
+                rk_lo = rk;
+              }
+            }
+            take(tp[lo]);
+          }
+        }
       }
     } else {
       if (no > 0) {
-        auto pred_out = [&](int i) -> bool {
-          const int yy = outp[i];
-          const int rt = ub_count_p(tp, nt, yy);
-          const int rk = ub_count_p(ksp, m, yy);
-          int rnew = rt;
-          if (rk > 0) {
-            const int v = a0 + rootp[rk - 1];
-            if (v > rnew) rnew = v;
+        const int hi0 = no - 1;
+        int rk_hi = ub_count_p(ksp, m, outp[hi0]);
+        int rt_hi = -1;
+        bool pr;
+        {
+          const int v = rk_hi > 0 ? a0 + rootp[rk_hi - 1] : 0;
+          const int ro_rank = hi0 + 1;
+          if (v > ro_rank) {
+            pr = true;
+          } else if (v == ro_rank) {
+            pr = false;
+          } else {
+            rt_hi = ub_count_p(tp, nt, outp[hi0]);
+            pr = rt_hi != ro_rank;
           }
-          return (i + 1) != rnew;
-        };
-        search(pred_out, outp, no);
+        }
+        if (pr) {
+          int lo = 0, hi = hi0;
+          int rk_lo = 0, rt_lo = 0;
+          int rt_hi_b = rt_hi >= 0 ? rt_hi : nt;
+          while (lo < hi) {
+            const int mid = (lo + hi) >> 1;
+            const int yy = outp[mid];
+            const int rk = ub_count_p_bnd(ksp, rk_lo, rk_hi, yy);
+            const int v = rk > 0 ? a0 + rootp[rk - 1] : 0;
+            const int ro_rank = mid + 1;
+            bool prm;
+            int rt = -1;
+            if (v > ro_rank) {
+              prm = true;
+            } else if (v == ro_rank) {
+              prm = false;
+            } else {
+              rt = ub_count_p_bnd(tp, rt_lo, rt_hi_b, yy);
+              prm = rt != ro_rank;
+            }
+            if (prm) {
+              hi = mid;
+              rk_hi = rk;
+              if (rt >= 0) {
+                rt_hi = rt;
+                rt_hi_b = rt;
+              }
+            } else {
+              lo = mid + 1;
+              rk_lo = rk;
+              if (rt >= 0) rt_lo = rt;
+            }
+          }
+          take(outp[lo]);
+        }
       }
     }
     if (any) y = best;
@@ -1016,11 +1290,10 @@ class DynamicLIS {
         auto pred_ks = [&](int i) -> bool {
           const int yy = ksp[i];
           const int ro = out.count_le(yy);
-          const int rt = T.count_le(yy);
-          int rnew = rt;
           const int v = a0 + rootp[i];
-          if (v > rnew) rnew = v;
-          return ro != rnew;
+          if (v > ro) return true;
+          const int rt = T.count_le(yy);
+          return ro != (v > rt ? v : rt);
         };
         if (pred_ks(m - 1)) {
           int lo = 0, hi = m - 1;
@@ -1037,6 +1310,7 @@ class DynamicLIS {
       if (nt > 0) {
         auto pred_t_val = [&](int yy, int rt_rank) -> bool {
           const int ro = out.count_le(yy);
+          if (rt_rank > ro) return true;
           const int rk = ub_count_p(ksp, m, yy);
           int rnew = rt_rank;
           if (rk > 0) {
@@ -1053,14 +1327,12 @@ class DynamicLIS {
     } else {
       if (no > 0) {
         auto pred_out_val = [&](int yy, int ro_rank) -> bool {
-          const int rt = T.count_le(yy);
           const int rk = ub_count_p(ksp, m, yy);
-          int rnew = rt;
-          if (rk > 0) {
-            const int v = a0 + rootp[rk - 1];
-            if (v > rnew) rnew = v;
-          }
-          return ro_rank != rnew;
+          const int v = rk > 0 ? a0 + rootp[rk - 1] : 0;
+          if (v > ro_rank) return true;
+          if (v == ro_rank) return false;
+          const int rt = T.count_le(yy);
+          return rt != ro_rank;
         };
         int val = 0;
         if (out.find_first_lim(pred_out_val, no, val)) take(val);
@@ -1071,17 +1343,18 @@ class DynamicLIS {
   }
 
   // 平坦な入力の列を使う版の木の道の修復。
-  static void repair_node_vec(Block& b, int id, int l, int r, int c, const std::vector<int>& T, int a_l) {
-    if (id < 0) return;
+  static void repair_node_vec(Block& b, int base, int l, int r, int c, const std::vector<int>& T, int a_l) {
     if (c <= l || c >= r) return;
     const int p = l + (r - l) / 2;
     const int a_p = ub_count_lt(T, b.ks[p]);
     if (c < p) {
-      repair_node_vec(b, b.lc[id], l, p, c, T, a_l);
+      repair_node_vec(b, base, l, p, c, T, a_l);
     } else if (c > p) {
-      repair_node_vec(b, b.rc[id], p, r, c, T, a_p);
+      repair_node_vec(b, base + (p - l - 1), p, r, c, T, a_p);
     }
-    recompute_node(b, id, p, b.lc[id], b.rc[id], a_p - a_l);
+    const int li = p - l == 1 ? -(l + 1) : base + (p - l) - 2;
+    const int ri = r - p == 1 ? -(p + 1) : base + (r - l) - 3;
+    recompute_node(b, base + (r - l) - 2, l, p, li, ri, a_p - a_l);
   }
 
   // 入力が 1 要素増減した 1 本の変化を、next_idx から後ろのブロックへ伝える。
@@ -1129,7 +1402,7 @@ class DynamicLIS {
           }
         } else {
           const int a0 = ub_count_lt(*tnew, b.ks[0]);
-          if (b.root >= 0) repair_node_vec(b, b.root, 0, b.m, c, *tnew, a0);
+          if (b.root >= 0) repair_node_vec(b, 0, 0, b.m, c, *tnew, a0);
           changed = find_changed_output_flat(b, tnew->data(), (int)tnew->size(), a0, y, sign);
         }
         if (!changed) return;
@@ -1188,9 +1461,9 @@ class DynamicLIS {
         const int a0 = tnew->count_lt(b.ks[0]);
         if (b.root >= 0) {
           if (tnew->chunked())
-            repair_node<true>(b, b.root, 0, b.m, c, *tnew, a0);
+            repair_node<true>(b, 0, 0, b.m, c, *tnew, a0);
           else
-            repair_node<false>(b, b.root, 0, b.m, c, *tnew, a0);
+            repair_node<false>(b, 0, 0, b.m, c, *tnew, a0);
         }
         changed = find_changed_output(b, *tnew, a0, y, sign);
       }
@@ -1334,6 +1607,8 @@ class DynamicLIS {
       Block nb;
       nb.w.assign(blocks_[bi].w.begin() + half, blocks_[bi].w.end());
       blocks_[bi].w.resize(half);
+      build_meta(blocks_[bi]);
+      build_meta(nb);
       rebuild(blocks_[bi], tin);
       rebuild(nb, blocks_[bi].out);
       final_idx = bi + 1;
