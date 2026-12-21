@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-// 差を取る核は、x86 の AVX2 と、SIMDe で 8 個ずつ組める ARM などで同じ 8 レーンの道を回す。
+// 差を取る核は、x86 の AVX2 と、SIMDe を通した ARM などで同じ道を回す (16 bit の列を 16 lane ずつ、32 bit の列を 8 lane ずつ)。
 // SIMDe を通すと 1 個ずつ回すより 3 倍速い (手元の Apple M2 Max、n = 10^5、種類数 316、query 10^5 で 34.1 対 10.2 ms)。
 #include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/compress.hpp"
@@ -19,7 +19,7 @@
 // 作るときに値の種類数 k と、全体の最頻値の回数 F、頻度が layer_capacity を超える値 (重い値) の分布を見て、次の道を 1 つ選ぶ。
 //   - k = 1、F = 1 (全部違う値)、k = 2: 専用の O(1) の道
 //   - F <= 256: 頻度ごとの層 (値の出現位置の列の控え) の道
-//   - 重い値が 128 種類以下で 4 × (重い値の数) <= k のとき、k が 1024 を超えるか、重い値の合計が列の 1/4 以上なら、
+//   - 重い値が空でなく 128 種類以下で 4 × (重い値の数) <= k のとき、k が 1024 を超えるか、重い値の合計が floor(N / 4) 以上なら、
 //     層と重い値の頻度表の道
 //   - k <= 1024: 16 個ごとの頻度表 (16 bit) の差で数える道 (16 個ずつ)
 //   - それ以外: ブロックの組ごとの最頻値の表の道。端数は出現位置の列と、その中での番号で数える。
@@ -28,7 +28,7 @@
 // 方式は Library Checker の提出 403022 (nandhagk、https://judge.yosupo.jp/submission/403022) の range mode から
 // 借りて、NeoLibrary の書き方で書き直したもの。境目の値は、Library Checker のデータと、境目の前後を狙った分布で
 // 手元 (Apple M2 Max、SIMDe を切ったスカラーと通した SIMDe の両方) で測って決め直した。重い値を分ける件と
-// 頻度表の道の間に層の道を先に見る順にしたのは、k = 1024 でも F が小さいときは層が 10 倍以上速いため。
+// 頻度表の道の間に層の道を先に見る順にしたのは、k = 1024 でも F が小さいときは層が 3.2 倍速いため。
 // procon-judge の yosupo-static-range-mode-query の同じ束の x64-gcc で、その提出の写しは 11.1 ms で首位だった
 // (algo-notes の notes/non-monoid-range-queries.md)。
 namespace range_mode_internal {
@@ -46,7 +46,7 @@ struct Best {
 };
 enum class Strategy: unsigned char { empty, constant, distinct, binary, dense, layers, heavy, blocks };
 // 道の選択の境目。手元の測定 (n = 10^5、問い 10^5) で決めた値。
-inline constexpr int dense_capacity= 1024;  // 種類数がこれ以下なら、頻度表の道を考える (1 回の問いが k/8 に比例する)
+inline constexpr int dense_capacity= 1024;  // 種類数がこれ以下なら、頻度表の道を考える (1 回の問いが k/16 に比例する)
 inline constexpr int layer_capacity= 256;   // 頻度がこれより大きい値を重い値として分ける。層の表は N × 255 × 2 byte まで
 inline constexpr int heavy_capacity= 128;   // 重い値がこれ以下なら、重い値の頻度表も作る (N × 128 × 2 byte まで。頻度が 65536 回以上の値は 32 bit で別に持つ)
 inline constexpr int dense_block= 16;       // 頻度表の 1 行の長さ (2 の冪)
@@ -150,7 +150,7 @@ template <class T> class RangeMode {
  // 層の道。層は位置ごとに、軽い値だけで f = 2..light_max_ 個をちょうど含む最短の区間の右端を持つ。
  // 右端は 16 bit の下位を layers_ に、16 bit を超える分を layer_cut_ の行ごとの境目で持つ (行の中で右端は
  // 単調なので、段の変わり目だけ分かる)。行は i からの残りの出現が足りる長さだけ持ち、layer_row_ が
- // 1 語で (始まり, 長さ) を返す。表は位置あたり 2 byte に、行ごとの 8 byte と段の境目の N/65536 byte を
+ // 1 語で (始まり, 長さ) を返す。表は右端 1 個あたり 2 byte に、行ごとの 8 byte と段の境目の floor(N / 65536) byte を
  // 足したものになる。行の始まりは 32 bit に詰めるので、N × 255 が 2^32 を超える大きさ (表が 8 GB を
  // 超える) は扱わない。
  range_mode_internal::VecNoInit<std::uint16_t> layers_;
@@ -386,12 +386,12 @@ template <class T> class RangeMode {
     light_max_= std::max(light_max_, int(cnt[id]));
   }
   const bool split= !heavy_ids.empty() && (int)heavy_ids.size() <= range_mode_internal::heavy_capacity && (int)heavy_ids.size() * 4 <= k;
-  // 層の道を先に見る。頻度表の道は 1 回の問いが k/8 に比例するので、F が層の上限以下なら、k が小さくても層が速い
+  // 層の道を先に見る。頻度表の道は 1 回の問いが k/16 に比例するので、F が層の上限以下なら、k が小さくても層が速い
   // (n = 10^5、問い 10^5、k = 1024、F = 127 で層 4.0 + 6.1 ms 対 頻度表 1.1 + 32 ms)。
   if(max_freq_ <= range_mode_internal::layer_capacity)
    build_layers(heavy_of, std::move(heavy_ids), cnt, false);
   // 重い値の道は、種類数が少ないときは頻度表に負ける (k = 316、重い値 5 種類では頻度表のほうが速い)。重い値の合計が
-  // 列の 1/4 以上なら、種類数が少なくても重い値の道にする。
+  // floor(N / 4) 以上なら、種類数が少なくても重い値の道にする。
   else if(split && !(k <= range_mode_internal::dense_capacity && heavy_mass < n_ / 4))
    build_layers(heavy_of, std::move(heavy_ids), cnt, true);
   else if(k <= range_mode_internal::dense_capacity)
