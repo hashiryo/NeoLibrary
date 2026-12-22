@@ -5,14 +5,17 @@
 // 段 i1 と i2 の積は段 min(n, i1 + i2) に落ちる。段 i1 の変換 (DIF のビット反転の並び) の先頭 2^{n-2-i} 語は
 // 「mod 2^{n-i} に折った入力の変換」になっているので、変換は段ごとに 1 回で済む。
 // 段 s <= n-2 の変換の長さは 2^{n-2-s}、段 n-1 (2^{n-1}) と段 n (0) は長さ 1 で、変換しない。
-// 変換の根は法 p の原始根から作る (p は素数で、2^{n-2} | p - 1 が要る)。
-// K は ZMod (法は定数でも実行時でもよい)。O(n 2^n) 時間、O(2^n) 領域。
+// 変換の口を持つ核 (ntt.hpp など) を include していれば、その変換と積で回す (ByKernel)。そうでなければ、ここに書いた基数 2 の変換で回し、根は法 p の原始根から作る。
+// どちらも、p は素数で、2^{n-2} | p - 1 が要る。K は ZMod (法は定数でも実行時でもよい)。O(n 2^n) 時間、O(2^n) 領域。
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <type_traits>
 #include <vector>
 #include "neo/algo/compute/nt/primitive_root.hpp"
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/util/alloc.hpp"
 
 namespace mul_mod2n_internal {
 // 長さ n = 2^k の DIF の DFT。出力の位置 p は周波数 rev(p) (k ビットのビット反転)。
@@ -52,14 +55,99 @@ template <class K> void idft(K* a, int n, K w) {
  const K iv= K(n).inv();
  for (int i= 0; i < n; ++i) a[i]*= iv;
 }
+
+// 核の変換で回す道。段 s の長さは l = 2^{n-2-s} で、符号の側は先に和と差にしておき、和の l 個と差の l 個を続けて置く (段 s は 2^n - 2^{n-s} 番目から)。
+// 結果の段の長さが 16 以上なら、段の組ごとに変換の先頭どうしを掛けて足す。それより短い段は、長さ 8 以下に折った列の素朴な巡回の積で求める。
+template <class Kern, class K> struct ByKernel {
+ using Buffer= std::vector<K, alloc_internal::AllocNoInit<K>>;
+ int n;
+ std::vector<unsigned> pw;  // 5^e mod 2^n (e < 2^{n-2})
+ explicit ByKernel(int n): n(n), pw(std::size_t(1) << (n - 2)) {
+  pw[0]= 1;
+  for (std::size_t e= 1; e < pw.size(); ++e) pw[e]= pw[e - 1] * 5 & ((1u << n) - 1);
+ }
+ K* at(Buffer& v, int s) const { return v.data() + ((std::size_t(1) << n) - (std::size_t(1) << (n - s))); }
+ int length(int s) const { return 1 << (n - 2 - s); }
+ // 段 s の変換と、長さ 8 (段が短ければその長さ) に折った列。段 n - 1 と n は値 1 つだけで、和の側に置く。
+ struct Side {
+  Buffer v;
+  std::vector<K> low;
+ };
+ Side load(const std::vector<K>& a) const {
+  Side r{Buffer(std::size_t(1) << n), std::vector<K>(16 * (n + 1))};
+  for (int s= 0; s <= n - 2; ++s) {
+   const int l= length(s);
+   const unsigned m= 1u << (n - s);
+   K *p= at(r.v, s), *q= p + l, *f= &r.low[16 * s];
+   for (int e= 0; e < l; ++e) {
+    const unsigned u= pw[e] & (m - 1);
+    const K x= a[std::size_t(u) << s], y= a[std::size_t(m - u) << s];
+    p[e]= x + y, q[e]= x - y;
+   }
+   for (int e= 0; e < l; ++e) f[e & 7]+= p[e], f[8 + (e & 7)]+= q[e];
+   if (l >= 16) Kern::forward(p, l), Kern::forward(q, l);
+  }
+  r.low[16 * (n - 1)]= a[std::size_t(1) << (n - 1)], r.low[16 * n]= a[0];
+  return r;
+ }
+ std::vector<K> run(const std::vector<K>& a, const std::vector<K>& b) const {
+  Side x= load(a), y= load(b);
+  Buffer v(std::size_t(1) << n);
+  std::vector<K> c(std::size_t(1) << n);
+  const auto half= K(2).inv().fixed();
+  for (int s= 0; s <= n - 2; ++s) {
+   const int l= length(s);
+   K *p= at(v, s), *q= p + l;
+   if (l >= 16) {
+    for (int j : {0, l}) {
+     for (int i= 0; i <= s; ++i) {
+      const K *f= at(x.v, i) + (j ? length(i) : 0), *g= at(y.v, s - i) + (j ? length(s - i) : 0);
+      if (i == 0) Kern::mul(p + j, f, g, l);
+      else Kern::template mul<true>(p + j, f, g, l);
+     }
+     Kern::inverse(p + j, l);
+    }
+   } else {
+    std::fill(p, p + 2 * l, K());
+    for (int i= 0; i <= s; ++i)
+     for (int j= 0; j < 2; ++j)
+      for (int e= 0; e < 8; ++e)
+       for (int g= 0; g < 8; ++g) p[j * l + ((e + g) & (l - 1))]+= x.low[16 * i + 8 * j + e] * y.low[16 * (s - i) + 8 * j + g];
+   }
+   const unsigned m= 1u << (n - s);
+   for (int e= 0; e < l; ++e) {
+    const unsigned u= pw[e] & (m - 1);
+    const K z= p[e] * half, w= q[e] * half;
+    c[std::size_t(u) << s]= z + w, c[std::size_t(m - u) << s]= z - w;
+   }
+  }
+  // 段 n - 1 (2^{n-1}) と段 n (0) は、段ごとの和だけで決まる。
+  std::vector<K> f(n + 1), g(n + 1);
+  for (int s= 0; s <= n; ++s)
+   for (int e= 0; e < 8; ++e) f[s]+= x.low[16 * s + e], g[s]+= y.low[16 * s + e];
+  for (int i= 0; i <= n; ++i)
+   for (int j= n - 1 - i; j <= n; ++j)
+    if (j >= 0) c[i + j == n - 1 ? std::size_t(1) << (n - 1) : 0]+= f[i] * g[j];
+  return c;
+ }
+};
+// K の既定の核が include されているか。
+template <class K> constexpr bool has_kernel_v= requires(const K* p) { default_kernel(p); };
+template <class Conv, class K> constexpr bool by_kernel() {
+ if constexpr (!std::is_same_v<Conv, convolve_internal::Auto> || has_kernel_v<K>) return convolve_internal::has_transform<kernel_t<Conv, K>, K>;
+ else return false;
+}
 }  // namespace mul_mod2n_internal
 
-template <class K> std::vector<K> mul_mod2n_convolution(int n, const std::vector<K>& a, const std::vector<K>& b) {
+// Conv は畳み込みの核。省くと K の既定の核で、変換の口を持つ核を include していれば、その変換で回す。
+template <class K, class Conv= convolve_internal::Auto> std::vector<K> mul_mod2n_convolution(int n, const std::vector<K>& a, const std::vector<K>& b) {
  using namespace mul_mod2n_internal;
  static_assert(is_zmod_v<K>, "乗法モノイドの畳み込みは ZMod の係数だけ");
  assert(n >= 0 && n <= 30);
  const std::size_t size= std::size_t(1) << n;
  assert(a.size() == size && b.size() == size);
+ if constexpr (by_kernel<Conv, K>())
+  if (n >= 5 && (K::mod() - 1) % (1u << (n - 2)) == 0) return ByKernel<kernel_t<Conv, K>, K>(n).run(a, b);
  std::vector<K> res(size, K());
  if (n == 0) {
   res[0]= a[0] * b[0];

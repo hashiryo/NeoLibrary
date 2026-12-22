@@ -8,10 +8,12 @@ $$c_k = \sum_{i j \equiv k \pmod{2^n}} a_i b_j \qquad (0 \le k < 2^n)$$
 を求めます。添字の積は $2^n$ の剰余で取ります。
 
 ```cpp
-template <class K> std::vector<K> mul_mod2n_convolution(int n, const std::vector<K>& a, const std::vector<K>& b);
+template <class K, class Conv> std::vector<K> mul_mod2n_convolution(int n, const std::vector<K>& a, const std::vector<K>& b);
 ```
 
 `a`, `b` は長さ $2^n$ の配列です。$K$ は `ZMod` (法は定数でも実行時でもよい) で、法は素数、$2^{n-2}$ が法 $-\ 1$ を割ることが要ります ($n \le 2$ では要りません)。時間は $O(n 2^n)$、領域は $O(2^n)$ です。
+
+`Conv` は畳み込みの核で、省くと `K` の既定の核になります。変換の口を持つ核 (`neo/base/core/convolve/ntt.hpp` など) を include していれば、その変換で回すので速くなります。include していないときと、法が実行時に決まるときは、このヘッダにある基数 2 の変換で回します。
 
 ## 中身
 
@@ -21,4 +23,6 @@ template <class K> std::vector<K> mul_mod2n_convolution(int n, const std::vector
 - 段 $i_1$ と $i_2$ の積は段 $\min(n, i_1 + i_2)$ に落ちます。段 $i_1$ の変換の先頭 $2^{n-2-i}$ 語は「mod $2^{n-i}$ に折った入力の変換」になっているので (DIF のビット反転の並び)、変換は段ごとに 1 回で済みます。
 - 段 $s \le n-2$ の変換の長さは $2^{n-2-s}$、段 $n-1$ ($2^{n-1}$) と段 $n$ ($0$) は長さ 1 で、変換しません。
 
-変換の根は法 $p$ の原始根から作ります (`primitive_root.hpp`。$2^{n-2} \mid p - 1$ が要ります)。
+核で回すときは、段の組 $(i_1, i_2)$ ごとに、変換の先頭どうしの積を結果の段に足します。段の変換を 1 回ずつ作っておけば、核の「長い変換の前半は、折った列の変換」という性質がそのまま使えます ([ntt.md](../../../base/core/convolve/ntt.md) の「変換の使い回し」)。結果の段の長さが 16 より短い所は、長さ 8 以下に折った列の素朴な巡回の積で求めます。
+
+このヘッダの変換で回すときの根は、法 $p$ の原始根から作ります (`primitive_root.hpp`)。
