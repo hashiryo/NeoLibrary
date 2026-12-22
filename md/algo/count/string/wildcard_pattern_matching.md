@@ -31,18 +31,12 @@ $$F(i) = \sum_j p_j q_{i+j} (s_{i+j} - t_j)^2$$
 
 3 本の相関は [middle_product](../../../base/core/convolve/convolve.md) で取り、畳み込みは [NTT](../../../base/core/convolve/ntt.md) (法 998244353) が行います。
 
-## 核の選び方と大きさ
+## 核の選び方
 
 関数の本体は [wildcard_pattern_matching_impl.hpp](wildcard_pattern_matching_impl.md) にあり、このヘッダは既定の核 (AVX2 の [ntt.hpp](../../../base/core/convolve/ntt.md)) を読んでから本体を読みます。スカラーの核で回すときは、このヘッダの代わりに [wildcard_pattern_matching_scalar.hpp](wildcard_pattern_matching_scalar.md) を読みます。
 
-このヘッダは、wildcard_pattern_matching.hpp より先に [ntt_scalar.hpp](../../../base/core/convolve/ntt_scalar.md) を読んでいると ntt.hpp を読まず、関数はスカラーの核で回ります。どちらの核も読んでいないときは、今までどおり ntt.hpp を読んで AVX2 の核で回ります。
+このヘッダは、wildcard_pattern_matching.hpp より先に [ntt_scalar.hpp](../../../base/core/convolve/ntt_scalar.md) を読んでいると ntt.hpp を読まず、関数はスカラーの核で回ります。どちらの核も読んでいないときは、ntt.hpp を読んで AVX2 の核で回ります。
 
-提出用の展開 ([ntt.md](../../../base/core/convolve/ntt.md) の「Codeforces の 64 KiB に収める」の節) は `#include` をプリプロセスの条件に関係なく展開するので、ntt_scalar.hpp を先に読む形では使っていない枝の ntt.hpp も 1 ファイルに入ります。Codeforces に貼るソースは wildcard_pattern_matching_scalar.hpp で作ります。読むヘッダを全部展開し、展開したヘッダのコメントを落として連続する空行を詰めた 1 ファイルのバイト数です。
-
-| 形 | 直す前 | 直した後 | 64 KiB |
-| --- | ---: | ---: | --- |
-| wildcard_pattern_matching.hpp (既定の核) | 78,902 | 79,004 | 超える |
-| ntt_scalar.hpp を先に読む形 | 87,256 (組めない) | 87,358 | 超える |
-| wildcard_pattern_matching_scalar.hpp | - | 41,781 | 入る |
+Codeforces に貼るソースは wildcard_pattern_matching_scalar.hpp で作ります。1 ファイルに展開した大きさは [ntt.md](../../../base/core/convolve/ntt.md) の「Codeforces の 64 KiB に収める」の表にあります。
 
 procon-judge の yosupo-wildcard-pattern-matching ($|s| \le 2^{19}$) の提出の式を、そのまま関数に移したものです。

@@ -69,8 +69,8 @@ std::vector<K> multivariate_convolve_cyclic(const std::vector<int>& ns, const st
 
 truncated の形と違い、係数の型は法が実行時の `ZMod<0>` でもかまいません。そのときは核に `Crt` を渡します。法が素数で、すべての $n_i$ が法 $-\ 1$ を割るときだけ根が作れます。
 
-## 核の選び方と大きさ
+## 核の選び方
 
-このヘッダは核を読まないので、使う側が [ntt.hpp](ntt.md) か [ntt_scalar.hpp](ntt_scalar.md) を先に読み、核の型を `multivariate_convolve` に渡します。スカラーの核を先に読むと、ranked の形も graded のクラス形で回り、同じ値になります。既定の核 (Ntt) のままの速さは変わりません。
+このヘッダは核を読まないので、使う側が [ntt.hpp](ntt.md) か [ntt_scalar.hpp](ntt_scalar.md) を先に読み、核の型を `multivariate_convolve` に渡します。スカラーの核を先に読むと、ranked の形も graded のクラス形で回り、同じ値になります。
 
-提出用の展開 ([ntt.md](ntt.md) の「Codeforces の 64 KiB に収める」の節) のバイト数は、既定の核で 105,638、ntt_scalar.hpp を先に読む形で 73,962 です。後者は使っていない枝の AVX2 の小道具も展開されるためで、それを除いた見積もりは 68,467 です。本体が大きいので、スカラーの核にしても 64 KiB (65,536) には入りません。
+提出用に 1 ファイルへ展開した大きさは [ntt.md](ntt.md) の「Codeforces の 64 KiB に収める」の表にあります。本体が大きいので、スカラーの核にしても 64 KiB には入りません。

@@ -11,6 +11,6 @@ auto c= convolve<Mod2N>(a, b);  // vector<unsigned long long> どうしの積 mo
 ```
 
 - 置く名前は mod2n.hpp と同じ `Mod2N` です。mod2n.hpp の代わりにこのヘッダを読むと、`Mod2N` の指す型だけが `Mod2NKernel<NttScalar>` に変わります。
-- ntt.hpp は読みません。読むヘッダを全部展開し、展開したヘッダのコメントを落として連続する空行を詰めた 1 ファイルは 48,420 バイトで、64 KiB (65,536) に入ります。mod2n.hpp は既定の核 (AVX2) を読むので 85,679 バイトです。
-- 同じスカラーの選択は、mod2n.hpp より先に [ntt_scalar.hpp](ntt_scalar.md) を読んでもできます。ただし提出用の展開は `#include` をプリプロセスの条件に関係なく展開するので、その形では使っていない枝の ntt.hpp も 1 ファイルに入り、94,033 バイトになります。Codeforces に貼るソースはこのヘッダで作ってください。
+- ntt.hpp は読みません。1 ファイルに展開した大きさは [ntt.md](ntt.md) の「Codeforces の 64 KiB に収める」の表にあり、64 KiB に入ります。
+- 同じスカラーの選択は、mod2n.hpp より先に [ntt_scalar.hpp](ntt_scalar.md) を読んでもできます。ただし、その書き方を [提出用に展開](ntt.md) すると、使わない AVX2 の核も 1 ファイルに入ります。Codeforces に貼るソースはこのヘッダで作ってください。
 - `unsigned long long` は基本型なので既定の核にはなれません。使うときは `convolve<Mod2N>(a, b)` のように核を書きます ([mod2n.md](mod2n.md) の説明と同じです)。

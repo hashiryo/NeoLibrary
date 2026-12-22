@@ -31,7 +31,7 @@ struct NttSimd {  // NttScalar も同じ口
 using Ntt= NttSimd;
 ```
 
-`convolve_range` は畳み込みの共通の口 (`convolve.hpp`) から呼ばれる形です。`out[k - lo] = Σ_{i+j=k} a[i] b[j]` を書き、`a` と `b` が同じ配列なら 2 乗として求めます。巡回の長さは `max(hi, n + m - 1 - lo)` 以上の 2 冪です。作業用の配列は長さごとに残すので、小さい畳み込みを何度も呼ぶ道具 (relaxed など) でも確保の費用がかかりません。
+`convolve_range` は畳み込みの共通の口 (`convolve.hpp`) から呼ばれる形です。`out[k - lo] = Σ_{i+j=k} a[i] b[j]` を書き、`a` と `b` が同じ配列なら 2 乗として求めます。巡回の長さは `max(hi, n + m - 1 - lo)` 以上の 2 冪です。作業用の配列は呼び出しの間で残すので、小さい畳み込みを何度も呼ぶ道具 (relaxed など) でも確保の費用がかかりません。
 
 - `dft` は DIF で、bit 反転の並べ替えをせず、index の 4 進の桁を逆にした順に評価値を置きます (2 の指数が奇数のときは最後に基数 2 の段を 1 つ)。`idft` は DIT でその逆です。入出力はどちらもふつうの表現 (ZMod の値) です。
 - `dft_doubling` は、長さ $n$ の変換から長さ $2n$ の変換を作ります (係数に戻して 0 を詰めて変換する素直な形)。
@@ -62,42 +62,29 @@ AVX2 の核は `rec` の段の列を順変換・葉の積・逆変換の 3 つ�
 
 ## Codeforces の 64 KiB に収める
 
-Codeforces のソースの上限は 64 KiB です。既定の `ntt.hpp` (AVX2) は、代表の閉包がどれも上限を超えます。上限に収めたいときは [ntt_scalar.hpp](ntt_scalar.md) を読んで `NttScalar` を名指しします。読むヘッダを全部展開し、展開したヘッダのコメントを落として連続する空行を詰めた 1 ファイルのバイト数です。代表の読むヘッダは [ntt_scalar.md](ntt_scalar.md) の表と同じで、核のヘッダだけを、スカラーの列は `ntt_scalar.hpp`、既定の列は `ntt.hpp` に替えています。
+Codeforces のソースの上限は 64 KiB (65,536 バイト) です。既定の `ntt.hpp` (AVX2) を読む提出は、1 ファイルに展開するとどれも上限を超えます。収めたいときは [ntt_scalar.hpp](ntt_scalar.md) のスカラーの核で回します。次の表は、読むヘッダを全部展開し、コメントを落として空行を詰めたバイト数です。
 
-| 代表 | 既定 (AVX2) | スカラー |
-| --- | ---: | ---: |
-| 998244353 の畳み込み | 77,871 | 40,701 |
-| 10^9+7 の畳み込み (Crt) | 84,134 | 46,964 |
-| FPS の inv と exp | 90,231 | 53,061 |
-| poly_roots | 94,716 | 57,546 |
-| 核のヘッダだけ (`ntt.hpp` / `ntt_scalar.hpp`) | 75,710 | 38,540 |
+| 読むもの | 既定 (AVX2) | スカラー | スカラーで 64 KiB に |
+| --- | ---: | ---: | --- |
+| 998244353 の畳み込み (`convolve.hpp`) | 81,394 | 42,101 | 入る |
+| 任意の法の畳み込み (`crt.hpp`) | 88,045 | 51,134 | 入る |
+| mod 2^64 の畳み込み (`mod2n.hpp`) | 89,467 | 52,552 | 入る |
+| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 82,524 | 43,180 | 入る |
+| FPS の inv と exp (`fps.hpp`) | 93,811 | 54,518 | 入る |
+| 多項式の根 (`poly_roots.hpp`) | 98,497 | 59,204 | 入る |
+| 多変数の畳み込み (`multivariate.hpp`) | 109,147 | 69,854 | 入らない |
+| 多倍長整数 (`BigInt.hpp`) | 107,512 | 70,685 | 入らない |
+| 多倍長整数 (`BinaryBigInt.hpp`) | 110,394 | 73,567 | 入らない |
 
-スカラーの列は 64 KiB (65,536) に収まります。AVX2 を名指しした 998244353 の畳み込みは 77,871 で、上限を超えます。多倍長整数 (`BigInt.hpp`) は、スカラーの核にしても 64 KiB に入りません (下の表)。
+スカラーの核の選び方は、道具によって 3 通りあります。
 
-### 核を選べるようになった 6 本
+- `convolve.hpp`、`fps.hpp`、`poly_roots.hpp` は核を読まないので、`ntt.hpp` の代わりに `ntt_scalar.hpp` を読みます。
+- `crt.hpp`、`mod2n.hpp`、`wildcard_pattern_matching.hpp` には、スカラーの入口があります ([crt_scalar.hpp](crt_scalar.md)、[mod2n_scalar.hpp](mod2n_scalar.md)、[wildcard_pattern_matching_scalar.hpp](../../../algo/count/string/wildcard_pattern_matching_scalar.md))。関数の名前と引数は同じです。
+- `multivariate.hpp`、`BigInt.hpp`、`BinaryBigInt.hpp` は、先に `ntt_scalar.hpp` を読むとスカラーの核で回ります。本体が大きいので、それでも 64 KiB には入りません。
 
-次の 6 本は、ntt.hpp を直に読んでいたため `NttScalar` を選べませんでした。今は ntt_scalar.hpp を先に読むと ntt.hpp を読まず、スカラーの核で回ります。
+先に `ntt_scalar.hpp` を読む書き方は、`crt.hpp` などにも使えます。ただし提出用の展開 (`scripts/bundle.ts`) は、`#include` をプリプロセスの条件に関係なく展開します。使わない AVX2 の核が 1 ファイルに入らないよう、`--strip convolve/ntt.hpp --strip ntt_avx2` を付けて外してください。
 
-- crt.hpp、mod2n.hpp、wildcard_pattern_matching.hpp には、提出用の展開を小さくするためのスカラーの入口もあります。提出用の展開は `#include` をプリプロセスの条件に関係なく展開するので、ntt_scalar.hpp を先に読む形では使っていない枝の ntt.hpp も 1 ファイルに入るためです。Codeforces に貼るソースはその入口で作ります。
-- BigInt.hpp、BinaryBigInt.hpp、multivariate.hpp は、スカラーの核にしても 64 KiB に入りません。本体と共通部 (is_prime、naive、mmap_alloc) が大きいためです。
-
-| ヘッダ | スカラーの入口 | バイト | 64 KiB |
-| --- | --- | ---: | --- |
-| crt.hpp | crt_scalar.hpp | 47,116 | 入る |
-| mod2n.hpp | mod2n_scalar.hpp | 48,420 | 入る |
-| wildcard_pattern_matching.hpp | wildcard_pattern_matching_scalar.hpp | 41,781 | 入る |
-| BigInt.hpp | ntt_scalar.hpp を先に読む | 66,543 (見積もり) | 超える |
-| BinaryBigInt.hpp | ntt_scalar.hpp を先に読む | 69,363 (見積もり) | 超える |
-| multivariate.hpp | ntt_scalar.hpp を先に読む | 68,467 (見積もり) | 超える |
-
-見積もりは、使っていない枝の ntt.hpp の本文を除いたバイト数です。ntt_scalar.hpp を先に読む形の展開は、使っていない枝の本文も数えます。そのバイト数は次のとおりです。
-
-- crt.hpp: 92,727
-- mod2n.hpp: 94,033
-- wildcard_pattern_matching.hpp: 87,358
-- BigInt.hpp: 112,154
-- BinaryBigInt.hpp: 114,974
-- multivariate.hpp: 73,962
+表は `python3 scripts/bundle_size.py` で作り直せます。
 
 ## 既定の核
 

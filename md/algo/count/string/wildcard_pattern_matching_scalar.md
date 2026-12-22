@@ -10,5 +10,5 @@ documentation_of: ../../neo/algo/count/string/wildcard_pattern_matching_scalar.h
 std::vector<char> r= wildcard_pattern_matching(s, t);
 ```
 
-- 閉包が小さいので、Codeforces のソースの上限 64 KiB に収めたいときに wildcard_pattern_matching.hpp の代わりに読みます。読むヘッダを全部展開し、展開したヘッダのコメントを落として連続する空行を詰めた 1 ファイルは 41,781 バイトで、64 KiB (65,536) に入ります。wildcard_pattern_matching.hpp は既定の核 (AVX2) を読むので 79,004 バイトです。
-- 同じスカラーの選択は、wildcard_pattern_matching.hpp より先に ntt_scalar.hpp を読んでもできます。ただし提出用の展開は `#include` をプリプロセスの条件に関係なく展開するので、その形では使っていない枝の ntt.hpp も 1 ファイルに入り、87,358 バイトになります。Codeforces に貼るソースはこのヘッダで作ってください。
+- 閉包が小さいので、Codeforces のソースの上限 64 KiB に収めたいときに wildcard_pattern_matching.hpp の代わりに読みます。1 ファイルに展開した大きさは [ntt.md](../../../base/core/convolve/ntt.md) の「Codeforces の 64 KiB に収める」の表にあります。
+- 同じスカラーの選択は、wildcard_pattern_matching.hpp より先に ntt_scalar.hpp を読んでもできます。ただし、その書き方を提出用に展開すると、使わない AVX2 の核も 1 ファイルに入ります。Codeforces に貼るソースはこのヘッダで作ってください。
