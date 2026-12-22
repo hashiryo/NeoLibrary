@@ -33,6 +33,22 @@ using wide_unsigned= unsigned long long;
 #endif
 // 空白は空白、\t、\n、\r。
 constexpr bool is_white(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+// p から 8 文字がどれも数字なら、その 8 桁の値を w に置いて true を返す。little endian の機械だけで使い、ほかは 1 桁ずつ読む。
+inline bool digits8(const char* p, unsigned long long& w) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+ unsigned long long x;
+ std::memcpy(&x, p, 8);
+ x-= 0x3030303030303030ull;  // 数字なら、どのバイトも 0 から 9 になる
+ if ((x | (x + 0x7676767676767676ull)) & 0x8080808080808080ull) return false;
+ x= x * 10 + (x >> 8);  // 2 桁ずつ (下位の 8 bit に入る)
+ x= ((x & 0x000000FF000000FFull) * (100 + (1000000ull << 32)) + ((x >> 16) & 0x000000FF000000FFull) * (1 + (10000ull << 32))) >> 32;
+ w= x;
+ return true;
+#else
+ (void)p, (void)w;
+ return false;
+#endif
+}
 [[noreturn]] inline void fail(const char* message) {
  std::fprintf(stderr, "Scanner: %s\n", message);
  std::exit(1);
@@ -170,7 +186,23 @@ class Scanner {
    return buf_[pos_++];
   }
   // 符号と 10 進の桁を読む。型の幅を超えた分は 2^64 (128 bit の型なら 2^128) で切り捨てる。
+  // 64 bit までの型は、トークンが読んだ分の中で終わっていれば、切り出さずに直に読む (8 桁ずつまとめて足す)。
+  // トークンが読んだ分の終わりにかかったら、何も進めずに、切り出してから読む遅い道に回す。
   template <class T> T read_integer() {
+   using U= std::make_unsigned_t<T>;
+   if constexpr (sizeof(T) <= 8) {
+    if (!skip_white()) scanner_internal::fail("入力の終わりを過ぎて読もうとした。問題の入力の形を確かめる");
+    const char *p= buf_.get() + pos_, *const e= buf_.get() + len_;
+    const bool neg= *p == '-';
+    p+= neg || *p == '+';
+    if (p < e && unsigned(*p - '0') < 10) {
+     unsigned long long v= 0;
+     for (unsigned long long w; p + 8 <= e && scanner_internal::digits8(p, w); p+= 8) v= v * 100000000 + w;
+     while (p < e && unsigned(*p - '0') < 10) v= v * 10 + unsigned(*p++ - '0');
+     while (p < e && !scanner_internal::is_white(*p)) ++p;  // 数字のあとに続く文字は、トークンの残りとして読み捨てる
+     if (p < e) return pos_= std::size_t(p - buf_.get()), T(neg ? U(0) - U(v) : U(v));
+    }
+   }
    const std::string_view s= next_token();
    std::size_t first= 0;
    bool neg= false;
@@ -179,7 +211,6 @@ class Scanner {
     ++first;
    }
    if (first == s.size() || s[first] < '0' || s[first] > '9') scanner_internal::fail_token("整数のトークンが読めなかった。問題の入力の形を確かめる", s);
-   using U= std::make_unsigned_t<T>;
    scanner_internal::wide_unsigned v= 0;
    for (std::size_t i= first; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) v= v * 10 + scanner_internal::wide_unsigned(s[i] - '0');
    return T(neg ? U(0) - U(v) : U(v));

@@ -1,5 +1,5 @@
 #pragma once
-// 出力を速く書く道具。std::string に溜めて、64 KiB を超えたら fwrite で流す。
+// 出力を速く書く道具。64 KiB の領域に溜めて、いっぱいになったら fwrite で流す。
 // out << x、out.print(a, b, c) (空白で区切って最後に改行)、out.flush() を使う。
 // 破棄のときに flush するが、exit() で終えると破棄が走らず、溜めた分が残るので、そのときは先に flush() すること。
 // 書ける型は、整数 (64 bit までと __int128)、char、const char*、std::string、std::string_view、浮動小数点数、
@@ -17,6 +17,7 @@
 #include <system_error>
 #include <type_traits>
 #include <charconv>
+#include <memory>
 #ifndef NEO_PRINTER_TO_CHARS
 #if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
 #define NEO_PRINTER_TO_CHARS 1
@@ -31,23 +32,16 @@ inline constexpr char digits2[] =
     "40414243444546474849505152535455565758596061626364656667686970717273747576777879"
     "8081828384858687888990919293949596979899";
 // 書き先は 21 byte 以上あけること (64 bit の最小値で 20 文字)。終端の次の位置を返す。
+// 桁の数を先に求め、下の桁から 2 桁ずつ書く。
 inline char* put_u64(char* p, unsigned long long u) {
- if (u < 10) {
-  *p++= char('0' + u);
-  return p;
- }
- char tmp[20];
- int len= 0;
- while (u >= 100) {
-  const unsigned d= (unsigned)(u % 100);
-  u/= 100;
-  // 最後に逆順で写すので、下の桁から先に置く。
-  tmp[len++]= digits2[2 * d + 1], tmp[len++]= digits2[2 * d];
- }
- if (u >= 10) tmp[len++]= digits2[2 * u + 1], tmp[len++]= digits2[2 * u];
- else tmp[len++]= char('0' + u);
- while (len) *p++= tmp[--len];
- return p;
+ if (u < 10) return *p= char('0' + u), p + 1;
+ static constexpr unsigned long long pow10[20]= {1ull, 10ull, 100ull, 1000ull, 10000ull, 100000ull, 1000000ull, 10000000ull, 100000000ull, 1000000000ull, 10000000000ull, 100000000000ull, 1000000000000ull, 10000000000000ull, 100000000000000ull, 1000000000000000ull, 10000000000000000ull, 100000000000000000ull, 1000000000000000000ull, 10000000000000000000ull};
+ const int t= ((64 - __builtin_clzll(u)) * 1233) >> 12;  // log10(2) ≈ 1233 / 4096 なので、桁の数は t か t + 1
+ char *const e= p + t + (u >= pow10[t]), *q= e;
+ for (; u >= 100; u/= 100) q-= 2, std::memcpy(q, digits2 + 2 * (u % 100), 2);
+ if (u >= 10) std::memcpy(q - 2, digits2 + 2 * u, 2);
+ else q[-1]= char('0' + u);
+ return e;
 }
 inline char* put_int(char* p, long long x) {
  if (x < 0) {
@@ -123,7 +117,7 @@ template <class T> constexpr bool is_int128_v= false;
 // 出力を書く道具。1 つの翻訳単位に 1 つ作り、out << x と out.print(...) で書く。
 class Printer {
  public:
-  Printer() { buf_.reserve(1 << 12); }
+  Printer(): buf_(new char[CAP]) {}
   ~Printer() { flush(); }
   Printer(const Printer&)= delete;
   Printer& operator=(const Printer&)= delete;
@@ -134,12 +128,12 @@ class Printer {
   // 空白で区切って並べ、最後に改行する。
   template <class T, class... Rest> void print(const T& a, const Rest&... rest) {
    put(a);
-   ((buf_.push_back(' '), put(rest)), ...);
-   buf_.push_back('\n');
+   ((put(' '), put(rest)), ...);
+   put('\n');
   }
   // 溜めた分を fwrite して fflush する。対話の問題では、読む前に呼ぶ。
   void flush() {
-   if (!buf_.empty()) std::fwrite(buf_.data(), 1, buf_.size(), stdout), buf_.clear();
+   drain();
    std::fflush(stdout);
   }
   // 以後の浮動小数点数を、小数 k 桁の固定の形で書く (k が負なら 0 にする)。
@@ -153,26 +147,39 @@ class Printer {
    return *this;
   }
  private:
-  static constexpr std::size_t FLUSH_SIZE= std::size_t(1) << 16;
-  std::string buf_;
+  static constexpr std::size_t CAP= std::size_t(1) << 16;
+  std::unique_ptr<char[]> buf_;
+  std::size_t len_= 0;
+  std::string tmp_;        // write(std::string&) を持つ型は、ここに書いてから写す
   int fixed_digits_= -1;  // -1 なら最短の形、0 以上なら小数の桁数
+  void drain() {
+   if (len_) std::fwrite(buf_.get(), 1, len_, stdout), len_= 0;
+  }
+  // 続けて n 文字 (CAP 以下) を書ける所を返す。
+  char* room(std::size_t n) {
+   if (len_ + n > CAP) drain();
+   return buf_.get() + len_;
+  }
+  void append(const char* s, std::size_t n) {
+   if (n > CAP / 2) return drain(), void(std::fwrite(s, 1, n, stdout));
+   std::memcpy(room(n), s, n), len_+= n;
+  }
   template <class T> void put(const T& x) {
-   if (buf_.size() >= FLUSH_SIZE) flush();
    using U= std::remove_cvref_t<T>;
    if constexpr (std::is_same_v<U, char>) {
-    buf_.push_back(x);
+    *room(1)= x, ++len_;
    } else if constexpr (std::is_same_v<U, char*> || std::is_same_v<U, const char*> || (std::is_array_v<U> && std::is_same_v<std::remove_cv_t<std::remove_extent_t<U>>, char>)) {
-    buf_+= x;
+    append(x, std::strlen(x));
    } else if constexpr (std::is_same_v<U, std::string> || std::is_same_v<U, std::string_view>) {
-    buf_+= x;
+    append(x.data(), x.size());
    } else if constexpr (std::is_same_v<U, bool>) {
-    buf_.push_back(x ? '1' : '0');
+    put(x ? '1' : '0');
    } else if constexpr (printer_internal::is_int128_v<U> || std::is_integral_v<U>) {
     put_integer(x);
    } else if constexpr (std::is_floating_point_v<U>) {
     put_floating(x);
    } else if constexpr (printer_internal::has_token_write_v<U>) {
-    x.write(buf_);
+    tmp_.clear(), x.write(tmp_), append(tmp_.data(), tmp_.size());
    } else if constexpr (printer_internal::has_out_write_v<U, Printer>) {
     x.write(*this);
    } else if constexpr (printer_internal::is_modular_v<U>) {
@@ -183,48 +190,38 @@ class Printer {
   }
   template <class T> void put_integer(T x) {
    if constexpr (sizeof(T) <= 8) {
-    char tmp[24];
-    if constexpr (printer_internal::is_signed_int_v<T>) {
-     char* e= printer_internal::put_int(tmp, static_cast<long long>(x));
-     buf_.append(tmp, std::size_t(e - tmp));
-    } else {
-     char* e= printer_internal::put_u64(tmp, static_cast<unsigned long long>(x));
-     buf_.append(tmp, std::size_t(e - tmp));
-    }
+    char* const p= room(24);
+    if constexpr (printer_internal::is_signed_int_v<T>) len_+= std::size_t(printer_internal::put_int(p, static_cast<long long>(x)) - p);
+    else len_+= std::size_t(printer_internal::put_u64(p, static_cast<unsigned long long>(x)) - p);
    } else {
     using U= std::make_unsigned_t<T>;
     U u= U(x);
+    char tmp[48];
+    int n= 48;
+    do tmp[--n]= char('0' + int(u % 10)), u/= 10;
+    while (u);
     if constexpr (printer_internal::is_signed_int_v<T>) {
      if (x < 0) {
-      buf_.push_back('-');
-      u= U(0) - U(x);
+      u= U(0) - U(x), n= 48;
+      do tmp[--n]= char('0' + int(u % 10)), u/= 10;
+      while (u);
+      tmp[--n]= '-';
      }
     }
-    char tmp[48];
-    int n= 0;
-    do {
-     tmp[n++]= char('0' + int(u % 10));
-     u/= 10;
-    } while (u);
-    while (n) buf_.push_back(tmp[--n]);
+    append(tmp + n, std::size_t(48 - n));
    }
   }
   template <class T> void put_floating(T x) {
    char tmp[64];
    if (fixed_digits_ >= 0) {
     const int n= printer_internal::format_fixed(tmp, sizeof tmp, x, fixed_digits_);
-    if (n < int(sizeof tmp)) {
-     buf_.append(tmp, std::size_t(n));
-     return;
-    }
+    if (n < int(sizeof tmp)) return append(tmp, std::size_t(n));
     // 大きい数に大きい桁数を指定すると 64 byte に収まらない。要る長さを測ってから書く。
     std::string big(std::size_t(n) + 1, '\0');
     printer_internal::format_fixed(big.data(), big.size(), x, fixed_digits_);
-    buf_.append(big.data(), std::size_t(n));
-    return;
+    return append(big.data(), std::size_t(n));
    }
-   const int n= printer_internal::format_shortest(tmp, x);
-   buf_.append(tmp, std::size_t(n));
+   append(tmp, std::size_t(printer_internal::format_shortest(tmp, x)));
   }
 };
 #undef NEO_PRINTER_TO_CHARS
