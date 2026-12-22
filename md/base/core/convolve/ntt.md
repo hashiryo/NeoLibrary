@@ -75,7 +75,7 @@ Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表
 | FPS の inv と exp (`fps.hpp`) | 61,544 | 44,069 |
 | 合成の逆 (`compose_inv.hpp`) | 68,218 (超える) | 50,743 |
 | 多項式の根 (`poly_roots.hpp`) | 63,417 | 43,476 |
-| 多変数の畳み込み (`multivariate.hpp`) | 74,588 (超える) | 54,647 |
+| 多変数の畳み込み (`multivariate.hpp`) | 67,443 (超える) | 47,502 |
 | 多倍長整数 (`BigInt.hpp`) | 71,293 (超える) | 53,818 |
 | 多倍長整数 (`BinaryBigInt.hpp`) | 73,278 (超える) | 55,803 |
 | 入出力 (`Scanner.hpp` と `Printer.hpp`) | 14,566 | なし |
