@@ -29,6 +29,7 @@ template <class K> class AngleComp {
 public:
  bool operator()(const P& p, const P& q) const {
   if(int a= quad(p), b= quad(q); a != b) return a < b;
-  return cross(p, q) > 0;
+  // 差の符号でなく 2 つの積を比べる。差で書くと、浮動小数では積和の命令にまとめられて、同じ向きどうしでも真になることがある。
+  return wide_t<K>(p.x) * q.y > wide_t<K>(p.y) * q.x;
  }
 };

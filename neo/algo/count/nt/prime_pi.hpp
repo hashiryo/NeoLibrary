@@ -579,14 +579,15 @@ template <bool FAST> inline u64 count(u64 x) {
  // easy leaves と trivial leaves。p_b > max(x^{1/3}, √y) の b は葉が q ∈ (p_b, y] の trivial だけで、b の分は a - b。
  i64 s2e= 0;
  u64 b0= c + 1;
- while(b0 < a && !(primes[b0] * primes[b0] * primes[b0] > x && y < primes[b0] * (primes[b0] + 1))) ++b0;
+ for(; b0 < a; ++b0)
+   if(const u64 p= primes[b0]; p * p * p > x && y < p * (p + 1)) break;
  if(b0 < a) s2e+= (i64)((a - b0) * (a - b0 + 1) / 2);
  for(u64 b= c + 1; b < b0; ++b) {
   const u64 p= primes[b];
   const u64 Nb= qp(x, b), Nbp= qp(Nb, b), lo= std::max({qp(y, b), p, qp(Nbp, b)});  // 素数の q も合成数の m も lo より大きい
   if(lo >= y) continue;
   // 合成数の m = q1 q2 (p < q1 < q2、lo < m ≤ y)。t ≥ p (p < √y ≤ √z) なので trivial はなく、μ(m) = 1 なので引く。
-  for(u64 j= b + 1; primes[j] * primes[j + 1] <= y; ++j) {
+  for(u64 j= b + 1; j < a && (u64)primes[j] * primes[j + 1] <= y; ++j) {
    const u64 q1= primes[j], k1= npr(y / q1);
    const u64 Nq= qp(Nb, j);
    for(u64 k= std::max<u64>(j, npr(lo / q1)) + 1; k <= k1; ++k) s2e-= (i64)pt(qp(Nq, k)) - (i64)b + 2;

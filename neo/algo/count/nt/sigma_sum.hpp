@@ -48,15 +48,15 @@ using u128= unsigned __int128;
 using isqrt_internal::isqrt;
 using isqrt_internal::icbrt;
 [[gnu::always_inline]] inline u128 tri(u64 a) { return (u128)a * (a + 1) / 2; }
-struct Dir {
+struct LatticeDir {
  u64 dx, dy;
  u128 f0, f1, f2;  // Σ⌊i·dy/dx⌋, Σ i·⌊i·dy/dx⌋, Σ⌊i·dy/dx⌋² (i = 1..dx)
 };
 // (1, c) の方向。dx = 1 なので F0 = F1 = c、F2 = c²。
-[[gnu::always_inline]] inline Dir ladder(u64 c) { return {1, c, c, c, (u128)c * c}; }
+[[gnu::always_inline]] inline LatticeDir ladder(u64 c) { return {1, c, c, c, (u128)c * c}; }
 // u が浅い方 (a·d - b·c = 1)、v が深い方。v = (0,1) なら u = (1,c)。
-[[gnu::always_inline]] inline Dir mediant(const Dir& u, const Dir& v) {
- Dir m{u.dx + v.dx, u.dy + v.dy, 0, 0, 0};
+[[gnu::always_inline]] inline LatticeDir mediant(const LatticeDir& u, const LatticeDir& v) {
+ LatticeDir m{u.dx + v.dx, u.dy + v.dy, 0, 0, 0};
  if(v.dx == 0) {
   const u64 c= u.dy + 1;
   m.f0= m.f1= c;
@@ -82,15 +82,15 @@ inline unsigned __int128 sigma_sum(unsigned long long n) {
  }
  u128 hx= 0, hy= 0;
  if(x0 < x1) {
-  std::vector<Dir> st;
+  std::vector<LatticeDir> st;
   st.push_back({1, 0, 0, 0, 0});
   u64 family= 0;  // スタックに積まない族 (1,1)、(1,2)、…、(1,family) の最大の c。0 なら族は無い。
   u64 x= x0;
   i64 y= (i64)(n / x0) + 1;
-  Dir cur= {0, 1, 0, 0, 0};  // (0,1) から始める。これはスタックに積まない。
+  LatticeDir cur= {0, 1, 0, 0, 0};  // (0,1) から始める。これはスタックに積まない。
   bool cur_family= false;  // cur が族の先頭 (スタックに無い) か
   while(true) {
-   const Dir d1= cur;
+   const LatticeDir d1= cur;
    while(x + d1.dx <= x1 && !(y - (i64)d1.dy < 0 || (u128)(x + d1.dx) * (u64)(y - (i64)d1.dy) <= n)) {
     assert(d1.dx >= 1);
     hx+= (u128)y * ((u128)d1.dx * x + (u128)d1.dx * (d1.dx + 1) / 2) - (u128)x * d1.f0 - d1.f1;
@@ -99,7 +99,7 @@ inline unsigned __int128 sigma_sum(unsigned long long n) {
     y-= (i64)d1.dy;
    }
    if(y == 0) break;
-   Dir d2= d1;
+   LatticeDir d2= d1;
    // スタックを降りて、次に使う方向を探す。
    while(true) {
     if(st.empty()) break;
@@ -139,14 +139,14 @@ inline unsigned __int128 sigma_sum(unsigned long long n) {
      cur= ladder(c);
      cur_family= true;
     }
-    const Dir m= mediant(cur, d2);  // (1, cur.dy + 1)
+    const LatticeDir m= mediant(cur, d2);  // (1, cur.dy + 1)
     const i64 yy= y - (i64)m.dy;
     if(x + m.dx > x1 || (yy >= 0 && (i128)cur.dx * yy <= (i128)cur.dy * (x + m.dx))) skip= true;
     else d2= m;
    }
    if(!skip)
     while(true) {
-     const Dir m= mediant(cur, d2);
+     const LatticeDir m= mediant(cur, d2);
      const i64 yy= y - (i64)m.dy;
      if(x + m.dx <= x1 && !(yy < 0 || (u128)(x + m.dx) * (u64)yy <= n)) {
       cur= m;

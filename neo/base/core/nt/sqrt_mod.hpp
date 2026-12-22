@@ -265,8 +265,8 @@ inline constexpr long long sqrt_mod(unsigned long long y, unsigned long long p) 
  if(y >= p) y%= p;
  if(y == 0 || p == 2) return (long long)y;
  u64 x;
- if(p < (1u << 30)) x= solve<Ops<Mont32>>(y, p);
- else if(p < (1ull << 62)) x= solve<Ops<Mont64<true>>>(y, p);
- else x= solve<Ops<Mont64<false>>>(y, p);
+ if(p < (1u << 30)) x= sqrt_mod_internal::solve<Ops<Mont32>>(y, p);
+ else if(p < (1ull << 62)) x= sqrt_mod_internal::solve<Ops<Mont64<true>>>(y, p);
+ else x= sqrt_mod_internal::solve<Ops<Mont64<false>>>(y, p);
  return x == ~0ull ? -1 : (long long)x;
 }

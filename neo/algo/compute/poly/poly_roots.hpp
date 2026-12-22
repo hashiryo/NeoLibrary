@@ -451,7 +451,7 @@ template <class Z, class Kern= typename ntt_internal::default_ntt<Z>::type> std:
  Rng rng;
  const ModF<Z> mf(g);
  const poly h= mf.pow_linear(0, (M - 1) / 2);  // x^{(p-1)/2} mod f
- split<Z>(gcd<Z>(g, add_scalar<Z>(h, -Z(1))), roots, rng);
- split<Z>(gcd<Z>(g, add_scalar<Z>(h, Z(1))), roots, rng);
+ split<Z>(polyroots_internal::gcd<Z>(g, add_scalar<Z>(h, -Z(1))), roots, rng);
+ split<Z>(polyroots_internal::gcd<Z>(g, add_scalar<Z>(h, Z(1))), roots, rng);
  return roots;
 }
