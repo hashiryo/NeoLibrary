@@ -4,6 +4,7 @@
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/naive.hpp"
+#include "neo/base/core/convolve/ntt_graeffe.hpp"
 #include "neo/base/core/convolve/ntt_tree.hpp"
 #include "neo/base/core/poly/fps.hpp"
 // [x^k] P(x)/Q(x) (Q(0) は可逆) と、定数係数の線形漸化式の第 k 項を、Bostan–Mori の方法で求める。
@@ -161,9 +162,9 @@ template <class Kern, class K> void bm_transform(std::vector<K>& p, std::vector<
  std::copy(p.begin(), p.end(), wp.begin()), std::copy(q.begin(), q.end(), wq.begin());
  Kern::forward(wp.data(), l, int(p.size()) <= h ? h : 0), Kern::forward(wq.data(), l, d < h ? h : 0);
  while (true) {
-  if (k & 1) Kern::template graeffe<1>(wp.data(), wp.data(), wq.data(), l);
-  else Kern::template graeffe<0>(wp.data(), wp.data(), wq.data(), l);
-  Kern::template graeffe<0>(wq.data(), wq.data(), wq.data(), l);
+  if (k & 1) NttGraeffe<Kern>::template graeffe<1>(wp.data(), wp.data(), wq.data(), l);
+  else NttGraeffe<Kern>::template graeffe<0>(wp.data(), wp.data(), wq.data(), l);
+  NttGraeffe<Kern>::template graeffe<0>(wq.data(), wq.data(), wq.data(), l);
   if (top*= top, k/= 2; k < m) break;
   for (K* w : {wp.data(), wq.data()}) std::copy(w, w + h, w + h), NttTree<Kern>::doubling(w, w + h, h, w == wq.data() ? &top : nullptr);
  }

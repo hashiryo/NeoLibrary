@@ -24,8 +24,6 @@ struct NttSimd {  // NttScalar も同じ口
  template <unsigned P> static void times(ZMod<P>* a, const ZMod<P>* b, int l, int zero= 0, int drop= 0);
  template <unsigned P> static void product(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l, int drop= 0);
  template <unsigned P> static void product_sum(ZMod<P>* dst, const ZMod<P>* const* a, const ZMod<P>* const* b, int terms, int l, int drop= 0);
- template <int par, unsigned P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l);
- template <unsigned P> static void graeffe_up(ZMod<P>* dst, const ZMod<P>* p, const ZMod<P>* q, int l);
 };
 using Ntt= NttSimd;
 ```
@@ -50,36 +48,35 @@ for (std::vector<Z>& a : as) {
 }
 ```
 
-- 長さ `l` は 2 の冪で、16 以上 (`graeffe` と `graeffe_up` は 128 以上)、$P - 1$ を割ることが要ります。結果は $\bmod x^l - 1$ の積で、`l` 次以上の項は折り返して足されます。
+- 長さ `l` は 2 の冪で、16 以上で、$P - 1$ を割ることが要ります。結果は $\bmod x^l - 1$ の積で、`l` 次以上の項は折り返して足されます。
 - 変換の中身は核の内部の表現で、1 点ごとの値ではありません。積の関数に渡すほかに、足し引きもできます。
 - 長さ $2l$ の変換の前半は、同じ列を $x^l - 1$ で割った余りの、長さ $l$ の変換と同じです。列が $l$ 項以下なら、長さ $2l$ で作った変換を、長さ $l$ の積にもそのまま使えます。
-- `inverse` に渡してよいのは、`mul`、`graeffe`、`graeffe_up` の結果と、その和だけです。`1 / l` に当たる倍率を積のときに掛けるので、`forward` の結果をそのまま渡しても元に戻りません。
+- `inverse` に渡してよいのは、`mul` の結果と、下の `graeffe` の結果と、その和だけです。`1 / l` に当たる倍率を積のときに掛けるので、`forward` の結果をそのまま渡しても元に戻りません。
 - `mul<true>` は `dst += a b` です。積の和を 1 回の `inverse` にまとめられます。
 - `times(a, b, l)` は、係数の `a` を `a b` の係数に替えます (`b` は変換)。`forward`、`mul`、`inverse` を続けて呼ぶのと同じ結果で、`zero` と `drop` はそれぞれ `forward` と `inverse` の `pad` です。区画ごとに 3 つを済ませるので、キャッシュに載らない長さでは別々に呼ぶより速くなります。
 - `product(dst, a, b, l)` は、`dst` を `a b` の係数にします (`a` と `b` は変換)。`mul` と `inverse` を続けて呼ぶのと同じです。
 - `product_sum(dst, a, b, terms, l)` は、`dst` を `a[0] b[0] + a[1] b[1] + ...` (`terms` 組) の係数にします。変換のまま足し合わせるので、逆変換は 1 回です。`dst` は `a[0]` や `b[0]` と同じでもかまいませんが、ほかとは重ならないようにしてください。
-- `graeffe<par>(dst, a, b, l)` は、$a(x) b(-x)$ から次数の偶奇が `par` の項だけを取り、$x^{par}$ で割って $x^2$ を $x$ に替えた多項式の、長さ `l / 2` の変換を作ります。Bostan–Mori の 1 段に当たります。
-- `graeffe_up(dst, p, q, l)` は $p(x^2) q(-x)$ です。`p` は長さ `l / 2` の変換、`q` と `dst` は長さ `l` の変換です。`graeffe` の転置で、[合成](../poly/compose.md)が使います。
 - `forward` と `inverse` の `pad` に 2 の冪を渡すと、その bit より上の桁の段の計算が半分で済みます。`forward` では、添字の bit `pad` が立つ所がすべて 0 のときに渡せます (0 は呼ぶ側が入れておきます)。ただし `pad = l / 2` のときは後ろ半分を読まないので、0 を入れなくてかまいません。`inverse` では、そこを要らない所とみなすので、中身は不定になります。
 - 核がこの口を持つかは、`convolve_internal::has_transform<Conv, K>` ([convolve.hpp](convolve.md)) で見分けられます。
 - 部分積の木のように、積の結果をまた掛けていくときは、[ntt_double.hpp](ntt_double.md) の `doubling` と [ntt_tree.hpp](ntt_tree.md) の `halving` で、長さを倍や半分にした変換を作れます。8 本の多項式を並べて同時に回す積も、そこにあります。
+- $a(x) b(-x)$ の偶数次か奇数次だけを変換のまま取る `graeffe` と、その転置は、[ntt_graeffe.hpp](ntt_graeffe.md) にあります。
 
 ## Codeforces の 64 KiB に収める
 
-Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表は、読むヘッダを全部展開し、コメントを落として空行を詰めたバイト数です。既定の核でも、合成の逆、多項式の根、多変数の畳み込み、多倍長整数のほかは上限に収まります。提出には入出力のヘッダと解答も入るので、足して超えるときはスカラーの核で回します。
+Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表は、読むヘッダを全部展開し、コメントを落として空行を詰めたバイト数です。既定の核でも、合成の逆、多項式の根、多倍長整数のほかは上限に収まります。提出には入出力のヘッダと解答も入るので、足して超えるときはスカラーの核で回します。
 
 | 読むもの | 既定 (AVX2) | スカラー |
 | --- | ---: | ---: |
-| 998244353 の畳み込み (`convolve.hpp`) | 45,580 | 25,734 |
-| 任意の法の畳み込み (`crt.hpp`) | 52,252 | 34,788 |
-| mod 2^64 の畳み込み (`mod2n.hpp`) | 53,674 | 36,206 |
-| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 46,710 | 26,813 |
-| FPS の inv と exp (`fps.hpp`) | 63,178 | 49,989 |
-| 合成の逆 (`compose_inv.hpp`) | 70,153 (超える) | 56,964 |
-| 多項式の根 (`poly_roots.hpp`) | 66,546 (超える) | 46,700 |
-| 多変数の畳み込み (`multivariate.hpp`) | 67,698 (超える) | 47,852 |
-| 多倍長整数 (`BigInt.hpp`) | 72,672 (超える) | 55,292 |
-| 多倍長整数 (`BinaryBigInt.hpp`) | 74,657 (超える) | 57,277 |
+| 998244353 の畳み込み (`convolve.hpp`) | 40,878 | 24,417 |
+| 任意の法の畳み込み (`crt.hpp`) | 47,550 | 33,471 |
+| mod 2^64 の畳み込み (`mod2n.hpp`) | 48,972 | 34,889 |
+| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 42,008 | 25,496 |
+| FPS の inv と exp (`fps.hpp`) | 59,601 | 50,765 |
+| 合成の逆 (`compose_inv.hpp`) | 72,722 (超える) | 63,886 |
+| 多項式の根 (`poly_roots.hpp`) | 67,978 (超える) | 59,142 |
+| 多変数の畳み込み (`multivariate.hpp`) | 62,996 | 46,535 |
+| 多倍長整数 (`BigInt.hpp`) | 67,970 (超える) | 53,975 |
+| 多倍長整数 (`BinaryBigInt.hpp`) | 69,955 (超える) | 55,960 |
 | 入出力 (`Scanner.hpp` と `Printer.hpp`) | 16,734 | なし |
 
 スカラーの核の選び方は、道具によって 3 通りあります。

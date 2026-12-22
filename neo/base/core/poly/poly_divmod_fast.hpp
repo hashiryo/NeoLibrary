@@ -11,18 +11,19 @@
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/spectrum.hpp"
+#include "neo/base/core/poly/elementwise.hpp"
 #include "neo/base/core/poly/fps.hpp"
 
 namespace poly_divmod_fast_internal {
 // w = s[0..n) mod (x^L - 1)。
-template <class K> void wrap(const K* s, int n, int L, K* w) {
+template <bool SIMD, class K> void wrap(const K* s, int n, int L, K* w) {
  std::copy(s, s + std::min(n, L), w), std::fill(w + std::min(n, L), w + L, K());
- for (int i= L; i < n; i+= L)
-  for (int j= 0, e= std::min(L, n - i); j < e; ++j) w[j]+= s[i + j];
+ for (int i= L; i < n; i+= L) add_sub<SIMD>(w, std::min(L, n - i), w, s + i, nullptr);
 }
 // a (n 項) = q (k 項) b (d + 1 項) + r の r (d 項) を求める。n = k + d。
 template <class Conv, class K> void remainder(const K* a, int n, const K* b, int d, const K* q, int k, K* r) {
  using S= Spectrum<Conv, K>;
+ constexpr bool SIMD= fps::fps_internal::lanes<Conv, K>;
  if constexpr (S::TRANS) {
   int L= 32;
   while (L < d) L*= 2;
@@ -33,19 +34,18 @@ template <class Conv, class K> void remainder(const K* a, int n, const K* b, int
    typename S::Area area(L, 3);
    S Q= area[0], T= area[1];
    K *w= area[2].data(), *t= T.data();
-   wrap(q, k, L, t), Q.assign(t, L, L), wrap(a, n, L, w);
+   wrap<SIMD>(q, k, L, t), Q.assign(t, L, L), wrap<SIMD>(a, n, L, w);
    if (split) {  // r の [L, d)。q b の [L, d) には、b の L - k + 1 次から上だけが届く
     const int s= L - k + 1;
     const K* y= T.times(b + s, d - s, Q, L, L - s, d - s);
-    for (int i= L; i < d; ++i) r[i]= a[i] - y[i - L], w[i - L]-= r[i];
+    add_sub<SIMD>(r + L, d - L, a + L, nullptr, y), add_sub<SIMD>(w, d - L, w, nullptr, r + L);
    }
-   wrap(b, d + 1, L, t), T.times(t, L, Q, L, 0, L);
-   for (int i= 0; i < std::min(d, L); ++i) r[i]= w[i] - t[i];
-   return;
+   wrap<SIMD>(b, d + 1, L, t), T.times(t, L, Q, L, 0, L);
+   return add_sub<SIMD>(r, std::min(d, L), w, nullptr, t);
   }
  }
  convolve_range<Conv>(b, d + 1, q, k, 0, d, r);
- for (int i= 0; i < d; ++i) r[i]= a[i] - r[i];
+ add_sub<SIMD>(r, d, a, nullptr, r);
 }
 }  // namespace poly_divmod_fast_internal
 

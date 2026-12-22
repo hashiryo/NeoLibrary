@@ -12,6 +12,7 @@
 #include <cassert>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/convolve/ntt_graeffe.hpp"
 #include "neo/base/core/util/alloc.hpp"
 
 namespace compose_internal {
@@ -32,7 +33,7 @@ template <class K> void first_denominator(K* q, const std::vector<K>& g, int n, 
 // 幅 h の分母の変換 q から、幅 h / 2 の分母の係数を v に作る。v は q と同じでもよい。
 template <class Ntt, class K> void next_denominator(K* v, const K* q, int l, int h) {
  const int half= l / 2, w= h / 2;
- Ntt::template graeffe<0>(v, q, q, l), Ntt::inverse(v, half, w);
+ NttGraeffe<Ntt>::template graeffe<0>(v, q, q, l), Ntt::inverse(v, half, w);
  std::copy(v, v + w, v + half), std::fill(v + half + w, v + l, K()), v[half]-= K(1);
  std::fill(v, v + h, K()), v[0]= K(1);
  for (int i= h; i < half; i+= h) std::fill(v + i + w, v + i + h, K());
@@ -46,7 +47,7 @@ template <class Ntt, class K> std::vector<K> compose_ntt(const std::vector<K>& f
  std::fill(u.begin(), u.end(), K());
  for (int k= 0; k < n && k < int(f.size()); ++k) u[2 * (m - 1 - k)]= f[k];
  for (int h= 2;; h*= 2, q-= l) {
-  Ntt::forward(u.data(), half, h / 2), Ntt::graeffe_up(r.data(), u.data(), q, l), Ntt::inverse(r.data(), l, h);
+  Ntt::forward(u.data(), half, h / 2), NttGraeffe<Ntt>::graeffe_up(r.data(), u.data(), q, l), Ntt::inverse(r.data(), l, h);
   if (h == m) return std::vector<K>(r.begin() + half, r.begin() + half + n);
   for (int i= 0; i < half; i+= 2 * h) std::copy_n(&r[half + i], h, &u[i]), std::fill_n(&u[i + h], h, K());
  }
@@ -59,7 +60,7 @@ template <class Ntt, class K> std::vector<K> power_projection_ntt(const std::vec
  first_denominator(q.data(), g, n, l);
  for (int h= m;; h/= 2) {
   Ntt::forward(p.data(), l, h), Ntt::forward(q.data(), l, h);
-  Ntt::template graeffe<1>(p.data(), p.data(), q.data(), l), Ntt::inverse(p.data(), half, h / 2);
+  NttGraeffe<Ntt>::template graeffe<1>(p.data(), p.data(), q.data(), l), Ntt::inverse(p.data(), half, h / 2);
   if (h == 2) break;
   next_denominator<Ntt>(q.data(), q.data(), l, h);
   for (int i= 0; i < half; i+= h) std::fill_n(&p[i + h / 2], h / 2, K());

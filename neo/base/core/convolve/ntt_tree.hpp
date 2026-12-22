@@ -37,7 +37,7 @@ template <unsigned P> void scale_sub(u32* dst, const u32* src, u32 c, const u32*
 }
 // dst = a b / nv。add なら足す。積は Montgomery で落とすので、R を掛けて戻す。
 template <unsigned P, bool add> void lane_mul(u32* dst, const u32* a, const u32* b, int nv) {
- const factor c= splat<P>(u32(u64(mc<P>::r) * inv_n_scalar<P>(nv) % P));
+ const factor c= splat<P>(product_scale<P>(nv));
  for (int i= 0; i < 8 * nv; i+= 8) {
   V r= vscale<P>(vmul<P>(vload<P>(a + i), vcanon<P>(vload<P>(b + i))), c);
   if constexpr (add) r= vlow<P>(vplus<P>(vload<P>(dst + i), r));

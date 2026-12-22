@@ -3,7 +3,7 @@ title: NTT の AVX2 の小道具
 documentation_of: ../../neo/base/core/convolve/ntt_avx2_tools.hpp
 ---
 
-[AVX2 の実装](ntt_avx2_impl.md)、[積の結果をまた掛けるための変換](ntt_double.md) と[それを使う木の変換](ntt_tree.md)、[多変数の畳み込み](multivariate.md)が使う、8 レーンの小さな部品です。提出から直接 include するものではありません。
+[AVX2 の実装](ntt_avx2_impl.md)、核に足す変換 ([ntt_double.hpp](ntt_double.md)、[ntt_tree.hpp](ntt_tree.md)、[ntt_graeffe.hpp](ntt_graeffe.md))、[要素ごとの計算](../poly/elementwise.md)、[多変数の畳み込み](multivariate.md)が使う、8 レーンの小さな部品です。提出から直接 include するものではありません。
 
 ```cpp
 namespace neo_ntt_avx2_internal {
@@ -30,6 +30,9 @@ struct factor;                     // 定数と、その Shoup の商の組
 template <unsigned P> factor splat(u32 w);
 template <unsigned P, bool lanes= false> V vscale(V x, const factor& c);
 template <unsigned P> u32 inv_n_scalar(int n);
+template <unsigned P> u32 product_scale(int m);
+template <unsigned P> void table_quot(u32* q, const u32* w, int n);
+template <unsigned P> void transpose8(V* r);
 }
 ```
 
@@ -41,5 +44,8 @@ template <unsigned P> u32 inv_n_scalar(int n);
 - `vpmulld` は、32 bit の下位だけの積です。SIMDe の `_mm256_mullo_epi32` は符号つきで掛けて UBSan に鳴るので、SIMDe では符号なしの関数を呼びます。
 - `vlow` は 4P 未満の値を 2P 未満に、`vcanon` は 2P 未満の値を P 未満に落とします。
 - `inv_n_scalar(n)` は $n^{-1} \bmod P$ (`n` は 2 の冪) です。一度求めた値は残します。
+- `product_scale(m)` は、長さ `m` の変換どうしの積に掛ける倍率です。積の和の還元で割られる $R$ と、逆変換の段が残す `m` 倍を打ち消します。
+- `table_quot(q, w, n)` は、ひねりの表 `w` の Shoup の商を `q` に作ります。
+- `transpose8(r)` は、8 本のベクトルを $8 \times 8$ の行列と見て転置します。
 
 このヘッダは [ntt_common.hpp](ntt_common.md) と [simd.hpp](../util/simd.md) を読みます。x86 は `<immintrin.h>`、ほかは SIMDe で同じソースが通ります。

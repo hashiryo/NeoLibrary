@@ -6,6 +6,7 @@
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/naive.hpp"
 #include "neo/base/core/convolve/ntt_common.hpp"
+#include "neo/base/core/convolve/ntt_graeffe.hpp"
 #include "neo/base/core/poly/poly_divmod.hpp"
 #include "neo/base/core/poly/taylor_shift.hpp"
 #include "neo/base/core/util/splitmix64.hpp"
@@ -300,8 +301,8 @@ template <class Kern, class K> struct GraeffeSolver {
   wa_.assign(l, K()), wb_.assign(l, K());
   std::copy(a.begin(), a.end(), wa_.begin()), std::copy(b.begin(), b.end(), wb_.begin());
   Kern::forward(wa_.data(), l, l / 2), Kern::forward(wb_.data(), l, l / 2);
-  Kern::template graeffe<0>(wb_.data(), wa_.data(), wb_.data(), l);
-  Kern::template graeffe<0>(wa_.data(), wa_.data(), wa_.data(), l);
+  NttGraeffe<Kern>::template graeffe<0>(wb_.data(), wa_.data(), wb_.data(), l);
+  NttGraeffe<Kern>::template graeffe<0>(wa_.data(), wa_.data(), wa_.data(), l);
   Kern::inverse(wa_.data(), l / 2), Kern::inverse(wb_.data(), l / 2);
   an.assign(wa_.begin(), wa_.begin() + d + 1), bn.assign(wb_.begin(), wb_.begin() + d);
  }

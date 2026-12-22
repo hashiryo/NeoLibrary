@@ -10,14 +10,14 @@
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/spectrum.hpp"
-#include "neo/base/core/poly/index_scale.hpp"
+#include "neo/base/core/poly/elementwise.hpp"
 #include "neo/base/core/util/alloc.hpp"
 
 namespace fps {
 namespace fps_internal {
 constexpr int BASE= 32;
 template <class K> using Buf= std::vector<K, alloc_internal::AllocNoInit<K>>;
-// 添字の掛け算を 8 レーンで回してよいか。AVX2 の核を選んだときだけにし、スカラーの核なら AVX2 の命令を使わない。
+// 要素ごとの計算を 8 レーンで回してよいか。AVX2 の核を選んだときだけにし、スカラーの核なら AVX2 の命令を使わない。
 template <class Conv, class K> constexpr bool lanes= requires { requires kernel_t<Conv, K>::LANES == 8; };
 // n 以上で 2 BASE 以上の 2 冪。
 inline int length(int n) {
@@ -54,7 +54,7 @@ template <class Conv, class K> void inv_to(const K* f, int nf, int n, K* g, Spec
   const int c= std::min(m, n - m), l= 2 * m;
   G.assign(g, m, l);
   const K* e= head(T, T.times(f, std::min(nf, m + c), G, l, m, m + c), c, G, g, l);
-  for (int i= 0; i < c; ++i) g[m + i]= -e[i];
+  add_sub<lanes<Conv, K>>(g + m, c, nullptr, nullptr, e);
  }
 }
 // p / f の先頭 n 項を q[0..n) に書く。q は p と同じでもよい。
@@ -62,6 +62,7 @@ template <class Conv, class K> void inv_to(const K* f, int nf, int n, K* g, Spec
 // 長さ 2 k の変換は、区画が B 個で 5 B + 3 本 (1 / f の分を含む)、積は B (B + 1) / 2 個。k は 2 冪なので、区画が 7 つまでになる最小の k を選ぶ。変換を使い回せない核では、2 つに分ける。
 template <class Conv, class K> void div_to(const K* p, int np, const K* f, int nf, int n, K* q) {
  using S= Spectrum<Conv, K>;
+ constexpr bool SIMD= lanes<Conv, K>;
  if (n <= BASE) return small_div(p, np, f, nf, n, q);
  int k= S::TRANS ? BASE : std::max(BASE, (n + 1) / 2);
  while (7 * k < n) k*= 2;
@@ -80,8 +81,9 @@ template <class Conv, class K> void div_to(const K* p, int np, const K* f, int n
   S x= j < B - 1 ? Q[j] : W[j], a[8];
   for (int i= 0; i < j; ++i) a[i]= W[j - i];
   const K* s= j ? x.sum(a, Q, j, l, k, l) : nullptr;  // f q の区画 j
+  const int e= std::clamp(np - lo, 0, c);             // p の届く項の数
   K* r= x.data();
-  for (int i= 0; i < c; ++i) r[i]= (lo + i < np ? p[lo + i] : K()) - (j ? s[i] : K());
+  add_sub<SIMD>(r, e, p + std::min(lo, np), nullptr, s), add_sub<SIMD>(r + e, c - e, nullptr, nullptr, s ? s + e : s);
   const K* y= x.times(r, c, H, l, 0, c);
   std::copy(y, y + c, q + lo);
   if (j < B - 1) Q[j].assign(q + lo, k, l);
@@ -105,17 +107,13 @@ template <class Conv, class K> void exp_to(const K* d, int n, K* g) {
  S H(h + len / 2), G= area[1], T= area[2];
  small_div(&one, 1, g, BASE, BASE / 2, h), H.assign(h, BASE / 2, BASE);
  // t の c 項を θ (f - log g) の [m, m + c) に直し、添字で割る。
- const auto correct= [&](K* t, int m, int c) {
-  for (int i= 0; i < c; ++i) t[i]+= d[m + i] - d[i];
-  div_index<SIMD>(t, c, m);
- };
+ const auto correct= [&](K* t, int m, int c) { add_sub<SIMD>(t, c, t, d + m, d), div_index<SIMD>(t, c, m); };
  int m= BASE;
  for (; S::TRANS ? 2 * m < n : m < n; m*= 2) {
   const int q= m / 2, c= std::min(m, n - m), l= 2 * m;
   G.assign(g, m, m);
   const K* t= T.times(T.product(G, H, m, q, m), q, H, m, 0, q);
-  for (int i= 0; i < q; ++i) h[q + i]= -t[i];
-  H.assign(h, m, l), T.relay(d, G, H, m, c), correct(T.data(), m, c);
+  add_sub<SIMD>(h + q, q, nullptr, nullptr, t), H.assign(h, m, l), T.relay(d, G, H, m, c), correct(T.data(), m, c);
   G.extend(g, m), t= T.times(T.data(), c, G, l, 0, c), std::copy(t, t + c, g + m);
  }
  if constexpr (S::TRANS) {
@@ -128,13 +126,11 @@ template <class Conv, class K> void exp_to(const K* d, int n, K* g) {
   if (c > q) E.assign(E.product(A, H, m, q, m), q, m);  // (g h)[q, m)
   R.assign(r, q, m);
   if (c > q) {
-   E.product(E, R, m, 0, q);
-   for (int i= 0; i < q; ++i) h[i]= r[q + i] - h[i];
-   E.times(h, q, H, m, 0, q);
+   E.product(E, R, m, 0, q), add_sub<SIMD>(h, q, r + q, nullptr, h), E.times(h, q, H, m, 0, q);
   }
   K* s= R.data();
   R.product(R, H, m, 0, c > q ? m : q);
-  for (int i= q; i < c; ++i) s[i]+= h[i - q];
+  if (c > q) add_sub<SIMD>(s + q, c - q, s + q, h, nullptr);
   correct(s, m, c);
   if (c > q) std::fill(h, h + q, K()), std::copy(s + q, s + c, h + q), E.assign(h, c, m);
   R.assign(s, c0, m);
@@ -146,38 +142,40 @@ template <class Conv, class K> void exp_to(const K* d, int n, K* g) {
  }
 }
 // u の先頭 n 項の平方根を s[0..n) に書く。r は u[0] の平方根。
-// 段の初めに、s は m 項、h = 1 / s は q = m / 2 項まで分かっていて、H は h の長さ m の変換。s の残りは (u - s^2) / (2 s) の先頭になる。
+// 段の初めに、s は m 項、h = 1 / (2 s) は q = m / 2 項まで分かっていて、H は h の長さ m の変換。s の残りは (u - s^2) h の先頭になる。
+// h の方は、s h = 1 / 2 + x^q e とすると、残りが -2 h e の先頭になる。
 template <class Conv, class K> void sqrt_to(const K* u, int nu, K r, int n, K* s) {
  using S= Spectrum<Conv, K>;
- const auto at= [&](int i) { return i < nu ? u[i] : K(); };
- const K one= K(1), i2= K(2).inv(), c0= i2 * r.inv();
+ constexpr bool SIMD= lanes<Conv, K>;
+ const K half= K(2).inv(), c0= half * r.inv();
  s[0]= r;
- for (int i= 1; i < std::min(n, BASE); ++i) s[i]= (at(i) - dot(s, s, i, 1, i - 1)) * c0;
+ for (int i= 1; i < std::min(n, BASE); ++i) s[i]= ((i < nu ? u[i] : K()) - dot(s, s, i, 1, i - 1)) * c0;
  if (n <= BASE) return;
+ // どの段の変換も、長さは length(n) / 2 まで。
  typename S::Area area(length(n) / 2, 4);
  S T= area[1], F= area[2], H= area[3];
  K *h= area[0].data(), *w= T.data();
- small_div(&one, 1, s, BASE, BASE / 2, h), H.assign(h, BASE / 2, BASE);
+ small_div(&half, 1, s, BASE, BASE / 2, h), H.assign(h, BASE / 2, BASE);
  for (int m= BASE; m < n; m*= 2) {
   const int q= m / 2, c= std::min(m, n - m), l= 2 * m;
   const bool last= S::TRANS && l >= n;
   F.assign(s, m, m);
   if (!last) {
    const K* t= T.times(T.product(F, H, m, q, m), q, H, m, 0, q);
-   for (int i= 0; i < q; ++i) h[q + i]= -t[i];
-   H.assign(h, m, l);
+   add_sub<SIMD>(h + q, q, nullptr, nullptr, t), add_sub<SIMD>(h + q, q, h + q, h + q, nullptr), H.assign(h, m, l);
   }
-  // s^2 の先頭 m 項は u なので、x^m - 1 で割った余りから引けば、[m, m + c) が残る。
+  // w = (u - s^2)[m, m + c)。s^2 の先頭 m 項は u なので、x^m - 1 で割った余りから引けば残る。
   const K* t= T.cyclic(F, F, m, c);
-  for (int i= 0; i < c; ++i) w[i]= (at(m + i) - t[i] + at(i)) * i2;
+  add_sub<SIMD>(w, c, nullptr, nullptr, t), add_sub<SIMD>(w, std::min(c, nu), w, u, nullptr);
+  if (nu > m) add_sub<SIMD>(w, std::min(c, nu - m), w, u + m, nullptr);
   if (!last) t= T.times(w, c, H, l, 0, c), std::copy(t, t + c, s + m);
-  else {  // w / s を前半 (q 項) と後半に分け、長さ m の変換だけで回す
+  else {  // w / (2 s) を前半 (q 項) と後半に分け、長さ m の変換だけで回す
    const int b= std::min(c, q);
    S E(h);
    t= E.times(w, b, H, m, 0, b), std::copy(t, t + b, s + m);
    if (c > q) {
     E.assign(s + m, q, m), t= E.product(E, F, m, q, c);
-    for (int i= 0; i < c - q; ++i) h[i]= w[q + i] - t[i];
+    add_sub<SIMD>(h, c - q, w + q, nullptr, t), add_sub<SIMD>(h, c - q, h, nullptr, t);
     t= E.times(h, c - q, H, m, 0, c - q), std::copy(t, t + (c - q), s + m + q);
    }
   }

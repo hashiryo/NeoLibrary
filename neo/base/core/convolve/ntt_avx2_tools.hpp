@@ -1,5 +1,5 @@
 #pragma once
-// AVX2 の小道具。NTT の核 (ntt_avx2_impl.hpp)、積の結果をまた掛けるための変換 (ntt_double.hpp と ntt_tree.hpp)、列に添字を掛ける道具 (index_scale.hpp)、多変数の畳み込み (multivariate.hpp) が使う。
+// AVX2 の小道具。NTT の核 (ntt_avx2_impl.hpp)、核に足す変換 (ntt_double.hpp、ntt_tree.hpp、ntt_graeffe.hpp)、要素ごとの計算 (elementwise.hpp)、多変数の畳み込み (multivariate.hpp) が使う。
 // 掛け算は Montgomery (R = 2^32) で、8 レーンを mul_epu32 の 2 本に分けて掛け、blend で戻す。
 #include <algorithm>
 #include <cstdint>
@@ -152,5 +152,28 @@ template <unsigned P> u32 inv_n_scalar(int n) {
  const int e= __builtin_ctz(unsigned(n));
  if (!tab[e]) tab[e]= spow<P>(unsigned(n), u64(P - 2));
  return tab[e];
+}
+// q[i] = floor(w[i] 2^32 / P)。r = w[i] 2^32 mod P とすると q[i] P = w[i] 2^32 - r なので、下位 32 bit で q[i] = r * (-P^{-1})。
+template <unsigned P> void table_quot(u32* q, const u32* w, int n) {
+ const V r2= vsplat<P>(mc<P>::r2), niv= vsplat<P>(mc<P>::ni);
+ int i= 0;
+ for (; i + 8 <= n; i+= 8) vstore<P>(q + i, vpmulld<P>(vcanon<P>(vmul<P, true>(vload<P>(w + i), r2)), niv));
+ for (; i < n; ++i) q[i]= shoup_q<P>(w[i]);
+}
+// 変換どうしの積に掛ける倍率。積の和は R で割られて出るので、R を掛けて戻す。逆変換の段が残す m 倍も、ここで 1 / m を掛けて消す。
+template <unsigned P> u32 product_scale(int m) { return u32(u64(mc<P>::r) * inv_n_scalar<P>(m) % P); }
+
+// 8 × 8 の転置。葉を 8 個ずつ、葉 1 つを 1 レーンに置き直すのに使う。
+template <unsigned P> void transpose8(V* r) {
+ V t[8], u[8];
+#pragma GCC unroll 4
+ for (int i= 0; i < 8; i+= 2) t[i]= _mm256_unpacklo_epi32(r[i], r[i + 1]), t[i + 1]= _mm256_unpackhi_epi32(r[i], r[i + 1]);
+#pragma GCC unroll 4
+ for (int i= 0; i < 4; ++i) {
+  const int j= (i & 1) | (i & 2) << 1;
+  u[2 * i]= _mm256_unpacklo_epi64(t[j], t[j + 2]), u[2 * i + 1]= _mm256_unpackhi_epi64(t[j], t[j + 2]);
+ }
+#pragma GCC unroll 4
+ for (int i= 0; i < 4; ++i) r[i]= _mm256_permute2x128_si256(u[i], u[i + 4], 0x20), r[i + 4]= _mm256_permute2x128_si256(u[i], u[i + 4], 0x31);
 }
 }  // namespace neo_ntt_avx2_internal
