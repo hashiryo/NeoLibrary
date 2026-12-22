@@ -13,6 +13,7 @@
 #include <bit>
 #include <cassert>
 #include <cstddef>
+#include <cstring>
 #include <istream>
 #include <optional>
 #include <ostream>
@@ -33,6 +34,27 @@ using u128= unsigned __int128;
 using Vec= std::vector<u32>;
 using crt_internal::Row;
 using trim_internal::trim;
+
+// 10 進の 8 桁と文字を、まとめて変換する。隣り合う桁を 2 つ、4 つ、8 つと合わせていく (書く方はその逆)。little endian でなければ 1 桁ずつ。
+constexpr bool LITTLE= std::endian::native == std::endian::little;
+inline u32 read8(const char* p) {
+ u64 x= 0;
+ if constexpr (LITTLE) {
+  std::memcpy(&x, p, 8), x-= 0x3030303030303030ull, x= x * 10 + (x >> 8);
+  return u32(((x & 0x000000FF000000FFull) * (100 + (1000000ull << 32)) + ((x >> 16) & 0x000000FF000000FFull) * (1 + (10000ull << 32))) >> 32);
+ }
+ for (int i= 0; i < 8; ++i) x= x * 10 + u64(p[i] - '0');
+ return u32(x);
+}
+inline void write8(char* p, u32 v) {
+ if constexpr (LITTLE) {
+  u64 x= v / 10000 | u64(v % 10000) << 32, t= (x * 10486 >> 20) & 0x0000007F0000007Full;  // 4 桁ずつを 100 で割る
+  x= t | (x - t * 100) << 16, t= (x * 103 >> 10) & 0x000F000F000F000Full;                 // 2 桁ずつを 10 で割る
+  x= (t | (x - t * 10) << 8) | 0x3030303030303030ull;
+  std::memcpy(p, &x, 8);
+ } else
+  for (int i= 8; i--; v/= 10) p[i]= char('0' + v % 10);
+}
 
 // 絶対値の計算。数は BASE 進の桁を下位から並べた列で、最上位に 0 を置かない (0 は空の列)。
 template <u64 BASE> struct Mag {
@@ -383,7 +405,9 @@ template <u64 BASE> struct Mag {
   Vec b((s.size() + w - 1) / w);
   std::size_t e= s.size();
   for (u32& x: b) {
-   for (std::size_t j= e > w ? e - w : 0; j < e; ++j) x= x * R + u32(R == 10 || s[j] <= '9' ? s[j] - '0' : (s[j] | 32) - 'a' + 10);
+   if (R == 10 && e >= w) x= read8(s.data() + (e - w)) * 10 + u32(s[e - 1] - '0');
+   else
+    for (std::size_t j= e > w ? e - w : 0; j < e; ++j) x= x * R + u32(R == 10 || s[j] <= '9' ? s[j] - '0' : (s[j] | 32) - 'a' + 10);
    e-= std::min<std::size_t>(e, w);
   }
   trim(b);
@@ -399,14 +423,21 @@ template <u64 BASE> struct Mag {
  template <int R> static void print_blocks(const Vec& b, std::string& out) {
   constexpr int w= WIDTH<R>;
   if (b.empty()) return out.push_back('0');
+  const auto put= [](char* p, u32 x) {
+   if constexpr (R == 10) p[0]= char('0' + x / 100000000), write8(p + 1, x % 100000000);
+   else
+    for (int j= w; j--; x/= R) p[j]= "0123456789ABCDEF"[x % R];
+  };
+  // いちばん上の塊だけ、先頭の 0 を除く。
+  char top[w];
+  put(top, b.back());
+  int z= 0;
+  while (top[z] == '0') ++z;
   const std::size_t st= out.size();
-  out.resize(st + b.size() * w);
+  out.resize(st + b.size() * w - z);
   char* p= out.data() + st;
-  for (std::size_t i= b.size(); i--; p+= w) {
-   u32 x= b[i];
-   for (int j= w; j--; x/= R) p[j]= "0123456789ABCDEF"[x % R];
-  }
-  out.erase(st, out.find_first_not_of('0', st) - st);
+  std::memcpy(p, top + z, w - z), p+= w - z;
+  for (std::size_t i= b.size() - 1; i--; p+= w) put(p, b[i]);
  }
 
  // 最大公約数 (Lehmer の方法)。上 3 桁の近似で Euclid の商を続けて求め、2x2 の行列にまとめてから全体に掛ける。
