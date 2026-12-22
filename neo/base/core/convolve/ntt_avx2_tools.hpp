@@ -110,24 +110,14 @@ template <unsigned P> V vlow(V x) { return _mm256_min_epu32(x, _mm256_sub_epi32(
 // 2P 未満の値を P 未満に落とす (表の値を正規化する)。
 template <unsigned P> V vcanon(V x) { return _mm256_min_epu32(x, _mm256_sub_epi32(x, vsplat<P>(P))); }
 
-// Montgomery の掛け算 (8 レーン)。x < 4P、w < P。結果は 2P 未満。
+// Montgomery の掛け算 (8 レーン)。x < 4P、w < P。結果は 2P 未満。same なら w は全レーン同じ (率や 4 乗根) で、右にずらすのが 1 つ減る。
 // 積 t = x w の下位 32 bit から q = t * ni mod 2^32 を作り、t + q P の上位 32 bit を取る。
 // 偶数レーンは t を右に 32 ずらし、奇数レーンは o の上位 32 bit がもともと奇数レーンにあるので混ぜる。
 // 奇数レーンは x と w を右に 32 ずらしてから掛ける (ずらさないと偶数レーンの値と混ざる)。
-template <unsigned P> V vmul(V x, V w) {
+template <unsigned P, bool same= false> V vmul(V x, V w) {
  const V pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
- const V xo= _mm256_srli_epi64(x, 32), wo= _mm256_srli_epi64(w, 32);
+ const V xo= _mm256_srli_epi64(x, 32), wo= same ? w : _mm256_srli_epi64(w, 32);
  const V t= _mm256_mul_epu32(x, w), to= _mm256_mul_epu32(xo, wo);
- const V qe= _mm256_mul_epu32(t, niv), qo= _mm256_mul_epu32(to, niv);
- const V e= _mm256_add_epi64(t, _mm256_mul_epu32(qe, pv));
- const V o= _mm256_add_epi64(to, _mm256_mul_epu32(qo, pv));
- return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
-}
-// w が全レーン同じとき (率や 4 乗根)。右にずらすのが 1 つ減る。
-template <unsigned P> V vmuls(V x, V w) {
- const V pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
- const V xo= _mm256_srli_epi64(x, 32);
- const V t= _mm256_mul_epu32(x, w), to= _mm256_mul_epu32(xo, w);
  const V qe= _mm256_mul_epu32(t, niv), qo= _mm256_mul_epu32(to, niv);
  const V e= _mm256_add_epi64(t, _mm256_mul_epu32(qe, pv));
  const V o= _mm256_add_epi64(to, _mm256_mul_epu32(qo, pv));

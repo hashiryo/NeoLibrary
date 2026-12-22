@@ -44,7 +44,7 @@ public:
   Area(int l, int count): buf(std::size_t(l) * count), l(l) {}
   Spectrum operator[](int i) { return Spectrum(buf.data() + l * i); }
  };
- explicit Spectrum(K* v): v(v) {}
+ explicit Spectrum(K* v= nullptr): v(v) {}
  K* data() const { return v; }
  // a[0..len) を、長さ l 以下の積に使えるようにする (len <= l)。a は、この区画の中を指していてもよい (times も同じ)。
  void assign(const K* a, int len, int l) {
@@ -85,9 +85,20 @@ public:
    return Kern::product(v, v, c.v, 2 * l, l), v;
   } else return fold(a, l, b, l), range(v, l, c, 0, hi), v;
  }
- // 以下は、核が変換の口を持つときだけ使える。変換のまま積を足し合わせ、最後に 1 回だけ係数に戻す。
- // 自分に a b を入れる。ADD なら足す。
- template <bool ADD= false> void mul(const Spectrum& a, const Spectrum& b, int l) { Kern::template mul<ADD>(v, a.v, b.v, l); }
- // 足し合わせた積を係数に戻す。
- const K* inverse(int l, int lo, int hi) { return Kern::inverse(v, l, upper(hi, l)), v + lo; }
+ // a[0] b[0] + a[1] b[1] + ... (terms 組、8 組まで)。自分が a[0] や b[0] でもよいが、ほかではいけない。変換のまま足し合わせるので、係数に戻すのは 1 回で済む。
+ const K* sum(const Spectrum* a, const Spectrum* b, int terms, int l, int lo, int hi) {
+  if constexpr (TRANS) {
+   const K *x[8], *y[8];
+   for (int t= 0; t < terms; ++t) x[t]= a[t].v, y[t]= b[t].v;
+   return Kern::product_sum(v, x, y, terms, l, upper(hi, l)), v + lo;
+  } else {
+   Buf r(hi - lo);
+   product(a[0], b[0], l, lo, hi);
+   for (int t= 1; t < terms; ++t) {
+    convolve_range<Kern>(a[t].v, a[t].n, b[t].v, b[t].n, lo, hi, r.data());
+    for (int i= 0; i < hi - lo; ++i) v[i]+= r[i];
+   }
+   return v;
+  }
+ }
 };

@@ -37,7 +37,7 @@ struct Impl {
  template <bool inv, unsigned P> static void walk(ZMod<P>* a, int l, int pad);  // forward と inverse
  template <bool inv, unsigned P> static void dft(ZMod<P>* a, int n);            // dft と idft
  template <bool add, unsigned P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l);
- template <bool fwd, unsigned P> static void product(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l, int zero, int drop);  // times と product
+ template <bool fwd, unsigned P> static void product(ZMod<P>* dst, const ZMod<P>* const* a, const ZMod<P>* const* b, int terms, int l, int zero, int drop);  // times と product と product_sum
  template <int par, unsigned P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l);
  template <unsigned P> static void graeffe_up(ZMod<P>* dst, const ZMod<P>* p, const ZMod<P>* q, int l);
 };

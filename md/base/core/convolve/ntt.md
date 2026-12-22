@@ -23,6 +23,7 @@ struct NttSimd {  // NttScalar も同じ口
  template <bool add= false, unsigned P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l);
  template <unsigned P> static void times(ZMod<P>* a, const ZMod<P>* b, int l, int zero= 0, int drop= 0);
  template <unsigned P> static void product(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l, int drop= 0);
+ template <unsigned P> static void product_sum(ZMod<P>* dst, const ZMod<P>* const* a, const ZMod<P>* const* b, int terms, int l, int drop= 0);
  template <int par, unsigned P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l);
  template <unsigned P> static void graeffe_up(ZMod<P>* dst, const ZMod<P>* p, const ZMod<P>* q, int l);
 };
@@ -56,6 +57,7 @@ for (std::vector<Z>& a : as) {
 - `mul<true>` は `dst += a b` です。積の和を 1 回の `inverse` にまとめられます。
 - `times(a, b, l)` は、係数の `a` を `a b` の係数に替えます (`b` は変換)。`forward`、`mul`、`inverse` を続けて呼ぶのと同じ結果で、`zero` と `drop` はそれぞれ `forward` と `inverse` の `pad` です。区画ごとに 3 つを済ませるので、キャッシュに載らない長さでは別々に呼ぶより速くなります。
 - `product(dst, a, b, l)` は、`dst` を `a b` の係数にします (`a` と `b` は変換)。`mul` と `inverse` を続けて呼ぶのと同じです。
+- `product_sum(dst, a, b, terms, l)` は、`dst` を `a[0] b[0] + a[1] b[1] + ...` (`terms` 組) の係数にします。変換のまま足し合わせるので、逆変換は 1 回です。`dst` は `a[0]` や `b[0]` と同じでもかまいませんが、ほかとは重ならないようにしてください。
 - `graeffe<par>(dst, a, b, l)` は、$a(x) b(-x)$ から次数の偶奇が `par` の項だけを取り、$x^{par}$ で割って $x^2$ を $x$ に替えた多項式の、長さ `l / 2` の変換を作ります。Bostan–Mori の 1 段に当たります。
 - `graeffe_up(dst, p, q, l)` は $p(x^2) q(-x)$ です。`p` は長さ `l / 2` の変換、`q` と `dst` は長さ `l` の変換です。`graeffe` の転置で、[合成](../poly/compose.md)が使います。
 - `forward` と `inverse` の `pad` に 2 の冪を渡すと、その bit より上の桁の段の計算が半分で済みます。`forward` では、添字の bit `pad` が立つ所がすべて 0 のときに渡せます (0 は呼ぶ側が入れておきます)。ただし `pad = l / 2` のときは後ろ半分を読まないので、0 を入れなくてかまいません。`inverse` では、そこを要らない所とみなすので、中身は不定になります。
@@ -68,16 +70,16 @@ Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表
 
 | 読むもの | 既定 (AVX2) | スカラー |
 | --- | ---: | ---: |
-| 998244353 の畳み込み (`convolve.hpp`) | 45,325 | 25,384 |
-| 任意の法の畳み込み (`crt.hpp`) | 51,997 | 34,438 |
-| mod 2^64 の畳み込み (`mod2n.hpp`) | 53,419 | 35,856 |
-| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 46,455 | 26,463 |
-| FPS の inv と exp (`fps.hpp`) | 62,892 | 50,033 |
-| 合成の逆 (`compose_inv.hpp`) | 69,867 (超える) | 57,008 |
-| 多項式の根 (`poly_roots.hpp`) | 66,291 (超える) | 46,350 |
-| 多変数の畳み込み (`multivariate.hpp`) | 67,443 (超える) | 47,502 |
-| 多倍長整数 (`BigInt.hpp`) | 71,293 (超える) | 53,818 |
-| 多倍長整数 (`BinaryBigInt.hpp`) | 73,278 (超える) | 55,803 |
+| 998244353 の畳み込み (`convolve.hpp`) | 45,580 | 25,734 |
+| 任意の法の畳み込み (`crt.hpp`) | 52,252 | 34,788 |
+| mod 2^64 の畳み込み (`mod2n.hpp`) | 53,674 | 36,206 |
+| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 46,710 | 26,813 |
+| FPS の inv と exp (`fps.hpp`) | 63,178 | 49,989 |
+| 合成の逆 (`compose_inv.hpp`) | 70,153 (超える) | 56,964 |
+| 多項式の根 (`poly_roots.hpp`) | 66,546 (超える) | 46,700 |
+| 多変数の畳み込み (`multivariate.hpp`) | 67,698 (超える) | 47,852 |
+| 多倍長整数 (`BigInt.hpp`) | 71,548 (超える) | 54,168 |
+| 多倍長整数 (`BinaryBigInt.hpp`) | 73,533 (超える) | 56,153 |
 | 入出力 (`Scanner.hpp` と `Printer.hpp`) | 16,734 | なし |
 
 スカラーの核の選び方は、道具によって 3 通りあります。

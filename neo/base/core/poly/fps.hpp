@@ -59,38 +59,33 @@ template <class Conv, class K> void inv_to(const K* f, int nf, int n, K* g, Spec
 }
 // p / f の先頭 n 項を q[0..n) に書く。q は p と同じでもよい。
 // 商を k 項ずつの区画 q_0, q_1, ... に分けて前から求める。1 / f は k 項だけ要る。W_t を f の (t - 1) k 次から 2 k 項の窓とすると、f q の区画 j は Σ_{i < j} W_{j-i} q_i の [k, 2 k) に出る。
-// 区画の数は、変換を使い回せる核なら 4 つまで、そうでなければ 2 つまで。W_3 は q_0 としか掛けないので、区画 3 のための和は W_3 の場所に貯める。
+// 長さ 2 k の変換は、区画が B 個で 5 B + 3 本 (1 / f の分を含む)、積は B (B + 1) / 2 個。k は 2 冪なので、区画が 7 つまでになる最小の k を選ぶ。変換を使い回せない核では、2 つに分ける。
 template <class Conv, class K> void div_to(const K* p, int np, const K* f, int nf, int n, K* q) {
  using S= Spectrum<Conv, K>;
  if (n <= BASE) return small_div(p, np, f, nf, n, q);
- int k= S::TRANS ? BASE : std::max(BASE, (n + 1) / 2);  // 変換を使うときは 2 冪にそろえる
- while (4 * k < n) k*= 2;
+ int k= S::TRANS ? BASE : std::max(BASE, (n + 1) / 2);
+ while (7 * k < n) k*= 2;
  const int B= (n + k - 1) / k, l= 2 * k;
- typename S::Area area(l, B > 2 ? 6 : 4);
- S H= area[0], Q= area[1], R= area[2], W1= area[3];
- inv_to(f, std::min(nf, k), k, W1.data(), H, Q), H.assign(W1.data(), k, l);
- const auto window= [&](S& x, int t) {
+ // W_{B-1} は q_0 としか掛けないので、最後の区画を求める場所にもする。
+ typename S::Area area(l, 2 * B - 1);
+ S H= area[0], W[8], Q[8];
+ for (int t= 1; t < B; ++t) W[t]= area[t], Q[t - 1]= area[B - 1 + t];
+ inv_to(f, std::min(nf, k), k, W[1].data(), H, Q[0]), H.assign(W[1].data(), k, l);
+ for (int t= 1; t < B; ++t) {
   const int lo= std::min(nf, (t - 1) * k);
-  x.assign(f + lo, std::min(nf - lo, l), l);
- };
- // 区画 j を求め、続きがあれば、その変換を x に置く。s は f q の区画 j。
- const auto solve= [&](S& x, const K* s, int j) {
+  W[t].assign(f + lo, std::min(nf - lo, l), l);
+ }
+ for (int j= 0; j < B; ++j) {
   const int lo= j * k, c= std::min(k, n - lo);
+  S x= j < B - 1 ? Q[j] : W[j], a[8];
+  for (int i= 0; i < j; ++i) a[i]= W[j - i];
+  const K* s= j ? x.sum(a, Q, j, l, k, l) : nullptr;  // f q の区画 j
   K* r= x.data();
   for (int i= 0; i < c; ++i) r[i]= (lo + i < np ? p[lo + i] : K()) - (j ? s[i] : K());
   const K* y= x.times(r, c, H, l, 0, c);
   std::copy(y, y + c, q + lo);
-  if (j + 1 < B) x.assign(q + lo, k, l);
- };
- window(W1, 1), solve(Q, nullptr, 0), solve(R, R.product(W1, Q, l, k, l), 1);
- if constexpr (S::TRANS)
-  if (B > 2) {
-   S W2= area[4], W3= area[5];
-   window(W2, 2);
-   if (B > 3) window(W3, 3), W3.mul(W3, Q, l), W3.template mul<true>(W2, R, l);
-   R.mul(W1, R, l), R.template mul<true>(W2, Q, l), solve(R, R.inverse(l, k, l), 2);
-   if (B > 3) W3.template mul<true>(W1, R, l), solve(W3, W3.inverse(l, k, l), 3);
-  }
+  if (j < B - 1) Q[j].assign(q + lo, k, l);
+ }
 }
 // θ f = d (n 項) となる f の exp の定数倍を g[0..n) に書く。定数 g[0] (0 でない) は、呼ぶ側が入れておく。
 // 段の初めに、g は m 項、h = 1 / g は q = m / 2 項まで分かっていて、H は h の長さ m の変換。h を m 項に伸ばしてから、g を伸ばす。
@@ -143,7 +138,10 @@ template <class Conv, class K> void exp_to(const K* d, int n, K* g) {
   correct(s, m, c);
   if (c > q) std::fill(h, h + q, K()), std::copy(s + q, s + c, h + q), E.assign(h, c, m);
   R.assign(s, c0, m);
-  if (c > q) T.mul(A, R, m), T.template mul<true>(G, E, m), T.inverse(m, q, c), std::copy(T.data() + q, T.data() + c, g + m + q);
+  if (c > q) {
+   const S a[]= {A, G}, b[]= {R, E};
+   r= T.sum(a, b, 2, m, q, c), std::copy(r, r + (c - q), g + m + q);
+  }
   R.product(R, G, m, 0, c0), std::copy(s, s + c0, g + m);
  }
 }

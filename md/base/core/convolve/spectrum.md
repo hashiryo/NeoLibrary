@@ -14,7 +14,7 @@ public:
   Area(int l, int count);
   Spectrum operator[](int i);
  };
- explicit Spectrum(K* v);
+ explicit Spectrum(K* v= nullptr);
  K* data() const;
  void assign(const K* a, int len, int l);
  void extend(const K* a, int l);
@@ -22,8 +22,7 @@ public:
  const K* product(const Spectrum& a, const Spectrum& b, int l, int lo, int hi);
  const K* cyclic(const Spectrum& a, const Spectrum& b, int l, int hi);
  const K* relay(const K* a, const Spectrum& b, const Spectrum& c, int l, int hi);
- template <bool ADD= false> void mul(const Spectrum& a, const Spectrum& b, int l);  // TRANS のときだけ
- const K* inverse(int l, int lo, int hi);                                          // TRANS のときだけ
+ const K* sum(const Spectrum* a, const Spectrum* b, int terms, int l, int lo, int hi);
 };
 ```
 
@@ -38,12 +37,11 @@ public:
 
 - `times(a, len, b, l, lo, hi)`: `a[0..len)` と `b` の積です。
 - `product(a, b, l, lo, hi)`: `a` と `b` の積です。自分が `a` や `b` でもかまいません。
+- `sum(a, b, terms, l, lo, hi)`: `a[0] b[0] + a[1] b[1] + ...` (`terms` 組、8 組まで) です。変換のまま足し合わせるので、係数に戻すのは 1 回で済みます。自分が `a[0]` や `b[0]` でもかまいませんが、ほかではいけません。
 - `cyclic(a, b, l, hi)`: `a` と `b` の積の先頭 `hi` 項で、$l$ 次以上の項が折り返した分も足します。
 - `relay(a, b, c, l, hi)`: `a[0..l)` と `b` の積を $x^l - 1$ で割った余りに、`c` を掛けた積の先頭 `hi` 項 ($hi \le l$) です。`b` は長さ `l`、`c` は長さ $2l$ で覚えたものを渡します。区画は $2l$ 個要ります。途中の余りを係数に戻して変換し直すところを、[長さを倍にする変換](ntt_double.md) で済ませます。
 
-`times` と `product` では、$l$ 次以上の項が折り返して `[lo, hi)` に重ならないことを、使う側が保ちます。`assign` と `times` の `a` には、この区画の中の位置を渡してもかまいません。
-
-核が変換の口を持つときは、変換のまま積を足し合わせることもできます。`mul<ADD>(a, b, l)` で積を入れ (`ADD` なら足し)、最後に `inverse(l, lo, hi)` で 1 回だけ係数に戻します。
+`times` と `product` と `sum` では、$l$ 次以上の項が折り返して `[lo, hi)` に重ならないことを、使う側が保ちます。`assign` と `times` の `a` には、この区画の中の位置を渡してもかまいません。
 
 長さ $2l$ で作った変換は、列が $l$ 項以下なら長さ $l$ の積にもそのまま使えます ([ntt.md](ntt.md) の「変換の使い回し」)。
 

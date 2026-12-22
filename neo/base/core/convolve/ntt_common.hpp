@@ -108,9 +108,14 @@ template <class Impl> struct Kernel {
  // dst = a b。add なら dst += a b。dst は a や b と同じでもよい。
  template <bool add= false, unsigned P> requires ntt_friendly<P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) { check<P>(l, 16), Impl::template mul<add>(dst, a, b, l); }
  // a (係数) を、a b (mod x^l - 1) の係数に替える。b は変換。forward、mul、inverse を続けて呼ぶのと同じだが、区画ごとに 3 つを済ませるので、キャッシュに載らない長さで速い。zero は forward の、drop は inverse の pad。
- template <unsigned P> requires ntt_friendly<P> static void times(ZMod<P>* a, const ZMod<P>* b, int l, int zero= 0, int drop= 0) { check<P>(l, 16), Impl::template product<true>(a, a, b, l, zero, drop); }
+ template <unsigned P> requires ntt_friendly<P> static void times(ZMod<P>* a, const ZMod<P>* b, int l, int zero= 0, int drop= 0) {
+  const ZMod<P>* self= a;
+  check<P>(l, 16), Impl::template product<true>(a, &self, &b, 1, l, zero, drop);
+ }
  // dst を、a b (mod x^l - 1) の係数にする。a と b は変換。mul、inverse を続けて呼ぶのと同じで、drop は inverse の pad。
- template <unsigned P> requires ntt_friendly<P> static void product(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l, int drop= 0) { check<P>(l, 16), Impl::template product<false>(dst, a, b, l, 0, drop); }
+ template <unsigned P> requires ntt_friendly<P> static void product(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l, int drop= 0) { product_sum(dst, &a, &b, 1, l, drop); }
+ // dst を、a[0] b[0] + a[1] b[1] + ... (terms 組、mod x^l - 1) の係数にする。dst は a[0] や b[0] と同じでもよいが、ほかとは重ならないこと。
+ template <unsigned P> requires ntt_friendly<P> static void product_sum(ZMod<P>* dst, const ZMod<P>* const* a, const ZMod<P>* const* b, int terms, int l, int drop= 0) { check<P>(l, 16), Impl::template product<false>(dst, a, b, terms, l, 0, drop); }
  // a(x) b(-x) から次数の偶奇が par の項だけを取り、x^par で割って x^2 を x に替えたもの。a と b は長さ l、dst は長さ l / 2 の変換で、dst は a や b と同じでもよい。
  template <int par, unsigned P> requires ntt_friendly<P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) { check<P>(l, 128), Impl::template graeffe<par>(dst, a, b, l); }
  // dst(x) = p(x^2) q(-x)。p は長さ l / 2、q と dst は長さ l の変換で、dst は q と同じでもよい。

@@ -12,10 +12,8 @@
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/spectrum.hpp"
 #include "neo/base/core/poly/fps.hpp"
-#include "neo/base/core/util/trim.hpp"
 
 namespace poly_divmod_fast_internal {
-using trim_internal::trim;
 // w = s[0..n) mod (x^L - 1)。
 template <class K> void wrap(const K* s, int n, int L, K* w) {
  std::copy(s, s + std::min(n, L), w), std::fill(w + std::min(n, L), w + L, K());
@@ -66,6 +64,7 @@ std::pair<std::vector<K>, std::vector<K>> poly_divmod_fast(const std::vector<K>&
   fps::fps_internal::div_to<Conv>(w.data(), k, w.data() + k, nb, k, q.data());
  }
  std::reverse(q.begin(), q.end());
- if (d > 0) poly_divmod_fast_internal::remainder<Conv>(a.data(), n, b.data(), d, q.data(), k, r.data()), poly_divmod_fast_internal::trim(r);
+ if (d > 0) poly_divmod_fast_internal::remainder<Conv>(a.data(), n, b.data(), d, q.data(), k, r.data());
+ while (!r.empty() && r.back() == K()) r.pop_back();
  return {std::move(q), std::move(r)};
 }

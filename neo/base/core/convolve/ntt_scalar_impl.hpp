@@ -75,9 +75,11 @@ struct Scalar {
    dst[i]= add ? dst[i] + r : r;
   }
  }
- template <bool fwd, unsigned P> static void product(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l, int zero, int drop) {
+ template <bool fwd, unsigned P> static void product(ZMod<P>* dst, const ZMod<P>* const* a, const ZMod<P>* const* b, int terms, int l, int zero, int drop) {
   if constexpr (fwd) walk<false>(dst, l, zero);
-  mul<false>(dst, a, b, l), walk<true>(dst, l, drop);
+  mul<false>(dst, a[0], b[0], l);
+  for (int t= 1; t < terms; ++t) mul<true>(dst, a[t], b[t], l);
+  walk<true>(dst, l, drop);
  }
  template <int par, unsigned P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) {
   // 1 / (2 z)。z は対の評価点で、偶数次だけのときは 1 / 2。どちらも、積の結果に掛ける 1 / (l / 2) を込めておく。
