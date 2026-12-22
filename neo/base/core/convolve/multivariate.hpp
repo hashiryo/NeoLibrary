@@ -167,10 +167,10 @@ template <class Ntt, class K> std::vector<K> graded_class(const std::vector<int>
  return r;
 }
 
-// split と graded が使う、行の計算。行の長さは 8 の倍数で、値は 2P 未満。8 レーンの小道具があるときは、それで回す。
+// split と graded が使う、行の計算。値は 2P 未満。8 レーンの小道具があるときは、それで回す。
 template <unsigned P> struct Rows {
  using Z= ZMod<P>;
- static constexpr int BLOCK= 64;  // dot がまとめて求める個数
+ static constexpr int BLOCK= 32;  // dot がまとめて求める個数
  static constexpr u64 r= (u64(1) << 32) % P;
  // 積 (P^2 未満) の和は、2^32 で割った商が 4P 未満に収まる所まで足せる。そこで上の桁に r を掛けて畳むと、2^32 (r + 1) 未満に戻る。畳むまでに足せる積の数。
  static constexpr int FOLD= int(((u64(4 * P) << 32) - ((r + 1) << 32)) / (u64(P - 1) * (P - 1)));
@@ -182,10 +182,15 @@ template <unsigned P> struct Rows {
  // dst = a w (add なら dst += a w)。
  template <bool add> static void mul(Z* dst, const Z* a, const Z* w, int n) {
   using namespace neo_ntt_avx2_internal;
-  for (int i= 0; i < n; i+= 8) {
+  int i= 0;
+  for (; i + 8 <= n; i+= 8) {
    V x= vmul<P>(vload<P>(words(a + i)), vload<P>(words(w + i)));
    if constexpr (add) x= vlow<P>(vplus<P>(x, vload<P>(words(dst + i))));
    vstore<P>(words(dst + i), x);
+  }
+  for (; i < n; ++i) {
+   const Z x= Z::raw(smul<P>(a[i].val(), w[i].val()));
+   dst[i]= add ? dst[i] + x : x;
   }
  }
  static void canon(Z* a) {
@@ -240,13 +245,12 @@ template <unsigned P> struct Rows {
 #endif
 };
 // grade の重み。位置 i の重みは w^{s chi(i)} で、戻すときは w^{-s chi(i)} scale / m を掛ける (w は 1 の原始 m 乗根、m は grade の法)。
-// 表の長さは 8 の倍数にそろえ、余りは 0 にする。
 template <unsigned P> struct Grades {
  using Z= ZMod<P>;
  int m;
  std::vector<u32> chi;
  std::vector<Z> weight, inverse;
- Grades(const std::vector<int>& dim, int n): m(grade_modulus<P>(dim.size())), chi(n), weight((n + 7) & ~7), inverse(weight.size()) {
+ Grades(const std::vector<int>& dim, int n): m(grade_modulus<P>(dim.size())), chi(n), weight(n), inverse(n) {
   assert(m > 0), chi_table<u32>(dim, chi.data());
   for (u32& c : chi) c%= unsigned(m);
  }
@@ -266,23 +270,25 @@ template <class Ntt, class K> std::vector<K> graded_fused(const std::vector<int>
  constexpr unsigned P= ntt_internal::static_ntt_mod<K>::mod;
  using Row= Rows<P>;
  const int n= int(f.size());
+ std::vector<K> c(n);
+ if (dim.size() == 1) return Ntt::template convolve_range<K>(f.data(), n, g.data(), n, 0, n, c.data()), c;
  Grades<P> grade(dim, n);
- const int width= int(grade.weight.size());
- std::vector<K> a(f), b(g), wa(width), wb(width), h(width), c(width);
- a.resize(width), b.resize(width);
+ std::vector<K, alloc_internal::AllocNoInit<K>> work(3 * std::size_t(n));
+ K *a= work.data(), *b= a + n, *h= b + n;
  for (int s= 0; s < grade.m; ++s) {
   grade.set(s, K(1));
-  if (s) Row::template mul<false>(wa.data(), a.data(), grade.weight.data(), width), Row::template mul<false>(wb.data(), b.data(), grade.weight.data(), width);
-  Ntt::template convolve_range<K>(s ? wa.data() : a.data(), n, s ? wb.data() : b.data(), n, 0, n, h.data());
-  Row::template mul<true>(c.data(), h.data(), grade.inverse.data(), width);
+  if (s) Row::template mul<false>(a, f.data(), grade.weight.data(), n), Row::template mul<false>(b, g.data(), grade.weight.data(), n);
+  Ntt::template convolve_range<K>(s ? a : f.data(), n, s ? b : g.data(), n, 0, n, h);
+  Row::template mul<true>(c.data(), h, grade.inverse.data(), n);
  }
- return c.resize(n), c;
+ return c;
 }
 
 // ---------------------------------------------------------------------------------------------
 // split: 外の変数を学校式で回し、内の変数を grade ごとの変換で積む。
 // 入力を [外の位置][内の位置] に並べ替えて行にする。外の桁は大きい方から。変換は Ntt::dft / idft (長さ 2^lg)。
 // 外の位置の組 a + b = e (桁ごとに a <= e) の積の和は、行の BLOCK 個ずつで取る。どの行の同じ所もキャッシュに載ったまま回せる。
+// 行の間隔は、長さより 1 ライン (64 byte) だけ広くする。長さは 2 の冪なので、そのまま並べると、どの行の同じ所もキャッシュの同じ組に集まり、追い出し合う。
 template <class Ntt, class K>
 std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>& f, const std::vector<K>& g, const std::vector<char>& outer) {
  constexpr unsigned P= ntt_internal::static_ntt_mod<K>::mod;
@@ -294,11 +300,11 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
  for (int l= 0; l < k; ++l)
   if (outer[l]) outer_sizes.push_back(dim[l]), step[l]= q, q*= dim[l];
   else inner_sizes.push_back(dim[l]), step[l]= inner, inner*= dim[l];
- const int size= q * inner, width= (inner + 7) & ~7, lg= split_log(std::size_t(inner)), len= 1 << lg;
+ const int size= q * inner, len= 1 << split_log(std::size_t(inner)), gap= len + 16;
  assert(1 < q && q < size && size == int(f.size()));
- std::vector<u32> place(size);  // place[s] は、入力の位置 s の、行の幅 width での位置
+ std::vector<u32> place(size);  // place[s] は、入力の位置 s の、並べ替えた先の位置
  for (int l= 0; l < k; ++l)
-  if (outer[l]) step[l]*= width;
+  if (outer[l]) step[l]*= inner;
  {
   std::vector<int> digit(k, 0);
   int at= 0;
@@ -320,7 +326,7 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
    for (std::size_t j= 0; j < sub.size();) {
     int a= 0;
     for (std::size_t t= sub.size(); t--;) a= a * outer_sizes[t] + sub[t];
-    x.push_back(u32(a) << lg), y.push_back(u32(e - a) << lg);
+    x.push_back(u32(a * gap)), y.push_back(u32((e - a) * gap));
     for (j= 0; j < sub.size() && sub[j] == digit[j]; ++j) sub[j]= 0;
     if (j < sub.size()) ++sub[j];
    }
@@ -328,29 +334,27 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
    for (std::size_t j= 0; j < digit.size() && ++digit[j] == outer_sizes[j]; ++j) digit[j]= 0;
   }
  }
- const std::size_t area= std::size_t(q) * width;
- Buf in(2 * area), sum(area), work(std::size_t(3 * q) << lg);
+ Buf in(2 * std::size_t(size)), sum(size), work(std::size_t(3 * q) * gap);
  std::vector<K> c(size);
  Grades<P> grade(inner_sizes, inner);
- std::fill(in.begin(), in.end(), K());
- for (int s= 0; s < size; ++s) in[place[s]]= f[s], in[area + place[s]]= g[s];
- K *fs= work.data(), *gs= fs + (std::size_t(q) << lg), *hs= gs + (std::size_t(q) << lg);
+ for (int s= 0; s < size; ++s) in[place[s]]= f[s], in[size + place[s]]= g[s];
+ K *fs= work.data(), *gs= fs + std::size_t(q) * gap, *hs= gs + std::size_t(q) * gap;
  for (int s= 0; s < grade.m; ++s) {
   grade.set(s, K(Row::dot_factor));
   for (int a= 0; a < 2 * q; ++a) {
-   K* row= fs + (std::size_t(a) << lg);
-   Row::template mul<false>(row, in.data() + std::size_t(a) * width, grade.weight.data(), width);
-   std::fill(row + width, row + len, K()), Ntt::template dft<P>(row, len);
+   K* row= fs + std::size_t(a) * gap;
+   Row::template mul<false>(row, in.data() + std::size_t(a) * inner, grade.weight.data(), inner);
+   std::fill(row + inner, row + len, K()), Ntt::template dft<P>(row, len);
   }
   for (int t= 0; t < len; t+= Row::BLOCK) {
-   for (int a= 0; a < 2 * q; ++a) Row::canon(fs + (std::size_t(a) << lg) + t);
-   for (int e= 0; e < q; ++e) Row::dot(hs + (std::size_t(e) << lg) + t, fs + t, gs + t, x.data() + start[e], y.data() + start[e], int(start[e + 1] - start[e]));
+   for (int a= 0; a < 2 * q; ++a) Row::canon(fs + std::size_t(a) * gap + t);
+   for (int e= 0; e < q; ++e) Row::dot(hs + std::size_t(e) * gap + t, fs + t, gs + t, x.data() + start[e], y.data() + start[e], int(start[e + 1] - start[e]));
   }
   for (int e= 0; e < q; ++e) {
-   K *row= hs + (std::size_t(e) << lg), *to= sum.data() + std::size_t(e) * width;
+   K *row= hs + std::size_t(e) * gap, *to= sum.data() + std::size_t(e) * inner;
    Ntt::template idft<P>(row, len);
-   if (s) Row::template mul<true>(to, row, grade.inverse.data(), width);
-   else Row::template mul<false>(to, row, grade.inverse.data(), width);
+   if (s) Row::template mul<true>(to, row, grade.inverse.data(), inner);
+   else Row::template mul<false>(to, row, grade.inverse.data(), inner);
   }
  }
  for (int s= 0; s < size; ++s) c[s]= sum[place[s]];
