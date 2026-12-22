@@ -50,6 +50,19 @@ inline char* put_int(char* p, long long x) {
  }
  return put_u64(p, (unsigned long long)x);
 }
+#ifdef __SIZEOF_INT128__
+// 書き先は 39 byte 以上あけること (128 bit の最大値で 39 文字)。10^19 で割った商を先に書き、余りを 19 桁で続ける。
+inline char* put_u128(char* p, unsigned __int128 u) {
+ if (!(u >> 64)) return put_u64(p, (unsigned long long)u);
+ constexpr unsigned long long E19= 10000000000000000000ull;
+ const unsigned __int128 h= u / E19;
+ unsigned long long l= (unsigned long long)(u - h * E19);
+ p= put_u128(p, h);
+ for (int i= 17; i > 0; i-= 2, l/= 100) std::memcpy(p + i, digits2 + 2 * (l % 100), 2);
+ *p= char('0' + l);
+ return p + 19;
+}
+#endif
 // その型で往復して同じ値に戻る最短の形 (%g の最短) で書く。書いた長さを返す。
 // std::to_chars が浮動小数点数を受ける処理系では to_chars の shortest を使う。
 inline int format_shortest(char* buf, float x) {
@@ -193,23 +206,16 @@ class Printer {
     char* const p= room(24);
     if constexpr (printer_internal::is_signed_int_v<T>) len_+= std::size_t(printer_internal::put_int(p, static_cast<long long>(x)) - p);
     else len_+= std::size_t(printer_internal::put_u64(p, static_cast<unsigned long long>(x)) - p);
-   } else {
-    using U= std::make_unsigned_t<T>;
-    U u= U(x);
-    char tmp[48];
-    int n= 48;
-    do tmp[--n]= char('0' + int(u % 10)), u/= 10;
-    while (u);
-    if constexpr (printer_internal::is_signed_int_v<T>) {
-     if (x < 0) {
-      u= U(0) - U(x), n= 48;
-      do tmp[--n]= char('0' + int(u % 10)), u/= 10;
-      while (u);
-      tmp[--n]= '-';
-     }
-    }
-    append(tmp + n, std::size_t(48 - n));
    }
+#ifdef __SIZEOF_INT128__
+   else {
+    char *const p= room(40), *q= p;
+    unsigned __int128 u= (unsigned __int128)x;
+    if constexpr (printer_internal::is_signed_int_v<T>)
+     if (x < 0) *q++= '-', u= 0 - u;
+    len_+= std::size_t(printer_internal::put_u128(q, u) - p);
+   }
+#endif
   }
   template <class T> void put_floating(T x) {
    char tmp[64];
