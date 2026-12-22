@@ -24,5 +24,5 @@ std::vector<K> partial_fraction(const std::vector<K>& f, const std::vector<K>& a
  std::copy(f.begin(), f.end(), fr.rbegin());
  const point_tree_internal::PointTree<Conv, K> tree(a);
  const std::vector<K> p= tree.poly();
- return multipoint_internal::divide(multipoint_internal::eval<Conv>(tree, p, fr), multipoint_internal::eval_derivative<Conv>(tree, p));
+ return multipoint_internal::divide_by_derivative<Conv>(tree, p, multipoint_internal::eval<Conv>(tree, p, fr));
 }

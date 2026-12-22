@@ -1,6 +1,7 @@
 #pragma once
 // 列の要素ごとの計算。冪級数の道具が、変換の前後で使う。
 //   mul_index、div_index: i 番目に添字 first + i を掛ける、または割る。微分 (x f') と積分。
+//   div_each: 列を、別の列で割る。
 //   add_sub: 2 つの列を足し、1 つの列を引く。
 // SIMD を true にすると、30 bit 以下の奇数を法とする ZMod を 8 レーンで回す。GCC の -O2 は、ZMod の掛け算も、別の列と重なるかもしれない足し算と引き算も、1 要素ずつ回すので、x64 では冪級数の時間の 1〜2 割を占める。
 #include <algorithm>
@@ -36,12 +37,23 @@ template <bool SIMD= false, class K> void mul_index(K* out, const K* a, int n, i
 template <bool SIMD= false, class K> void div_index(K* a, int n, int first) {
  using namespace elementwise_internal;
  if constexpr (constexpr unsigned P= lanes_mod<K>::mod; SIMD && P)
-  if (n >= 64) return ElementwiseAvx2<P>::div(reinterpret_cast<u32*>(a), n, first);  // 短い列では、32 本の列をまとめる費用の方が大きい
+  if (n >= 64) return ElementwiseAvx2<P>::div_index(reinterpret_cast<u32*>(a), n, unsigned(first));  // 短い列では、32 本の列をまとめる費用の方が大きい
  std::vector<K> pre(n);
  K s= K(1);
  for (int i= 0; i < n; ++i) pre[i]= s, s*= K(first + i);
  s= s.inv();
  for (int i= n; i--; s*= K(first + i)) a[i]*= s * pre[i];
+}
+// a[i] を b[i] で割る (0 <= i < n)。b の値はどれも逆元を持つこと。
+template <bool SIMD= false, class K> void div_each(K* a, const K* b, int n) {
+ using namespace elementwise_internal;
+ if constexpr (constexpr unsigned P= lanes_mod<K>::mod; SIMD && P)
+  if (n >= 64) return ElementwiseAvx2<P>::div_each(reinterpret_cast<u32*>(a), reinterpret_cast<const u32*>(b), n);
+ std::vector<K> pre(n);
+ K s= K(1);
+ for (int i= 0; i < n; ++i) pre[i]= s, s*= b[i];
+ s= K(1) / s;
+ for (int i= n; i--; s*= b[i]) a[i]*= s * pre[i];
 }
 // out[i] = a[i] + b[i] - c[i] (0 <= i < n)。null を渡した列は 0 とみなす。out は、どれかと同じでもよい。
 template <bool SIMD= false, class K> void add_sub(K* out, int n, const std::type_identity_t<K>* a, const std::type_identity_t<K>* b, const std::type_identity_t<K>* c) {

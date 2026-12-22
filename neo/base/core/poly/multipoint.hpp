@@ -8,6 +8,7 @@
 #include <cassert>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/poly/elementwise.hpp"
 #include "neo/base/core/poly/fps.hpp"
 #include "neo/base/core/poly/point_tree.hpp"
 #include "neo/base/core/poly/poly_divmod_fast.hpp"
@@ -21,21 +22,13 @@ template <class Conv, class K> std::vector<K> eval(const point_tree_internal::Po
  f= fps::div<Conv>(f, p, n);
  return tree.template down<false>(f), f;
 }
-// tree の点での P' の値。rev(P') の j 次の係数は (n - j) p[j]。
-template <class Conv, class K> std::vector<K> eval_derivative(const point_tree_internal::PointTree<Conv, K>& tree, const std::vector<K>& p) {
+// a[i] / P'(x_i)。P' の i 次の係数は、P の i + 1 次の係数 p[n - 1 - i] の i + 1 倍。
+template <class Conv, class K> std::vector<K> divide_by_derivative(const point_tree_internal::PointTree<Conv, K>& tree, const std::vector<K>& p, std::vector<K> a) {
+ constexpr bool SIMD= fps::fps_internal::lanes<Conv, K>;
  const int n= int(p.size()) - 1;
- std::vector<K> f(n);
- for (int j= 0; j < n; ++j) f[n - 1 - j]= p[j] * K(n - j);
- return eval<Conv>(tree, p, std::move(f));
-}
-// a[i] / b[i]。逆元は、全部の積の逆元 1 つから順に戻す。
-template <class K> std::vector<K> divide(std::vector<K> a, const std::vector<K>& b) {
- const int n= int(a.size());
- std::vector<K> pre(n + 1, K(1));
- for (int i= 0; i < n; ++i) pre[i + 1]= pre[i] * b[i];
- K inv= K(1) / pre[n];
- for (int i= n; i--; inv*= b[i]) a[i]*= inv * pre[i];
- return a;
+ std::vector<K> f(p.rend() - n, p.rend());
+ mul_index<SIMD>(f.data(), f.data(), n, 1), f= eval<Conv>(tree, p, std::move(f));
+ return div_each<SIMD>(a.data(), f.data(), n), a;
 }
 }  // namespace multipoint_internal
 
@@ -53,7 +46,7 @@ std::vector<K> interpolate(const std::vector<K>& x, const std::vector<K>& y) {
  assert(x.size() == y.size());
  if (x.empty()) return {};
  const point_tree_internal::PointTree<Conv, K> tree(x);
- std::vector<K> f= multipoint_internal::divide(y, multipoint_internal::eval_derivative<Conv>(tree, tree.poly()));
+ std::vector<K> f= multipoint_internal::divide_by_derivative<Conv>(tree, tree.poly(), y);
  tree.template up<false>(f), std::reverse(f.begin(), f.end());
  return f;
 }
