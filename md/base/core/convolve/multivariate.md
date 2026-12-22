@@ -35,13 +35,16 @@ AVX2 の実装 (SIMDe を含む `NEO_SIMD`) が使えて、スカラーの核 ([
 
 変数を外と内に分け、外の変数を学校式で回し、内の変数を grade ごとの変換 (長さ $2^{\mathrm{lg}} \ge 2 N_{\mathrm{in}} - 1$) で積みます。grade の数は内の変数の数で決まります。
 
+- 入力の位置から、並べ替え先の行の位置と grade ($\chi \bmod m$) を引く表を先に作り、grade ごとの並べ替えで割り算をしません。
+- 行どうしの点ごとの積は、u128 を使わない Montgomery の掛け算で足し込み、ベクトルの命令で回します (GCC の `-O2` はこの繰り返しをベクトルにしないので、この関数だけ O3 で組みます)。積に残る $2^{-32}$ は、戻すときの重みに $2^{32}$ を掛けて消します。procon-judge の CI (Xeon 6973P、x64-clang) では、この 2 つでいちばん重いケースが 43.9 ms から 24.8 ms になりました。
+
 ## graded
 
 <!-- textlint-disable ja-technical-writing/max-comma -->
 grade の法 $m$ は、変数の数以上で最小の $\{1, 2, 4, 7, 8, 14, 16, 17, 28, 32\}$ のうち法 $P$ の $P - 1$ を割るものです。そのような $m$ が無い形はクラス形に回します。$m$ は変数の数以上なので、桁上がりした組は grade の和で消えます。
 <!-- textlint-enable ja-technical-writing/max-comma -->
 
-- fused: grade $s$ ごとに $f$ と $g$ を $w^{s \chi}$ で重みづけし、1 回の畳み込み (`Ntt::convolve_range`、葉で積をまとめる) の先頭 $n$ 項を $w^{-s \chi} / m$ で足します。
+- fused: grade $s$ ごとに $f$ と $g$ を $w^{s \chi}$ で重みづけし、1 回の畳み込み (`Ntt::convolve_range`、葉で積をまとめる) の先頭 $n$ 項を $w^{-s \chi} / m$ で足します。grade ($\chi \bmod m$) は先に表にし、$s = 0$ では重みづけを飛ばします。
 - クラス形: ランクの変数 $\chi_i = \sum_j \lfloor i / (\mathrm{dim}_0 \cdots \mathrm{dim}_{j-1}) \rfloor \bmod k$ を使います。桁上がりは $\chi$ が $k$ だけ進むことに吸収されるので、$\chi_i + \chi_j \equiv \chi_{i+j} \pmod k$ が成り立ちます。クラスごとに長さ $2n$ 以上の変換をして、$(i, j)$ の組をクラス $i + j \bmod k$ に足せば truncated の積が戻ります。
 
 既定は fused です。x86 でも arm (SIMDe) でも同じ道を通します。同じ束の x64-gcc では fused がクラス形の 2.6 倍速く、arm-gcc では fused が 1.47 倍遅くなりますが、経路は処理系で分けない決まりにしています。

@@ -183,6 +183,8 @@ template <class Ntt, class K> std::vector<K> graded_fused(const std::vector<int>
  const K inverse_m= K(m).inv();
  std::vector<u32> chi(n);
  chi_table<u32>(dim, chi.data());
+ std::vector<unsigned char> grade(n);
+ for (std::size_t i= 0; i < n; ++i) grade[i]= (unsigned char)(chi[i] % u32(m));
  std::vector<K> wf(n), wg(n), h(n), c(n, K());
  for (int s= 0; s < m; ++s) {
   // 重み w^{s r} と w^{-s r} / m の表
@@ -192,15 +194,49 @@ template <class Ntt, class K> std::vector<K> graded_fused(const std::vector<int>
    K x= 1, y= inverse_m;
    for (int r= 0; r < m; ++r) forward[r]= x, inverse[r]= y, x*= step, y*= istep;
   }
-  for (std::size_t i= 0; i < n; ++i) wf[i]= f[i] * forward[chi[i] % m], wg[i]= g[i] * forward[chi[i] % m];
+  if (s == 0) std::copy(f.begin(), f.end(), wf.begin()), std::copy(g.begin(), g.end(), wg.begin());
+  else
+   for (std::size_t i= 0; i < n; ++i) wf[i]= f[i] * forward[grade[i]], wg[i]= g[i] * forward[grade[i]];
   Ntt::template convolve_range<K>(wf.data(), int(n), wg.data(), int(n), 0, int(n), h.data());
   if (s == 0)
-   for (std::size_t i= 0; i < n; ++i) c[i]= h[i] * inverse[chi[i] % m];
+   for (std::size_t i= 0; i < n; ++i) c[i]= h[i] * inverse[grade[i]];
   else
-   for (std::size_t i= 0; i < n; ++i) c[i]+= h[i] * inverse[chi[i] % m];
+   for (std::size_t i= 0; i < n; ++i) c[i]+= h[i] * inverse[grade[i]];
  }
  return c;
 }
+
+// 2^32 mod P。
+template <unsigned P> constexpr u32 mont_r() { return u32((u64(1) << 32) % P); }
+// h[t] += a[t] b[t] / 2^32 (mod P) (t < len)。値はどれも 2P 未満で、h は P 未満に保つ。
+// u128 を使わない Montgomery の掛け算なので、繰り返しをベクトルの命令にできる。
+// GCC の -O2 はこの繰り返しをベクトルにしないので、ここだけ O3 で組む (clang はこの pragma を知らず、-O2 でベクトルにする)。
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize("O3")
+#define NEO_MULTIVARIATE_PUSHED 1
+#endif
+template <unsigned P> void dot_add(u32* h, const u32* a, const u32* b, std::size_t len) {
+ constexpr u32 ni= [] {
+  u32 x= 1;
+  for (int i= 0; i < 5; ++i) x*= 2 - P * x;
+  return 0u - x;
+ }();
+ const auto step= [](u32 x, u32 y, u32 z) {
+  const u64 t= u64(y) * z;
+  u32 r= u32((t + u64(u32(t) * ni) * P) >> 32);  // 2P 未満 (y z < 4P^2 < P 2^32)
+  r= r >= P ? r - P : r, r+= x;
+  return r >= P ? r - P : r;
+ };
+ std::size_t t= 0;
+ for (; t + 64 <= len; t+= 64)
+  for (int j= 0; j < 64; ++j) h[t + j]= step(h[t + j], a[t + j], b[t + j]);
+ for (; t < len; ++t) h[t]= step(h[t], a[t], b[t]);
+}
+#if defined(NEO_MULTIVARIATE_PUSHED)
+#pragma GCC pop_options
+#undef NEO_MULTIVARIATE_PUSHED
+#endif
 
 // ---------------------------------------------------------------------------------------------
 // split: 外の変数を学校式で回し、内の変数を grade ごとの変換で積む。
@@ -225,8 +261,9 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
  assert(m > 0);
  std::vector<u32> chi(inner);
  chi_table<u32>(inner_sizes, chi.data());
- // 並べ替え: 入力の位置 -> [外][内] の位置
- std::vector<u32> to_split(size);
+ // 並べ替え: 入力の位置 -> [外][内] の位置。行の長さ len での位置 (a * len + i) と、i の grade (chi mod m) も表にする
+ std::vector<u32> to_split(size), place(size);
+ std::vector<unsigned char> grade(size);
  {
   std::vector<int> outer_stride(k, 0), inner_stride(k, 0);
   int so= 1, si= 1;
@@ -236,7 +273,7 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
   std::vector<int> digit(k, 0);
   u32 a= 0, i= 0;
   for (std::size_t s= 0; s < size; ++s) {
-   to_split[s]= u32(a * inner + i);
+   to_split[s]= u32(a * inner + i), place[s]= u32(a * len + i), grade[s]= (unsigned char)(chi[i] % u32(m));
    for (int l= 0; l < k; ++l) {
     a+= outer_stride[l], i+= inner_stride[l];
     if (++digit[l] < dim[l]) break;
@@ -244,6 +281,7 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
    }
   }
  }
+ static_assert(sizeof(K) == sizeof(u32), "ZMod を u32 の列として読み書きする");
  std::vector<K> fs(q * len), gs(q * len), hs(q * len), cs(size, K());
  const K root= ntt_internal::pow_mod(ntt_internal::primitive_root<P>(), u64(P - 1) / unsigned(m));
  const K scale= K(m).inv();
@@ -255,12 +293,13 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
    for (int r= 0; r < m; ++r) forward[r]= x, inverse[r]= y, x*= step, y*= istep;
   }
   std::fill(fs.begin(), fs.end(), K()), std::fill(gs.begin(), gs.end(), K());
-  for (std::size_t s2= 0; s2 < size; ++s2) {
-   const std::size_t p= to_split[s2], a= p / inner, i= p % inner;
-   const K w= forward[chi[i] % m];
-   fs[a * len + i]= f[s2] * w;
-   gs[a * len + i]= g[s2] * w;
-  }
+  if (s == 0)
+   for (std::size_t s2= 0; s2 < size; ++s2) fs[place[s2]]= f[s2], gs[place[s2]]= g[s2];
+  else
+   for (std::size_t s2= 0; s2 < size; ++s2) {
+    const K w= forward[grade[s2]];
+    fs[place[s2]]= f[s2] * w, gs[place[s2]]= g[s2] * w;
+   }
   for (std::size_t a= 0; a < q; ++a) Ntt::template dft<P>(fs.data() + a * len, int(len));
   for (std::size_t a= 0; a < q; ++a) Ntt::template dft<P>(gs.data() + a * len, int(len));
   std::fill(hs.begin(), hs.end(), K());
@@ -274,9 +313,7 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
      std::size_t a= 0;
      for (std::size_t j= outer_sizes.size(), st= q; j-- > 0;) st/= outer_sizes[j], a+= sub[j] * st;
      const std::size_t b= e - a;
-     const K* fa= fs.data() + a * len;
-     const K* gb= gs.data() + b * len;
-     for (std::size_t t= 0; t < len; ++t) he[t]+= fa[t] * gb[t];
+     dot_add<P>(reinterpret_cast<u32*>(he), reinterpret_cast<const u32*>(fs.data() + a * len), reinterpret_cast<const u32*>(gs.data() + b * len), len);
      std::size_t j= 0;
      while (j < outer_sizes.size() && sub[j] == digit[j]) sub[j++]= 0;
      if (j == outer_sizes.size()) break;
@@ -286,12 +323,11 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
    }
   }
   for (std::size_t e= 0; e < q; ++e) Ntt::template idft<P>(hs.data() + e * len, int(len));
-  for (std::size_t e= 0; e < q; ++e)
-   for (std::size_t i= 0; i < inner; ++i) cs[e * inner + i]+= hs[e * len + i] * inverse[chi[i] % m];
+  // dot_add の積は R で割られているので、戻す重みに R を掛ける
+  for (int r= 0; r < m; ++r) inverse[r]*= K(mont_r<P>());
+  for (std::size_t s2= 0; s2 < size; ++s2) cs[s2]+= hs[place[s2]] * inverse[grade[s2]];
  }
- std::vector<K> out(size);
- for (std::size_t s= 0; s < size; ++s) out[s]= cs[to_split[s]];
- return out;
+ return cs;
 }
 
 // ---------------------------------------------------------------------------------------------
