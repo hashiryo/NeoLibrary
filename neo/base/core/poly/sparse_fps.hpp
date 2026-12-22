@@ -6,6 +6,7 @@
 #include <vector>
 #include "neo/base/core/nt/sqrt_mod.hpp"
 #include "neo/base/core/convolve/naive.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 疎な形式的冪級数の演算 (namespace sparse_fps)。0 でない項が K 個の f について、先頭 n 項を O(nK) で求める。
 // f は密な vector (0 の項は読み飛ばす) でも、0 でない項の列 (std::vector<std::pair<int, K>>、次数の昇順、次数は 0 以上で
 // 同じ次数は 1 つ、値が 0 の項は無視する) でも受けられる。項の列で受ける版は n の長さの密な vector を作らず、項を走査して
@@ -21,6 +22,8 @@
 namespace sparse_fps_internal {
 using u32= unsigned;
 using u64= unsigned long long;
+// 2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む作業の配列。4 KB のページに初めて触る手間を減らす。
+using hvec= std::vector<u32, alloc_internal::MmapAlloc<u32>>;
 template <class Z> struct Ar {
  u32 M;
  u64 BX;  // floor((2^64 - 1) / M)
@@ -45,14 +48,14 @@ template <class Z> struct Ar {
 }
 // iv[i] = 1/i mod M (1 ≤ i < n、iv[0] = 0、M は n より大きい奇素数)。前向きに累積積を置き、レーンごとの総積の逆元から
 // 後ろ向きに戻す (Montgomery の 2^{-32} は前向きと後ろ向きで打ち消し合う)。
-template <class Z> convolve_internal::hvec inverses(int n) {
- if(n <= 1) return convolve_internal::hvec(std::max(n, 0));
+template <class Z> hvec inverses(int n) {
+ if(n <= 1) return hvec(std::max(n, 0));
  const u32 M= Z::mod();
  u32 minv= M;
  for(int i= 0; i < 5; ++i) minv*= 2 - M * minv;
  const __m256i mv= _mm256_set1_epi32(M), mi= _mm256_set1_epi32(-minv), eight= _mm256_set1_epi32(8);
  const int steps= (n - 1 + 7) / 8;
- convolve_internal::hvec iv(8 * steps + 8);
+ hvec iv(8 * steps + 8);
  __m256i acc= _mm256_set1_epi32(1), idx= _mm256_setr_epi32(1, 2, 3, 4, 5, 6, 7, 8);
  for(int t= 0; t < steps; ++t) {
   acc= mont8(acc, idx, mv, mi);

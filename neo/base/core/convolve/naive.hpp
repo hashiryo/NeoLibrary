@@ -5,7 +5,6 @@
 #include <new>
 #include <type_traits>
 #include <vector>
-#include "neo/base/core/util/mmap_alloc.hpp"
 #include "neo/base/core/algebra/ZMod.hpp"
 // 素朴な畳み込み c_k = Σ_{i+j=k} a_i b_j (O(nm))。T は掛け算と足し算を持つ型で、ZMod (法は定数でも実行時でもよい) なら
 // AVX2 の核で求める。
@@ -86,9 +85,6 @@ template <class Z> inline u32* raw(std::vector<Z>& v) {
  static_assert(std::is_standard_layout_v<Z> && sizeof(Z) == 4);
  return reinterpret_cast<u32*>(v.data());
 }
-// 2 MB 以上の作業の配列を、Linux では 2 MB 境界の mmap に置いて huge page を頼む allocator。4 KB のページに初めて触る手間
-// (CI のランナーで 1 MB あたり 0.4 ms ほど) を減らす。
-using hvec= std::vector<u32, alloc_internal::MmapAlloc<u32>>;
 template <class Z> std::vector<u32> to_u32(const std::vector<Z>& a) {
  std::vector<u32> r(a.size());
  for(std::size_t i= 0; i < a.size(); ++i) r[i]= a[i].val();

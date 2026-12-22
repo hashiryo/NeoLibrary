@@ -8,6 +8,7 @@
 #include <sys/mman.h>
 #endif
 #include "neo/base/core/convolve/naive.hpp"
+#include "neo/base/core/util/mmap_alloc.hpp"
 // 多項式の補間。K は体で、ZMod なら法は素数であること。
 // - interpolate_iota(y, x): y_i = f(i) (0 ≤ i < n) を満たす n-1 次以下の f の f(x)。O(n)。
 // - interpolate(x, y): 点 (x_i, y_i) を通る n-1 次以下の多項式の係数 (x_i は相異なる)。O(n^2)。ZMod は冪の和と畳み込みの形。
@@ -23,7 +24,8 @@
 namespace lagrange_internal {
 using u32= unsigned;
 using u64= unsigned long long;
-using convolve_internal::hvec;
+// 2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて huge page を頼む作業の配列。4 KB のページに初めて触る手間を減らす。
+using hvec= std::vector<u32, alloc_internal::MmapAlloc<u32>>;
 // x y 2^{-32} mod M を 8 個ずつ (M は奇数、x と y が 2M 未満なら結果も 2M 未満)。
 [[gnu::always_inline]] inline __m256i mont8(__m256i x, __m256i y, __m256i mv, __m256i mi) {
  const __m256i te= _mm256_mul_epu32(x, y), to= _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(y, 32));

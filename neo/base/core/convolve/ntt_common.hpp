@@ -15,7 +15,6 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/naive.hpp"
-#include "neo/base/core/nt/is_prime.hpp"
 
 // 1 つの翻訳単位に include する核は 1 本だけ。核のヘッダが自分の印を立て、2 本目を読むと
 // #error で止まる。核どうしを比べるときは、提出 (翻訳単位) を分ける。
@@ -32,7 +31,12 @@ using u64= unsigned long long;
 
 // 単独の NTT の核を既定にしてよい素数か。2^20 までの変換を約束する。
 // (名前を外に出さないのは、procon-judge の実験用の核 (_shared/ntt/_kernel_base.hpp) と同じ名前になるため。)
-template <unsigned P> constexpr bool ntt_friendly= P > 2 && is_prime(P) && (P - 1) % (1u << 20) == 0;
+// 素数かどうかは翻訳時の試し割りで見る (6 KB ある is_prime.hpp を読むと、提出の大きさの上限に響く)。
+template <unsigned P> constexpr bool ntt_friendly= P > 2 && (P - 1) % (1u << 20) == 0 && [] {
+ for (unsigned d= 3; d <= P / d; d+= 2)
+  if (P % d == 0) return false;
+ return true;
+}();
 
 template <unsigned P> ZMod<P> pow_mod(ZMod<P> a, u64 e) {
  ZMod<P> r= 1;

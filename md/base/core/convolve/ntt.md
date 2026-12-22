@@ -66,21 +66,21 @@ Codeforces のソースの上限は 64 KiB (65,536 バイト) です。既定の
 
 | 読むもの | 既定 (AVX2) | スカラー | スカラーで 64 KiB に |
 | --- | ---: | ---: | --- |
-| 998244353 の畳み込み (`convolve.hpp`) | 81,394 | 42,101 | 入る |
-| 任意の法の畳み込み (`crt.hpp`) | 88,045 | 51,134 | 入る |
-| mod 2^64 の畳み込み (`mod2n.hpp`) | 89,467 | 52,552 | 入る |
-| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 82,524 | 43,180 | 入る |
-| FPS の inv と exp (`fps.hpp`) | 93,811 | 54,518 | 入る |
-| 多項式の根 (`poly_roots.hpp`) | 98,497 | 59,204 | 入る |
-| 多変数の畳み込み (`multivariate.hpp`) | 109,147 | 69,854 | 入らない |
-| 多倍長整数 (`BigInt.hpp`) | 107,512 | 70,685 | 入らない |
-| 多倍長整数 (`BinaryBigInt.hpp`) | 110,394 | 73,567 | 入らない |
+| 998244353 の畳み込み (`convolve.hpp`) | 67,404 | 28,111 | 入る |
+| 任意の法の畳み込み (`crt.hpp`) | 74,076 | 37,165 | 入る |
+| mod 2^64 の畳み込み (`mod2n.hpp`) | 75,498 | 38,583 | 入る |
+| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 68,534 | 29,190 | 入る |
+| FPS の inv と exp (`fps.hpp`) | 79,821 | 40,528 | 入る |
+| 多項式の根 (`poly_roots.hpp`) | 84,507 | 45,214 | 入る |
+| 多変数の畳み込み (`multivariate.hpp`) | 95,157 | 55,864 | 入る |
+| 多倍長整数 (`BigInt.hpp`) | 93,352 | 56,525 | 入る |
+| 多倍長整数 (`BinaryBigInt.hpp`) | 95,337 | 58,510 | 入る |
 
 スカラーの核の選び方は、道具によって 3 通りあります。
 
 - `convolve.hpp`、`fps.hpp`、`poly_roots.hpp` は核を読まないので、`ntt.hpp` の代わりに `ntt_scalar.hpp` を読みます。
 - `crt.hpp`、`mod2n.hpp`、`wildcard_pattern_matching.hpp` には、スカラーの入口があります ([crt_scalar.hpp](crt_scalar.md)、[mod2n_scalar.hpp](mod2n_scalar.md)、[wildcard_pattern_matching_scalar.hpp](../../../algo/count/string/wildcard_pattern_matching_scalar.md))。関数の名前と引数は同じです。
-- `multivariate.hpp`、`BigInt.hpp`、`BinaryBigInt.hpp` は、先に `ntt_scalar.hpp` を読むとスカラーの核で回ります。本体が大きいので、それでも 64 KiB には入りません。
+- `multivariate.hpp`、`BigInt.hpp`、`BinaryBigInt.hpp` は、先に `ntt_scalar.hpp` を読むとスカラーの核で回ります。
 
 先に `ntt_scalar.hpp` を読む書き方は、`crt.hpp` などにも使えます。ただし提出用の展開 (`scripts/bundle.ts`) は、`#include` をプリプロセスの条件に関係なく展開します。使わない AVX2 の核が 1 ファイルに入らないよう、`--strip convolve/ntt.hpp --strip ntt_avx2` を付けて外してください。
 

@@ -73,4 +73,4 @@ truncated の形と違い、係数の型は法が実行時の `ZMod<0>` でも�
 
 このヘッダは核を読まないので、使う側が [ntt.hpp](ntt.md) か [ntt_scalar.hpp](ntt_scalar.md) を先に読み、核の型を `multivariate_convolve` に渡します。スカラーの核を先に読むと、ranked の形も graded のクラス形で回り、同じ値になります。
 
-提出用に 1 ファイルへ展開した大きさは [ntt.md](ntt.md) の「Codeforces の 64 KiB に収める」の表にあります。本体が大きいので、スカラーの核にしても 64 KiB には入りません。
+提出用に 1 ファイルへ展開した大きさは [ntt.md](ntt.md) の「Codeforces の 64 KiB に収める」の表にあり、スカラーの核なら 64 KiB に入ります。
