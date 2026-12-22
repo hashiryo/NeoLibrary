@@ -1,5 +1,5 @@
 #pragma once
-// AVX2 の小道具。NTT の核 (ntt_avx2_impl.hpp) と多変数の畳み込み (multivariate.hpp) が使う。
+// AVX2 の小道具。NTT の核 (ntt_avx2_impl.hpp)、木のための変換 (ntt_tree.hpp)、多変数の畳み込み (multivariate.hpp) が使う。
 // 掛け算は Montgomery (R = 2^32) で、8 レーンを mul_epu32 の 2 本に分けて掛け、blend で戻す。
 #include <algorithm>
 #include <cstdint>
@@ -132,6 +132,28 @@ template <unsigned P> V vmuls(V x, V w) {
  const V e= _mm256_add_epi64(t, _mm256_mul_epu32(qe, pv));
  const V o= _mm256_add_epi64(to, _mm256_mul_epu32(qo, pv));
  return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
+}
+
+// 32 bit の下位だけの積。SIMDe の mullo_epi32 は符号つきで掛けて UBSan に鳴るので、SIMDe では符号なしの関数を呼ぶ。
+template <unsigned P> V vpmulld(V a, V b) {
+#ifndef NEO_NTT_SIMDE
+ return _mm256_mullo_epi32(a, b);
+#else
+ return simde_x_mm256_mullo_epu32(a, b);
+#endif
+}
+// 定数倍 (Shoup の方法)。w < P と、その商 q = floor(w 2^32 / P) の組。
+struct factor {
+ V w, q;
+};
+template <unsigned P> u32 shoup_q(u32 w) { return u32((u64(w) << 32) / P); }
+template <unsigned P> factor splat(u32 w, u32 q) { return {vsplat<P>(w), vsplat<P>(q)}; }
+template <unsigned P> factor splat(u32 w) { return splat<P>(w, shoup_q<P>(w)); }
+// x c mod P。x < 2^32 で、結果は 2P 未満。lanes なら c がレーンごとに違う。
+template <unsigned P, bool lanes= false> V vscale(V x, const factor& c) {
+ const V e= _mm256_mul_epu32(x, c.q), o= _mm256_mul_epu32(_mm256_srli_epi64(x, 32), lanes ? _mm256_srli_epi64(c.q, 32) : c.q);
+ const V q= _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
+ return _mm256_sub_epi32(vpmulld<P>(x, c.w), vpmulld<P>(q, vsplat<P>(P)));
 }
 
 // n^{-1} mod P。n = 2^e ごとに残す。

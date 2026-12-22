@@ -77,6 +77,9 @@ template <unsigned P> struct static_ntt_mod<ZMod<P>>: std::bool_constant<ntt_fri
 
 // 核の型の中身。Impl は実装 (ntt_avx2_impl.hpp の Avx2 か、ntt_scalar_impl.hpp の Scalar)。
 template <class Impl> struct Kernel {
+ using impl= Impl;
+ // 変換は、続いた LANES 個の係数を 1 つとみなした、長さ l / LANES の DFT。積の結果 (mul など) は、変換の積を l / LANES で割ったもの。
+ static constexpr int LANES= Impl::LANES;
  // out[k - lo] = Σ_{i+j=k} a[i] b[j] (lo <= k < hi)。n >= 1、m >= 1、0 <= lo < hi <= n + m - 1。
  template <class K> static void convolve_range(const K* a, int n, const K* b, int m, int lo, int hi, K* out) {
   n= std::min(n, hi), m= std::min(m, hi);  // hi 次以上の項は積の [lo, hi) に入らない

@@ -21,32 +21,6 @@
 
 namespace neo_ntt_avx2_internal {
 
-// 32 bit の下位だけの積。intrinsics の vpmulld は下位 32 bit だけなので符号は問わない。
-// SIMDe の mullo は符号付きで掛けて UBSan に鳴るので、SIMDe のときは 2 本の mul_epu32 で作る。
-#ifndef NEO_NTT_SIMDE
-template <unsigned P> V vpmulld(V a, V b) { return _mm256_mullo_epi32(a, b); }
-#else
-template <unsigned P> V vpmulld(V a, V b) {
- const V e= _mm256_mul_epu32(a, b);
- const V o= _mm256_mul_epu32(_mm256_srli_epi64(a, 32), _mm256_srli_epi64(b, 32));
- return _mm256_blend_epi32(e, _mm256_slli_epi64(o, 32), 0xAA);
-}
-#endif
-
-// 定数倍 (Shoup の方法)。w < P と、その商 q = floor(w 2^32 / P) の組。
-struct factor {
- V w, q;
-};
-template <unsigned P> u32 shoup_q(u32 w) { return u32((u64(w) << 32) / P); }
-template <unsigned P> factor splat(u32 w, u32 q) { return {vsplat<P>(w), vsplat<P>(q)}; }
-template <unsigned P> factor splat(u32 w) { return splat<P>(w, shoup_q<P>(w)); }
-// x c mod P。x < 2^32 で、結果は 2P 未満。lanes なら c がレーンごとに違う。
-template <unsigned P, bool lanes= false> V vscale(V x, const factor& c) {
- const V e= _mm256_mul_epu32(x, c.q), o= _mm256_mul_epu32(_mm256_srli_epi64(x, 32), lanes ? _mm256_srli_epi64(c.q, 32) : c.q);
- const V q= _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
- return _mm256_sub_epi32(vpmulld<P>(x, c.w), vpmulld<P>(q, vsplat<P>(P)));
-}
-
 // 以下、表。どれも長さごとに 1 回だけ作って残す。
 template <unsigned P> struct tables {
  static inline thread_local u32 *stage[2][26]= {}, *leaf[26]= {}, *pair[26]= {}, *root[2][26]= {}, unity[2][30]= {};
@@ -438,6 +412,10 @@ namespace ntt_internal {
 static_assert(sizeof(ZMod<998244353>) == 4 && alignof(ZMod<998244353>) == 4, "AVX2 の実装は ZMod を u32 として読む");
 // 核の口 (ntt_common.hpp の Kernel) に渡す実装。
 struct Avx2 {
+ static constexpr int LANES= 8;
+ // 段のひねりの表と 1 の冪根。ntt_tree.hpp が使う。
+ template <unsigned P> static const u32* stage_table(int L, bool inv) { return neo_ntt_avx2_internal::stage_table<P>(L, inv); }
+ template <unsigned P> static u32 unity_root(int n, bool inv) { return neo_ntt_avx2_internal::unity_root<P>(n, inv); }
  template <unsigned P> static u32* words(ZMod<P>* a) { return reinterpret_cast<u32*>(a); }
  template <unsigned P> static const u32* words(const ZMod<P>* a) { return reinterpret_cast<const u32*>(a); }
  template <unsigned P> static void convolve(const ZMod<P>* a, int n, const ZMod<P>* b, int m, int lo, int hi, int l, ZMod<P>* out) {
