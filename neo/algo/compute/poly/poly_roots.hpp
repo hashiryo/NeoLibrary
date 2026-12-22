@@ -138,24 +138,64 @@ template <class K> K pow_mod(K a, u64 e) {
  return r;
 }
 
-// 1 段の Graeffe 変換。(a, b) -> (A, B) で A(x^2) = a(x) a(-x)、
-// B(x^2) = (a(x) b(-x) + b(x) a(-x)) / 2。a = A_j、b = A_j' / 2^j のとき、
-// 根 r で A_{j+1}(r^2) = 0、r = r^2 A_{j+1}'(r^2) / B_{j+1}(r^2)。
-template <class K> void graeffe_step(const std::vector<K>& a, const std::vector<K>& b, std::vector<K>& an, std::vector<K>& bn) {
- const int d= int(a.size()) - 1;
- const int he= d / 2 + 1, ho= (d + 1) / 2;
- std::vector<K> E(he), O(ho), F(ho), G(ho);
- for (int i= 0; i <= d; ++i) (i & 1 ? O[i >> 1] : E[i >> 1])= a[i];
- for (int i= 0; i < int(b.size()); ++i) (i & 1 ? G[i >> 1] : F[i >> 1])= b[i];
- const std::vector<K> e2= convolve(E, E), o2= convolve(O, O), ef= convolve(E, F), og= convolve(O, G);
- an.assign(d + 1, K());
- for (int i= 0; i < int(e2.size()) && i <= d; ++i) an[i]+= e2[i];
- for (int i= 0; i < int(o2.size()) && i + 1 <= d; ++i) an[i + 1]-= o2[i];
- // EF - y OG はすでに (a b(-x) + b a(-x)) / 2 (1 段で 2 で割った形)。
- bn.assign(d, K());
- for (int i= 0; i < int(ef.size()) && i < d; ++i) bn[i]+= ef[i];
- for (int i= 0; i < int(og.size()) && i + 1 < d; ++i) bn[i + 1]-= og[i];
+// 法 P の Montgomery 表現 (R = 2^32) の掛け算。u128 を使わないので、繰り返しをベクトルの命令にできる。
+template <u32 P> struct Mont {
+ static constexpr u32 ni= [] {
+  u32 x= 1;
+  for (int i= 0; i < 5; ++i) x*= 2 - P * x;
+  return 0u - x;
+ }();  // -P^{-1} mod 2^32
+ static constexpr u32 r1= u32((u64(1) << 32) % P), r2= u32(u64(r1) * r1 % P);
+ // a b / R mod P。a b < P 2^32 なら、結果は 2P 未満。
+ static constexpr u32 mul(u32 a, u32 b) {
+  const u64 t= u64(a) * b;
+  return u32((t + u64(u32(t) * ni) * P) >> 32);
+ }
+ // x V mod P の 2P 未満の値 (Shoup の方法)。x < 2^32、V < P で、Vq = floor(V 2^32 / P)。
+ static constexpr u32 shoup(u32 x, u32 V, u32 Vq) { return x * V - u32((u64(x) * Vq) >> 32) * P; }
+ static constexpr u32 quot(u32 V) { return u32((u64(V) << 32) / P); }
+ // a (2P 未満) の Montgomery 表現 (P 未満)。
+ static constexpr u32 to(u32 a) {
+  const u32 x= mul(a, r2);
+  return x >= P ? x - P : x;
+ }
+};
+// GCC の -O2 は長さが定数の繰り返しだけをベクトルにするので、BLOCK 個ずつ回す。
+// それでも GCC の -O2 はこの繰り返しをベクトルにしないので、ここだけ O3 で組む (clang はこの pragma を知らず、-O2 でベクトルにする)。
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC push_options
+#pragma GCC optimize("O3")
+#define NEO_POLY_ROOTS_PUSHED 1
+#endif
+constexpr int BLOCK= 64;
+// out[r] = v^r Σ_t a[r + t n] V^t (r < n) の 2P 未満の値。a は len 個の 2P 未満の値、V は P 未満で Vq はその Shoup の商、vr[r] は v^r の Montgomery 表現 (P 未満)。
+// Horner の途中の値は 4P 未満に保つ (4P < 2^32 なので、shoup と mul の条件を満たす)。
+template <u32 P> void fold(const u32* a, int len, int n, u32 V, u32 Vq, const u32* vr, u32* out) {
+ using M= Mont<P>;
+ const int T= (len + n - 1) / n;
+ for (int r= 0; r < n; ++r) {
+  const int i= r + (T - 1) * n;
+  out[r]= i < len ? a[i] : 0;
+ }
+ if (n % BLOCK == 0) {
+  for (int t= T - 2; t >= 0; --t)
+   for (int r0= 0; r0 < n; r0+= BLOCK) {
+    const u32* row= a + t * n + r0;
+    u32* x= out + r0;
+    for (int r= 0; r < BLOCK; ++r) x[r]= M::shoup(x[r], V, Vq) + row[r];
+   }
+  for (int r0= 0; r0 < n; r0+= BLOCK)
+   for (int r= 0; r < BLOCK; ++r) out[r0 + r]= M::mul(out[r0 + r], vr[r0 + r]);
+ } else {
+  for (int t= T - 2; t >= 0; --t)
+   for (int r= 0; r < n; ++r) out[r]= M::shoup(out[r], V, Vq) + a[t * n + r];
+  for (int r= 0; r < n; ++r) out[r]= M::mul(out[r], vr[r]);
+ }
 }
+#if defined(NEO_POLY_ROOTS_PUSHED)
+#pragma GCC pop_options
+#undef NEO_POLY_ROOTS_PUSHED
+#endif
 
 // 長さ n の変換の出力の点: q 番目の値が評価される点の値と、その指数 (w^sigma[q])。
 // w は長さ n の原始根 (核の dft が使うものと同じ)。
@@ -202,6 +242,48 @@ template <class Kern, class K> struct GraeffeSolver {
  std::vector<K> roots_;
  std::vector<u64> tracked_;         // climb する零点の指数 (まだ 2 で割り切れる形)
  std::vector<PointSet<K>> stage_pts_;  // climb の段ごとの点 (長さ 2^s)
+ std::vector<K> wa_, wb_;            // Graeffe の段の作業の配列
+ std::vector<u32> vr_, fo_;          // coset の v^r (Montgomery 表現) と、畳み込んだ値
+ u32 vn_= 0, vq_= 0;                 // coset の v^n と、その Shoup の商
+
+ // 1 段の Graeffe 変換。(a, b) -> (A, B) で A(x^2) = a(x) a(-x)、B(x^2) = (a(x) b(-x) + b(x) a(-x)) / 2 (a(x) b(-x) の偶数次)。
+ // a = A_j、b = A_j' / 2^j のとき、根 r で A_{j+1}(r^2) = 0、r = r^2 A_{j+1}'(r^2) / B_{j+1}(r^2)。
+ // a と b を長さ l で変換し、核の graeffe で偶数次の項を長さ l / 2 の変換のまま取る。
+ void graeffe_step(const poly& a, const poly& b, poly& an, poly& bn) {
+  const int d= int(a.size()) - 1;
+  int l= 128;
+  while (l < 2 * d + 2) l*= 2;
+  wa_.assign(l, K()), wb_.assign(l, K());
+  std::copy(a.begin(), a.end(), wa_.begin()), std::copy(b.begin(), b.end(), wb_.begin());
+  Kern::forward(wa_.data(), l, l / 2), Kern::forward(wb_.data(), l, l / 2);
+  Kern::template graeffe<0>(wb_.data(), wa_.data(), wb_.data(), l);
+  Kern::template graeffe<0>(wa_.data(), wa_.data(), wa_.data(), l);
+  Kern::inverse(wa_.data(), l / 2), Kern::inverse(wb_.data(), l / 2);
+  an.assign(wa_.begin(), wa_.begin() + d + 1), bn.assign(wb_.begin(), wb_.begin() + d);
+ }
+ static std::vector<u32> words(const poly& a) {
+  std::vector<u32> w(a.size());
+  for (std::size_t i= 0; i < a.size(); ++i) w[i]= a[i].val();
+  return w;
+ }
+ // coset v W (W は 1 の n 乗根の全体) を選ぶ。
+ void twist(K v, int n) {
+  using M= Mont<P>;
+  const u32 m= M::to(v.val());
+  vr_.resize(n), fo_.resize(n);
+  vr_[0]= M::to(1);
+  for (int r= 1; r < n; ++r) {
+   const u32 x= M::mul(vr_[r - 1], m);
+   vr_[r]= x >= P ? x - P : x;
+  }
+  vn_= pow_mod(v, n).val(), vq_= M::quot(vn_);
+ }
+ // 選んだ coset で、係数 c の多項式の値を out[0..n) に置く (並びは核の dft の並び)。
+ void evaluate(const std::vector<u32>& c, int n, K* out) {
+  fold<P>(c.data(), int(c.size()), n, vn_, vq_, vr_.data(), fo_.data());
+  for (int r= 0; r < n; ++r) out[r]= K::raw(fo_[r]);
+  Kern::template dft<P>(out, n);
+ }
 
  void init() {
   u32 q= P - 1;
@@ -209,55 +291,34 @@ template <class Kern, class K> struct GraeffeSolver {
   root_= ntt_internal::primitive_root<P>();
  }
 
- // 部分群の指数を決める。|H| = odd * 2^l >= 4 (d + 1) を満たす最小の l (chi > 4 d)。
+ // 部分群の指数を決める。|H| = odd * 2^l >= 4 (d + 1) を満たす最小の l と、2^l >= (d + 1) / 8 ほどになる l (bit_width(d) - 3) の大きい方。
+ // 根 1 つあたりの H の点を増やすと、根どうしが同じ点に落ちる (climb でたどる) ことが減る。後者は Library Checker の最速の提出 (409630) の選び方。
  void choose_levels() {
   l_= 0;
   while (l_ < m_ && (u64(odd_) << l_) < 4ull * u64(d_ + 1)) ++l_;
+  l_= std::min(std::max(l_, 29 - __builtin_clz(unsigned(d_))), m_);
   if (l_ > 20) l_= 20;
   k_= m_ - l_;
  }
 
- // H の点 (v = u^c、u = g^{2^m}、c < odd) の評価。
- // 3 本の多項式 a、x a'、b を 1 つの coset で評価して rows に置く (n = 2^l)。
- void prepare3(const poly& a, const poly& xa, const poly& b, K v, int n, K* ra, K* rx, K* rb) const {
-  const int n_terms= int(a.size()) + n - 1;
-  const int terms= n_terms / n;
-  const K V= pow_mod(v, n);
-  std::vector<K> pw(size_t(terms + 1));
-  pw[0]= K(1);
-  for (int t= 1; t <= terms; ++t) pw[t]= pw[t - 1] * V;
-  K vr= K(1);
-  for (int r= 0; r < n; ++r) {
-   K s0= K(0), s1= K(0), s2= K(0);
-   for (int t= 0, idx= r; t < terms; ++t, idx+= n) {
-    if (idx >= int(a.size())) break;
-    s0+= a[idx] * pw[t];
-    s1+= xa[idx] * pw[t];
-    if (idx < int(b.size())) s2+= b[idx] * pw[t];
-   }
-   ra[r]= vr * s0, rx[r]= vr * s1, rb[r]= vr * s2;
-   vr*= v;
-  }
- }
-
+ // H の点 (v = u^c、u = g^{2^m}、c < odd) で A_k を評価し、零点を拾う。A_k の零点がある coset だけ、x A_k' と B_k も評価する。
  void evaluate_level() {
   const int n= 1 << l_;
   init_points();
   const K u= pow_mod(root_, u64(1) << m_);  // 位数 odd
-  std::vector<K> xa(d_ + 1);
+  poly xa(d_ + 1);
   for (int i= 1; i <= d_; ++i) xa[i]= lev_a_[k_][i] * K(u32(i));
-  std::vector<K> ra(n), rx(n), rb(n);
+  const std::vector<u32> ca= words(lev_a_[k_]), cx= words(xa), cb= words(lev_b_[k_]);
+  std::vector<K> ta(n), tx(n), tb(n);
   K vc= K(1);
   for (int c= 0; c < int(odd_); ++c, vc*= u) {
-   prepare3(lev_a_[k_], xa, lev_b_[k_], vc, n, ra.data(), rx.data(), rb.data());
-   std::vector<K> ta= ra, tx= rx, tb= rb;
-   Kern::template dft<K::mod()>(ta.data(), n);
+   twist(vc, n);
+   evaluate(ca, n, ta.data());
    bool any= false;
    for (int q= 0; q < n; ++q)
     if (ta[q] == K()) any= true;
    if (!any) continue;
-   Kern::template dft<K::mod()>(tx.data(), n);
-   Kern::template dft<K::mod()>(tb.data(), n);
+   evaluate(cx, n, tx.data()), evaluate(cb, n, tb.data());
    const u64 base= (u64(1) << m_) * u64(c);
    for (int q= 0; q < n; ++q) {
     if (!(ta[q] == K())) continue;
@@ -289,23 +350,6 @@ template <class Kern, class K> struct GraeffeSolver {
   return stage_pts_.back();
  }
 
- // 1 本の多項式を coset (v * w^i, i < n) で評価する。
- void prepare1(const poly& a, K v, int n, K* out) const {
-  const int terms= (int(a.size()) + n - 1) / n;
-  const K V= pow_mod(v, n);
-  std::vector<K> pw(size_t(terms + 1));
-  pw[0]= K(1);
-  for (int t= 1; t <= terms; ++t) pw[t]= pw[t - 1] * V;
-  K vr= K(1);
-  for (int r= 0; r < n; ++r) {
-   K s= K(0);
-   for (int t= 0, idx= r; t < terms; ++t, idx+= n)
-    if (idx < int(a.size())) s+= a[idx] * pw[t];
-   out[r]= vr * s;
-   vr*= v;
-  }
- }
-
  // tracked_ の点を、段 cur から段 j (n = 2^(cur-j) の coset) へたどる。
  // coset の零点が 1 つなら、その点は重根の像 (多重度は段で変わらない) なので、
  // B を評価せずに次の段へ送る。2 つ以上なら、B で単根を選り分けて記録する。
@@ -316,18 +360,18 @@ template <class Kern, class K> struct GraeffeSolver {
   std::vector<u64> next;
   std::vector<K> va(n), vb(n), vx(n);
   const poly& A= lev_a_[j];
-  const poly& B= lev_b_[j];
-  std::vector<K> xa;
+  std::vector<u32> ca= words(A), cx, cb;
   if (j > 0) {
-   xa.assign(d_ + 1, K());
+   poly xa(d_ + 1);
    for (int i= 1; i <= d_; ++i) xa[i]= A[i] * K(u32(i));
+   cx= words(xa), cb= words(lev_b_[j]);
   }
   std::vector<int> zeros;
   for (u64 e: tracked_) {
    const u64 base= e >> (cur - j);
    const K v= pow_mod(root_, base);  // 2^(cur-j) 乗で元の点になる代表
-   prepare1(A, v, n, va.data());
-   Kern::template dft<K::mod()>(va.data(), n);
+   twist(v, n);
+   evaluate(ca, n, va.data());
    zeros.clear();
    for (int q= 0; q < n; ++q)
     if (va[q] == K()) zeros.push_back(q);
@@ -340,10 +384,7 @@ template <class Kern, class K> struct GraeffeSolver {
     next.push_back(base + step_exp * u64(ps.sigma[zeros[0]]));
     continue;
    }
-   prepare1(xa, v, n, vx.data());
-   Kern::template dft<K::mod()>(vx.data(), n);
-   prepare1(B, v, n, vb.data());
-   Kern::template dft<K::mod()>(vb.data(), n);
+   evaluate(cx, n, vx.data()), evaluate(cb, n, vb.data());
    for (int q: zeros) {
     if (!(vb[q] == K())) {
      roots_.push_back(vx[q] * pow_mod(vb[q], P - 2) + shift_);
