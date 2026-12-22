@@ -384,7 +384,7 @@ std::vector<ZMod<P>> ranked_convolve(const std::vector<int>& dim, const std::vec
  bool identity= true;
  for (std::size_t i= 0; i < size && identity; ++i) identity= perm[i] == u32(i);
  // ZMod は [0, 2P) の値を持つので、必ず .val() で [0, P) に直してから写す (ベクトル演算は [0, P) を前提にする)。
- abuf<32> fub, gub, cob;
+ abuf fub, gub, cob;
  u32* fu= fub.assign(int(size)), *gu= gub.assign(int(size)), *co= cob.assign(int(size));
  std::fill(co, co + size, 0);
  if (identity) {
@@ -478,11 +478,11 @@ std::vector<ZMod<P>> ranked_convolve(const std::vector<int>& dim, const std::vec
  }
 
  // A, B, pf は V の配列として 32 byte にそろえた領域に置く (std::vector<V> のそろえ方は環境に依る)。
- abuf<32> Ab, Bb, pfb;
+ abuf Ab, Bb, pfb;
  V* A= reinterpret_cast<V*>(Ab.assign(int(rp1 * vectors * 8)));
  V* B= reinterpret_cast<V*>(Bb.assign(int(rp1 * vectors * 8)));
  V* pf= reinterpret_cast<V*>(pfb.assign(int(std::size_t(planes) * vectors * 8)));
- abuf<32> pfdb;
+ abuf pfdb;
  u32* pfd= pfdb.assign(int(std::size_t(planes) * vectors * 8));  // 面の作業
  const std::size_t pfd_size= std::size_t(planes) * vectors * 8;
  const auto add_row= [&](u32* dst, const u32* src, bool negative, std::size_t count) {

@@ -3,9 +3,11 @@
 // 値は Montgomery (R = 2^32) で持ち、8 レーンの掛け算は mul_epu32 を 2 本と blend で組む。
 // ひねりの表を持つ形の掛け算 (vmult、vmults) は、商を vpmulld で作る。SIMDe の mullo は符号付きで掛けて
 // UBSan に鳴るので、SIMDe のとき (x86 以外) は vmul、vmuls の道に替える。
+#include <algorithm>
 #include <cstdint>
-#include <cstdlib>
+#include <vector>
 #include "neo/base/core/convolve/ntt_common.hpp"
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/simd.hpp"
 
 #ifndef __x86_64__
@@ -22,24 +24,46 @@ constexpr int dft_tile= 2048;
 // 葉の積をまとめて回すタイルのベクトル数 (要素数では 8 倍)。
 constexpr int tile_vec= 256;
 
-// そろえた配列。表は 32 byte、作業の配列は 64 byte にそろえる (5 本目を測ったときと同じ条件)。
-template <int ALIGN> struct abuf {
+// 作業の配列。確保は util/alloc.hpp に任せ、64 byte にそろえ、1 MB 以上は 2 MB 境界に置いて huge page を頼む。
+// 最初の呼び出しで触るので、4 KB のページのままだと、長さ 2^20 の畳み込み 1 回でページの割り当てが 2 割ほどを占める。
+struct abuf {
  u32* p= nullptr;
  int n= 0;
  abuf()= default;
  abuf(const abuf&)= delete;
  abuf& operator=(const abuf&)= delete;
- ~abuf() { std::free(p); }
- // 長さを n_ にして先頭を返す。すでにその長さなら何もしない (中身はそのまま)。
+ ~abuf() { drop(); }
+ // 長さを n_ にして先頭を返す。すでにその長さなら何もしない (中身はそのまま)。長さが変わると中身は不定になる。
  u32* assign(int n_) {
   if (n == n_) return p;
-  std::free(p);
-  void* q= nullptr;
-  if (posix_memalign(&q, ALIGN, size_t(n_) * 4)) std::abort();
-  p= static_cast<u32*>(q), n= n_;
+  drop();
+  p= alloc_internal::AllocNoInit<u32>().allocate(n_), n= n_;
   return p;
  }
+private:
+ void drop() {
+  if (p) alloc_internal::AllocNoInit<u32>().deallocate(p, n);
+ }
 };
+
+// ひねりの表の置き場。表は作ったら最後まで残すので、まとめて取った領域から順に切り出す (64 byte 境界、中身は不定)。
+// 最初は 64 KB で、足りなくなったら 2 MB (それより大きい表はその大きさ) ずつ足し、huge page に載せる。
+inline u32* table_alloc(int n) {
+ using Block= std::vector<u32, alloc_internal::AllocNoInit<u32>>;
+ static thread_local std::vector<Block> blocks;
+ static thread_local u32* cur= nullptr;
+ static thread_local int left= 0;
+ n= (n + 15) & ~15;
+ u32* p= cur;
+ if (left < n) {
+  const int cap= std::max(n, blocks.empty() ? 1 << 14 : 1 << 19);
+  p= blocks.emplace_back(cap).data();
+  if (cap - n <= left) return p;  // 前の領域の残りのほうが広いので、そちらを使い続ける
+  left= cap;
+ }
+ cur= p + n, left-= n;
+ return p;
+}
 
 // n は奇数。n^{-1} mod 2^32。
 constexpr u32 inv_mod2_32(u32 n) {

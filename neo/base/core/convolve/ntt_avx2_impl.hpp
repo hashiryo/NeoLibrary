@@ -27,13 +27,13 @@ namespace neo_ntt_avx2_internal {
 // 前半 3h が w (Montgomery)、後半 3h が wi = w * ni mod 2^32 (商を vpmulld で作るため)。
 // 長さと向きごとに 1 回だけ作って残す (小さい n を何度も変換するときの作り直しを避ける)。
 template <unsigned P> struct scratch {
- static inline thread_local abuf<32> tw[2][26];
+ static inline thread_local u32* tw[2][26]= {};
 };
 // inv = false で順変換 (ω_len^j)、true で逆変換 (ω_len^{-j})。
 template <unsigned P> const u32* build_tw(int len, int h, bool inv) {
- auto& tab= scratch<P>::tw[inv ? 1 : 0][__builtin_ctz(unsigned(len))];
- if (tab.n == 6 * h) return tab.p;
- tab.assign(6 * h);
+ u32*& tab= scratch<P>::tw[inv ? 1 : 0][__builtin_ctz(unsigned(len))];
+ if (tab) return tab;
+ tab= table_alloc(6 * h);
  const u32 g= groot<P>();
  const u32 wl= smont<P>(spow<P>(g, inv ? u64(P - 1) - u64(P - 1) / unsigned(len) : u64(P - 1) / unsigned(len)));
  const u32 c2= smul<P>(wl, wl), c3= smul<P>(c2, wl);
@@ -44,7 +44,7 @@ template <unsigned P> const u32* build_tw(int len, int h, bool inv) {
  const V r1= vsplat<P>(smul<P>(a1[7], wl));
  const V r2= vsplat<P>(smul<P>(a2[7], c2));
  const V r3= vsplat<P>(smul<P>(a3[7], c3));
- u32* p1= tab.p;
+ u32* p1= tab;
  u32* p2= p1 + h;
  u32* p3= p2 + h;
  // 表の値は P 未満に正規化する。vmuls の結果は 2P 未満なので、そのまま入れると
@@ -53,12 +53,12 @@ template <unsigned P> const u32* build_tw(int len, int h, bool inv) {
   vstore<P>(p1 + j, w1), vstore<P>(p2 + j, w2), vstore<P>(p3 + j, w3);
   w1= vcanon<P>(vmuls<P>(w1, r1)), w2= vcanon<P>(vmuls<P>(w2, r2)), w3= vcanon<P>(vmuls<P>(w3, r3));
  }
- u32* q1= tab.p + 3 * h;
+ u32* q1= tab + 3 * h;
  u32* q2= q1 + h;
  u32* q3= q2 + h;
  const u32 niv= mc<P>::ni;
  for (int j= 0; j < h; ++j) q1[j]= u32(p1[j] * niv), q2[j]= u32(p2[j] * niv), q3[j]= u32(p3[j] * niv);
- return tab.p;
+ return tab;
 }
 
 // 順変換の 1 段 (len の段、h = len/4 が 8 以上)。
@@ -508,99 +508,68 @@ template <unsigned P> u32 ii_normal() {
  return v;
 }
 
+// dst[i] = src[i] * c mod P (0 <= i < n)。c は P 未満で、結果も P 未満。
+template <unsigned P> void table_mul(u32* dst, const u32* src, int n, u32 c) {
+ const u32 cq= shoup_q<P>(c);
+ const V cv= vsplat<P>(c), cqv= vsplat<P>(cq);
+ int i= 0;
+ for (; i + 8 <= n; i+= 8) vstore<P>(dst + i, vcanon<P>(vshoups<P>(vload<P>(src + i), cv, cqv)));
+ for (; i < n; ++i) dst[i]= u32(u64(src[i]) * c % P);
+}
+// q[i] = floor(w[i] 2^32 / P)。r = w[i] 2^32 mod P とすると q[i] P = w[i] 2^32 - r なので、下位 32 bit で q[i] = r * (-P^{-1})。
+template <unsigned P> void table_quot(u32* q, const u32* w, int n) {
+ const V r2= vsplat<P>(mc<P>::r2), niv= vsplat<P>(mc<P>::ni);
+ int i= 0;
+ for (; i + 8 <= n; i+= 8) vstore<P>(q + i, vpmulld<P>(vcanon<P>(vmuls<P>(vload<P>(w + i), r2)), niv));
+ for (; i < n; ++i) q[i]= shoup_q<P>(w[i]);
+}
+
 // 段 (ベクトル数 L) のひねり。長さ m の DFT の、L の段の根は η_m^{m/L}。
 // h = L/4 個ずつ、[w1|w2|w3|s1|s2|s3]。
 template <unsigned P> struct stage_tables {
- static inline thread_local abuf<32> t[2][26];
+ static inline thread_local u32* t[2][26]= {};
 };
 template <unsigned P> const u32* stage_table(int m, int L, bool inv) {
- auto& tb= stage_tables<P>::t[inv ? 1 : 0][__builtin_ctz(unsigned(L))];
- const int h= L >> 2;
- if (tb.n != 6 * h) {
-  tb.assign(6 * h);
-  const u32 g= groot<P>();
+ u32*& tb= stage_tables<P>::t[inv ? 1 : 0][__builtin_ctz(unsigned(L))];
+ if (!tb) {
+  const int h= L >> 2;
+  tb= table_alloc(6 * h);
   const u64 e= u64(P - 1) / unsigned(m) * unsigned(m / L);
-  const u32 rl= spow<P>(g, inv ? u64(P - 1) - e : e);
-  const u32 c2= u32(u64(rl) * rl % P), c3= u32(u64(c2) * rl % P);
-  u32 a1= 1, a2= 1, a3= 1;
-  u32* tp= tb.p;
-  for (int j= 0; j < h; ++j) {
-   tp[j]= a1, tp[h + j]= a2, tp[2 * h + j]= a3;
-   tp[3 * h + j]= shoup_q<P>(a1), tp[4 * h + j]= shoup_q<P>(a2), tp[5 * h + j]= shoup_q<P>(a3);
-   a1= u32(u64(a1) * rl % P), a2= u32(u64(a2) * c2 % P), a3= u32(u64(a3) * c3 % P);
+  const u32 rl= spow<P>(groot<P>(), inv ? u64(P - 1) - e : e);
+  // w[0..n) から w[n..2n) を、比 r^n を掛けて作る。
+  u32* w= tb;
+  for (u32 r : {rl, u32(u64(rl) * rl % P), u32(u64(rl) * rl % P * rl % P)}) {
+   w[0]= 1;
+   for (int n= 1; n < h; n*= 2) table_mul<P>(w + n, w, n, r), r= u32(u64(r) * r % P);
+   w+= h;
   }
+  table_quot<P>(w, tb, 3 * h);
  }
- return tb.p;
+ return tb;
 }
 
-// 葉の重み w = η^{rev(i)} の表 (m 個) と商。
+// 葉の重み w[i] = η^{rev(i)} の表 (m 個) と商。rev は i の桁を逆にした数で、桁は 4 進、指数が奇数なら最下位だけ 2 進。
 template <unsigned P> struct leaf_tables {
- static inline thread_local abuf<32> t[26];
+ static inline thread_local u32* t[26]= {};
 };
-// i の桁 (4 進、奇数指数では最後が 2 進) を逆にした数。
-template <unsigned P> int rev_index(int i, int e) {
- if (!(e & 1)) {
-  int r= 0, x= i;
-  for (int t= 0; t < e / 2; ++t) r= (r << 2) | (x & 3), x>>= 2;
-  return r;
- }
- const int k= (e - 1) / 2;
- const int b= i & 1;
- int q[16], x= i >> 1;
- for (int t= 0; t < k; ++t) q[t]= x & 3, x>>= 2;
- int r= 0;
- for (int t= 0; t < k; ++t) r|= q[k - 1 - t] << (2 * t);
- return r | (b << (2 * k));
-}
 template <unsigned P> const u32* leaf_table(int m) {
  const int e= __builtin_ctz(unsigned(m));
- auto& tb= leaf_tables<P>::t[e];
- if (tb.n != 2 * m) {
-  tb.assign(2 * m);
-  const u32 g= groot<P>();
-  const u32 eta= spow<P>(g, u64(P - 1) / unsigned(m));
-  u32* w= tb.p;
-  u32* q= w + m;
-  // w[i] = eta^{rev(i)} を、i を 1 進めるごとの比で作る (1 つずつ pow を取らない)。
-  // 比は、i の末尾の最大桁 (4 進の 3、2 進なら 1) の数 s で決まる。
-  if (!(e & 1)) {
-   const int k= e / 2;
-   std::vector<u32> step(k);
-   for (int s= 0; s < k; ++s) {
-    const u64 d1= u64(1) << (2 * (k - 1 - s)), d2= u64(1) << (2 * (k - s));
-    step[s]= spow<P>(eta, (d1 + d2) % unsigned(m));
-   }
-   u32 cur= 1;
-   w[0]= 1;
-   for (int i= 0; i < m - 1; ++i) {
-    int s= __builtin_ctz(~unsigned(i)) >> 1;
-    if (s >= k) s= k - 1;
-    cur= u32(u64(cur) * step[s] % P);
-    w[i + 1]= cur;
-   }
-  } else {
-   const int k= (e - 1) / 2;
-   const u32 half= spow<P>(eta, u64(m) / 2);  // eta^{4^k} = -1。b が 0 から 1 に進むときの比
-   std::vector<u32> step(k);
-   for (int s= 0; s < k; ++s) {
-    const u64 d1= u64(1) << (2 * (k - 1 - s)), d2= u64(1) << (2 * (k - s));
-    step[s]= spow<P>(eta, (d1 + d2) % unsigned(m));
-   }
-   u32 cur= 1;
-   w[0]= 1;
-   for (int i= 0; i < m - 1; ++i) {
-    if (!(i & 1)) cur= u32(u64(cur) * half % P);
-    else {
-     int s= __builtin_ctz(~unsigned(i >> 1)) >> 1;
-     if (s >= k) s= k - 1;
-     cur= u32(u64(cur) * step[s] % P);
-    }
-    w[i + 1]= cur;
-   }
+ u32*& tb= leaf_tables<P>::t[e];
+ if (!tb) {
+  tb= table_alloc(2 * m);
+  const u32 eta= spow<P>(groot<P>(), u64(P - 1) / unsigned(m));
+  u32* w= tb;
+  // 桁を下から 1 つずつ足す。長さ n の表の次の桁が d のところは、桁の逆順での重み g = n d 桁目の比を掛けたもの。
+  w[0]= 1;
+  int n= 1;
+  if (e & 1) w[1]= P - 1, n= 2;  // 2 進の桁は逆順では最上位に来て、η^{m/2} = -1
+  for (int g= m >> (e & 1 ? 3 : 2); n < m; n*= 4, g>>= 2) {
+   const u32 r= spow<P>(eta, u64(g));
+   for (int d= 1; d < 4; ++d) table_mul<P>(w + d * n, w + (d - 1) * n, n, r);
   }
-  for (int i= 0; i < m; ++i) q[i]= shoup_q<P>(w[i]);
+  table_quot<P>(w + m, w, m);
  }
- return tb.p;
+ return tb;
 }
 
 // 段 (ベクトル数 4) はひねりがすべて 1 なので、掛け算を省く。
@@ -925,13 +894,13 @@ template <unsigned P> void scale_shoup(u32* d, int n, u32 c) {
  for (; i < n; ++i) d[i]= shoup_mul<P>(d[i], c);
 }
 
-// 作業の配列。長さごとに残す (小さい畳み込みを何度も呼ぶ道具のため)。
-template <unsigned P> struct conv_work {
- static inline thread_local abuf<64> fa, fb;
- static void reserve(int l) {
-  if (fa.n < l) fa.assign(l), fb.assign(l);
- }
-};
+// 作業の配列。前半を a、後半を b の変換に使う。小さい畳み込みを何度も呼ぶ道具のために残し、どの素数の畳み込みも同じ領域を使う。
+// 長さが 2^14 を超えたら最初から 2 MB 取り、huge page に載せる。
+inline u32* conv_work(int l) {
+ static thread_local abuf w;
+ if (w.n < 2 * l) w.assign(l <= (1 << 14) ? 2 * l : std::max(2 * l, 1 << 19));
+ return w.p;
+}
 
 // 畳み込みの入口。
 template <unsigned P> void convolve_entry(const ZMod<P>* a, int n, const ZMod<P>* b, int m_, int lo, int hi, ZMod<P>* out) {
@@ -942,16 +911,15 @@ template <unsigned P> void convolve_entry(const ZMod<P>* a, int n, const ZMod<P>
  if (std::min(n, m_) >= 60 && l >= 128 && (P - 1) % unsigned(l) == 0) {
   const int mv= l >> 3;
   const bool square= (a == b && n == m_);
-  conv_work<P>::reserve(l);
-  u32* fa= conv_work<P>::fa.p;
-  u32* fb= conv_work<P>::fb.p;
+  u32* fa= conv_work(l);
+  u32* fb= fa + l;
   std::copy(reinterpret_cast<const u32*>(a), reinterpret_cast<const u32*>(a) + n, fa), std::fill(fa + n, fa + l, 0);
   if (!square) std::copy(reinterpret_cast<const u32*>(b), reinterpret_cast<const u32*>(b) + m_, fb), std::fill(fb + m_, fb + l, 0);
   // 葉の積が R^{-1} を 1 回付け、残りの逆の段が m 倍するので、R / m を掛ける (8 R / l)。
   const u32 c= u32(u64(mc<P>::r) * inv_n_scalar<P>(l) % P);
   const u32 c8= u32(u64(c) * 8 % P);
   rec<P>(fa, fb, mv, mv, 0, square, vsplat<P>(c8), vsplat<P>(shoup_q<P>(c8)));
-  for (int k= lo; k < hi; ++k) out[k - lo]= ZMod<P>::raw(fa[k]);
+  std::copy(fa + lo, fa + hi, reinterpret_cast<u32*>(out));
   return;
  }
  Naive::convolve_range(a, n, b, m_, lo, hi, out);
