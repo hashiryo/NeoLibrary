@@ -41,7 +41,7 @@ std::vector<ZMod<0>> c= convolve<Crt>(a, b);  // 法は ZMod<0>::set_mod で決�
 
 剰余 $r_t$ から、混合基数の桁 $c_t = r_t W_t^{-1} - \sum_{s < t} c_s W_s W_t^{-1} \bmod q_t$ を求めます ($W_t = q_0 \cdots q_{t-1}$)。$x = \sum_t c_t W_t$ なので、これを法 $M$ で足し合わせます。掛ける相手はどれも定数なので、商を前もって求めておく Shoup の方法で掛け、64 bit の剰余の計算を使いません。
 
-計算は 128 個ずつの塊で進めます。GCC の `-O2` は、長さが定数の繰り返しだけをベクトルの命令にするためです。桁のまま受け取りたい道具 ([多倍長整数の積](../nt/bigint_mul.md) と [mod 2^64 の核](mod2n.md)) は、同じ塊の計算を `crt_internal::mixed_radix` で呼びます。
+計算は 128 個ずつの塊で進めます。GCC の `-O2` は、長さが定数の繰り返しだけをベクトルの命令にするためです。桁のまま受け取りたい道具 ([多倍長整数の積](../nt/basic_bigint.md) と [mod 2^64 の核](mod2n.md)) は、同じ塊の計算を `crt_internal::mixed_radix` で呼びます。
 
 ## 核の選び方
 

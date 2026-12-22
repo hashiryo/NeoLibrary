@@ -3,50 +3,39 @@ title: 2 進の多倍長整数
 documentation_of: ../../neo/base/core/nt/BinaryBigInt.hpp
 ---
 
-符号つきの多倍長整数です。桁は `u32` で $2^{32}$ 進法に持ち、16 進の入出力が桁数に比例します。10 進の入出力は基数の変換を分割統治で行い、積は 3 素数の NTT、割り算は Knuth の D と、除数の逆数の近似を使う塊ごとの割り算で、[BigInt](./BigInt.md) と同じ作りです。
+符号つきの多倍長整数です。$2^{32}$ 進で持つので、16 進の文字列との変換が桁数に比例し、シフトとビットごとの演算ができます。10 進の入出力が主なら、$10^9$ 進の [BigInt](BigInt.md) を使います。
 
 ```cpp
 struct BinaryBigInt {
-  BinaryBigInt();
-  template <class T> BinaryBigInt(T v);                    // 整数型から
-  static BinaryBigInt from_decimal(std::string_view s);    // 10 進の文字列から
+  BinaryBigInt();                                  // 0
+  template <class T> BinaryBigInt(T v);            // 整数型から
+  static BinaryBigInt from_decimal(std::string_view s);
+  static BinaryBigInt from_hex(std::string_view s);
   std::string to_decimal() const;
-  static BinaryBigInt from_hex(std::string_view s);        // 16 進の文字列から
   std::string to_hex() const;
-  static BinaryBigInt read(std::string_view s);            // 16 進のトークンから (Scanner が呼ぶ)
-  void write(std::string& out) const;                      // 16 進で out の後ろに書き足す (Printer が呼ぶ)
+  static BinaryBigInt read(std::string_view s);    // 16 進。Scanner が呼ぶ
+  void write(std::string& out) const;              // 16 進で out の後ろに書き足す。Printer が呼ぶ
+  bool is_zero() const;
   BinaryBigInt abs() const;
   // 比較 (== != < <= > >=)、+ - * / %、単項 -、+= -= *= /= %=
-  // << >> と <<= >>=、& | ^ (0 以上の値どうし)
+  // << >> と <<= >>=、& | ^ (0 以上の数どうし)
   // ostream と istream の演算子は 16 進
 };
-friend void divmod(const BinaryBigInt& a, const BinaryBigInt& b, BinaryBigInt& q, BinaryBigInt& r);
+int cmp(const BinaryBigInt& a, const BinaryBigInt& b);
+void divmod(const BinaryBigInt& a, const BinaryBigInt& b, BinaryBigInt& q, BinaryBigInt& r);
+BinaryBigInt gcd(const BinaryBigInt& a, const BinaryBigInt& b);
 ```
 
-この型の文字の形は 16 進です。`read` と `write` と `ostream` と `istream` の演算子は 16 進で、`Scanner` と `Printer` からそのまま使えます。10 進は別の基数なので、重いことが名前で分かる `from_decimal` と `to_decimal` で呼びます。
+- `read`、`write` と stream の演算子は 16 進です。10 進で読み書きするときは `from_decimal` と `to_decimal` を使います。取り違えないよう、文字列のコンストラクタと `to_string` は置いていません。
+- `a >> s` は $\lfloor a / 2^s \rfloor$ です。負の数も床に丸めるので `-1 >> 1` は $-1$ で、0 に向けて丸める `/` とは違います。
+- `&`、`|`、`^` に負の数を渡すと assert で止まります。
+- 除算の丸め方、文字列の形、符号の扱いは `BigInt` と同じです。`BigInt` との変換は、10 進の文字列を通します。
 
-除算は C++ と同じ切り捨てで、余りの符号は割られる数に合わせます。0 の符号は正で、`to_decimal` と `to_hex` は "0" を返します。$2^{32}$ 進法にしたのは、16 進の 8 文字がそのまま 1 桁に収まり、基数の変換が要らないためです。`BigInt` の $10^9$ 進法は 10 進の入出力が桁数に比例する代わりに、16 進の入出力に基数の変換が要ります。入出力が 10 進なら `BigInt`、16 進や bit 演算ならこの型を使います。`BigInt` との直接の変換の口は無く、10 進の文字列を通せば変換できます。
+$n$ 桁の数の計算量は次のとおりです。算法は [basic_bigint.hpp](basic_bigint.md) に書いてあります。
 
-16 進の入出力は `from_hex` と `to_hex` です。`from_hex` は符号 ('+' と '-' を複数でも) と "0x"/"0X" の接頭辞を受け、桁は大文字と小文字のどちらでもよく、先頭の 0 は無視します。`to_hex` は負の数に '-' を付け、桁は大文字で、先頭に 0 を付けず、0 は "0" を返します。どちらも 8 文字と 1 桁の対応で読む・書くだけなので、$O(n)$ です。
-
-10 進の入出力は `from_decimal` と `to_decimal` です。10 進の 9 文字を $10^9$ の塊にして、塊の数が 2 の冪になるよう上を 0 で埋めます。`from_decimal` は区間を半分 ($h$ 個の塊) に分けて $(10^9)^h$ を掛けて足す分割統治、`to_decimal` は同じ冪で割って上と下に分ける分割統治で、どちらも $O(M(n) \log n)$ です。$(10^9)^{2^j}$ の表は変換の中で作ります。`from_decimal` は符号 ('+' と '-' を複数でも) を受け、先頭の 0 は無視します。`to_decimal` は負の数に '-' を付け、先頭に 0 を付けず、0 は "0" を返します。
-
-積は [bigint_mul.hpp](bigint_mul.md) にあり、`BigInt` と共通です。短い側が 64 桁以下なら素朴な積、それより長ければ 3 素数の NTT で求めます。
-
-## 核の選び方
-
-積は [crt.hpp](../convolve/crt.md) の `Crt` で回し、既定の核は AVX2 です。BinaryBigInt.hpp より先に [ntt_scalar.hpp](../convolve/ntt_scalar.md) を読むと、スカラーの核で回ります。提出用に 1 ファイルへ展開した大きさは [ntt.md](../convolve/ntt.md) の「Codeforces の 64 KiB に収める」の表にあります。スカラーの核にしても 64 KiB には入りません。
-
-## 割り算とシフト
-
-割り算は、除数か商が 24 桁以下のときと除数が 512 桁以下のときは Knuth の D です。それより長いときは、正規化した除数の逆数の近似 $I \approx \lfloor \mathrm{BASE}^{m+P} / b \rfloor$ を作り、商を $P$ 桁ずつの塊に分けて求めます。
-
-逆数は $p$ 桁の近似から $2p$ 桁の近似を作る段を $p = 1, 2, 4, \ldots$ と繰り返して作ります。$2p$ 桁の近似を決めるには除数の上の $2p + 2$ 桁で足りるので、$p$ が $m/2$ より小さい間は短い除数で掛けます。掛け算の長さが $p$ に比例するので、段の和は最後の段の 2 倍に収まります。倍々の誤差は切り捨てに引かれて 1 ulp より大きくなることがあるので、最後に答えの桁で 1 回だけ詰めます。切り捨てを答えの桁で行うのが肝で、作業中の桁で切ると誤差が $\mathrm{BASE}^{K-p}$ 倍になります。
-
-段の 2 回目の積 $E \cdot x$ と、最後の詰めの積 $E \cdot I$ も、$E$ の上の桁だけを掛けます。$E$ の下の桁は積の下の桁にしか効かないので、積の長さは $E$ の桁数によらず $p$ に比例します。切り落とす境目の 2 桁から繰り上げを作り、落とした下の桁の寄与は 1 未満なので、真の繰り上げとの差は 1 以下に収まります。
-
-商は上の塊から求めます。塊ごとの商は、その塊の割られる数 $\mathrm{cur} < b \cdot \mathrm{BASE}^s$ と $I$ の積の上 $s$ 桁で、$\mathrm{cur}$ から商と除数の積を引いた余りを見て直します。$\mathrm{cur}$ の下 $m-2$ 桁は積の下の桁にしか効かないので、$I$ に掛けるのは上の桁 ($m-2$ 桁目から上) だけで足ります。積の $P$ 桁目と $P+1$ 桁目から、切り落とした下の桁が商の桁へ運ぶ繰り上げを作ります。下の桁の寄与は 1 未満なので、作った繰り上げとの差は 1 以下で、直すループが吸収します。
-
-塊の数は、積の長さの見積もりで 1 から 24 までの中から選びます。積 1 回の手間を、長さを 2 の冪に切り上げた $l \log l$ と決まった手間で見積もります。逆数は倍々の段 (除数の上の桁との積と $E$ との積) と最後の詰めの積を足し、$p$ が小さい段は素朴な積に落ちる分を 0.7 倍で見ます。塊ごとの積は、切り詰めた $I$ との積が $2P+3$ 桁、$B$ との積が $m+P+1$ 桁です。
-
-シフトは、32 の倍数の桁の移動と、32 bit 未満のずらしで行います。`>>` は負の数で床 (算術シフト) になります。`-1 >> 1` は -1 で、切り捨ての `/` とは違います。`&`、`|`、`^` は 0 以上の値どうしだけを受け、負の数を渡すと assert で止まります。ビットごとの演算にするため、負の数の無限の符号拡張は扱いません。
+| 演算 | 計算量 |
+| --- | --- |
+| 足し算、引き算、比較、シフト、ビットごとの演算、16 進の読み書き | $O(n)$ |
+| 積、割り算 | $O(n \log n)$ |
+| 10 進の読み書き | $O(n \log^2 n)$ |
+| 最大公約数 | $O(n^2)$ |

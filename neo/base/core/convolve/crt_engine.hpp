@@ -152,6 +152,7 @@ constexpr int usable(int len) {
 // Kern は単独の NTT の核 (convolve_range<K> を持つ)。
 template <class Kern> struct CrtEngine {
  using u32= crt_internal::u32;
+ using kernel= Kern;
  static constexpr int max_primes= crt_internal::MAX_PRIMES;
  static constexpr u32 prime(int t) { return crt_internal::PRIMES[t]; }
 
