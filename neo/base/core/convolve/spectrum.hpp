@@ -49,19 +49,6 @@ public:
   if constexpr (TRANS) return v.resize(l), Kern::product(v.data(), a.v.data(), b.v.data(), l, hi <= l / 2 ? l / 2 : 0), v.data() + lo;
   else return range(a.v.data(), int(a.v.size()), b, lo, hi), v.data();
  }
- // a b + c d。自分が c や d でないこと。
- const K* product_sum(const Spectrum& a, const Spectrum& b, const Spectrum& c, const Spectrum& d, int l, int lo, int hi) {
-  if constexpr (TRANS) {
-   v.resize(l), Kern::mul(v.data(), a.v.data(), b.v.data(), l), Kern::template mul<true>(v.data(), c.v.data(), d.v.data(), l);
-   return Kern::inverse(v.data(), l, hi <= l / 2 ? l / 2 : 0), v.data() + lo;
-  } else {
-   decltype(v) s(hi - lo);
-   convolve_range<Kern>(c.v.data(), int(c.v.size()), d.v.data(), int(d.v.size()), lo, hi, s.data());
-   range(a.v.data(), int(a.v.size()), b, lo, hi);
-   for (int i= 0; i < hi - lo; ++i) v[i]+= s[i];
-   return v.data();
-  }
- }
  // a と b の積の [l, hi) (hi <= 2 l)。[0, l) が known(0), known(1), ... だと分かっているときに、折り返した分を引いて、長さ l の積で求める。
  template <class F> const K* product_above(const Spectrum& a, const Spectrum& b, int l, int hi, const F& known) {
   product(a, b, l, TRANS ? 0 : l, TRANS ? hi - l : hi);
