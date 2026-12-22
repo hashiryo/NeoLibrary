@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/convolve/spectrum.hpp"
 #include "neo/base/core/poly/fps.hpp"
 
 namespace newton_basis_internal {
@@ -116,11 +117,18 @@ std::vector<K> monomial_to_newton(const std::vector<K>& a, const std::vector<K>&
   for (int o= nodes; o < 2 * nodes; ++o)
    newton_product_direct<K>(p, n, (o - nodes) * cap, cap, tr.data() + base + (o - nodes) * (cap + 1));
  }
+ // 上の段の節は、子の積 (cap + 1 項、最高次は 1) を長さ cap の巡回の積で作る。最高次の 1 は x^0 に折り返すので、
+ // [1, cap) だけを積から取り、x^0 は子の定数項の積、x^cap は 1 と置く。右の子の変換は、降りる段の積でも使う。
+ std::vector<Spectrum<Conv, K>> right(std::size_t(1) << D);
+ Spectrum<Conv, K> L, T;
  for (int d= D - 1; d >= 0; --d) {
   const int cap= s>> d, half= cap>> 1, base= level_offset(s, d), cbase= level_offset(s, d + 1), nodes= 1 << d;
   for (int o= nodes; o < 2 * nodes; ++o) {
-   const K* lc= tr.data() + cbase + (2 * o - 2 * nodes) * (half + 1);
-   convolve_range<Conv>(lc, half + 1, lc + half + 1, half + 1, 0, cap + 1, tr.data() + base + (o - nodes) * (cap + 1));
+   const K *lc= tr.data() + cbase + (2 * o - 2 * nodes) * (half + 1), *rc= lc + half + 1;
+   K* out= tr.data() + base + (o - nodes) * (cap + 1);
+   L.assign(lc, half + 1, cap), right[o].assign(rc, half + 1, cap);
+   const K* c= T.product(L, right[o], cap, 1, cap);
+   out[0]= lc[0] * rc[0], std::copy(c, c + (cap - 1), out + 1), out[cap]= K(1);
   }
  }
  // 根の多項式の反転で、f の反転を割る。g = rev(rev(f) / rev(P))。
@@ -130,14 +138,13 @@ std::vector<K> monomial_to_newton(const std::vector<K>& a, const std::vector<K>&
  std::vector<K> g= fps::div<Conv>(f, pr, s);
  std::reverse(g.begin(), g.end());
  // 転置の降下。段 d の節 o のブロックは g[(o - 2^d) * cap] から cap 項で、子のブロックが同じ場所に入る。
- std::vector<K> scratch(std::max(1, s>> 1));
+ // 左の子へは h と右の子の積の [half, cap) を渡す。長さ cap の巡回の積で、折り返しは [0, half) にしか来ない。
  for (int d= 0; d < D; ++d) {
-  const int cap= s>> d, half= cap>> 1, cbase= level_offset(s, d + 1), nodes= 1 << d;
+  const int cap= s>> d, half= cap>> 1, nodes= 1 << d;
   for (int o= nodes; o < 2 * nodes; ++o) {
    K* h= g.data() + (o - nodes) * cap;
-   const K* rp= tr.data() + cbase + (2 * o + 1 - 2 * nodes) * (half + 1);  // 右の子の多項式
-   convolve_range<Conv>(h, cap, rp, half + 1, half, cap, scratch.data());
-   std::copy(scratch.begin(), scratch.begin() + half, h);
+   const K* t= T.times(h, cap, right[o], cap, half, cap);
+   std::copy(t, t + half, h);
   }
  }
  // 残りの 8 点以下の区間は直接降ろす。
