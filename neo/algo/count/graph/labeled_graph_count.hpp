@@ -16,23 +16,19 @@
 #include <cstddef>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
-#include "neo/base/core/nt/pow_mod.hpp"
 #include "neo/base/core/poly/fps.hpp"
 
 namespace labeled_graph_count_internal {
-using u64= unsigned long long;
-// C(a, b) mod p。p は素数で、a, b は 0 以上。Lucas の定理で p 進の桁ごとに C(a_i, b_i) を出して掛ける。
-// 桁の C は min(b_i, a_i - b_i) 回の掛け算で求める。途中の積は p^2 未満なので u64 に収まる。
-inline u64 binom_mod(u64 a, u64 b, u64 p) {
- u64 r= 1;
- while(a || b) {
-  const u64 ai= a % p, bi= b % p;
-  if(bi > ai) return 0;
-  const u64 k= std::min(bi, ai - bi);
-  u64 num= 1, den= 1;
-  for(u64 i= 0; i < k; ++i) num= num * (ai - i) % p, den= den * (i + 1) % p;
-  r= r * num % p * pow_mod_internal::pow_mod(den, p - 2, p) % p;
-  a/= p, b/= p;
+// C(a, b)。T の法 p は素数。Lucas の定理で、p 進の桁ごとの C(a_i, b_i) を min(b_i, a_i - b_i) 回の掛け算で求めて掛ける。
+template <class T> T binom(unsigned long long a, unsigned long long b) {
+ const unsigned long long p= T::mod();
+ T r(1);
+ for(; a || b; a/= p, b/= p) {
+  const unsigned long long ai= a % p, bi= b % p;
+  if(bi > ai) return T();
+  T num(1), den(1), x(ai), y(1);
+  for(unsigned long long i= std::min(bi, ai - bi); i--; x-= T(1), y+= T(1)) num*= x, den*= y;
+  r*= num / den;
  }
  return r;
 }
@@ -81,5 +77,5 @@ template <class T> T labeled_graph_count_with_edges(int n, long long m) {
  assert(n >= 0);
  const unsigned long long e= (unsigned long long)n * (unsigned long long)(n - 1) / 2;
  if(m < 0 || (unsigned long long)m > e) return T();
- return T(labeled_graph_count_internal::binom_mod(e, (unsigned long long)m, T::mod()));
+ return labeled_graph_count_internal::binom<T>(e, (unsigned long long)m);
 }
