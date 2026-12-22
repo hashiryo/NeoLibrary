@@ -15,6 +15,7 @@
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/ntt_tree.hpp"
+#include "neo/base/core/poly/elementwise.hpp"
 #include "neo/base/core/util/alloc.hpp"
 
 namespace point_tree_internal {
@@ -144,8 +145,7 @@ template <class Kern, int W, class K> struct Levels {
   if constexpr (NEWTON) {
    up<true>(j - 1, 2 * i + 1, g, w, leaf), up<true>(j - 1, 2 * i, g + h, w, leaf);
    std::copy(g, g + h, w), Kern::forward(w, l, h), Tr::template mul<W>(w, w, node(j - 1, 2 * i), l), Kern::inverse(w, l);
-   std::copy(w, w + h, g);
-   for (int k= h; k < l; ++k) g[k]+= w[k];
+   std::copy(w, w + h, g), add_sub<Kern::LANES == 8>(g + h, l - h, g + h, w + h, nullptr);
   } else {
    grow(j - 1, 2 * i, g, w, leaf), Tr::template mul<W>(g, g, node(j - 1, 2 * i + 1), l);
    if (2 * i + 1 < count(j - 1)) grow(j - 1, 2 * i + 1, w, w + l, leaf), Tr::template mul<W, true>(g, w, node(j - 1, 2 * i), l);
@@ -205,12 +205,8 @@ template <class Kern, class K> struct Points {
     const K *a= buf[z] + W * d * k, *b= a + W * d;
     K* o= buf[z ^ 1] + W * d * k;
     Tr::template range<W>(b, d, poly(i, q, k), d + 1, 0, 2 * d, o);
-    if constexpr (NEWTON)
-     for (int j= 0; j < W * d; ++j) o[W * d + j]+= a[j];
-    else {
-     Tr::template range<W>(a, d, poly(i, q, k + 1), d + 1, 0, 2 * d, t);
-     for (int j= 0; j < 2 * W * d; ++j) o[j]+= t[j];
-    }
+    if constexpr (NEWTON) add_sub<W == 8>(o + W * d, W * d, o + W * d, a, nullptr);
+    else Tr::template range<W>(a, d, poly(i, q, k + 1), d + 1, 0, 2 * d, t), add_sub<W == 8>(o, 2 * W * d, o, t, nullptr);
    }
   std::copy(buf[z], buf[z] + s * W, g);
  }

@@ -1,12 +1,22 @@
 #pragma once
 // 木のための変換 (ntt_tree.hpp) の AVX2 の実装。Impl は核の中身で、長さは 8 語のベクトルの数で受ける。
 #include <algorithm>
+#include <type_traits>
+#include <utility>
 #include "neo/base/core/convolve/ntt_avx2_tools.hpp"
 
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize("O3,unroll-loops")
 #endif
+
+namespace ntt_tree_internal {
+// f(0), ..., f(n - 1) を、添字を翻訳時の定数にして並べる。
+// GCC は、ループを展開しても、ベクトルの配列をメモリに置いたままにすることがある。レジスタに載せたい配列は、どこからもこの添字で触る。
+template <int n, class F> [[gnu::always_inline]] inline void repeat(const F& f) {
+ [&]<int... i>(std::integer_sequence<int, i...>) __attribute__((always_inline)) { (f(std::integral_constant<int, i>()), ...); }(std::make_integer_sequence<int, n>());
+}
+}  // namespace ntt_tree_internal
 
 template <class Impl> struct NttTreeAvx2 {
  using V= neo_ntt_avx2_internal::V;
@@ -46,6 +56,7 @@ template <class Impl> struct NttTreeAvx2 {
  static constexpr int lane_max= 64;
  template <unsigned P> static void lane_range(const u32* a, int n, const u32* b, int m, int lo, int hi, u32* out) {
   using namespace neo_ntt_avx2_internal;
+  using ntt_tree_internal::repeat;
   V x[2 * lane_max], y[2 * lane_max + 12];  // 奇数レーンは、前もって偶数レーンに寄せておく
   const V zero= _mm256_setzero_si256(), pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni), rv= vsplat<P>(mc<P>::r);
   const factor c= splat<P>(mc<P>::r);
@@ -58,16 +69,16 @@ template <class Impl> struct NttTreeAvx2 {
    for (int i= std::max(0, k - m + 1); i <= last;) {
     for (const int e= std::min(last + 1, i + 8); i < e; ++i) {
      const V *p= y + 6 + 2 * (k - i), u= x[2 * i], v= x[2 * i + 1];
-#pragma GCC unroll 4
-     for (int j= 0; j < 4; ++j) s[2 * j]= _mm256_add_epi64(s[2 * j], _mm256_mul_epu32(u, p[2 * j])), s[2 * j + 1]= _mm256_add_epi64(s[2 * j + 1], _mm256_mul_epu32(v, p[2 * j + 1]));
+     repeat<8>([&](auto j) __attribute__((always_inline)) { s[j]= _mm256_add_epi64(s[j], _mm256_mul_epu32(j % 2 ? v : u, p[j])), keep_order(s[j]); });
     }
-    if (i <= last)
-#pragma GCC unroll 8
-     for (V& z : s) z= _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(z, 32), rv), _mm256_blend_epi32(z, zero, 0xAA));
+    if (i <= last) repeat<8>([&](auto j) __attribute__((always_inline)) { s[j]= _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(s[j], 32), rv), _mm256_blend_epi32(s[j], zero, 0xAA)); });
    }
-#pragma GCC unroll 8
-   for (V& z : s) z= _mm256_add_epi64(z, _mm256_mul_epu32(_mm256_mul_epu32(z, niv), pv));
-   for (int j= 0; j < std::min(4, hi - k); ++j) vstore<P>(out + 8 * (k - lo + j), vscale<P>(_mm256_blend_epi32(_mm256_srli_epi64(s[2 * j], 32), s[2 * j + 1], 0xAA), c));
+   const int left= hi - k;
+   repeat<4>([&](auto j) __attribute__((always_inline)) {
+    if (j >= left) return;
+    const auto drop= [&](V z) { return _mm256_add_epi64(z, _mm256_mul_epu32(_mm256_mul_epu32(z, niv), pv)); };
+    vstore<P>(out + 8 * (k - lo + j), vscale<P>(_mm256_blend_epi32(_mm256_srli_epi64(drop(s[2 * j]), 32), drop(s[2 * j + 1]), 0xAA), c));
+   });
   }
  }
 };

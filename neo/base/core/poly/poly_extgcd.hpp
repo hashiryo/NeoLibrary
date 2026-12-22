@@ -14,33 +14,37 @@
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/ntt_tree.hpp"
+#include "neo/base/core/poly/elementwise.hpp"
 #include "neo/base/core/poly/poly_divmod_fast.hpp"
 #include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/trim.hpp"
 
+// AVX2 の実装は別のファイルに置き、スカラーの核を先に選んだときは読まない (提出用の展開で、使わない分を外せるように)。
+template <unsigned P> struct EuclidAvx2;
+#if NEO_NTT_KERNEL != NEO_NTT_KERNEL_SCALAR
+#include "neo/base/core/convolve/ntt_avx2_euclid.hpp"
+#endif
+
 namespace poly_extgcd_internal {
 using trim_internal::trim;
 
-// out[j] = x u[j] + y v[j - 1] + z v[j] (lo <= j < hi)。u、v、out は前後に 8 個ずつの余りがあること。AVX2 の核では 8 個ずつ求め、u と v は P 未満の値であること。
-template <class Kern, class K> void combine3(const K* u, const K* v, K* out, int lo, int hi, K x, K y, K z) {
- if constexpr (requires { requires Kern::LANES == 8; }) {
-  [&]<unsigned P>(const ZMod<P>*) {
-   using namespace neo_ntt_avx2_internal;
-   using Impl= typename Kern::impl;
-   const V xs= vsplat<P>(smont<P>(x.val())), ys= vsplat<P>(smont<P>(y.val())), zs= vsplat<P>(smont<P>(z.val())), pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
-   const auto sum= [&](V a, V b, V c) {
-    const V s= _mm256_add_epi64(_mm256_add_epi64(_mm256_mul_epu32(a, xs), _mm256_mul_epu32(b, ys)), _mm256_mul_epu32(c, zs));
-    return _mm256_add_epi64(s, _mm256_mul_epu32(_mm256_mul_epu32(s, niv), pv));
-   };
-   const auto odd= [](V a) { return _mm256_srli_epi64(a, 32); };
-   for (int j= lo & ~7; j < hi; j+= 8) {
-    const V a= vload<P>(Impl::words(u + j)), b= vload<P>(Impl::words(v + j - 1)), c= vload<P>(Impl::words(v + j));
-    vstore<P>(Impl::words(out + j), vcanon<P>(_mm256_blend_epi32(odd(sum(a, b, c)), sum(odd(a), odd(b), odd(c)), 0xAA)));
-   }
-  }(u);
- } else
-  for (int j= lo; j < hi; ++j) out[j]= x * u[j] + y * v[j - 1] + z * v[j];
-}
+// 互除法の 1 歩。係数を 1 度だけ直し、いくつもの列に続けて使う。
+// out[j] = x u[j] + y v[j - 1] + z v[j] (lo <= j < hi)。多項式で書くと x u + (y X + z) v。out は u や v と重ならないこと。
+// SIMD なら 8 個ずつ求めるので、どの列も前後に 8 個ずつの余りを持ち、u と v の値は法より小さいこと (out の値も法より小さくなる)。
+template <bool SIMD, class K> class EuclidStep {
+ static constexpr unsigned P= SIMD ? elementwise_internal::lanes_mod<K>::mod : 0;
+ K x, y, z;
+public:
+ EuclidStep(K x, K y, K z): x(x), y(y), z(z) {
+  if constexpr (P)
+   for (K* c : {&this->x, &this->y, &this->z}) *c*= K(1ull << 32);
+ }
+ void operator()(K* out, const K* u, const K* v, int lo, int hi) const {
+  if constexpr (P) EuclidAvx2<P>::step(reinterpret_cast<unsigned*>(out), reinterpret_cast<const unsigned*>(u), reinterpret_cast<const unsigned*>(v), lo, hi, x.val(), y.val(), z.val());
+  else
+   for (int j= lo; j < hi; ++j) out[j]= x * u[j] + y * v[j - 1] + z * v[j];
+ }
+};
 
 template <class Conv, class K> class HalfGcd {
  using Kern= kernel_t<Conv, K>;
@@ -128,11 +132,12 @@ private:
    floor+= delta;
    const int lo= std::max(0, floor);
    if (delta == 1) {  // e = alpha^2 c - (alpha beta x + gamma) d。上の 2 つの係数が消える
-    const K beta= c[cd], gamma= alpha * c[cd - 1] - beta * d[dd - 1], x= alpha * alpha, y= K() - alpha * beta, z= K() - gamma;
-    combine3<Kern>(c, d, e, lo, dd, x, y, z);
+    const K beta= c[cd], gamma= alpha * c[cd - 1] - beta * d[dd - 1];
+    const EuclidStep<fps::fps_internal::lanes<Conv, K>, K> step(alpha * alpha, K() - alpha * beta, K() - gamma);
+    step(e, c, d, lo, dd);
     for (int i= 0; i < 2; ++i) {
      const int s= std::max(size[0][i], size[1][i] ? size[1][i] + 1 : 0);
-     combine3<Kern>(r[0][i], r[1][i], r[2][i], 0, s, x, y, z);
+     step(r[2][i], r[0][i], r[1][i], 0, s);
      if (size[2][i] > s) std::fill(r[2][i] + s, r[2][i] + size[2][i], K());
      size[2][i]= s;
     }

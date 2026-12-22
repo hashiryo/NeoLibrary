@@ -3,7 +3,7 @@ title: 列の要素ごとの計算
 documentation_of: ../../neo/base/core/poly/elementwise.hpp
 ---
 
-列の要素ごとの計算です。[形式的冪級数](fps.md)と[多項式の割り算](poly_divmod_fast.md)が、変換の前後で使います。
+列の要素ごとの計算です。[形式的冪級数](fps.md)、[多項式の割り算](poly_divmod_fast.md)、[多点評価と補間](multipoint.md)が、変換の前後で使います。
 
 ```cpp
 template <bool SIMD= false, class K> void mul_index(K* out, const K* a, int n, int first, K c= K(1));

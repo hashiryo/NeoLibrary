@@ -11,13 +11,15 @@ namespace ntt_graeffe_internal {
 using namespace neo_ntt_avx2_internal;
 // P - x。x <= P。
 template <unsigned P> V vneg(V x) { return _mm256_sub_epi32(vsplat<P>(P), x); }
+// 定数倍の -c。(P - w) 2^32 / P は整数にならないので、切り捨てた商は 2^32 - 1 - q になる。c.w は 0 でないこと。
+template <unsigned P> factor vneg(const factor& c) { return {vneg<P>(c.w), _mm256_xor_si256(c.q, _mm256_set1_epi32(-1))}; }
 // 積の和。偶数レーンと奇数レーンを別の 64 bit に貯める。
 template <unsigned P> struct sum64 {
  V e= _mm256_setzero_si256(), o= _mm256_setzero_si256();
  void add(V x, V y, bool twice= false) {
   V p= _mm256_mul_epu32(x, y), q= _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(y, 32));
   if (twice) p= _mm256_add_epi64(p, p), q= _mm256_add_epi64(q, q);
-  e= _mm256_add_epi64(e, p), o= _mm256_add_epi64(o, q);
+  e= _mm256_add_epi64(e, p), o= _mm256_add_epi64(o, q), keep_order(e), keep_order(o);
  }
  // R で割る。和は 8 P^2 以下で、結果は 2P 未満。
  V reduce() const {
@@ -74,11 +76,12 @@ template <class Impl> struct NttGraeffeAvx2 {
    const factor w= {vload<P>(t), vload<P>(t + 8)}, c= {vload<P>(t + 16), vload<P>(t + 24)};
    V v[2][4];
    for (int side= 0; side < 2; ++side) {
+    const factor sw= side ? vneg<P>(w) : w;
     V x[8], y[8], wy[8];
     load_pairs<P, false>(a, k, side, x);
     load_pairs<P, true>(b, k, side, y);
 #pragma GCC unroll 8
-    for (int j= square ? 4 : 1 + par; j < 8; ++j) wy[j]= vcanon<P>(vscale<P, true>(y[j], w)), wy[j]= side ? vneg<P>(wy[j]) : wy[j];
+    for (int j= square ? 4 : 1 + par; j < 8; ++j) wy[j]= vcanon<P>(vscale<P, true>(y[j], sw));
 #pragma GCC unroll 4
     for (int r= 0; r < 4; ++r) {
      const int d= 2 * r + par;
@@ -114,12 +117,13 @@ template <class Impl> struct NttGraeffeAvx2 {
 #pragma GCC unroll 4
    for (int i= 4; i < 8; ++i) f[i]= vscale<P, true>(f[i], w);
    for (int side= 0; side < 2; ++side) {
+    const factor sw= side ? vneg<P>(w) : w;
     V x[4], wx[4], y[8], r[8];
     load_pairs<P, true>(q, k, side, y);
 #pragma GCC unroll 4
     for (int i= 0; i < 4; ++i) {
      x[i]= vcanon<P>(vscale<P>(side ? vdiff<P>(f[i], f[i + 4]) : vplus<P>(f[i], f[i + 4]), s));
-     wx[i]= vcanon<P>(vscale<P, true>(x[i], w)), wx[i]= side ? vneg<P>(wx[i]) : wx[i];
+     wx[i]= vcanon<P>(vscale<P, true>(x[i], sw));
     }
 #pragma GCC unroll 8
     for (int d= 0; d < 8; ++d) {

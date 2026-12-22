@@ -17,6 +17,14 @@ using u32= unsigned;
 using u64= unsigned long long;
 using V= __m256i;
 
+// 積を足し込んでいく途中の和に、1 項足すたびに呼ぶ。中身は空で、GCC に足し算の順を組み替えさせない。
+// 組み替えられると、先に積を全部作ってから足す順になり、途中の値がレジスタに収まらずメモリに溢れる (葉の積で 2 割ほど遅くなる)。
+[[gnu::always_inline]] inline void keep_order([[maybe_unused]] V& sum) {
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__)
+ asm("" : "+x"(sum));
+#endif
+}
+
 // 作業の配列。確保は util/alloc.hpp に任せ、64 byte にそろえ、1 MB 以上は 2 MB 境界に置いて huge page を頼む。
 // 最初の呼び出しで触るので、4 KB のページのままだと、長さ 2^20 の畳み込み 1 回でページの割り当てが 2 割ほどを占める。
 struct abuf {
@@ -164,7 +172,8 @@ template <unsigned P> void table_quot(u32* q, const u32* w, int n) {
 template <unsigned P> u32 product_scale(int m) { return u32(u64(mc<P>::r) * inv_n_scalar<P>(m) % P); }
 
 // 8 × 8 の転置。葉を 8 個ずつ、葉 1 つを 1 レーンに置き直すのに使う。
-template <unsigned P> void transpose8(V* r) {
+// GCC は、頼まないとこの関数を展開しない。呼び出しのたびに 8 本ともメモリを通り、呼ぶ側のループまで、値をメモリに置いたままの計算になる。
+template <unsigned P> [[gnu::always_inline]] inline void transpose8(V* r) {
  V t[8], u[8];
 #pragma GCC unroll 4
  for (int i= 0; i < 8; i+= 2) t[i]= _mm256_unpacklo_epi32(r[i], r[i + 1]), t[i + 1]= _mm256_unpackhi_epi32(r[i], r[i + 1]);
