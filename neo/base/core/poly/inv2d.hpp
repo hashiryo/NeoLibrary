@@ -21,7 +21,7 @@
 // f は行優先で n * m 個。1/f を行優先で n * m 個返す。
 template <class Ntt, class K>
 std::vector<K> inv_2d(const std::vector<K>& f, int n, int m) {
- assert(n >= 1 && m >= 1 && int(f.size()) == std::size_t(n) * m && f[0] != K());
+ assert(n >= 1 && m >= 1 && f.size() == std::size_t(n) * m && f[0] != K());
  if (n == 1) return fps::inv<Ntt>(f, m);
  if (m == 1) {
   std::vector<K> f1(n);
