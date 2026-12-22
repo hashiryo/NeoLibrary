@@ -71,9 +71,9 @@ Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表
 | 任意の法の畳み込み (`crt.hpp`) | 47,550 | 33,471 |
 | mod 2^64 の畳み込み (`mod2n.hpp`) | 48,972 | 34,889 |
 | ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 42,008 | 25,496 |
-| FPS の inv と exp (`fps.hpp`) | 59,601 | 50,765 |
-| 合成の逆 (`compose_inv.hpp`) | 72,722 (超える) | 63,886 |
-| 多項式の根 (`poly_roots.hpp`) | 67,978 (超える) | 59,142 |
+| FPS の inv と exp (`fps.hpp`) | 60,572 | 42,831 |
+| 合成の逆 (`compose_inv.hpp`) | 74,346 (超える) | 51,896 |
+| 多項式の根 (`poly_roots.hpp`) | 68,631 (超える) | 47,462 |
 | 多変数の畳み込み (`multivariate.hpp`) | 62,996 | 46,535 |
 | 多倍長整数 (`BigInt.hpp`) | 67,970 (超える) | 53,975 |
 | 多倍長整数 (`BinaryBigInt.hpp`) | 69,955 (超える) | 55,960 |
@@ -81,9 +81,9 @@ Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表
 
 スカラーの核の選び方は、道具によって 3 通りあります。
 
-- `convolve.hpp`、`fps.hpp`、`poly_roots.hpp` は核を読まないので、`ntt.hpp` の代わりに `ntt_scalar.hpp` を読みます。
+- `convolve.hpp` は核を読まないので、`ntt.hpp` の代わりに `ntt_scalar.hpp` を読みます。
 - `crt.hpp`、`mod2n.hpp`、`wildcard_pattern_matching.hpp` には、スカラーの入口があります ([crt_scalar.hpp](crt_scalar.md)、[mod2n_scalar.hpp](mod2n_scalar.md)、[wildcard_pattern_matching_scalar.hpp](../../../algo/count/string/wildcard_pattern_matching_scalar.md))。関数の名前と引数は同じです。
-- `multivariate.hpp`、`BigInt.hpp`、`BinaryBigInt.hpp` は、先に `ntt_scalar.hpp` を読むとスカラーの核で回ります。
+- `fps.hpp`、`compose_inv.hpp`、`poly_roots.hpp`、`multivariate.hpp`、`BigInt.hpp`、`BinaryBigInt.hpp` は、先に `ntt_scalar.hpp` を読むとスカラーの核で回ります。
 
 先に `ntt_scalar.hpp` を読む書き方は、`crt.hpp` などにも使えます。ただし提出用の展開 (`scripts/bundle.ts`) は、`#include` をプリプロセスの条件に関係なく展開します。使わない AVX2 の核が 1 ファイルに入らないよう、`--strip convolve/ntt.hpp --strip ntt_avx2` を付けて外してください。
 
