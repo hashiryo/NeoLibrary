@@ -149,27 +149,31 @@ template <u64 BASE> struct Mag {
   return carry;
  }
 
- // 長さ L (2 の冪) の巡回の積。数を BASE^L - 1 を法として見る。Spectrum は、数を 3 素数で変換しておいたもの。
+ // 長さ L (2 の冪) の巡回の積。数を BASE^L - 1 を法として見る。Spectrum は、数を 3 素数で変換しておいたもの (素数ごとに L 個)。
  static int cyclic_len(int need) { return int(std::bit_ceil(unsigned(std::max(need, 128)))); }
  struct Spectrum {
   int L;
-  std::tuple<typename Crt::kernel::template Transform<ZMod<Crt::prime(0)>>, typename Crt::kernel::template Transform<ZMod<Crt::prime(1)>>, typename Crt::kernel::template Transform<ZMod<Crt::prime(2)>>> t;
-  Spectrum(const u32* a, int n, int len): L(len) {
+  Row v;
+  template <u32 P> ZMod<P>* row(int t) { return reinterpret_cast<ZMod<P>*>(v.data()) + std::size_t(t) * L; }
+  template <u32 P> const ZMod<P>* row(int t) const { return reinterpret_cast<const ZMod<P>*>(v.data()) + std::size_t(t) * L; }
+  Spectrum(const u32* a, int n, int len): L(len), v(3 * std::size_t(len)) {
    Row tmp;
-   Crt::template each<3>(3, [&]<int T, u32 P>() { Crt::kernel::forward(reinterpret_cast<const ZMod<P>*>(residues<P>(a, n, tmp)), n, L, std::get<T>(t)); });
+   Crt::template each<3>(3, [&]<int T, u32 P>() {
+    u32* d= v.data() + std::size_t(T) * L;
+    std::copy_n(residues<P>(a, n, tmp), n, d), std::fill(d + n, d + L, 0), Crt::kernel::forward(row<P>(T), L);
+   });
   }
  };
  // a b mod (BASE^L - 1) の L 桁。0 と合同なら、全部の桁が 0 か全部の桁が BASE - 1。a は壊れる。
  static Vec cyclic_mul(Spectrum& a, const Spectrum& b) {
   assert(a.L == b.L);
   const int L= a.L;
-  Row rs(3 * std::size_t(L));
   Crt::template each<3>(3, [&]<int T, u32 P>() {
-   Crt::kernel::pointwise_mul(std::get<T>(a.t), std::get<T>(a.t), std::get<T>(b.t));
-   Crt::kernel::inverse(std::get<T>(a.t), reinterpret_cast<ZMod<P>*>(rs.data() + T * std::size_t(L)));
+   ZMod<P>* x= a.template row<P>(T);
+   Crt::kernel::mul(x, x, b.template row<P>(T), L), Crt::kernel::inverse(x, L);
   });
   Vec r(L);
-  wrap(r, 0, carry_out(rs.data(), L, r.data()));
+  wrap(r, 0, carry_out(a.v.data(), L, r.data()));
   return r;
  }
  // r[i] に c を足す。BASE^L = 1 なので、いちばん上から出た桁上げは下の桁に戻す。

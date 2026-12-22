@@ -22,6 +22,8 @@ template <class K> struct pick<Auto, K> {
  // ここでエラーになるときは、K を受け持つ核を include していないか、既定の核が 1 つに決まらない。
  using type= decltype(default_kernel(static_cast<const K*>(nullptr)));
 };
+// 核 Conv が、K の積を変換と積と逆変換に分けて回す口 (ntt_common.hpp の Kernel の forward、mul、inverse など) を持つか。
+template <class Conv, class K> concept has_transform= requires(K* p) { Conv::forward(p, 64); };
 }
 // Conv が省かれていれば K の既定の核、書かれていれば Conv。
 template <class Conv, class K> using kernel_t= typename convolve_internal::pick<Conv, K>::type;

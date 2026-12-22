@@ -26,16 +26,15 @@ template <unsigned P> V vlow(V x);
 template <unsigned P> V vcanon(V x);
 template <unsigned P> V vmul(V x, V w);
 template <unsigned P> V vmuls(V x, V w);
-template <unsigned P> V vmult(V x, V w, V wi);
-template <unsigned P> V vmults(V x, V w, V wi);
+template <unsigned P> u32 inv_n_scalar(int n);
 }
 ```
 
 - `abuf` は 64 byte 境界にそろえた、0 で埋めない `u32` の配列です。1 MB 以上のときは 2 MB 境界に置いて huge page を頼みます ([alloc.hpp](../util/alloc.md))。
 - `table_alloc(n)` は、作ったら最後まで残す表の領域を `n` 個分切り出します。最初に 64 KB を取り、足りなくなったら 2 MB ずつ足します。小さい畳み込みだけの提出で大きな領域を取らず、大きい畳み込みではページの割り当ての回数を減らすためです。
-- 値は Montgomery の表現 ($R = 2^{32}$) で持ちます。`smul` はスカラーの Montgomery の積、`smont` はふつうの値を Montgomery に直すもので、`mc<P>` の定数を使います。
-- `vmul` と `vmuls` は、`mul_epu32` を 2 本と `blend` で 8 レーンの Montgomery の積を組みます。`vmult` と `vmults` は、ひねりの表に $w \cdot (-P^{-1}) \bmod 2^{32}$ も持たせて、商を `vpmulld` 1 命令で作る形です。
-- SIMDe の `mullo` は符号付きで掛けて UBSan に鳴るので、x86 以外では `vmult` と `vmults` を `vmul` と `vmuls` の道に替えます。この分岐は `__x86_64__` で決めます。
+- `smul` はスカラーの Montgomery の積 ($R = 2^{32}$)、`smont` はふつうの値を Montgomery の表現に直すもので、`mc<P>` の定数を使います。
+- `vmul` と `vmuls` は、`mul_epu32` を 2 本と `blend` で 8 レーンの Montgomery の積を組みます。`vmuls` は、掛ける数が 8 レーンとも同じときに使います。
 - `vlow` は 4P 未満の値を 2P 未満に、`vcanon` は 2P 未満の値を P 未満に落とします。
+- `inv_n_scalar(n)` は $n^{-1} \bmod P$ (`n` は 2 の冪) です。一度求めた値は残します。
 
 このヘッダは [ntt_common.hpp](ntt_common.md) と [simd.hpp](../util/simd.md) を読みます。x86 は `<immintrin.h>`、ほかは SIMDe で同じソースが通ります。

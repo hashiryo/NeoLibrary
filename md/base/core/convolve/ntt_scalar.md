@@ -12,7 +12,7 @@ std::vector<ZMod<998244353>> c= convolve(a, b);            // NttScalar が既�
 std::vector<ZMod<998244353>> d= convolve<NttScalar>(a, b);
 ```
 
-口は `struct Ntt` ([ntt.hpp](ntt.md) の `Ntt`) と同じです。`NttSimd` ([ntt_simd.md](ntt_simd.md)) より遅いかわりに、閉包が小さく、Codeforces のソースの上限 64 KiB に収まります。多素数の核や FPS の道具も、この核を名指しすればスカラーのまま閉じます。
+関数は `NttSimd` ([ntt_simd.md](ntt_simd.md)) と同じで、説明は [ntt.md](ntt.md) にあります。`NttSimd` より遅い代わりに、1 ファイルに展開した大きさが小さくなります。多素数の核や FPS の道具も、この核を名指しすると AVX2 を使わずに回ります。
 
 ```cpp
 using CrtScalar= CrtEngine<NttScalar>;  // crt_engine.hpp と ntt_scalar.hpp を読む

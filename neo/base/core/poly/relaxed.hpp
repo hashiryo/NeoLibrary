@@ -2,9 +2,8 @@
 // relaxed (オンライン) の畳み込み。f と g の係数を 1 つずつ受け取り、積 f g の係数を次数の順に返す。計算量は O(n log^2 n)
 // (n は next を呼んだ回数)。核はテンプレート引数 Conv で受け、convolve.hpp の kernel_t で既定が決まる
 // (core/convolve/ntt.hpp などを include すると、その核が既定になる)。ブロックの積は、短い側が 32 項以下なら直接の
-// 二重ループ、それより大きければ核の convolve_range で求める。核が変換の作り置きの口 (Transform、forward、
-// pointwise_mul、pointwise_mul_add、inverse) も持つときは、先に渡し終えた側のブロックの変換を 1 回だけ作って
-// 掛け算のたびに使い回す。どちらかのブロックがすべて 0 の積は計算しない。dft や idft を持たない核 (Naive など) でも動く。
+// 二重ループ、それより大きければ核の convolve_range で求める。核が積を変換と積と逆変換に分けて回せるとき (convolve.hpp の has_transform) は、
+// 先に渡し終えた側のブロックの変換を 1 回だけ作り、掛け算のたびに使い回す。どちらかのブロックがすべて 0 の積は計算しない。
 // クラステンプレートは既定の引数のあとに既定の無い引数を置けないので、係数の型 K を先に書く。核は 2 つ目の引数。
 //   relaxed::SemiRelaxedConvolution<K, Conv= Auto>: g を構築で全部受け取り (オフライン)、f だけを next で 1 つずつ受ける。
 //   relaxed::Convolution<K, Conv= Auto>: f と g の両方を next で 1 つずつ受ける。
@@ -31,7 +30,6 @@
 // どちらの構造体も作業の配列を持ち回るので、コピーすると状態ごと複製される (続きを別々に進められる)。ふつうは
 // コピーしない。
 #include <cassert>
-#include <concepts>
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
@@ -94,37 +92,24 @@ template <class Conv, class K> void conv_add(std::vector<K>& c, std::vector<K>& 
  add(c, pos, out, outlen);
 }
 
-// 核が変換の作り置きの口 (Transform、forward、pointwise_mul、pointwise_mul_add、inverse) を持つか。
-template <class Conv, class K> concept has_transform = requires { typename Conv::template Transform<K>; } && requires(const K* a, int n, int l, K* out, typename Conv::template Transform<K>& t, const typename Conv::template Transform<K>& ct) {
- { Conv::forward(a, n, l, t) } -> std::same_as<void>;
- { Conv::pointwise_mul(t, ct, ct) } -> std::same_as<void>;
- { Conv::pointwise_mul_add(t, ct, ct) } -> std::same_as<void>;
- { Conv::inverse(ct, out) } -> std::same_as<void>;
-};
-// 長さ 2L の変換を使えるか。ブロックの長さ L が 64 以上 (変換の長さが 128 以上) で、法が長さを割り、
-// 短い側が 60 以上 (これ未満は核が Naive に回す所) のときだけ使う。
-template <class K> bool transform_usable(int L, int len) {
- return L >= 64 && len >= 60 && (K::mod() - 1) % unsigned(2 * L) == 0;
-}
-// 変換の置き場。核が変換の口を持たないときは空で、使う側は ok で分ける。
-template <class K, class Kern, bool Has= has_transform<Kern, K>> struct transform_slots {
- static constexpr bool ok= false;
-};
-template <class K, class Kern> struct transform_slots<K, Kern, true> {
- using Trans= typename Kern::template Transform<K>;
- static constexpr bool ok= true;
- // ブロック [2^k, 2^(k+1)) の変換 (f と g)、作り置きの印、掛け算の作業、逆変換の行き先。
- Trans fb[26], gb[26];
- bool fready[26]= {}, gready[26]= {};
- Trans scratch1, scratch2;
- std::vector<K> out;
+// 長さ 2L の変換を使えるか。ブロックの長さ L が 64 以上で、法が長さを割り、短い側が 60 以上 (これ未満は核が Naive に回す所) のときだけ使う。
+template <class K> bool transform_usable(int L, int len) { return L >= 64 && len >= 60 && (K::mod() - 1) % unsigned(2 * L) == 0; }
+// 長さ l の変換 1 本の置き場。空なら、まだ作っていない。
+template <class K, class Kern> struct Transform {
+ std::vector<K> v;
+ const K* data() const { return v.data(); }
+ // a[0..n) を 0 で l まで埋めて変換する。
+ void make(const K* a, int n, int l) { v.assign(a, a + n), v.resize(l), Kern::forward(v.data(), l); }
+ void make_once(const K* a, int n, int l) {
+  if (v.empty()) make(a, n, l);
+ }
 };
 }  // namespace relaxed_internal
 
 // g がオフラインの半オンライン畳み込み。next(f_i) が (f g) の i 次の係数を返す。
 template <class K, class Conv= convolve_internal::Auto> struct SemiRelaxedConvolution {
  using Kern= kernel_t<Conv, K>;
- using slots_t= relaxed_internal::transform_slots<K, Kern>;
+ using Trans= relaxed_internal::Transform<K, Kern>;
  // g はオフラインの係数 (長さは自由)。空でもよい。
  explicit SemiRelaxedConvolution(std::vector<K> g_): g(std::move(g_)) {}
  // f の次の係数を受け取り、(f g) のその次数の係数を返す。
@@ -151,15 +136,13 @@ template <class K, class Conv= convolve_internal::Auto> struct SemiRelaxedConvol
     }
     if (gzero[k]) continue;                           // g の [L, L + len) がすべて 0
    }
-   if constexpr (slots_t::ok) {
+   if constexpr (convolve_internal::has_transform<Kern, K>) {
     // g のブロックの変換は 1 回だけ作り、f のブロックとの積のたびに使い回す。
     if (relaxed_internal::transform_usable<K>(L, len)) {
      const int l= 2 * L;
-     if (!slots.gready[k]) Kern::forward(g.data() + L, len, l, slots.gb[k]), slots.gready[k]= true;
-     Kern::forward(f.data() + (t - L), L, l, slots.scratch1);
-     Kern::pointwise_mul(slots.scratch1, slots.scratch1, slots.gb[k]);
-     Kern::inverse(slots.scratch1, relaxed_internal::work(slots.out, l));
-     relaxed_internal::add(c, t, slots.out.data(), outlen);
+     gt[k].make_once(g.data() + L, len, l), w.make(f.data() + (t - L), L, l);
+     Kern::mul(w.v.data(), w.data(), gt[k].data(), l), Kern::inverse(w.v.data(), l);
+     relaxed_internal::add(c, t, w.data(), outlen);
      continue;
     }
    }
@@ -168,7 +151,7 @@ template <class K, class Conv= convolve_internal::Auto> struct SemiRelaxedConvol
   return c[i];
  }
  private:
- slots_t slots;          // 変換の作り置き (核が変換の口を持つときだけ中身がある)
+ Trans gt[26], w;        // g のブロック [2^k, 2^(k+1)) の変換と、作業用
  std::vector<K> g;       // オフラインの係数
  std::vector<K> f;       // 受け取った f の係数
  std::vector<K> c;       // まだ返していない次数への寄与
@@ -180,7 +163,7 @@ template <class K, class Conv= convolve_internal::Auto> struct SemiRelaxedConvol
 // f と g の両方がオンラインの畳み込み。next(f_i, g_i) が (f g) の i 次の係数を返す。
 template <class K, class Conv= convolve_internal::Auto> struct Convolution {
  using Kern= kernel_t<Conv, K>;
- using slots_t= relaxed_internal::transform_slots<K, Kern>;
+ using Trans= relaxed_internal::Transform<K, Kern>;
  // f と g の次の係数を受け取り、(f g) のその次数の係数を返す。
  K next(K f_i, K g_i) {
   const int i= int(f.size()), t= i + 1;
@@ -201,23 +184,19 @@ template <class K, class Conv= convolve_internal::Auto> struct Convolution {
    } else if (!(f_lo && g_hi) && !(g_lo && f_hi)) {
     continue;  // f の [t - L, t) × g の [L, 2L) と、その転置のどちらも 0
    }
-   if constexpr (slots_t::ok) {
+   if constexpr (convolve_internal::has_transform<Kern, K>) {
     // 両方のブロック [L, 2L) の変換を 1 回だけ作り、掛け算のたびに使い回す。
     // t = 2L の対角の積は、作り置きした 2 つの変換を掛けるだけで済む。
     if (relaxed_internal::transform_usable<K>(L, L)) {
      const int l= 2 * L;
-     if (!slots.fready[k]) Kern::forward(f.data() + L, L, l, slots.fb[k]), slots.fready[k]= true;
-     if (!slots.gready[k]) Kern::forward(g.data() + L, L, l, slots.gb[k]), slots.gready[k]= true;
-     if (t == 2 * L) {
-      Kern::pointwise_mul(slots.scratch1, slots.fb[k], slots.gb[k]);
-     } else {
-      Kern::forward(f.data() + (t - L), L, l, slots.scratch1);
-      Kern::pointwise_mul(slots.scratch1, slots.scratch1, slots.gb[k]);
-      Kern::forward(g.data() + (t - L), L, l, slots.scratch2);
-      Kern::pointwise_mul_add(slots.scratch1, slots.scratch2, slots.fb[k]);
+     ft[k].make_once(f.data() + L, L, l), gt[k].make_once(g.data() + L, L, l);
+     if (t == 2 * L) w.v.resize(l), Kern::mul(w.v.data(), ft[k].data(), gt[k].data(), l);
+     else {
+      w.make(f.data() + (t - L), L, l), Kern::mul(w.v.data(), w.data(), gt[k].data(), l);
+      u.make(g.data() + (t - L), L, l), Kern::template mul<true>(w.v.data(), u.data(), ft[k].data(), l);
      }
-     Kern::inverse(slots.scratch1, relaxed_internal::work(slots.out, l));
-     relaxed_internal::add(c, t, slots.out.data(), outlen);
+     Kern::inverse(w.v.data(), l);
+     relaxed_internal::add(c, t, w.data(), outlen);
      continue;
     }
    }
@@ -231,7 +210,7 @@ template <class K, class Conv= convolve_internal::Auto> struct Convolution {
   return c[i];
  }
  private:
- slots_t slots;        // 変換の作り置き (核が変換の口を持つときだけ中身がある)
+ Trans ft[26], gt[26], w, u;  // f と g のブロック [2^k, 2^(k+1)) の変換と、作業用
  std::vector<K> f, g;  // 受け取った係数
  std::vector<K> c;     // まだ返していない次数への寄与
  std::vector<K> buf;   // 畳み込み 1 回分の作業

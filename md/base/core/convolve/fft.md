@@ -82,19 +82,9 @@ std::vector<ZMod<0>> f= convolve<Fft>(p, q);                    // 実行時の�
 
 ## Crt や Mod2N との選び分け
 
-- 長さ $2^{21}$ 以下で速度が要るときは `Fft` が候補です。整数の NTT で厳密に求める [crt.hpp](crt.md) や [mod2n.hpp](mod2n.md) に比べ、同じ長さで回す変換の本数が少なく、点ごとの積も軽いです。範囲の積 (`lo`, `hi`) は、折り返した項が `lo` より下に来るなら変換を短くします。同じ配列どうしの 2 乗では順変換を半分にします。
+- x64 では、整数の NTT で厳密に求める [crt.hpp](crt.md) や [mod2n.hpp](mod2n.md) のほうが速いです。procon-judge の CI (EPYC 9V74、x64-gcc) の最大ケースは、$10^9 + 7$ で `Fft` が 47.3 ms、`Crt` が 24.2 ms、$2^{64}$ で `Fft` が 65.8 ms、`Mod2N` が 49.4 ms でした。1 ファイルに展開した大きさも同じくらい (どちらも約 51 KB) なので、x64 の提出では `Crt` と `Mod2N` を選びます。
+- arm (Neoverse-N2) では `Fft` のほうが 1.3〜4.5 倍速いです。
+- 同じ長さで回す変換の本数は `Crt` や `Mod2N` より少なく、範囲の積 (`lo`, `hi`) は、折り返した項が `lo` より下に来るなら変換を短くします。同じ配列どうしの 2 乗では順変換を半分にします。
 - 丸めの誤差を許せないとき、または結果の長さが $2^{21}$ を超えるときは、整数で計算する [crt.hpp](crt.md) (`ZMod` の任意の法) か [mod2n.hpp](mod2n.md) (法 $2^{64}$、長さ $2^{20}$ まで) を使います。`Fft` は $2^{21}$ を超える長さで assert で止まります。
 - 短い畳み込み (短い側が 200 未満で、項の数 $nm$ が $2^{22}$ 以下) は [naive.hpp](naive.md) に回します。法が $M = 1$ のときは 0 を書きます。
 - 奇数の法は桁に分ける所も Montgomery の掛け算でベクトル化していますが、偶数の法は 1 個ずつです。$2^{64}$ は桁に分ける所だけベクトル化していて、戻す所は 1 個ずつです。
-
-## Codeforces の 64 KiB に収める
-
-Codeforces のソースの上限は 64 KiB (65,536 バイト) です。algo-workspace の `mise run bundle-cf` と同じく `scripts/bundle.ts --strip-comments -I lib -I NeoLibrary` で `#include` を展開し、先頭に `cite.sh` の 2 行 (Library と NeoLibrary の commit の URL)、コメントを落としたことを英語で書いた 1 行、`include/isa-pragma.hpp` を置いたバイト数です。代表は `ZMod<1000000007>` の列を読み、`convolve<核>(a, b)` を 1 回呼んで書き出す `main.cpp` です。括弧の中は貼り付けたときの大きさ (改行が CRLF になり、行の数だけ増える) です。
-
-| 読む核 | バイト | 貼り付けたとき | 64 KiB |
-| --- | ---: | ---: | --- |
-| `fft.hpp` (`convolve<Fft>`) | 51,695 | 53,113 | 入る |
-| `crt_scalar.hpp` (`convolve<Crt>`) | 51,897 | 53,299 | 入る |
-| `crt.hpp` (`convolve<Crt>`) | 88,810 | 91,090 | 超える |
-
-`fft.hpp` は `convolve.hpp`、`ZMod.hpp`、`naive.hpp`、`inv_gcd.hpp`、`inv64.hpp`、`mmap_alloc.hpp`、`simd.hpp`、`splitmix64.hpp` を読むので、`crt_scalar.hpp` と同じくらいの大きさです。`crt.hpp` は AVX2 の NTT の核を読むので上限を超えます。

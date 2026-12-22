@@ -1,12 +1,8 @@
 #pragma once
-// 単独の NTT の核の共通部。核 (1 つの型) のヘッダは、この共通部と実装 (ntt_avx2_impl.hpp か ntt_scalar_impl.hpp) を読んで、
-// 既定の核になる型 (ntt_simd.hpp の NttSimd、ntt_scalar.hpp の NttScalar) と default_kernel、default_ntt を置く。
-// 実装はどれも dft は DIF で bit 反転の並べ替えをせず、index の 4 進の桁を逆にした順に評価値を置く (2 の指数が奇数のときは
-// 最後に基数 2 の段を 1 つ)。idft は DIT でその逆。dft と idft の入出力はどちらもふつうの表現 (ZMod の値)。
-// 核の口は convolve_range<K>(a, n, b, m, lo, hi, out)、dft<P>、idft<P>、dft_doubling<P>、even_dft<P>、odd_dft<P>。
-// 変換した値を作り置きして使い回す口 (forward、pointwise_mul、pointwise_mul_add、pointwise_add、inverse) も持つ。
-// forward が返す NttTransform は、核の内部の表現のまま値を持ち、同じ長さの変換どうしを掛けたり足したりできる。
-// pointwise_mul が返すのは「積の変換」なので、inverse を通すと 2 つの元の列の巡回畳み込みになる。
+// 単独の NTT の核の共通部。核のヘッダ (ntt_simd.hpp、ntt_scalar.hpp) は、自分の実装を下の Kernel に渡して核の型 (NttSimd、NttScalar) を作り、default_kernel と default_ntt も置く。
+// どちらの核も口は同じで、変換は 2 通りある。
+//   forward と inverse: 核の計算しやすい所で止めた変換。中身は核の内部の表現で、mul、graeffe、graeffe_up にだけ渡す。
+//   dft と idft: 1 点ごとの値まで下ろす変換。評価点の並びは核が決め、長さが同じならいつも同じになる。
 // 小さい積と、NTT に使えない係数の型 (ntt_friendly でない素数、実行時の法 ZMod<0>、ZMod 以外) は Naive に回す。
 #include <algorithm>
 #include <cassert>
@@ -71,57 +67,10 @@ template <unsigned P> const ZMod<P>& primitive_root() {
  return g;
 }
 
-// 長さ n の変換から、偶数次の部分の長さ n/2 の変換を a[0..n/2) に作る。
-// 並びが 4 進の桁の逆なので、対になる評価点は隣どうしではない (長さ n/2 が 4 の冪か、2 * 4 の冪かで変わる)。
-// 段の並びに依らないよう、ふつうの値のまま u64 の剰余で書く (AVX2 の実装でも同じものを使う)。
-template <unsigned P> void even_dft_impl(ZMod<P>* a, int n) {
- const int m= n>> 1;
- const ZMod<P> iv2= ZMod<P>(2).inv();
- if (__builtin_ctz(unsigned(n)) & 1) {
-  // 長さ n/2 が 4 の冪。位置 2j と 2j + 1 が対 (上位の桁が 0 と 2)。
-  for (int j= 0; j < m; ++j) a[j]= (a[2 * j] + a[2 * j + 1]) * iv2;
- } else {
-  // 長さ n/2 が 2 * 4 の冪。位置 i と i + 2 が対 (i = 4 (j>>1) + (j&1) で、上位の桁が (j&1) と (j&1) + 2)。
-  for (int j= 0; j < m; ++j) {
-   const int i= ((j>> 1)<< 2) | (j & 1);
-   a[j]= (a[i] + a[i + 2]) * iv2;
-  }
- }
-}
-
-// 長さ n の変換から、奇数次の部分の長さ n/2 の変換を a[0..n/2) に作る。
-// 評価点の番号 q は、出力の位置 j の 4 進の桁を逆にした数 (と、その最上位の桁)。ω_n^{-q} を段の差分で掛け進める。
-template <unsigned P> void odd_dft_impl(ZMod<P>* a, int n) {
- const int e= __builtin_ctz(unsigned(n));
- const int m= n>> 1;
- const ZMod<P> g= primitive_root<P>();
- const ZMod<P> wi= pow_mod(g, u64(P - 1) - u64(P - 1) / unsigned(n));
- // 出力の位置を 1 進めるごとに掛ける因子。位取りの D 桁で、下から t 桁が 3 のとき δ_t = 5 * 4^{D-1-t} - 4^D だけ q が変わる。
- const int D= (e & 1) ? (e>> 1) : (e>> 1) - 1;
- ZMod<P> step[16];
- const u64 p4= D ? 1ull << (2 * D) : 1;
- const ZMod<P> w4p= pow_mod(g, u64(P - 1) / unsigned(n) * p4);  // ω_n^{+4^D}
- const ZMod<P> w4i= pow_mod(wi, p4);  // ω_n^{-4^D}
- for (int t= 0; t < D; ++t) step[t]= pow_mod(wi, 5ull << (2 * (D - 1 - t))) * w4p;
- if (e & 1) {
-  // 長さ n/2 が 4 の冪。位置 2j と 2j + 1 が対で、q は j の 4 進の桁を逆にした数。
-  ZMod<P> base= ZMod<P>(2).inv();
-  for (int j= 0; j < m; ++j) {
-   a[j]= (a[2 * j] - a[2 * j + 1]) * base;
-   if (j + 1 < m) base*= step[__builtin_ctz(~unsigned(j))>> 1];
-  }
- } else {
-  // 長さ n/2 が 2 * 4 の冪。位置 4j と 4j + 2、4j + 1 と 4j + 3 が対で、q は 4 進の桁の逆に最上位の桁 (0 か 1) を足した数。
-  const ZMod<P> iv2= ZMod<P>(2).inv();
-  ZMod<P> base= iv2;
-  const int mm= m>> 1;
-  for (int j= 0; j < mm; ++j) {
-   a[2 * j]= (a[4 * j] - a[4 * j + 2]) * base;
-   a[2 * j + 1]= (a[4 * j + 1] - a[4 * j + 3]) * (base * w4i);
-   if (j + 1 < mm) base*= step[__builtin_ctz(~unsigned(j))>> 1];
-  }
- }
-}
+// 核の変換の並び。位置 i の評価点は ω^{rev(i)} (ω は 1 の原始 n 乗根) で、rev は i の桁を逆にした数。桁は 4 進で、n の指数が奇数なら最下位だけ 2 進。
+// 評価点が z と -z の 2 つを対にすると、対 k の z の位置は pair_index(n, k)、-z の位置はその pair_gap(n) 先になる。長さ n / 2 の変換では、対 k が位置 k (評価点 z^2) になる。
+inline int pair_index(int n, int k) { return __builtin_ctz(unsigned(n)) & 1 ? 2 * k : k >> 1 << 2 | (k & 1); }
+inline int pair_gap(int n) { return __builtin_ctz(unsigned(n)) & 1 ? 1 : 2; }
 
 template <class K> struct static_ntt_mod: std::false_type {
  static constexpr unsigned mod= 0;
@@ -130,13 +79,40 @@ template <unsigned P> struct static_ntt_mod<ZMod<P>>: std::bool_constant<ntt_fri
  static constexpr unsigned mod= P;
 };
 
-// 変換した値。長さ l の変換を核の内部の表現のまま持ち、data[i] (i < len) に i 番目の評価点の値が入る。
-// 並びと値の表現は実装が決め、外からは読まない (forward が作り、pointwise_* と inverse が受ける)。
-// len は変換の長さで、pointwise_* は len の等しいものだけを受ける。
-template <class K> struct NttTransform;
-template <unsigned P> struct NttTransform<ZMod<P>> {
- std::vector<ZMod<P>> data;
- int len= 0;
+// 核の型の中身。Impl は実装 (ntt_avx2_impl.hpp の Avx2 か、ntt_scalar_impl.hpp の Scalar)。
+template <class Impl> struct Kernel {
+ // out[k - lo] = Σ_{i+j=k} a[i] b[j] (lo <= k < hi)。n >= 1、m >= 1、0 <= lo < hi <= n + m - 1。
+ template <class K> static void convolve_range(const K* a, int n, const K* b, int m, int lo, int hi, K* out) {
+  n= std::min(n, hi), m= std::min(m, hi);  // hi 次以上の項は積の [lo, hi) に入らない
+  if constexpr (static_ntt_mod<K>::value) {
+   // 巡回の長さは max(hi, n + m - 1 - lo) 以上でよい (折り返した項が [lo, hi) に入らない)。
+   const int need= std::max(hi, n + m - 1 - lo);
+   int l= 64;
+   while (l < need) l<<= 1;
+   if (std::min(n, m) >= 60 && (K::mod() - 1) % unsigned(l) == 0) return Impl::convolve(a, n, b, m, lo, hi, l, out);
+  }
+  Naive::convolve_range(a, n, b, m, lo, hi, out);
+ }
+
+ // a[0..n) を 1 点ごとの値に替える。n は 2 の冪で、P - 1 を割る。
+ template <unsigned P> requires ntt_friendly<P> static void dft(ZMod<P>* a, int n) { check<P>(n, 1), Impl::template dft<false>(a, n); }
+ // dft の逆。1 / n も掛ける。
+ template <unsigned P> requires ntt_friendly<P> static void idft(ZMod<P>* a, int n) { check<P>(n, 1), Impl::template dft<true>(a, n); }
+
+ // 以下、長さ l の巡回の積 (mod x^l - 1) を、変換と積と逆変換に分けて回す。l は 2 の冪で、64 以上 (graeffe と graeffe_up は 128 以上)、P - 1 を割る。
+ // a[0..l) を変換に替える。
+ // pad に 2 の冪を渡すと、添字の bit pad が立つ所は 0 だとして (呼ぶ側が 0 を入れておく)、その bit より上の桁の段の計算を半分にする。inverse では、そこを要らない所とみなす (中身は不定になる)。
+ template <unsigned P> requires ntt_friendly<P> static void forward(ZMod<P>* a, int l, int pad= 0) { check<P>(l, 64), Impl::template walk<false>(a, l, pad); }
+ // 積の変換を係数に戻す。渡してよいのは mul、graeffe、graeffe_up の結果と、その和だけ (forward の結果をそのまま渡しても元に戻らない)。
+ template <unsigned P> requires ntt_friendly<P> static void inverse(ZMod<P>* a, int l, int pad= 0) { check<P>(l, 64), Impl::template walk<true>(a, l, pad); }
+ // dst = a b。add なら dst += a b。dst は a や b と同じでもよい。
+ template <bool add= false, unsigned P> requires ntt_friendly<P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) { check<P>(l, 64), Impl::template mul<add>(dst, a, b, l); }
+ // a(x) b(-x) から次数の偶奇が par の項だけを取り、x^par で割って x^2 を x に替えたもの。a と b は長さ l、dst は長さ l / 2 の変換で、dst は a や b と同じでもよい。
+ template <int par, unsigned P> requires ntt_friendly<P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) { check<P>(l, 128), Impl::template graeffe<par>(dst, a, b, l); }
+ // dst(x) = p(x^2) q(-x)。p は長さ l / 2、q と dst は長さ l の変換で、dst は q と同じでもよい。
+ template <unsigned P> requires ntt_friendly<P> static void graeffe_up(ZMod<P>* dst, const ZMod<P>* p, const ZMod<P>* q, int l) { check<P>(l, 128), Impl::graeffe_up(dst, p, q, l); }
+private:
+ template <unsigned P> static void check([[maybe_unused]] int l, [[maybe_unused]] int least) { assert(l >= least && (l & (l - 1)) == 0 && (P - 1) % unsigned(l) == 0); }
 };
 
 // 既定の核の型。核のヘッダが ntt_friendly な ZMod<P> の特殊化を置く。核を include していないと、

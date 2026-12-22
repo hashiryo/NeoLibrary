@@ -17,7 +17,7 @@ template <class Conv, class K> std::vector<K> middle_product(const std::vector<K
 | `convolve_range<Conv>(a, b, lo, hi)` | 積の `lo` 次から `hi - 1` 次の係数。積の次数を超える部分は 0 |
 | `middle_product<Conv>(a, b)` | $c_i = \sum_j a_{i+j} b_j$ ($0 \le i \le n - m$、$n$ と $m$ は `a` と `b` の長さ)。`b` が空か、`a` が `b` より短ければ空 |
 
-`Conv` は核の構造体です。今あるのは、素朴な積の `Naive` (`neo/base/core/convolve/naive.hpp`) です。
+`Conv` は核の構造体です。NTT に使える素数なら [ntt.hpp](ntt.md) の `Ntt`、任意の法なら [crt.hpp](crt.md) の `Crt`、mod $2^{64}$ なら [mod2n.hpp](mod2n.md) の `Mod2N`、素朴な積なら [naive.hpp](naive.md) の `Naive` があります。
 
 ```cpp
 #include "neo/base/core/convolve/convolve.hpp"
@@ -43,7 +43,7 @@ template <class Conv, class K> void middle_product(const K* a, int n, const K* b
 - 1 つも無いか、2 つ以上あると、コンパイルエラーになります。そのときは `Conv` を書いて選びます。
 - `Naive` は既定になりません。核を include し忘れたときに、$O(nm)$ の積で黙って動くのを避けるためです。
 
-同じ係数の型で 2 つの核を使い分けるとき (核どうしを比べるときなど) は、どちらも include して `Conv` を書きます。ただし NTT の核どうしは、実装の関数の名前が同じなので 1 つの翻訳単位に置けません ([ntt_common.hpp](ntt_common.md) の印の検査で、2 本目を include するとエラーになります)。NTT の核を比べるときは、提出 (翻訳単位) を分けます。係数の型が違う核 (`Naive` と `Crt` など) は、今どおり `Conv` で選べます。
+同じ係数の型で 2 つの核を使い分けるとき (核どうしを比べるときなど) は、どちらも include して `Conv` を書きます。ただし NTT の核どうしは、1 つの翻訳単位に置けません ([ntt_common.hpp](ntt_common.md) の印の検査で、2 本目を include するとエラーになります)。NTT の核を比べるときは、提出 (翻訳単位) を分けます。係数の型が違う核 (`Naive` と `Crt` など) は、今どおり `Conv` で選べます。
 
 ## 核を書くとき
 

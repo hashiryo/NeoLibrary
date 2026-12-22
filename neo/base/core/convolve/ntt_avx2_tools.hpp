@@ -1,8 +1,6 @@
 #pragma once
-// AVX2 の核の小道具。ntt_avx2_impl.hpp と multivariate.hpp が使う。
-// 値は Montgomery (R = 2^32) で持ち、8 レーンの掛け算は mul_epu32 を 2 本と blend で組む。
-// ひねりの表を持つ形の掛け算 (vmult、vmults) は、商を vpmulld で作る。SIMDe の mullo は符号付きで掛けて
-// UBSan に鳴るので、SIMDe のとき (x86 以外) は vmul、vmuls の道に替える。
+// AVX2 の小道具。NTT の核 (ntt_avx2_impl.hpp) と多変数の畳み込み (multivariate.hpp) が使う。
+// 掛け算は Montgomery (R = 2^32) で、8 レーンを mul_epu32 の 2 本に分けて掛け、blend で戻す。
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -18,11 +16,6 @@ namespace neo_ntt_avx2_internal {
 using u32= unsigned;
 using u64= unsigned long long;
 using V= __m256i;
-
-// 小さい段をまとめて回すタイルの長さ (2 の冪)。4 KB から 8 KB くらい。
-constexpr int dft_tile= 2048;
-// 葉の積をまとめて回すタイルのベクトル数 (要素数では 8 倍)。
-constexpr int tile_vec= 256;
 
 // 作業の配列。確保は util/alloc.hpp に任せ、64 byte にそろえ、1 MB 以上は 2 MB 境界に置いて huge page を頼む。
 // 最初の呼び出しで触るので、4 KB のページのままだと、長さ 2^20 の畳み込み 1 回でページの割り当てが 2 割ほどを占める。
@@ -107,16 +100,9 @@ template <unsigned P> constexpr u32 smul(u32 a, u32 b) {
 // ふつうの値を Montgomery に直す (a < P でなくてもよい。a < 4P で結果 < P)。
 template <unsigned P> u32 smont(u32 a) { return smul<P>(a, mc<P>::r2); }
 
-template <unsigned P> u32 slow(u32 x) { return x >= mc<P>::p2 ? x - mc<P>::p2 : x; }
-template <unsigned P> u32 sdiff(u32 x, u32 y) { return x + mc<P>::p2 - y; }
-
 template <unsigned P> V vsplat(u32 x) { return _mm256_set1_epi32(int(x)); }
 template <unsigned P> V vload(const u32* p) { return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p)); }
 template <unsigned P> void vstore(u32* p, V x) { _mm256_storeu_si256(reinterpret_cast<__m256i*>(p), x); }
-template <unsigned P> __m128i vload128(const u32* p) { return _mm_loadu_si128(reinterpret_cast<const __m128i*>(p)); }
-template <unsigned P> __m128i vsplat128(u32 x) { return _mm_set1_epi32(int(x)); }
-// 128 bit を 2 本つないで 1 本の 8 レーンにする。
-template <unsigned P> V vcombine128(__m128i lo, __m128i hi) { return _mm256_inserti128_si256(_mm256_castsi128_si256(lo), hi, 1); }
 template <unsigned P> V vplus(V x, V y) { return _mm256_add_epi32(x, y); }
 template <unsigned P> V vdiff(V x, V y) { return _mm256_sub_epi32(_mm256_add_epi32(x, vsplat<P>(mc<P>::p2)), y); }
 // 4P 未満の値を 2P 未満に落とす。
@@ -148,51 +134,6 @@ template <unsigned P> V vmuls(V x, V w) {
  return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
 }
 
-// ひねりを表に持ち、wi = w * (-P^{-1}) mod 2^32 を掛けて商を 1 命令 (vpmulld) で 8 レーン作る形。
-// x < 4P、w < P、wi = w * ni。結果は 2P 未満。intrinsics の vpmulld は下位 32 bit だけなので符号は問わない。
-// SIMDe の mullo は符号付きで掛けて UBSan に鳴るため、SIMDe のときは vmul / vmuls に回す。
-#ifndef NEO_NTT_SIMDE
-template <unsigned P> V vmult(V x, V w, V wi) {
- const V pv= vsplat<P>(P);
- const V xo= _mm256_srli_epi64(x, 32), wo= _mm256_srli_epi64(w, 32);
- const V q= _mm256_mullo_epi32(x, wi);
- const V t= _mm256_mul_epu32(x, w), to= _mm256_mul_epu32(xo, wo);
- const V e= _mm256_add_epi64(t, _mm256_mul_epu32(q, pv));
- const V o= _mm256_add_epi64(to, _mm256_mul_epu32(_mm256_srli_epi64(q, 32), pv));
- return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
-}
-// w が全レーン同じとき (率や 4 乗根、1/n)。
-template <unsigned P> V vmults(V x, V w, V wi) {
- const V pv= vsplat<P>(P);
- const V xo= _mm256_srli_epi64(x, 32);
- const V q= _mm256_mullo_epi32(x, wi);
- const V t= _mm256_mul_epu32(x, w), to= _mm256_mul_epu32(xo, w);
- const V e= _mm256_add_epi64(t, _mm256_mul_epu32(q, pv));
- const V o= _mm256_add_epi64(to, _mm256_mul_epu32(_mm256_srli_epi64(q, 32), pv));
- return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
-}
-#else
-template <unsigned P> V vmult(V x, V w, V) { return vmul<P>(x, w); }
-template <unsigned P> V vmults(V x, V w, V) { return vmuls<P>(x, w); }
-#endif
-
-// 1 の原始 4 乗根 (順) とその逆。段ごとに作り直さない。
-template <unsigned P> const V& im_vec() {
- static const V v= vsplat<P>(smont<P>(spow<P>(groot<P>(), u64(P - 1) / 4)));
- return v;
-}
-template <unsigned P> const V& ii_vec() {
- static const V v= vsplat<P>(smont<P>(spow<P>(groot<P>(), u64(P - 1) - u64(P - 1) / 4)));
- return v;
-}
-template <unsigned P> u32 im_scalar() {
- static const u32 v= smont<P>(spow<P>(groot<P>(), u64(P - 1) / 4));
- return v;
-}
-template <unsigned P> u32 ii_scalar() {
- static const u32 v= smont<P>(spow<P>(groot<P>(), u64(P - 1) - u64(P - 1) / 4));
- return v;
-}
 // n^{-1} mod P。n = 2^e ごとに残す。
 template <unsigned P> u32 inv_n_scalar(int n) {
  static thread_local u32 tab[26]= {};

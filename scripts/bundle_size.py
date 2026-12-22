@@ -20,17 +20,19 @@ CONV = "neo/base/core/convolve/"
 NTT, SCALAR = CONV + "ntt.hpp", CONV + "ntt_scalar.hpp"
 STRIP = ["--strip", NTT, "--strip", "ntt_avx2"]
 
-# (名前、既定の核で読むヘッダ、スカラーの核で読むヘッダ、スカラーの核で展開するときの引数)
+# (名前、既定の核で読むヘッダ、スカラーの核で読むヘッダ (核を使わないなら空)、スカラーの核で展開するときの引数)
 ROWS = [
     ("998244353 の畳み込み (`convolve.hpp`)", [CONV + "convolve.hpp", NTT], [CONV + "convolve.hpp", SCALAR], []),
     ("任意の法の畳み込み (`crt.hpp`)", [CONV + "crt.hpp"], [CONV + "crt_scalar.hpp"], []),
     ("mod 2^64 の畳み込み (`mod2n.hpp`)", [CONV + "mod2n.hpp"], [CONV + "mod2n_scalar.hpp"], []),
     ("ワイルドカード一致 (`wildcard_pattern_matching.hpp`)", ["neo/algo/count/string/wildcard_pattern_matching.hpp"], ["neo/algo/count/string/wildcard_pattern_matching_scalar.hpp"], []),
     ("FPS の inv と exp (`fps.hpp`)", ["neo/base/core/poly/fps.hpp", NTT], ["neo/base/core/poly/fps.hpp", SCALAR], []),
+    ("合成の逆 (`compose_inv.hpp`)", ["neo/base/core/poly/compose_inv.hpp", NTT], ["neo/base/core/poly/compose_inv.hpp", SCALAR], []),
     ("多項式の根 (`poly_roots.hpp`)", ["neo/algo/compute/poly/poly_roots.hpp", NTT], ["neo/algo/compute/poly/poly_roots.hpp", SCALAR], []),
     ("多変数の畳み込み (`multivariate.hpp`)", [NTT, CONV + "multivariate.hpp"], [SCALAR, CONV + "multivariate.hpp"], STRIP),
     ("多倍長整数 (`BigInt.hpp`)", ["neo/base/core/nt/BigInt.hpp"], [SCALAR, "neo/base/core/nt/BigInt.hpp"], STRIP),
     ("多倍長整数 (`BinaryBigInt.hpp`)", ["neo/base/core/nt/BinaryBigInt.hpp"], [SCALAR, "neo/base/core/nt/BinaryBigInt.hpp"], STRIP),
+    ("入出力 (`Scanner.hpp` と `Printer.hpp`)", ["neo/base/core/io/Scanner.hpp", "neo/base/core/io/Printer.hpp"], [], []),
 ]
 
 
@@ -70,10 +72,11 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(4) as pool:
         tmp = pathlib.Path(d)
         avx = [pool.submit(size, r[1], [], tmp, f"a{i}") for i, r in enumerate(ROWS)]
-        sca = [pool.submit(size, r[2], r[3], tmp, f"s{i}") for i, r in enumerate(ROWS)]
-        print("| 読むもの | 既定 (AVX2) | スカラー | スカラーで 64 KiB に |\n| --- | ---: | ---: | --- |")
-        for r, a, s in zip(ROWS, avx, sca):
-            print(f"| {r[0]} | {a.result():,} | {s.result():,} | {'入る' if s.result() <= LIMIT else '入らない'} |")
+        sca = [pool.submit(size, r[2], r[3], tmp, f"s{i}") if r[2] else None for i, r in enumerate(ROWS)]
+        cell = lambda n: f"{n:,}" + (" (超える)" if n > LIMIT else "")
+        print("| 読むもの | 既定 (AVX2) | スカラー |\n| --- | ---: | ---: |")
+        for r, x, y in zip(ROWS, avx, sca):
+            print(f"| {r[0]} | {cell(x.result())} | {cell(y.result()) if y else 'なし'} |")
 
 
 if __name__ == "__main__":

@@ -1,34 +1,33 @@
 ---
-title: 合成
+title: 合成と power projection
 documentation_of: ../../neo/base/core/poly/compose.hpp
 ---
 
-$f(g) \bmod x^n$ を求めます。
+$f(g) \bmod x^n$ と、その転置に当たる power projection を求めます。どちらも手間は $O(M(n) \log n)$ ($M$ は畳み込みの手間) です。
 
 ```cpp
-template <class Conv, class K>
-std::vector<K> compose(const std::vector<K>& f, const std::vector<K>& g, int n);
+template <class Conv, class K> std::vector<K> compose(const std::vector<K>& f, const std::vector<K>& g, int n);
+template <class Conv, class K> std::vector<K> power_projection(const std::vector<K>& g, const std::vector<K>& w, int len);
 ```
 
-- `compose<Conv>(f, g, n)`: $f(g) \bmod x^n$ の $n$ 項の係数。手間は $O(M(n) \log n)$。
-- $g$ の定数項は 0 であることが要ります。$g$ の定数項が 0 でなければ、先に $f$ を $g(0)$ だけずらして ($f(g_0 + h) = \sum_j f^{(j)}(g_0)/j! \cdot h^j$)、$h = g - g_0$ と合成します。
-- 核はテンプレート引数 `Conv` で受け、畳み込みの共通の口と、核が持つ変換の口 (`dft`、`idft`、`even_dft`) に渡します。省くと、include した核のうち `K` を受け持つ既定の核になります。
+- `compose<Conv>(f, g, n)`: $f(g(x)) = \sum_k f_k\, g(x)^k$ の先頭 $n$ 項。
+- `power_projection<Conv>(g, w, len)`: $\sum_i w_i [x^i] g(x)^k$ を $k = 0, 1, \dots, len - 1$ について求めます。$w$ の $m$ 番目だけを 1 にすると、$[x^m] g^k$ が全部の $k$ についてまとめて出ます。
+- どちらも $g$ の定数項は 0 であることが要ります。$g$ の定数項が 0 でなければ、先に $f$ を $g(0)$ だけずらして ($f(g_0 + h) = \sum_j f^{(j)}(g_0)/j! \cdot h^j$)、$h = g - g_0$ と合成します。
+- 核はテンプレート引数 `Conv` で受けます。省くと、include した核のうち `K` を受け持つ既定の核になります。
 
 ## 中身
 
-Kinoshita–Li の転置の power projection です。$g$ の分母
+Kinoshita–Li の方法です。power projection の答えは、$P(x) = \sum_i w_i x^{n-1-i}$ と置くと $[x^{n-1}]\, P(x) / (1 - y\, g(x))$ の $y^k$ の係数です。分母 $Q$ と分子 $P$ の両方に $Q(-x, y)$ を掛けると、分母は $x^2$ の式になり、分子は次数の偶奇が $n - 1$ と同じ項だけが効きます。そこで
 
-$$q_t(x, y) = \prod_{j < 2^t} (1 - y\, g(\omega^j x^{1/2^t}))$$
+<!-- textlint-disable ja-technical-writing/max-comma -->
+$$Q'(x^2, y) = Q(x, y)\, Q(-x, y), \qquad x^{par}\, P'(x^2, y) = P(x, y)\, Q(-x, y) \text{ の偶奇が par の項}$$
+<!-- textlint-enable ja-technical-writing/max-comma -->
 
-を $t = 0$ から順に作ります。$q_{t+1}$ は $q_t(\sqrt{x}, y) q_t(-\sqrt{x}, y)$ の偶数次の部分です。
+と置き換えると、x の幅が半分に、y の次数が 2 倍になります。これを x の幅が 1 になるまで繰り返します。$g(0) = 0$ なので最後に残る分母は 1 で、割り算は要りません。
 
-y の次数が 2 倍になるので、y は Kronecker 置換で 1 本の配列に潰します。
+合成は、この計算を逆順に転置したものです。先に分母を全部の段について作り、$f$ の係数を y の側に置いて、幅 1 の段から元の幅まで戻します。1 段の転置は「$x$ を $x^2$ に広げ、$Q(-x, y)$ を掛け、y の上半分を取る」になります。
 
-そのあと $t$ を大きい方から 0 まで下げながら、$q_t$ を逆向きに掛けて窓を取ります。これが転置の段で、$f$ の係数が答えの係数に移ります。
+2 変数の多項式は、x の幅を $h$ として、$x^i y^j$ の係数を添字 $2 h j + i$ に置いた 1 本の配列で持ちます。段の計算には 2 通りの方法があり、核と長さで選びます。
 
-分母を作る段は、核の口に合わせて 2 本の道を持ちます。
-
-- 核が変換の口 (`dft`、`idft`、`even_dft`) を持ち、$n \ge 32$ で $4m \le 2^{20}$ のとき ($m$ は $n$ 以上の最小の 2 の冪): 変換の値を段から段へ持ち越します。段の配列は x を下位に置いた 1 本の配列で、1 段は `dft(4m)`、評価点の対の入れ替えで作る $Q_t(-x)$ の点ごとの積、`even_dft`、`idft(2m)` の 3 回の変換で済みます。次の段の順変換は要りません。
-- それ以外のとき (核に変換の口が無い、`Naive` に回る法、`ntt_friendly` でない素数、実行時の法など): 段ごとに [x の次数][y の次数] の並びを stride で 1 本に潰し、範囲の積 (`convolve_range`) を組み直します。
-
-転置の段はどちらの道でも `convolve_range` で回します。`Ntt` の核の変換の口は `ntt_friendly` な素数にしか無いので、変換を使えない法では範囲の積の道になります。
+- 核が積を変換と積と逆変換に分けて回せるとき ([ntt.md](../convolve/ntt.md) の「変換の使い回し」) は、分母の変換を 1 回だけ作り、`graeffe` と `graeffe_up` で次の段の変換を直接求めます。長さ $4n$ (2 の冪に切り上げ) が $P - 1$ を割るときに使い、法が 998244353 なら $n \le 2^{21}$ です。
+- それ以外のとき (任意の法など) は、`convolve` と `convolve_range` だけで回します。分母の定数項が 1 なのを使って $Q = 1 + y R$ と持ち、積の長さを $4n$ に収めます。

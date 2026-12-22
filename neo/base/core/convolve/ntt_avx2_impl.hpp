@@ -1,16 +1,14 @@
 #pragma once
-// AVX2 の実装 (procon-judge の self/ntt の 3 本目と 5 本目)。核のヘッダ (ntt_simd.hpp) が読む。
-// x86 では intrinsics、それ以外は SIMDe で、同じソースが通る。小道具 (mc、smul、vmul、vmults など) は
-// ntt_avx2_tools.hpp にある。
-// 値は Montgomery (R = 2^32) で持ち、dft の入口で直して idft の出口で戻す (dft と idft の入出力はふつうの表現)。
-// dft は DIF で、評価点は 4 進の桁を逆にした順。idft は DIT。どちらも長さ nv の配列をベクトル (8 個の係数) で回す。
+// AVX2 の実装。核のヘッダ (ntt_simd.hpp) が読む。x86 では intrinsics、それ以外は SIMDe で、同じソースが通る。
+// 長さ l = 8 m の変換は、続いた 8 個の係数を 1 本のベクトルにし、添字の上の桁についての長さ m の DFT だけを回す。
+// 残るのは m 個の葉で、葉 i は多項式を x^8 - w で割った余り (w は 1 の m 乗根)。ひねりは全レーン同じになり、積は葉ごとに取る。
+// 葉 i の重みは w = η^{rev(i)} (η は 1 の原始 m 乗根)。rev は i の桁を逆にした数で、桁は 4 進、m の指数が奇数なら最下位だけ 2 進。
+// 値はふつうの表現で持ち、段の間は 2P 未満に保つ。定数は Shoup の方法で掛け、葉の積の和は Montgomery でまとめて落とす。
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
-#include <cstdlib>
+#include <utility>
 #include <vector>
-#include "neo/base/core/algebra/ZMod.hpp"
-#include "neo/base/core/convolve/naive.hpp"
 #include "neo/base/core/convolve/ntt_avx2_tools.hpp"
 
 // GCC の -O2 は段の内側の組み方が甘く、O3 と unroll-loops で self-ntt-convolution が 8% ほど速い
@@ -22,459 +20,6 @@
 #endif
 
 namespace neo_ntt_avx2_internal {
-
-// 段のひねりの表。長さ len の段では h = len/4 として、tw[j] = ω_len^j、tw[h + j] = ω_len^{2j}、tw[2h + j] = ω_len^{3j}。
-// 前半 3h が w (Montgomery)、後半 3h が wi = w * ni mod 2^32 (商を vpmulld で作るため)。
-// 長さと向きごとに 1 回だけ作って残す (小さい n を何度も変換するときの作り直しを避ける)。
-template <unsigned P> struct scratch {
- static inline thread_local u32* tw[2][26]= {};
-};
-// inv = false で順変換 (ω_len^j)、true で逆変換 (ω_len^{-j})。
-template <unsigned P> const u32* build_tw(int len, int h, bool inv) {
- u32*& tab= scratch<P>::tw[inv ? 1 : 0][__builtin_ctz(unsigned(len))];
- if (tab) return tab;
- tab= table_alloc(6 * h);
- const u32 g= groot<P>();
- const u32 wl= smont<P>(spow<P>(g, inv ? u64(P - 1) - u64(P - 1) / unsigned(len) : u64(P - 1) / unsigned(len)));
- const u32 c2= smul<P>(wl, wl), c3= smul<P>(c2, wl);
- u32 a1[8], a2[8], a3[8];
- a1[0]= a2[0]= a3[0]= mc<P>::r;
- for (int j= 1; j < 8; ++j) a1[j]= smul<P>(a1[j - 1], wl), a2[j]= smul<P>(a2[j - 1], c2), a3[j]= smul<P>(a3[j - 1], c3);
- V w1= vload<P>(a1), w2= vload<P>(a2), w3= vload<P>(a3);
- const V r1= vsplat<P>(smul<P>(a1[7], wl));
- const V r2= vsplat<P>(smul<P>(a2[7], c2));
- const V r3= vsplat<P>(smul<P>(a3[7], c3));
- u32* p1= tab;
- u32* p2= p1 + h;
- u32* p3= p2 + h;
- // 表の値は P 未満に正規化する。vmuls の結果は 2P 未満なので、そのまま入れると
- // 段の掛け算の前提 (w < P) が崩れ、遅延還元の値が 2P を超えて 2^32 の桁あふれを起こす。
- for (int j= 0; j < h; j+= 8) {
-  vstore<P>(p1 + j, w1), vstore<P>(p2 + j, w2), vstore<P>(p3 + j, w3);
-  w1= vcanon<P>(vmuls<P>(w1, r1)), w2= vcanon<P>(vmuls<P>(w2, r2)), w3= vcanon<P>(vmuls<P>(w3, r3));
- }
- u32* q1= tab + 3 * h;
- u32* q2= q1 + h;
- u32* q3= q2 + h;
- const u32 niv= mc<P>::ni;
- for (int j= 0; j < h; ++j) q1[j]= u32(p1[j] * niv), q2[j]= u32(p2[j] * niv), q3[j]= u32(p3[j] * niv);
- return tab;
-}
-
-// 順変換の 1 段 (len の段、h = len/4 が 8 以上)。
-template <unsigned P> void dft_stage_vec(u32* d, int n, int len) {
- const int h= len>> 2, hv= len>> 5;
- const u32* tab= build_tw<P>(len, h, false);
- const u32* t1= tab;
- const u32* t2= tab + h;
- const u32* t3= tab + 2 * h;
- const u32* u1w= tab + 3 * h;
- const u32* u2w= u1w + h;
- const u32* u3w= u2w + h;
- const V& im= im_vec<P>();
- const V imw= vsplat<P>(im_scalar<P>() * mc<P>::ni);
- for (int b= 0; b < n; b+= len) {
-  u32* q= d + b;
-  for (int jv= 0; jv < hv; ++jv) {
-   u32* p= q + (jv << 3);
-   const int j= jv << 3;
-   const V w1= vload<P>(t1 + j), w2= vload<P>(t2 + j), w3= vload<P>(t3 + j);
-   const V g1= vload<P>(u1w + j), g2= vload<P>(u2w + j), g3= vload<P>(u3w + j);
-   const V u0= vload<P>(p), u1= vload<P>(p + h), u2= vload<P>(p + 2 * h), u3= vload<P>(p + 3 * h);
-   const V t0= vplus<P>(u0, u2), t2v= vplus<P>(u1, u3);
-   const V t1v= vdiff<P>(u0, u2), t3v= vdiff<P>(u1, u3);
-   const V l0= vlow<P>(t0), l1= vlow<P>(t1v), l2= vlow<P>(t2v);
-   const V pi= vmults<P>(t3v, im, imw);
-   const V s1= vplus<P>(l1, pi), s3= vdiff<P>(l1, pi);
-   vstore<P>(p, vlow<P>(vplus<P>(l0, l2)));
-   vstore<P>(p + h, vmult<P>(s1, w1, g1));
-   vstore<P>(p + 2 * h, vmult<P>(vdiff<P>(l0, l2), w2, g2));
-   vstore<P>(p + 3 * h, vmult<P>(s3, w3, g3));
-  }
- }
-}
-
-// 逆変換の 1 段 (len の段、h = len/4 が 8 以上)。
-template <unsigned P> void idft_stage_vec(u32* d, int n, int len) {
- const int h= len>> 2, hv= len>> 5;
- const u32* tab= build_tw<P>(len, h, true);
- const u32* t1= tab;
- const u32* t2= tab + h;
- const u32* t3= tab + 2 * h;
- const u32* u1w= tab + 3 * h;
- const u32* u2w= u1w + h;
- const u32* u3w= u2w + h;
- const V& ii= ii_vec<P>();
- const V imw= vsplat<P>(ii_scalar<P>() * mc<P>::ni);
- for (int b= 0; b < n; b+= len) {
-  u32* q= d + b;
-  for (int jv= 0; jv < hv; ++jv) {
-   u32* p= q + (jv << 3);
-   const int j= jv << 3;
-   const V w1= vload<P>(t1 + j), w2= vload<P>(t2 + j), w3= vload<P>(t3 + j);
-   const V g1= vload<P>(u1w + j), g2= vload<P>(u2w + j), g3= vload<P>(u3w + j);
-   const V u0= vload<P>(p);
-   const V y1= vmult<P>(vload<P>(p + h), w1, g1);
-   const V y2= vmult<P>(vload<P>(p + 2 * h), w2, g2);
-   const V y3= vmult<P>(vload<P>(p + 3 * h), w3, g3);
-   const V t0= vlow<P>(vplus<P>(u0, y2)), t2v= vlow<P>(vdiff<P>(u0, y2));
-   const V t1v= vlow<P>(vplus<P>(y1, y3)), t3v= vmults<P>(vdiff<P>(y1, y3), ii, imw);
-   vstore<P>(p, vlow<P>(vplus<P>(t0, t1v)));
-   vstore<P>(p + h, vlow<P>(vplus<P>(t2v, t3v)));
-   vstore<P>(p + 2 * h, vlow<P>(vdiff<P>(t0, t1v)));
-   vstore<P>(p + 3 * h, vlow<P>(vdiff<P>(t2v, t3v)));
-  }
- }
-}
-
-// 最後の基数 2 の段 (h = 1)。8 個 (4 対) ずつ。順変換にも逆変換にも使える (1/2 は掛けない)。
-template <unsigned P> void dft_stage_r2(u32* d, int n) {
- int i= 0;
- for (; i + 8 <= n; i+= 8) {
-  const V v= vload<P>(d + i);
-  const V w= _mm256_shuffle_epi32(v, _MM_SHUFFLE(2, 3, 0, 1));  // [a1,a0,a3,a2]
-  const V s= vlow<P>(vplus<P>(v, w));                          // 偶数レーン: a+b
-  const V t= vlow<P>(vdiff<P>(w, v));                          // 奇数レーン: a-b
-  vstore<P>(d + i, _mm256_blend_epi32(s, t, 0xAA));
- }
- for (; i < n; i+= 2) {
-  const u32 u= d[i], v= d[i + 1];
-  d[i]= slow<P>(u + v), d[i + 1]= slow<P>(sdiff<P>(u, v));
- }
-}
-
-// len = 4 の段 (h = 1)。2 ブロック (8 個) ずつ。128 bit レーンの中の 4 個で DFT4 をする。
-// s = [u0+u2, u1+u3]、dd = [u0-u2, u1-u3] として、out0 = s0+s1、out2 = s0-s1、out1 = dd0+i dd1、out3 = dd0-i dd1 (ひねりは 1)。
-// 値はレーン 0 か全レーンにできるので、最後にレーン 0〜3 へ並べ直す。順変換。
-template <unsigned P> void dft_stage_h1(u32* d, int n) {
- const V& im= im_vec<P>();
- for (int b= 0; b < n; b+= 8) {
-  const V v= vload<P>(d + b);
-  const V sw= _mm256_shuffle_epi32(v, _MM_SHUFFLE(1, 0, 3, 2));  // [e2,e3,e0,e1]
-  const V s= vlow<P>(vplus<P>(v, sw));                          // [t0,t1,t0,t1] (t0 = e0+e2、t1 = e1+e3)
-  const V dd= vlow<P>(vdiff<P>(v, sw));                         // [t2,t3,-t2,-t3] (t2 = e0-e2、t3 = e1-e3)
-  const V p= _mm256_shuffle_epi32(s, _MM_SHUFFLE(2, 3, 0, 1));   // [t1,t0,t1,t0]
-  const V q= _mm256_shuffle_epi32(dd, _MM_SHUFFLE(2, 3, 0, 1));  // [t3,t2,t3,t2]
-  const V iq= vmuls<P>(q, im);                                  // [i t3, i t2, ..]
-  const V a0= vlow<P>(vplus<P>(s, p));                          // 全レーン out0 = t0+t1
-  const V a1= _mm256_shuffle_epi32(vlow<P>(vplus<P>(dd, iq)), _MM_SHUFFLE(0, 0, 0, 0));   // out1 = t2+i t3
-  const V a2= _mm256_shuffle_epi32(vlow<P>(vdiff<P>(s, p)), _MM_SHUFFLE(0, 0, 0, 0));      // out2 = t0-t1
-  const V a3= _mm256_shuffle_epi32(vlow<P>(vdiff<P>(dd, iq)), _MM_SHUFFLE(0, 0, 0, 0));    // out3 = t2-i t3
-  vstore<P>(d + b, _mm256_blend_epi32(_mm256_blend_epi32(a0, a1, 0x22), _mm256_blend_epi32(a2, a3, 0x88), 0xCC));
- }
-}
-
-// len = 4 の段 (h = 1)。逆変換。
-template <unsigned P> void idft_stage_h1(u32* d, int n) {
- const V& ii= ii_vec<P>();
- for (int b= 0; b < n; b+= 8) {
-  const V v= vload<P>(d + b);
-  const V sw= _mm256_shuffle_epi32(v, _MM_SHUFFLE(1, 0, 3, 2));  // [e2,e3,e0,e1]
-  const V s= vlow<P>(vplus<P>(v, sw));                          // [t0,t1,t0,t1]
-  const V dd= vlow<P>(vdiff<P>(v, sw));                         // [t2,t3,-t2,-t3]
-  const V p= _mm256_shuffle_epi32(s, _MM_SHUFFLE(2, 3, 0, 1));   // [t1,t0,t1,t0]
-  const V q= _mm256_shuffle_epi32(dd, _MM_SHUFFLE(2, 3, 0, 1));  // [t3,t2,t3,t2]
-  const V iq= vmuls<P>(q, ii);                                  // [ii t3, ii t2, ..]
-  const V a0= vlow<P>(vplus<P>(s, p));                          // 全レーン x0 = t0+t1
-  const V a1= _mm256_shuffle_epi32(vlow<P>(vplus<P>(dd, iq)), _MM_SHUFFLE(0, 0, 0, 0));   // x1 = t2+ii t3
-  const V a2= _mm256_shuffle_epi32(vlow<P>(vdiff<P>(s, p)), _MM_SHUFFLE(0, 0, 0, 0));      // x2 = t0-t1
-  const V a3= _mm256_shuffle_epi32(vlow<P>(vdiff<P>(dd, iq)), _MM_SHUFFLE(0, 0, 0, 0));    // x3 = t2-ii t3
-  vstore<P>(d + b, _mm256_blend_epi32(_mm256_blend_epi32(a0, a1, 0x22), _mm256_blend_epi32(a2, a3, 0x88), 0xCC));
- }
-}
-
-// 小さい段 (h <= 4) のひねり (Montgomery) と、i / i^{-1} のスカラー版。長さと向きごとに 1 回だけ作る。
-template <unsigned P> struct small_cache {
- static inline thread_local u32 a[2][6][3][4]= {};
- static inline thread_local bool built[2][6]= {};
- static inline thread_local u32 i4[2]= {0, 0};
- static inline thread_local bool built_i= false;
-};
-template <unsigned P> const u32* small_tw(int len, int h, bool inv) {
- using C= small_cache<P>;
- const int e= __builtin_ctz(unsigned(len));
- if (!C::built[inv ? 1 : 0][e]) {
-  const u32 g= groot<P>();
-  const u32 wl= smont<P>(spow<P>(g, inv ? u64(P - 1) - u64(P - 1) / unsigned(len) : u64(P - 1) / unsigned(len)));
-  const u32 c2= smul<P>(wl, wl), c3= smul<P>(c2, wl);
-  u32* t= &C::a[inv ? 1 : 0][e][0][0];
-  u32* a1= t;
-  u32* a2= t + 4;
-  u32* a3= t + 8;
-  a1[0]= a2[0]= a3[0]= mc<P>::r;
-  for (int j= 1; j < 4; ++j) a1[j]= smul<P>(a1[j - 1], wl), a2[j]= smul<P>(a2[j - 1], c2), a3[j]= smul<P>(a3[j - 1], c3);
-  C::built[inv ? 1 : 0][e]= true;
- }
- (void)h;
- return &C::a[inv ? 1 : 0][e][0][0];
-}
-template <unsigned P> u32 small_i(bool inv_i) {
- using C= small_cache<P>;
- if (!C::built_i) {
-  const u32 g= groot<P>();
-  C::i4[0]= smont<P>(spow<P>(g, u64(P - 1) / 4));
-  C::i4[1]= smont<P>(spow<P>(g, u64(P - 1) - u64(P - 1) / 4));
-  C::built_i= true;
- }
- return C::i4[inv_i ? 1 : 0];
-}
-
-// h = len/4 が 4 以下の段 (スカラー)。順変換。
-template <unsigned P> void dft_stage_small(u32* d, int n, int len) {
- const int h= len>> 2;
- const u32* tw= small_tw<P>(len, h, false);
- const u32* a1= tw;
- const u32* a2= tw + 4;
- const u32* a3= tw + 8;
- const u32 im= small_i<P>(false);
- for (int b= 0; b < n; b+= len) {
-  u32* q= d + b;
-  for (int j= 0; j < h; ++j) {
-   const u32 u0= q[j], u1= q[j + h], u2= q[j + 2 * h], u3= q[j + 3 * h];
-   const u32 t0= u0 + u2, t2= u1 + u3;
-   const u32 t1= sdiff<P>(u0, u2), t3= sdiff<P>(u1, u3);
-   const u32 l0= slow<P>(t0), l1= slow<P>(t1), l2= slow<P>(t2);
-   const u32 pi= smul<P>(t3, im);
-   const u32 s1= l1 + pi, s3= sdiff<P>(l1, pi);
-   q[j]= slow<P>(l0 + l2);
-   q[j + h]= smul<P>(s1, a1[j]);
-   q[j + 2 * h]= smul<P>(sdiff<P>(l0, l2), a2[j]);
-   q[j + 3 * h]= smul<P>(s3, a3[j]);
-  }
- }
-}
-
-// h = len/4 が 4 以下の段 (スカラー)。逆変換。
-template <unsigned P> void idft_stage_small(u32* d, int n, int len) {
- const int h= len>> 2;
- const u32* tw= small_tw<P>(len, h, true);
- const u32* a1= tw;
- const u32* a2= tw + 4;
- const u32* a3= tw + 8;
- const u32 ii= small_i<P>(true);
- for (int b= 0; b < n; b+= len) {
-  u32* q= d + b;
-  for (int j= 0; j < h; ++j) {
-   const u32 u0= q[j];
-   const u32 y1= smul<P>(q[j + h], a1[j]), y2= smul<P>(q[j + 2 * h], a2[j]), y3= smul<P>(q[j + 3 * h], a3[j]);
-   const u32 t0= slow<P>(u0 + y2), t2= slow<P>(sdiff<P>(u0, y2));
-   const u32 t1= slow<P>(y1 + y3), t3= smul<P>(sdiff<P>(y1, y3), ii);
-   q[j]= slow<P>(t0 + t1);
-   q[j + h]= slow<P>(t2 + t3);
-   q[j + 2 * h]= slow<P>(sdiff<P>(t0, t1));
-   q[j + 3 * h]= slow<P>(sdiff<P>(t2, t3));
-  }
- }
-}
-
-// len = 16 の段 (h = 4)。2 ブロック (32 個) ずつ。1 ブロックは 8 レーン 2 本 ([u0|u1] と [u2|u3]) なので、
-// 2 ブロック分を 128 bit ごとに組み替えて、u0+u2 などを [b0|b1] の 8 レーンにする。順変換。
-// 1 ブロックだけのタイル (n = 16) はスカラーに回す。
-template <unsigned P> void dft_stage_h4(u32* d, int n) {
- if (n < 32) {
-  dft_stage_small<P>(d, n, 16);
-  return;
- }
- const u32* tw= small_tw<P>(16, 4, false);
- const V w1= vcombine128<P>(vload128<P>(tw), vload128<P>(tw));
- const V w2= vcombine128<P>(vload128<P>(tw + 4), vload128<P>(tw + 4));
- const V w3= vcombine128<P>(vload128<P>(tw + 8), vload128<P>(tw + 8));
- const V& im= im_vec<P>();
- for (int b= 0; b + 32 <= n; b+= 32) {
-  u32* q= d + b;
-  const V x0= vload<P>(q), x1= vload<P>(q + 8), x2= vload<P>(q + 16), x3= vload<P>(q + 24);
-  const V s0= vplus<P>(x0, x1), s1= vplus<P>(x2, x3);
-  const V d0= vdiff<P>(x0, x1), d1= vdiff<P>(x2, x3);
-  const V t0= vlow<P>(_mm256_permute2x128_si256(s0, s1, 0x20));  // u0+u2 (b0 | b1)
-  const V t2= vlow<P>(_mm256_permute2x128_si256(s0, s1, 0x31));  // u1+u3
-  const V t1= vlow<P>(_mm256_permute2x128_si256(d0, d1, 0x20));  // u0-u2
-  const V t3= _mm256_permute2x128_si256(d0, d1, 0x31);           // u1-u3
-  const V pi= vmuls<P>(t3, im);
-  const V a1= vplus<P>(t1, pi), a3= vdiff<P>(t1, pi);
-  const V o0= vlow<P>(vplus<P>(t0, t2));
-  const V o1= vmul<P>(a1, w1);
-  const V o2= vmul<P>(vdiff<P>(t0, t2), w2);
-  const V o3= vmul<P>(a3, w3);
-  vstore<P>(q, _mm256_permute2x128_si256(o0, o1, 0x20));
-  vstore<P>(q + 8, _mm256_permute2x128_si256(o2, o3, 0x20));
-  vstore<P>(q + 16, _mm256_permute2x128_si256(o0, o1, 0x31));
-  vstore<P>(q + 24, _mm256_permute2x128_si256(o2, o3, 0x31));
- }
-}
-
-// len = 16 の段 (h = 4)。逆変換。u0 には Montgomery の 1 を掛けて、u0 と y1 を 1 本にそろえる。
-template <unsigned P> void idft_stage_h4(u32* d, int n) {
- if (n < 32) {
-  idft_stage_small<P>(d, n, 16);
-  return;
- }
- const u32* tw= small_tw<P>(16, 4, true);
- const V wa= vcombine128<P>(vsplat128<P>(mc<P>::r), vload128<P>(tw));
- const V wb= vcombine128<P>(vload128<P>(tw + 4), vload128<P>(tw + 8));
- const V& ii= ii_vec<P>();
- for (int b= 0; b + 32 <= n; b+= 32) {
-  u32* q= d + b;
-  const V x0= vload<P>(q), x1= vload<P>(q + 8), x2= vload<P>(q + 16), x3= vload<P>(q + 24);
-  const V y0= vmul<P>(x0, wa), y1= vmul<P>(x1, wb);
-  const V y2= vmul<P>(x2, wa), y3= vmul<P>(x3, wb);
-  const V s0= vplus<P>(y0, y1), s1= vplus<P>(y2, y3);
-  const V d0= vdiff<P>(y0, y1), d1= vdiff<P>(y2, y3);
-  const V t0= vlow<P>(_mm256_permute2x128_si256(s0, s1, 0x20));  // u0+y2
-  const V t1= vlow<P>(_mm256_permute2x128_si256(s0, s1, 0x31));  // y1+y3
-  const V t2= vlow<P>(_mm256_permute2x128_si256(d0, d1, 0x20));  // u0-y2
-  const V t3= vmuls<P>(_mm256_permute2x128_si256(d0, d1, 0x31), ii);  // (y1-y3) i^{-1}
-  const V o0= vlow<P>(vplus<P>(t0, t1));
-  const V o1= vlow<P>(vplus<P>(t2, t3));
-  const V o2= vlow<P>(vdiff<P>(t0, t1));
-  const V o3= vlow<P>(vdiff<P>(t2, t3));
-  vstore<P>(q, _mm256_permute2x128_si256(o0, o1, 0x20));
-  vstore<P>(q + 8, _mm256_permute2x128_si256(o2, o3, 0x20));
-  vstore<P>(q + 16, _mm256_permute2x128_si256(o0, o1, 0x31));
-  vstore<P>(q + 24, _mm256_permute2x128_si256(o2, o3, 0x31));
- }
-}
-
-// len = 8 の段 (h = 2)。2 ブロック (16 個) ずつ。1 ブロックが 8 レーン 1 本 ([u0|u1|u2|u3]、各 2 レーン) なので、
-// 128 bit の入れ替えで u0+u2 と u1+u3 を同じ 128 bit にそろえ、2 ブロック分を 64 bit ずつ組にする。順変換。
-// 1 ブロックだけのタイル (n = 8) はスカラーに回す。
-template <unsigned P> void dft_stage_h2(u32* d, int n) {
- if (n < 16) {
-  dft_stage_small<P>(d, n, 8);
-  return;
- }
- const u32* tw= small_tw<P>(8, 2, false);
- const V w1= _mm256_set_epi32(tw[1], tw[0], tw[1], tw[0], tw[1], tw[0], tw[1], tw[0]);
- const V w2= _mm256_set_epi32(tw[5], tw[4], tw[5], tw[4], tw[5], tw[4], tw[5], tw[4]);
- const V w3= _mm256_set_epi32(tw[9], tw[8], tw[9], tw[8], tw[9], tw[8], tw[9], tw[8]);
- const V& im= im_vec<P>();
- for (int b= 0; b + 16 <= n; b+= 16) {
-  u32* q= d + b;
-  const V x0= vload<P>(q), x1= vload<P>(q + 8);
-  const V z0= _mm256_permute2x128_si256(x0, x0, 0x01), z1= _mm256_permute2x128_si256(x1, x1, 0x01);
-  const V s0= vplus<P>(x0, z0), s1= vplus<P>(x1, z1);
-  const V d0= vdiff<P>(x0, z0), d1= vdiff<P>(x1, z1);
-  const V t0= vlow<P>(_mm256_unpacklo_epi64(s0, s1));  // u0+u2 (b0 | b1)
-  const V t2= vlow<P>(_mm256_unpackhi_epi64(s0, s1));  // u1+u3
-  const V t1= vlow<P>(_mm256_unpacklo_epi64(d0, d1));  // u0-u2
-  const V t3= _mm256_unpackhi_epi64(d0, d1);           // u1-u3
-  const V pi= vmuls<P>(t3, im);
-  const V a1= vplus<P>(t1, pi), a3= vdiff<P>(t1, pi);
-  const V o0= vlow<P>(vplus<P>(t0, t2));
-  const V o1= vmul<P>(a1, w1);
-  const V o2= vmul<P>(vdiff<P>(t0, t2), w2);
-  const V o3= vmul<P>(a3, w3);
-  // o0 は [b0 | b1 | b0 | b1] (64 bit ごと) なので、b0 は unpacklo、b1 は unpackhi から取る。
-  const V u01= _mm256_unpacklo_epi64(o0, o1), u23= _mm256_unpacklo_epi64(o2, o3);
-  const V v01= _mm256_unpackhi_epi64(o0, o1), v23= _mm256_unpackhi_epi64(o2, o3);
-  vstore<P>(q, _mm256_permute2x128_si256(u01, u23, 0x20));
-  vstore<P>(q + 8, _mm256_permute2x128_si256(v01, v23, 0x20));
- }
-}
-
-// len = 8 の段 (h = 2)。逆変換。
-template <unsigned P> void idft_stage_h2(u32* d, int n) {
- if (n < 16) {
-  idft_stage_small<P>(d, n, 8);
-  return;
- }
- const u32* tw= small_tw<P>(8, 2, true);
- const V mv= _mm256_set_epi32(tw[9], tw[8], tw[5], tw[4], tw[1], tw[0], int(mc<P>::r), int(mc<P>::r));
- const V& ii= ii_vec<P>();
- for (int b= 0; b + 16 <= n; b+= 16) {
-  u32* q= d + b;
-  const V x0= vload<P>(q), x1= vload<P>(q + 8);
-  const V y0= vmul<P>(x0, mv), y1= vmul<P>(x1, mv);
-  const V z0= _mm256_permute2x128_si256(y0, y0, 0x01), z1= _mm256_permute2x128_si256(y1, y1, 0x01);
-  const V s0= vplus<P>(y0, z0), s1= vplus<P>(y1, z1);
-  const V d0= vdiff<P>(y0, z0), d1= vdiff<P>(y1, z1);
-  const V t0= vlow<P>(_mm256_unpacklo_epi64(s0, s1));
-  const V t1= vlow<P>(_mm256_unpackhi_epi64(s0, s1));
-  const V t2= vlow<P>(_mm256_unpacklo_epi64(d0, d1));
-  const V t3= vmuls<P>(_mm256_unpackhi_epi64(d0, d1), ii);
-  const V o0= vlow<P>(vplus<P>(t0, t1));
-  const V o1= vlow<P>(vplus<P>(t2, t3));
-  const V o2= vlow<P>(vdiff<P>(t0, t1));
-  const V o3= vlow<P>(vdiff<P>(t2, t3));
-  // o0 は [b0 | b1 | b0 | b1] (64 bit ごと) なので、b0 は unpacklo、b1 は unpackhi から取る。
-  const V u01= _mm256_unpacklo_epi64(o0, o1), u23= _mm256_unpacklo_epi64(o2, o3);
-  const V v01= _mm256_unpackhi_epi64(o0, o1), v23= _mm256_unpackhi_epi64(o2, o3);
-  vstore<P>(q, _mm256_permute2x128_si256(u01, u23, 0x20));
-  vstore<P>(q + 8, _mm256_permute2x128_si256(v01, v23, 0x20));
- }
-}
-
-// タイル (dft_tile 以下) の残りの段をまとめて回す。順変換。
-template <unsigned P> void dft_stages_small(u32* d, int n) {
- int len= n;
- for (; len >= 32; len>>= 2) dft_stage_vec<P>(d, n, len);
- if (len == 16) dft_stage_h4<P>(d, n), len= 4;
- if (len == 8) dft_stage_h2<P>(d, n), len= 2;
- if (len == 4) {
-  if (n >= 8) dft_stage_h1<P>(d, n);
-  else dft_stage_small<P>(d, n, 4);
-  len= 1;
- }
- if (len == 2) dft_stage_r2<P>(d, n);
-}
-// タイル (dft_tile 以下) の段を、小さい方から順に回す。逆変換。
-template <unsigned P> void idft_stages_small(u32* d, int n) {
- const bool odd_e= __builtin_ctz(unsigned(n)) & 1;
- if (odd_e) {
-  dft_stage_r2<P>(d, n);
-  if (n >= 8) idft_stage_h2<P>(d, n);
-  for (int len= 32; len <= n; len<<= 2) idft_stage_vec<P>(d, n, len);
- } else {
-  if (n >= 8) idft_stage_h1<P>(d, n);
-  else idft_stage_small<P>(d, n, 4);
-  if (n >= 16) idft_stage_h4<P>(d, n);
-  for (int len= 64; len <= n; len<<= 2) idft_stage_vec<P>(d, n, len);
- }
-}
-
-// DIF。a[i] に Σ_j a[j] ω^{j k} が入る。k は位置 i の 4 進の桁を逆にした数 (2 の指数が奇数なら最後の基数 2 の段で最上位の桁が最下位に来る)。
-template <unsigned P> void to_mont(u32* d, int n) {
- const V r2v= vsplat<P>(mc<P>::r2);
- int i= 0;
- for (; i + 8 <= n; i+= 8) vstore<P>(d + i, vmuls<P>(vload<P>(d + i), r2v));
- for (; i < n; ++i) d[i]= smont<P>(d[i]);
-}
-template <unsigned P> void from_mont(u32* d, int n) {
- const V onev= vsplat<P>(1);
- int i= 0;
- for (; i + 8 <= n; i+= 8) vstore<P>(d + i, vmuls<P>(vload<P>(d + i), onev));
- for (; i < n; ++i) d[i]= smul<P>(d[i], 1);
-}
-// 段だけ。表現はそのまま (入力が Montgomery なら出力も Montgomery)。
-template <unsigned P> void dft_stages(u32* d, int n) {
- if (n <= 1) return;
- // 大きい段 (タイルより長い段) は配列全体をなめる。タイルは段の長さに合わせて 4 で割って決める。
- int tile= n;
- while (tile > dft_tile) tile>>= 2;
- for (int len= n; len > tile; len>>= 2) dft_stage_vec<P>(d, n, len);
- // 残りの段はタイルごとに、タイルを L1 に載せたまま回す。
- for (int b= 0; b < n; b+= tile) dft_stages_small<P>(d + b, tile);
-}
-// 段だけ (逆変換)。段ごとの 1/4 は掛けない。
-template <unsigned P> void idft_stages(u32* d, int n) {
- if (n <= 1) return;
- // 小さい段はタイルごとに、大きい段は配列全体をなめる。タイルは段の長さに合わせて 4 で割って決める。
- int tile= n;
- while (tile > dft_tile) tile>>= 2;
- for (int b= 0; b < n; b+= tile) idft_stages_small<P>(d + b, tile);
- for (int len= tile<< 2; len <= n; len<<= 2) idft_stage_vec<P>(d, n, len);
-}
-
-// Montgomery の値に c (ふつうの値) を掛ける。c = n^{-1} なら 1/n を掛けながらふつうの値に戻る。
-template <unsigned P> void scale_by(u32* d, int n, u32 c) {
- const V cv= vsplat<P>(c);
- int i= 0;
- for (; i + 8 <= n; i+= 8) vstore<P>(d + i, vmuls<P>(vload<P>(d + i), cv));
- for (; i < n; ++i) d[i]= smul<P>(d[i], c);
-}
-
-// 以下、畳み込み (5 本目)。ひねりを全レーン同じにし、8 レーンを葉の 8 個の係数にして、段をベクトルの添字の上の
-// DFT にする。葉の上の長さ 8 の DFT は、8 次の環 x^8 - w (w = η^{葉の位置の桁を逆にした数}) の積に置き換える。
-// 値はふつうの表現のまま持ち、ひねりは Shoup の方法で掛ける。葉の積は Montgomery の MAC で、R^{-1} が 1 回付く。
 
 // 32 bit の下位だけの積。intrinsics の vpmulld は下位 32 bit だけなので符号は問わない。
 // SIMDe の mullo は符号付きで掛けて UBSan に鳴るので、SIMDe のときは 2 本の mul_epu32 で作る。
@@ -488,32 +33,39 @@ template <unsigned P> V vpmulld(V a, V b) {
 }
 #endif
 
-// Shoup の掛け算 (w と wi は全レーン同じ)。x < 2^32、w < P、wi = floor(w 2^32 / P)。結果は 2P 未満。
-template <unsigned P> V vshoups(V x, V w, V wi) {
- const V pv= vsplat<P>(P);
- const V qe= _mm256_mul_epu32(x, wi);
- const V qo= _mm256_mul_epu32(_mm256_srli_epi64(x, 32), wi);
- const V q= _mm256_blend_epi32(_mm256_srli_epi64(qe, 32), qo, 0xAA);
- return _mm256_sub_epi32(vpmulld<P>(x, w), vpmulld<P>(q, pv));
-}
-
+// 定数倍 (Shoup の方法)。w < P と、その商 q = floor(w 2^32 / P) の組。
+struct factor {
+ V w, q;
+};
 template <unsigned P> u32 shoup_q(u32 w) { return u32((u64(w) << 32) / P); }
-
-template <unsigned P> u32 im_normal() {
- static const u32 v= spow<P>(groot<P>(), u64(P - 1) / 4);
- return v;
+template <unsigned P> factor splat(u32 w, u32 q) { return {vsplat<P>(w), vsplat<P>(q)}; }
+template <unsigned P> factor splat(u32 w) { return splat<P>(w, shoup_q<P>(w)); }
+// x c mod P。x < 2^32 で、結果は 2P 未満。lanes なら c がレーンごとに違う。
+template <unsigned P, bool lanes= false> V vscale(V x, const factor& c) {
+ const V e= _mm256_mul_epu32(x, c.q), o= _mm256_mul_epu32(_mm256_srli_epi64(x, 32), lanes ? _mm256_srli_epi64(c.q, 32) : c.q);
+ const V q= _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
+ return _mm256_sub_epi32(vpmulld<P>(x, c.w), vpmulld<P>(q, vsplat<P>(P)));
 }
-template <unsigned P> u32 ii_normal() {
- static const u32 v= spow<P>(groot<P>(), u64(P - 1) - u64(P - 1) / 4);
- return v;
-}
 
+// 以下、表。どれも長さごとに 1 回だけ作って残す。
+template <unsigned P> struct tables {
+ static inline thread_local u32 *stage[2][26]= {}, *leaf[26]= {}, *pair[26]= {}, *root[2][26]= {}, unity[2][30]= {};
+};
+inline int log2i(int n) { return __builtin_ctz(unsigned(n)); }
+// 1 の原始 n 乗根 (inv ならその逆)。
+template <unsigned P> u32 unity_root(int n, bool inv) {
+ u32& r= tables<P>::unity[inv][log2i(n)];
+ if (!r) {
+  const u64 e= u64(P - 1) / unsigned(n);
+  r= spow<P>(groot<P>(), inv ? P - 1 - e : e);
+ }
+ return r;
+}
 // dst[i] = src[i] * c mod P (0 <= i < n)。c は P 未満で、結果も P 未満。
 template <unsigned P> void table_mul(u32* dst, const u32* src, int n, u32 c) {
- const u32 cq= shoup_q<P>(c);
- const V cv= vsplat<P>(c), cqv= vsplat<P>(cq);
+ const factor f= splat<P>(c);
  int i= 0;
- for (; i + 8 <= n; i+= 8) vstore<P>(dst + i, vcanon<P>(vshoups<P>(vload<P>(src + i), cv, cqv)));
+ for (; i + 8 <= n; i+= 8) vstore<P>(dst + i, vcanon<P>(vscale<P>(vload<P>(src + i), f)));
  for (; i < n; ++i) dst[i]= u32(u64(src[i]) * c % P);
 }
 // q[i] = floor(w[i] 2^32 / P)。r = w[i] 2^32 mod P とすると q[i] P = w[i] 2^32 - r なので、下位 32 bit で q[i] = r * (-P^{-1})。
@@ -523,22 +75,16 @@ template <unsigned P> void table_quot(u32* q, const u32* w, int n) {
  for (; i + 8 <= n; i+= 8) vstore<P>(q + i, vpmulld<P>(vcanon<P>(vmuls<P>(vload<P>(w + i), r2)), niv));
  for (; i < n; ++i) q[i]= shoup_q<P>(w[i]);
 }
-
-// 段 (ベクトル数 L) のひねり。長さ m の DFT の、L の段の根は η_m^{m/L}。
-// h = L/4 個ずつ、[w1|w2|w3|s1|s2|s3]。
-template <unsigned P> struct stage_tables {
- static inline thread_local u32* t[2][26]= {};
-};
-template <unsigned P> const u32* stage_table(int m, int L, bool inv) {
- u32*& tb= stage_tables<P>::t[inv ? 1 : 0][__builtin_ctz(unsigned(L))];
+// 段 (区画が L ベクトル) のひねり。h = L / 4、ζ を 1 の原始 L 乗根 (inv ならその逆) として、[ζ^j | ζ^{2j} | ζ^{3j} | それぞれの商] の 6 h 個。
+template <unsigned P> const u32* stage_table(int L, bool inv) {
+ u32*& tb= tables<P>::stage[inv][log2i(L)];
  if (!tb) {
   const int h= L >> 2;
   tb= table_alloc(6 * h);
-  const u64 e= u64(P - 1) / unsigned(m) * unsigned(m / L);
-  const u32 rl= spow<P>(groot<P>(), inv ? u64(P - 1) - e : e);
-  // w[0..n) から w[n..2n) を、比 r^n を掛けて作る。
+  const u32 z= unity_root<P>(L, inv);
   u32* w= tb;
-  for (u32 r : {rl, u32(u64(rl) * rl % P), u32(u64(rl) * rl % P * rl % P)}) {
+  // w[0..n) から w[n..2n) を、比 r^n を掛けて作る。
+  for (u32 r : {z, u32(u64(z) * z % P), u32(u64(z) * z % P * z % P)}) {
    w[0]= 1;
    for (int n= 1; n < h; n*= 2) table_mul<P>(w + n, w, n, r), r= u32(u64(r) * r % P);
    w+= h;
@@ -547,468 +93,372 @@ template <unsigned P> const u32* stage_table(int m, int L, bool inv) {
  }
  return tb;
 }
-
-// 葉の重み w[i] = η^{rev(i)} の表 (m 個) と商。rev は i の桁を逆にした数で、桁は 4 進、指数が奇数なら最下位だけ 2 進。
-template <unsigned P> struct leaf_tables {
- static inline thread_local u32* t[26]= {};
-};
-template <unsigned P> const u32* leaf_table(int m) {
- const int e= __builtin_ctz(unsigned(m));
- u32*& tb= leaf_tables<P>::t[e];
- if (!tb) {
-  tb= table_alloc(2 * m);
-  const u32 eta= spow<P>(groot<P>(), u64(P - 1) / unsigned(m));
-  u32* w= tb;
-  // 桁を下から 1 つずつ足す。長さ n の表の次の桁が d のところは、桁の逆順での重み g = n d 桁目の比を掛けたもの。
-  w[0]= 1;
-  int n= 1;
-  if (e & 1) w[1]= P - 1, n= 2;  // 2 進の桁は逆順では最上位に来て、η^{m/2} = -1
-  for (int g= m >> (e & 1 ? 3 : 2); n < m; n*= 4, g>>= 2) {
-   const u32 r= spow<P>(eta, u64(g));
-   for (int d= 1; d < 4; ++d) table_mul<P>(w + d * n, w + (d - 1) * n, n, r);
-  }
-  table_quot<P>(w + m, w, m);
+// w[i] = g^{rev(i)} (0 <= i < m)。桁を下から 1 つずつ足していく。
+template <unsigned P> void rev_powers(u32* w, int m, u32 g) {
+ w[0]= 1;
+ int n= 1;
+ for (int b= log2i(m) & 1 ? 2 : 4; n < m; n*= b, b= 4) {
+  const u32 r= spow<P>(g, u64(m / (n * b)));
+  for (int d= 1; d < b; ++d) table_mul<P>(w + d * n, w + (d - 1) * n, n, r);
  }
+}
+// 葉の重み m 個と、その商。
+template <unsigned P> const u32* leaf_table(int m) {
+ u32*& tb= tables<P>::leaf[log2i(m)];
+ if (!tb) tb= table_alloc(2 * m), rev_powers<P>(tb, m, unity_root<P>(m, false)), table_quot<P>(tb + m, tb, m);
  return tb;
 }
 
-// 段 (ベクトル数 4) はひねりがすべて 1 なので、掛け算を省く。
-template <unsigned P> void stage4v_h1(u32* d, int nv, bool inv) {
- const u32 imn= inv ? ii_normal<P>() : im_normal<P>();
- const V im= vsplat<P>(imn), imq= vsplat<P>(shoup_q<P>(imn));
- for (int b= 0; b < nv; b+= 4) {
-  u32* p= d + 8 * b;
-  const V u0= vload<P>(p), u1= vload<P>(p + 8), u2= vload<P>(p + 16), u3= vload<P>(p + 24);
-  if (!inv) {
-   const V t0= vplus<P>(u0, u2), t2= vplus<P>(u1, u3);
-   const V t1= vdiff<P>(u0, u2), t3= vdiff<P>(u1, u3);
-   const V l0= vlow<P>(t0), l1= vlow<P>(t1), l2= vlow<P>(t2);
-   const V pi= vshoups<P>(vlow<P>(t3), im, imq);
-   vstore<P>(p, vlow<P>(vplus<P>(l0, l2)));
-   vstore<P>(p + 8, vlow<P>(vplus<P>(l1, pi)));
-   vstore<P>(p + 16, vlow<P>(vdiff<P>(l0, l2)));
-   vstore<P>(p + 24, vlow<P>(vdiff<P>(l1, pi)));
-  } else {
-   const V y2= vlow<P>(u2);
-   const V y1= vlow<P>(u1), y3= vlow<P>(u3);
-   const V t0= vlow<P>(vplus<P>(u0, y2)), t2= vlow<P>(vdiff<P>(u0, y2));
-   const V t1= vlow<P>(vplus<P>(y1, y3)), t3= vshoups<P>(vlow<P>(vdiff<P>(y1, y3)), im, imq);
-   vstore<P>(p, vlow<P>(vplus<P>(t0, t1)));
-   vstore<P>(p + 8, vlow<P>(vplus<P>(t2, t3)));
-   vstore<P>(p + 16, vlow<P>(vdiff<P>(t0, t1)));
-   vstore<P>(p + 24, vlow<P>(vdiff<P>(t2, t3)));
-  }
- }
-}
-
-// 段 (ベクトル数 L) の順変換 (DIF) と逆変換 (DIT)。L は 4 以上。
-template <unsigned P> void stage4v(u32* d, int nv, int m, int L, bool inv) {
- const int h= L >> 2;
- if (h == 1) {
-  stage4v_h1<P>(d, nv, inv);
-  return;
- }
- const u32* t= stage_table<P>(m, L, inv);
- const u32 *w1= t, *w2= t + h, *w3= t + 2 * h;
- const u32 *s1= t + 3 * h, *s2= t + 4 * h, *s3= t + 5 * h;
- const u32 imn= inv ? ii_normal<P>() : im_normal<P>();
- const V im= vsplat<P>(imn), imq= vsplat<P>(shoup_q<P>(imn));
- for (int b= 0; b < nv; b+= L) {
-  u32* p= d + 8 * b;
-  for (int j= 0; j < h; ++j) {
-   const V W1= vsplat<P>(w1[j]), W2= vsplat<P>(w2[j]), W3= vsplat<P>(w3[j]);
-   const V S1= vsplat<P>(s1[j]), S2= vsplat<P>(s2[j]), S3= vsplat<P>(s3[j]);
-   if (!inv) {
-    const V u0= vload<P>(p + 8 * j), u1= vload<P>(p + 8 * (j + h)), u2= vload<P>(p + 8 * (j + 2 * h)), u3= vload<P>(p + 8 * (j + 3 * h));
-    const V t0= vplus<P>(u0, u2), t2= vplus<P>(u1, u3);
-    const V t1= vdiff<P>(u0, u2), t3= vdiff<P>(u1, u3);
-    const V l0= vlow<P>(t0), l1= vlow<P>(t1), l2= vlow<P>(t2);
-    const V pi= vshoups<P>(vlow<P>(t3), im, imq);
-    const V a1= vplus<P>(l1, pi), a3= vdiff<P>(l1, pi);
-    vstore<P>(p + 8 * j, vlow<P>(vplus<P>(l0, l2)));
-    vstore<P>(p + 8 * (j + h), vshoups<P>(a1, W1, S1));
-    vstore<P>(p + 8 * (j + 2 * h), vshoups<P>(vlow<P>(vdiff<P>(l0, l2)), W2, S2));
-    vstore<P>(p + 8 * (j + 3 * h), vshoups<P>(a3, W3, S3));
-   } else {
-    const V y1= vshoups<P>(vload<P>(p + 8 * (j + h)), W1, S1);
-    const V y2= vshoups<P>(vload<P>(p + 8 * (j + 2 * h)), W2, S2);
-    const V y3= vshoups<P>(vload<P>(p + 8 * (j + 3 * h)), W3, S3);
-    const V u0= vload<P>(p + 8 * j);
-    const V t0= vlow<P>(vplus<P>(u0, y2)), t2= vlow<P>(vdiff<P>(u0, y2));
-    const V t1= vlow<P>(vplus<P>(y1, y3)), t3= vshoups<P>(vlow<P>(vdiff<P>(y1, y3)), im, imq);
-    vstore<P>(p + 8 * j, vlow<P>(vplus<P>(t0, t1)));
-    vstore<P>(p + 8 * (j + h), vlow<P>(vplus<P>(t2, t3)));
-    vstore<P>(p + 8 * (j + 2 * h), vlow<P>(vdiff<P>(t0, t1)));
-    vstore<P>(p + 8 * (j + 3 * h), vlow<P>(vdiff<P>(t2, t3)));
-   }
-  }
- }
-}
-
-// 段 (ベクトル数 L) の、長さをコンパイル時に決めた版 (タイルの中の段)。
-template <unsigned P, int L> void stage4v_c(u32* d, int nv, int m, bool inv) {
- constexpr int h= L >> 2;
- if constexpr (h == 1) {
-  stage4v_h1<P>(d, nv, inv);
-  return;
- }
- const u32* t= stage_table<P>(m, L, inv);
- const u32 *w1= t, *w2= t + h, *w3= t + 2 * h;
- const u32 *s1= t + 3 * h, *s2= t + 4 * h, *s3= t + 5 * h;
- const u32 imn= inv ? ii_normal<P>() : im_normal<P>();
- const V im= vsplat<P>(imn), imq= vsplat<P>(shoup_q<P>(imn));
- for (int b= 0; b < nv; b+= L) {
-  u32* p= d + 8 * b;
+// 以下、段。
+// 基数 4 の段 (区画が L ベクトル)。順変換は DIF、逆変換 (inv) は DIT で、逆変換の 1/4 は掛けない。
+// L を翻訳時に決めるときは LC に渡す。pad が正なら、添字の bit pad が立つベクトルを飛ばす。
+template <unsigned P, bool inv, int LC= 0> void stage4(u32* d, int nv, int L, int pad= 0) {
+ if constexpr (LC != 0) L= LC;
+ const int h= L >> 2, run= LC == 0 && pad ? pad : h;
+ const u32* t= h > 1 ? stage_table<P>(L, inv) : nullptr;
+ const factor im= splat<P>(unity_root<P>(4, inv));
+ for (int b= 0; b < nv; b+= L)
+  for (int s= 0; s < h; s+= 2 * run)
 #pragma GCC unroll 2
-  for (int j= 0; j < h; ++j) {
-   const V W1= vsplat<P>(w1[j]), W2= vsplat<P>(w2[j]), W3= vsplat<P>(w3[j]);
-   const V S1= vsplat<P>(s1[j]), S2= vsplat<P>(s2[j]), S3= vsplat<P>(s3[j]);
-   if (!inv) {
-    const V u0= vload<P>(p + 8 * j), u1= vload<P>(p + 8 * (j + h)), u2= vload<P>(p + 8 * (j + 2 * h)), u3= vload<P>(p + 8 * (j + 3 * h));
-    const V t0= vplus<P>(u0, u2), t2= vplus<P>(u1, u3);
-    const V t1= vdiff<P>(u0, u2), t3= vdiff<P>(u1, u3);
-    const V l0= vlow<P>(t0), l1= vlow<P>(t1), l2= vlow<P>(t2);
-    const V pi= vshoups<P>(vlow<P>(t3), im, imq);
-    const V a1= vplus<P>(l1, pi), a3= vdiff<P>(l1, pi);
-    vstore<P>(p + 8 * j, vlow<P>(vplus<P>(l0, l2)));
-    vstore<P>(p + 8 * (j + h), vshoups<P>(a1, W1, S1));
-    vstore<P>(p + 8 * (j + 2 * h), vshoups<P>(vlow<P>(vdiff<P>(l0, l2)), W2, S2));
-    vstore<P>(p + 8 * (j + 3 * h), vshoups<P>(a3, W3, S3));
-   } else {
-    const V y1= vshoups<P>(vload<P>(p + 8 * (j + h)), W1, S1);
-    const V y2= vshoups<P>(vload<P>(p + 8 * (j + 2 * h)), W2, S2);
-    const V y3= vshoups<P>(vload<P>(p + 8 * (j + 3 * h)), W3, S3);
-    const V u0= vload<P>(p + 8 * j);
-    const V t0= vlow<P>(vplus<P>(u0, y2)), t2= vlow<P>(vdiff<P>(u0, y2));
-    const V t1= vlow<P>(vplus<P>(y1, y3)), t3= vshoups<P>(vlow<P>(vdiff<P>(y1, y3)), im, imq);
-    vstore<P>(p + 8 * j, vlow<P>(vplus<P>(t0, t1)));
-    vstore<P>(p + 8 * (j + h), vlow<P>(vplus<P>(t2, t3)));
-    vstore<P>(p + 8 * (j + 2 * h), vlow<P>(vdiff<P>(t0, t1)));
-    vstore<P>(p + 8 * (j + 3 * h), vlow<P>(vdiff<P>(t2, t3)));
+   for (int j= s; j < s + run; ++j) {
+    u32 *p0= d + 8 * (b + j), *p1= p0 + 8 * h, *p2= p1 + 8 * h, *p3= p2 + 8 * h;
+    const auto twist= [&](V x, int k) { return h > 1 ? vscale<P>(x, splat<P>(t[(k - 1) * h + j], t[(k + 2) * h + j])) : x; };
+    const V u0= vload<P>(p0), u1= vload<P>(p1), u2= vload<P>(p2), u3= vload<P>(p3);
+    if constexpr (!inv) {
+     const V a= vlow<P>(vplus<P>(u0, u2)), b= vlow<P>(vdiff<P>(u0, u2)), c= vlow<P>(vplus<P>(u1, u3));
+     const V e= vscale<P>(vdiff<P>(u1, u3), im);
+     const V y1= vplus<P>(b, e), y2= vdiff<P>(a, c), y3= vdiff<P>(b, e);
+     vstore<P>(p0, vlow<P>(vplus<P>(a, c)));
+     vstore<P>(p1, h > 1 ? twist(y1, 1) : vlow<P>(y1));
+     vstore<P>(p2, h > 1 ? twist(y2, 2) : vlow<P>(y2));
+     vstore<P>(p3, h > 1 ? twist(y3, 3) : vlow<P>(y3));
+    } else {
+     const V y1= twist(u1, 1), y2= twist(u2, 2), y3= twist(u3, 3);
+     const V a= vlow<P>(vplus<P>(u0, y2)), b= vlow<P>(vdiff<P>(u0, y2)), c= vlow<P>(vplus<P>(y1, y3));
+     const V e= vscale<P>(vdiff<P>(y1, y3), im);
+     vstore<P>(p0, vlow<P>(vplus<P>(a, c)));
+     vstore<P>(p1, vlow<P>(vplus<P>(b, e)));
+     vstore<P>(p2, vlow<P>(vdiff<P>(a, c)));
+     vstore<P>(p3, vlow<P>(vdiff<P>(b, e)));
+    }
    }
+}
+// 区画 NV ベクトルの、長さ L 以下の段。2 の指数が奇数なら、いちばん下に基数 2 の段 (ひねりは 1) を置く。
+template <unsigned P, bool inv, int NV, int L= NV> void stages(u32* d) {
+ if constexpr (L >= 4) {
+  if constexpr (inv) stages<P, inv, NV, L / 4>(d);
+  stage4<P, inv, L>(d, NV, L);
+  if constexpr (!inv) stages<P, inv, NV, L / 4>(d);
+ } else if constexpr (L == 2) {
+  for (int b= 0; b < NV; b+= 2, d+= 16) {
+   const V u= vload<P>(d), v= vload<P>(d + 8);
+   vstore<P>(d, vlow<P>(vplus<P>(u, v))), vstore<P>(d + 8, vlow<P>(vdiff<P>(u, v)));
+  }
+ }
+}
+// 残りの段をまとめて回す区画 (タイル) のベクトル数。8 KB で、L1 に収まる。
+constexpr int tile_vec= 256;
+template <unsigned P, bool inv> void tile(u32* d, int nv) {
+ [&]<int... e>(std::integer_sequence<int, e...>) { ((nv == 1 << e ? stages<P, inv, 1 << e>(d) : void()), ...); }(std::make_integer_sequence<int, 9>());
+}
+struct no_leaf {
+ void operator()(int, int) const {}
+};
+// 深さ優先で全部の段を回す。fwd なら a (と、null でなければ b) を順変換で下ろし、区画の葉に着くたびに leaf(先頭の葉, 葉の数) を呼び、inv なら a を逆変換で戻す。
+// pad が正なら、添字の bit pad が立つベクトルは、順変換では 0 で、逆変換では要らない所とみなす。その bit より上の桁の段では、丸ごと飛ばせる。
+template <unsigned P, bool fwd, bool inv, class F= no_leaf> void walk(u32* a, u32* b, int nv, int pad= 0, const F& leaf= {}, int first= 0) {
+ const int h= nv >> 2;
+ if (pad >= h || nv < 64) pad= 0;
+ if (nv <= tile_vec && !pad) {
+  if constexpr (fwd) tile<P, false>(a, nv);
+  if (fwd && b) tile<P, false>(b, nv);
+  leaf(first, nv);
+  if constexpr (inv) tile<P, true>(a, nv);
+  return;
+ }
+ if constexpr (fwd) stage4<P, false>(a, nv, nv, pad);
+ if (fwd && b) stage4<P, false>(b, nv, nv, pad);
+ for (int t= 0; t < 4; ++t) walk<P, fwd, inv>(a + 8 * t * h, b ? b + 8 * t * h : nullptr, h, pad, leaf, first + t * h);
+ if constexpr (inv) stage4<P, true>(a, nv, nv, pad);
+}
+
+// 以下、葉の積。変換は葉 m 個で、葉 first, ..., first + count - 1 を回す。
+// 積の和は R で割られて出るので、R を掛けて戻す。逆変換の段が残す m 倍も、ここで 1 / m を掛けて消す。
+template <unsigned P> u32 product_scale(int m) { return u32(u64(mc<P>::r) * inv_n_scalar<P>(m) % P); }
+
+// dst = a b / m。add なら dst += a b / m。dst は a や b と同じでもよい。
+// 窓 [w a | a] を置き、a を 1 つずつ回した列を 8 回の読み出しで作る。書いた窓をすぐ読むと待つので、窓は 1 つ先に作る。
+// a は 2^30 未満なので w a は 1.25P 未満になり、8 項の和に還元で足す分を加えても 2^64 に収まる。
+template <unsigned P, bool add> void leaf_mul(u32* dst, const u32* a, const u32* b, int m, int first, int count) {
+ const u32* lw= leaf_table<P>(m);
+ const factor c= splat<P>(product_scale<P>(m));
+ const V pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
+ alignas(32) u32 win[2][16], ys[2][8];
+ const auto build= [&](int i) {
+  const V x= vcanon<P>(vload<P>(a + 8 * i));
+  vstore<P>(win[i & 1], vscale<P>(x, splat<P>(lw[i], lw[m + i]))), vstore<P>(win[i & 1] + 8, x), vstore<P>(ys[i & 1], vcanon<P>(vload<P>(b + 8 * i)));
+ };
+ build(first);
+ for (int i= first; i < first + count; ++i) {
+  if (i + 1 < first + count) build(i + 1);
+  const u32 *x= win[i & 1] + 8, *y= ys[i & 1];
+  // 偶数レーンの積は x を j だけずらした列の偶数レーン、奇数レーンの積は 1 つ前の列の偶数レーンから取る。
+  V prev= vload<P>(x), yj= vsplat<P>(y[0]);
+  V e= _mm256_mul_epu32(prev, yj), o= _mm256_mul_epu32(_mm256_srli_epi64(prev, 32), yj);
+#pragma GCC unroll 8
+  for (int j= 1; j < 8; ++j) {
+   const V cur= vload<P>(x - j);
+   yj= vsplat<P>(y[j]);
+   e= _mm256_add_epi64(e, _mm256_mul_epu32(cur, yj)), o= _mm256_add_epi64(o, _mm256_mul_epu32(prev, yj));
+   prev= cur;
+  }
+  e= _mm256_add_epi64(e, _mm256_mul_epu32(_mm256_mul_epu32(e, niv), pv));
+  o= _mm256_add_epi64(o, _mm256_mul_epu32(_mm256_mul_epu32(o, niv), pv));
+  V r= vscale<P>(_mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA), c);
+  if constexpr (add) r= vlow<P>(vplus<P>(vload<P>(dst + 8 * i), r));
+  vstore<P>(dst + 8 * i, r);
+ }
+}
+
+// 以下、葉を 8 個ずつ転置し、葉 1 つを 1 レーンに置いて回すもの。
+inline void transpose8(V* r) {
+ V t[8], u[8];
+#pragma GCC unroll 4
+ for (int i= 0; i < 8; i+= 2) t[i]= _mm256_unpacklo_epi32(r[i], r[i + 1]), t[i + 1]= _mm256_unpackhi_epi32(r[i], r[i + 1]);
+#pragma GCC unroll 4
+ for (int i= 0; i < 4; ++i) {
+  const int j= (i & 1) | (i & 2) << 1;
+  u[2 * i]= _mm256_unpacklo_epi64(t[j], t[j + 2]), u[2 * i + 1]= _mm256_unpackhi_epi64(t[j], t[j + 2]);
+ }
+#pragma GCC unroll 4
+ for (int i= 0; i < 4; ++i) r[i]= _mm256_permute2x128_si256(u[i], u[i + 4], 0x20), r[i + 4]= _mm256_permute2x128_si256(u[i], u[i + 4], 0x31);
+}
+// P - x。x <= P。
+template <unsigned P> V vneg(V x) { return _mm256_sub_epi32(vsplat<P>(P), x); }
+// 積の和。偶数レーンと奇数レーンを別の 64 bit に貯める。
+struct sum64 {
+ V e= _mm256_setzero_si256(), o= _mm256_setzero_si256();
+ void add(V x, V y, bool twice= false) {
+  V p= _mm256_mul_epu32(x, y), q= _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(y, 32));
+  if (twice) p= _mm256_add_epi64(p, p), q= _mm256_add_epi64(q, q);
+  e= _mm256_add_epi64(e, p), o= _mm256_add_epi64(o, q);
+ }
+ // R で割る。和は 8 P^2 以下で、結果は 2P 未満。
+ template <unsigned P> V reduce() const {
+  const V pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
+  const V p= _mm256_add_epi64(e, _mm256_mul_epu32(_mm256_mul_epu32(e, niv), pv)), q= _mm256_add_epi64(o, _mm256_mul_epu32(_mm256_mul_epu32(o, niv), pv));
+  return vlow<P>(_mm256_blend_epi32(_mm256_srli_epi64(p, 32), q, 0xAA));
+ }
+};
+
+// 以下、a(x) b(-x) の形の積。葉は x^8 - w の余りなので、x を -x に替えても同じ葉に収まる。
+// 重みが w と -w の葉を対にする。x^2 = u の多項式としては u^4 - w と u^4 + w の余りで、2 つを合わせると、長さ半分の変換の葉 (u^8 - w^2) 1 つになる。
+// 対と葉の番号の関係は、ntt_common.hpp の pair_index と pair_gap (葉の並びも、1 点ごとの値の並びと同じ桁の逆順なので)。
+using ntt_internal::pair_gap, ntt_internal::pair_index;
+// 対 8 つごとに [w | 商 | s / w | 商] の 32 個。s = product_scale(m)。
+template <unsigned P> const u32* pair_table(int m) {
+ u32*& tb= tables<P>::pair[log2i(m)];
+ if (!tb) {
+  tb= table_alloc(2 * m);
+  const u32* w= leaf_table<P>(m);
+  for (int k= 0; k < m / 2; k+= 8) {
+   u32* t= tb + 4 * k;
+   u64 pre[9]= {1};
+   for (int i= 0; i < 8; ++i) t[i]= w[pair_index(m, k + i)], pre[i + 1]= pre[i] * t[i] % P;
+   u64 inv= u64(spow<P>(u32(pre[8]), P - 2)) * product_scale<P>(m) % P;
+   for (int i= 8; i--;) t[16 + i]= u32(inv * pre[i] % P), inv= inv * t[i] % P;
+   table_quot<P>(t + 8, t, 8), table_quot<P>(t + 24, t + 16, 8);
+  }
+ }
+ return tb;
+}
+// 対 k, ..., k + 7 の片側 (先頭の葉からの差が o) を読み、r[j] のレーン i を、i 番目の葉の x^j の係数にする。値は P 未満。
+// flip なら x を -x に替える。
+template <unsigned P, bool flip> void load_pairs(const u32* d, int m, int k, int o, V* r) {
+#pragma GCC unroll 8
+ for (int i= 0; i < 8; ++i) r[i]= vcanon<P>(vload<P>(d + 8 * (pair_index(m, k + i) + o)));
+ transpose8(r);
+ if constexpr (flip)
+#pragma GCC unroll 4
+  for (int j= 1; j < 8; j+= 2) r[j]= vneg<P>(r[j]);
+}
+// dst(x^2) x^par = a(x) b(-x) の、次数の偶奇が par の部分。a と b は葉 m 個、dst は葉 m / 2 個で、dst は a や b と同じでもよい。
+// square は a = b の印で、対称な項をまとめる。
+template <unsigned P, int par, bool square> void graeffe(u32* dst, const u32* a, const u32* b, int m) {
+ const factor s= splat<P>(product_scale<P>(m));
+ for (int k= 0; k < m / 2; k+= 8) {
+  const u32* t= pair_table<P>(m) + 4 * k;
+  const factor w= {vload<P>(t), vload<P>(t + 8)}, c= {vload<P>(t + 16), vload<P>(t + 24)};
+  V v[2][4];
+  for (int side= 0; side < 2; ++side) {
+   V x[8], y[8], wy[8];
+   load_pairs<P, false>(a, m, k, side * pair_gap(m), x);
+   load_pairs<P, true>(b, m, k, side * pair_gap(m), y);
+#pragma GCC unroll 8
+   for (int j= square ? 4 : 1 + par; j < 8; ++j) wy[j]= vcanon<P>(vscale<P, true>(y[j], w)), wy[j]= side ? vneg<P>(wy[j]) : wy[j];
+#pragma GCC unroll 4
+   for (int r= 0; r < 4; ++r) {
+    const int d= 2 * r + par;
+    sum64 z;
+#pragma GCC unroll 8
+    for (int i= 0; i < 8; ++i) {
+     const int j= (d - i) & 7;
+     if (!square || i <= j) z.add(x[i], i <= d ? y[j] : wy[j], square && i < j);
+    }
+    v[side][r]= z.reduce<P>();
+   }
+  }
+  V r[8];
+#pragma GCC unroll 4
+  for (int i= 0; i < 4; ++i) r[i]= vscale<P>(vplus<P>(v[0][i], v[1][i]), s), r[i + 4]= vscale<P, true>(vdiff<P>(v[0][i], v[1][i]), c);
+  transpose8(r);
+#pragma GCC unroll 8
+  for (int i= 0; i < 8; ++i) vstore<P>(dst + 8 * (k + i), r[i]);
+ }
+}
+// dst(x) = p(x^2) q(-x)。p は葉 m / 2 個、q と dst は葉 m 個で、dst は q と同じでもよい。
+template <unsigned P> void graeffe_up(u32* dst, const u32* p, const u32* q, int m) {
+ const factor s= splat<P>(product_scale<P>(m));
+ for (int k= 0; k < m / 2; k+= 8) {
+  const u32* t= pair_table<P>(m) + 4 * k;
+  const factor w= {vload<P>(t), vload<P>(t + 8)};
+  // p の葉は u^8 - w^2 の余りなので、u^4 = ±w を入れて 4 次に下げる。
+  V f[8];
+#pragma GCC unroll 8
+  for (int i= 0; i < 8; ++i) f[i]= vload<P>(p + 8 * (k + i));
+  transpose8(f);
+#pragma GCC unroll 4
+  for (int i= 4; i < 8; ++i) f[i]= vscale<P, true>(f[i], w);
+  for (int side= 0; side < 2; ++side) {
+   V x[4], wx[4], y[8], r[8];
+   load_pairs<P, true>(q, m, k, side * pair_gap(m), y);
+#pragma GCC unroll 4
+   for (int i= 0; i < 4; ++i) {
+    x[i]= vcanon<P>(vscale<P>(side ? vdiff<P>(f[i], f[i + 4]) : vplus<P>(f[i], f[i + 4]), s));
+    wx[i]= vcanon<P>(vscale<P, true>(x[i], w)), wx[i]= side ? vneg<P>(wx[i]) : wx[i];
+   }
+#pragma GCC unroll 8
+   for (int d= 0; d < 8; ++d) {
+    sum64 z;
+#pragma GCC unroll 4
+    for (int i= 0; i < 4; ++i) z.add(2 * i <= d ? x[i] : wx[i], y[(d - 2 * i) & 7]);
+    r[d]= z.reduce<P>();
+   }
+   transpose8(r);
+#pragma GCC unroll 8
+   for (int i= 0; i < 8; ++i) vstore<P>(dst + 8 * (pair_index(m, k + i) + side * pair_gap(m)), r[i]);
   }
  }
 }
 
-// 段 (ベクトル数 2) の順変換と逆変換。ひねりは 1。
-template <unsigned P> void stage2v(u32* d, int nv) {
- for (int b= 0; b < nv; b+= 2) {
-  const V u0= vload<P>(d + 8 * b), u1= vload<P>(d + 8 * (b + 1));
-  vstore<P>(d + 8 * b, vlow<P>(vplus<P>(u0, u1)));
-  vstore<P>(d + 8 * (b + 1), vlow<P>(vdiff<P>(u0, u1)));
+// 以下、1 点ごとの値まで下ろす変換 (dft と idft)。葉の変換のあとに、葉の中の長さ 8 の DFT を回す。
+// 葉 i の評価点は z θ^t (θ は 1 の原始 8 乗根、t = 0, ..., 7) で、z = ω^{rev(i)} (ω は 1 の原始 8 m 乗根)。
+// rev(8 q + r) = rev(8 q) + rev(r) なので、表は ω^{rev(r)} の 8 個と、8 個おきの ω^{rev(8 q)} だけにする (Montgomery の表現)。
+template <unsigned P> const u32* root_table(int m, bool inv) {
+ u32*& tb= tables<P>::root[inv][log2i(m)];
+ if (!tb) {
+  tb= table_alloc(8 + m / 8);
+  std::vector<u32> z(m);
+  rev_powers<P>(z.data(), m, unity_root<P>(8 * m, inv));
+  for (int r= 0; r < 8; ++r) tb[r]= smont<P>(z[r]);
+  for (int q= 0; q < m / 8; ++q) tb[8 + q]= smont<P>(z[8 * q]);
+ }
+ return tb;
+}
+// 葉 m 個 (8 の倍数) を 1 点ごとの値にする。inv ならその逆で、1 / (8 m) も掛ける。
+template <unsigned P, bool inv> void leaf_dft(u32* d, int m) {
+ const u32* t= root_table<P>(m, inv);
+ const V th= vsplat<P>(smont<P>(unity_root<P>(8, inv))), im= vsplat<P>(smont<P>(unity_root<P>(4, inv)));
+ const factor c= splat<P>(inv_n_scalar<P>(8 * m));
+ for (int q= 0; q < m / 8; ++q, d+= 64) {
+  // 倍率。1 段目は x^4 ∓ z^4、2 段目は x^2 ∓ z^2 と x^2 ∓ i z^2、3 段目は根 ±z、±i z、±θ z、±i θ z。
+  V z[4], y[2], x[8];
+  z[0]= vmuls<P>(vload<P>(t), vsplat<P>(t[8 + q])), z[1]= vmuls<P>(z[0], im), z[2]= vmuls<P>(z[0], th), z[3]= vmuls<P>(z[1], th);
+  y[0]= vcanon<P>(vmul<P>(z[0], vcanon<P>(z[0]))), y[1]= vcanon<P>(vmuls<P>(y[0], im));
+  const V s= vcanon<P>(vmul<P>(y[0], y[0]));
+#pragma GCC unroll 4
+  for (int i= 0; i < 4; ++i) z[i]= vcanon<P>(inv ? vscale<P>(z[i], c) : z[i]);
+  // (a, b) -> (a + b w, a - b w) と、その逆の (a + b, (a - b) w)。
+  const auto step= [](V& a, V& b, V w) {
+   const V e= inv ? b : vmul<P>(b, w), f= vdiff<P>(a, e);
+   a= vlow<P>(vplus<P>(a, e)), b= inv ? vmul<P>(f, w) : vlow<P>(f);
+  };
+#pragma GCC unroll 8
+  for (int i= 0; i < 8; ++i) x[i]= vload<P>(d + 8 * i);
+  if constexpr (!inv) {
+   transpose8(x);
+#pragma GCC unroll 4
+   for (int i= 0; i < 4; ++i) step(x[i], x[i + 4], s);
+#pragma GCC unroll 4
+   for (int i : {0, 1, 4, 5}) step(x[i], x[i + 2], y[i >> 2]);
+#pragma GCC unroll 4
+   for (int i= 0; i < 4; ++i) step(x[2 * i], x[2 * i + 1], z[i]);
+  } else {
+#pragma GCC unroll 4
+   for (int i= 0; i < 4; ++i) step(x[2 * i], x[2 * i + 1], z[i]), x[2 * i]= vscale<P>(x[2 * i], c);
+#pragma GCC unroll 4
+   for (int i : {0, 1, 4, 5}) step(x[i], x[i + 2], y[i >> 2]);
+#pragma GCC unroll 4
+   for (int i= 0; i < 4; ++i) step(x[i], x[i + 4], s);
+   transpose8(x);
+  }
+#pragma GCC unroll 8
+  for (int i= 0; i < 8; ++i) vstore<P>(d + 8 * i, x[i]);
  }
 }
 
-// タイル (NV ベクトル) の段の列。L = NV, NV/4, …, 4 (2 の指数が奇数なら 8 のあと 2)。
-template <unsigned P, int NV, int L> struct tile_seq {
- static void fwd(u32* d, int m) { stage4v_c<P, L>(d, NV, m, false); tile_seq<P, NV, L / 4>::fwd(d, m); }
- static void inv(u32* d, int m) { tile_seq<P, NV, L / 4>::inv(d, m); stage4v_c<P, L>(d, NV, m, true); }
-};
-template <unsigned P, int NV> struct tile_seq<P, NV, 1> {
- static void fwd(u32*, int) {}
- static void inv(u32*, int) {}
-};
-template <unsigned P, int NV> struct tile_seq<P, NV, 2> {
- static void fwd(u32* d, int) { stage2v<P>(d, NV); }
- static void inv(u32* d, int) { stage2v<P>(d, NV); }
-};
-template <unsigned P, int NV> struct tile_seq<P, NV, 4> {
- static void fwd(u32* d, int) { stage4v_h1<P>(d, NV, false); }
- static void inv(u32* d, int) { stage4v_h1<P>(d, NV, true); }
-};
-
-// 葉の積 (mod x^8 - w)。窓 [w a, a] を 16 個の作業に置き、8 回の読み出しで回転を作る。
-// 窓のストアと読み出しが近いと待つので、呼び出し側で 1 つ先の窓を作ってから今の積を取る。
-// 積は Montgomery の MAC で、R^{-1} が 1 回付く。奇数レーンの積は 1 つ前の窓の読み出しの偶数レーンを使う。
-template <unsigned P> void leaf_build(u32* buf, u32* cb, V ya, V yb, V wv, V wq) {
- vstore<P>(buf, vshoups<P>(ya, wv, wq));
- vstore<P>(buf + 8, ya);
- vstore<P>(cb, yb);
-}
-template <unsigned P> V leaf_mac(const u32* buf, const u32* cb) {
- const V pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
- V prev= vload<P>(buf + 8);
- V e, o;
- {
-  const V y0= vsplat<P>(cb[0]);
-  e= _mm256_mul_epu32(prev, y0);
-  o= _mm256_mul_epu32(_mm256_srli_epi64(prev, 32), y0);
+// 長さ 64 未満の dft と idft。基数 2 で、ひねりは掛け進めて作る。
+template <bool inv, unsigned P> void small_dft(ZMod<P>* a, int n) {
+ for (int h= inv ? 1 : n / 2; 0 < h && h < n; h= inv ? 2 * h : h / 2) {
+  const ZMod<P> r= unity_root<P>(2 * h, inv);
+  ZMod<P> w= 1;
+  for (int j= 0; j < h; ++j, w*= r)
+   for (int i= j; i < n; i+= 2 * h) {
+    const ZMod<P> x= a[i], y= inv ? a[i + h] * w : a[i + h];
+    a[i]= x + y, a[i + h]= inv ? x - y : (x - y) * w;
+   }
  }
- for (int i= 1; i < 8; ++i) {
-  const V x= vload<P>(buf + 8 - i);
-  const V yi= vsplat<P>(cb[i]);
-  e= _mm256_add_epi64(e, _mm256_mul_epu32(x, yi));
-  o= _mm256_add_epi64(o, _mm256_mul_epu32(prev, yi));
-  prev= x;
- }
- e= _mm256_add_epi64(e, _mm256_mul_epu32(_mm256_mul_epu32(e, niv), pv));
- o= _mm256_add_epi64(o, _mm256_mul_epu32(_mm256_mul_epu32(o, niv), pv));
- return _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA);
+ if constexpr (inv)
+  for (int i= 0; i < n; ++i) a[i]*= ZMod<P>(inv_n_scalar<P>(n));
 }
 
-// タイル (NV ベクトル) を、順変換の下の段、葉の積、逆変換の下の段まで回す。段の長さはコンパイル時に決まる。
-template <unsigned P, int NV> void tile_work_c(u32* fa, u32* fb, int m, int B, bool square, V sc, V scq) {
- tile_seq<P, NV, NV>::fwd(fa, m);
- if (!square) tile_seq<P, NV, NV>::fwd(fb, m);
- const u32* lw= leaf_table<P>(m);
- const u32* lq= lw + m;
- // 窓は 1 つ先に作る (ストアした窓をすぐ読むと待つため)。
- alignas(32) u32 buf[2][16], cb[2][8];
- auto build= [&](int i, int slot) {
-  const V ya= vcanon<P>(vload<P>(fa + 8 * i));
-  const V yb= square ? ya : vcanon<P>(vload<P>(fb + 8 * i));
-  leaf_build<P>(buf[slot], cb[slot], ya, yb, vsplat<P>(lw[B + i]), vsplat<P>(lq[B + i]));
- };
- build(0, 0);
- for (int i= 0; i < NV; ++i) {
-  if (i + 1 < NV) build(i + 1, (i + 1) & 1);
-  const V c= leaf_mac<P>(buf[i & 1], cb[i & 1]);
-  vstore<P>(fa + 8 * i, vlow<P>(vshoups<P>(c, sc, scq)));
- }
- tile_seq<P, NV, NV>::inv(fa, m);
-}
-
-// タイル (nv ベクトル、全体では m ベクトル、先頭はベクトル B) を回す。nv は 16, 32, …, 256 のどれか。
-template <unsigned P> void tile_work(u32* fa, u32* fb, int m, int nv, int B, bool square, V sc, V scq) {
- switch (nv) {
-  case 16: tile_work_c<P, 16>(fa, fb, m, B, square, sc, scq); break;
-  case 32: tile_work_c<P, 32>(fa, fb, m, B, square, sc, scq); break;
-  case 64: tile_work_c<P, 64>(fa, fb, m, B, square, sc, scq); break;
-  case 128: tile_work_c<P, 128>(fa, fb, m, B, square, sc, scq); break;
-  case 256: tile_work_c<P, 256>(fa, fb, m, B, square, sc, scq); break;
-  default: std::abort();
- }
-}
-
-// 深さ優先で区画を回す。
-template <unsigned P> void rec(u32* fa, u32* fb, int nv, int m, int B, bool square, V sc, V scq) {
- if (nv <= tile_vec) {
-  tile_work<P>(fa, fb, m, nv, B, square, sc, scq);
-  return;
- }
- const int h= nv >> 2;
- if (square) stage4v<P>(fa, nv, m, nv, false);
- else stage4v<P>(fa, nv, m, nv, false), stage4v<P>(fb, nv, m, nv, false);
- for (int t= 0; t < 4; ++t) rec<P>(fa + 8 * t * h, fb + 8 * t * h, h, m, B + t * h, square, sc, scq);
- stage4v<P>(fa, nv, m, nv, true);
-}
-
-// 以下、変換した値 (NttTransform) を作り置きする口。段の順と並びは rec と同じで、
-// 葉の積 (mod x^8 - w) を外から取れるように、順変換・葉の積・逆変換を 3 つに分ける。
-// 値はふつうの表現で持つ (rec の葉の積と同じ)。
-
-// タイル (nv ベクトル、全体では m ベクトル) の下の段の順変換だけ。
-template <unsigned P> void tile_fwd(u32* d, int m, int nv) {
- switch (nv) {
-  case 16: tile_seq<P, 16, 16>::fwd(d, m); break;
-  case 32: tile_seq<P, 32, 32>::fwd(d, m); break;
-  case 64: tile_seq<P, 64, 64>::fwd(d, m); break;
-  case 128: tile_seq<P, 128, 128>::fwd(d, m); break;
-  case 256: tile_seq<P, 256, 256>::fwd(d, m); break;
-  default: std::abort();
- }
-}
-// タイルの下の段の逆変換だけ。
-template <unsigned P> void tile_inv(u32* d, int m, int nv) {
- switch (nv) {
-  case 16: tile_seq<P, 16, 16>::inv(d, m); break;
-  case 32: tile_seq<P, 32, 32>::inv(d, m); break;
-  case 64: tile_seq<P, 64, 64>::inv(d, m); break;
-  case 128: tile_seq<P, 128, 128>::inv(d, m); break;
-  case 256: tile_seq<P, 256, 256>::inv(d, m); break;
-  default: std::abort();
- }
-}
-// 全体の順変換。rec の順変換の側だけを回す (葉の積と逆変換はしない)。
-template <unsigned P> void fwd_full(u32* d, int nv, int m) {
- if (nv <= tile_vec) {
-  tile_fwd<P>(d, m, nv);
-  return;
- }
- const int h= nv >> 2;
- stage4v<P>(d, nv, m, nv, false);
- for (int t= 0; t < 4; ++t) fwd_full<P>(d + 8 * t * h, h, m);
-}
-// 全体の逆変換。rec の逆変換の側だけを回す。段ごとの 1/4 は掛けない (呼ぶ側が 8/l を掛ける)。
-template <unsigned P> void inv_full(u32* d, int nv, int m) {
- if (nv <= tile_vec) {
-  tile_inv<P>(d, m, nv);
-  return;
- }
- const int h= nv >> 2;
- for (int t= 0; t < 4; ++t) inv_full<P>(d + 8 * t * h, h, m);
- stage4v<P>(d, nv, m, nv, true);
-}
-
-// 葉ごとの積 (mod x^8 - w)。dst = a * b。a、b、dst は同じ長さ (m ベクトル = 8m 個) で、dst は a や b と同じでもよい。
-// 葉の MAC は R^{-1} を 1 回付けるので、R を掛けて「積の変換」(ふつうの表現) にそろえる。
-template <unsigned P> void leaf_mul(u32* dst, const u32* a, const u32* b, int m) {
- const u32* lw= leaf_table<P>(m);
- const u32* lq= lw + m;
- alignas(32) u32 buf[2][16], cb[2][8];
- auto build= [&](int i, int slot) {
-  const V ya= vcanon<P>(vload<P>(a + 8 * i));
-  const V yb= vcanon<P>(vload<P>(b + 8 * i));
-  leaf_build<P>(buf[slot], cb[slot], ya, yb, vsplat<P>(lw[i]), vsplat<P>(lq[i]));
- };
- build(0, 0);
- const V rv= vsplat<P>(mc<P>::r), rq= vsplat<P>(shoup_q<P>(mc<P>::r));
- for (int i= 0; i < m; ++i) {
-  if (i + 1 < m) build(i + 1, (i + 1) & 1);
-  const V c= leaf_mac<P>(buf[i & 1], cb[i & 1]);
-  vstore<P>(dst + 8 * i, vlow<P>(vshoups<P>(c, rv, rq)));
- }
-}
-// dst += a * b。dst は a や b と同じでもよい。
-template <unsigned P> void leaf_mul_add(u32* dst, const u32* a, const u32* b, int m) {
- const u32* lw= leaf_table<P>(m);
- const u32* lq= lw + m;
- alignas(32) u32 buf[2][16], cb[2][8];
- auto build= [&](int i, int slot) {
-  const V ya= vcanon<P>(vload<P>(a + 8 * i));
-  const V yb= vcanon<P>(vload<P>(b + 8 * i));
-  leaf_build<P>(buf[slot], cb[slot], ya, yb, vsplat<P>(lw[i]), vsplat<P>(lq[i]));
- };
- build(0, 0);
- const V rv= vsplat<P>(mc<P>::r), rq= vsplat<P>(shoup_q<P>(mc<P>::r));
- for (int i= 0; i < m; ++i) {
-  if (i + 1 < m) build(i + 1, (i + 1) & 1);
-  const V c= leaf_mac<P>(buf[i & 1], cb[i & 1]);
-  const V p= vlow<P>(vshoups<P>(c, rv, rq));
-  vstore<P>(dst + 8 * i, vlow<P>(vplus<P>(vload<P>(dst + 8 * i), p)));
- }
-}
-// dst += a (葉ごと)。
-template <unsigned P> void leaf_add(u32* dst, const u32* a, int m) {
- for (int i= 0; i < m; ++i) vstore<P>(dst + 8 * i, vlow<P>(vplus<P>(vload<P>(dst + 8 * i), vload<P>(a + 8 * i))));
-}
-// ふつうの値に c (ふつうの値) を掛ける (Shoup)。逆変換の 8/l に使う。
-template <unsigned P> u32 shoup_mul(u32 x, u32 w) {
- const u32 q= u32((u64(x) * shoup_q<P>(w)) >> 32);
- return u32(u64(x) * w - u64(q) * P);
-}
-template <unsigned P> void scale_shoup(u32* d, int n, u32 c) {
- const V cv= vsplat<P>(c), cq= vsplat<P>(shoup_q<P>(c));
- int i= 0;
- for (; i + 8 <= n; i+= 8) vstore<P>(d + i, vshoups<P>(vload<P>(d + i), cv, cq));
- for (; i < n; ++i) d[i]= shoup_mul<P>(d[i], c);
-}
-
-// 作業の配列。前半を a、後半を b の変換に使う。小さい畳み込みを何度も呼ぶ道具のために残し、どの素数の畳み込みも同じ領域を使う。
+// 畳み込みの作業の配列。前半を a、後半を b の変換に使う。小さい畳み込みを何度も呼ぶ道具のために残し、どの素数の畳み込みも同じ領域を使う。
 // 長さが 2^14 を超えたら最初から 2 MB 取り、huge page に載せる。
 inline u32* conv_work(int l) {
  static thread_local abuf w;
  if (w.n < 2 * l) w.assign(l <= (1 << 14) ? 2 * l : std::max(2 * l, 1 << 19));
  return w.p;
 }
-
-// 畳み込みの入口。
-template <unsigned P> void convolve_entry(const ZMod<P>* a, int n, const ZMod<P>* b, int m_, int lo, int hi, ZMod<P>* out) {
- // 巡回の長さは L >= max(hi, n + m - 1 - lo) でよい。
- const int need= std::max(hi, n + m_ - 1 - lo);
- int l= 1;
- while (l < need) l<<= 1;
- if (std::min(n, m_) >= 60 && l >= 128 && (P - 1) % unsigned(l) == 0) {
-  const int mv= l >> 3;
-  const bool square= (a == b && n == m_);
-  u32* fa= conv_work(l);
-  u32* fb= fa + l;
-  std::copy(reinterpret_cast<const u32*>(a), reinterpret_cast<const u32*>(a) + n, fa), std::fill(fa + n, fa + l, 0);
-  if (!square) std::copy(reinterpret_cast<const u32*>(b), reinterpret_cast<const u32*>(b) + m_, fb), std::fill(fb + m_, fb + l, 0);
-  // 葉の積が R^{-1} を 1 回付け、残りの逆の段が m 倍するので、R / m を掛ける (8 R / l)。
-  const u32 c= u32(u64(mc<P>::r) * inv_n_scalar<P>(l) % P);
-  const u32 c8= u32(u64(c) * 8 % P);
-  rec<P>(fa, fb, mv, mv, 0, square, vsplat<P>(c8), vsplat<P>(shoup_q<P>(c8)));
-  std::copy(fa + lo, fa + hi, reinterpret_cast<u32*>(out));
-  return;
- }
- Naive::convolve_range(a, n, b, m_, lo, hi, out);
-}
 }  // namespace neo_ntt_avx2_internal
 
-// ntt.hpp が使う口。
 namespace ntt_internal {
 static_assert(sizeof(ZMod<998244353>) == 4 && alignof(ZMod<998244353>) == 4, "AVX2 の実装は ZMod を u32 として読む");
-
-template <unsigned P> void dft_impl(ZMod<P>* a, int n) {
- if (n <= 1) return;
- assert((n & (n - 1)) == 0 && (P - 1) % unsigned(n) == 0);
- u32* d= reinterpret_cast<u32*>(a);
- neo_ntt_avx2_internal::to_mont<P>(d, n);
- neo_ntt_avx2_internal::dft_stages<P>(d, n);
- neo_ntt_avx2_internal::from_mont<P>(d, n);
-}
-
-// DIT。dft の逆。段ごとの 1/4 は掛けず、最後に 1/n を掛けながらふつうの値に戻す。
-template <unsigned P> void idft_impl(ZMod<P>* a, int n) {
- if (n <= 1) return;
- assert((n & (n - 1)) == 0 && (P - 1) % unsigned(n) == 0);
- u32* d= reinterpret_cast<u32*>(a);
- neo_ntt_avx2_internal::to_mont<P>(d, n);
- neo_ntt_avx2_internal::idft_stages<P>(d, n);
- neo_ntt_avx2_internal::scale_by<P>(d, n, neo_ntt_avx2_internal::inv_n_scalar<P>(n));
-}
-
-// a[0..n) は長さ n の変換。係数に戻して 0 を詰め、長さ 2n の変換を a[0..2n) に作る (素直な形。変換の使い回しは、4 進の並びでは散らす手間が勝つので作っていない)。
-// 途中は Montgomery のまま持つ: 逆変換の段のあとに Montgomery の 1/n を掛けて係数の表現にし、0 を詰めて順変換の段を回す。
-template <unsigned P> void dft_doubling_impl(ZMod<P>* a, int n) {
- std::vector<ZMod<P>> c(a, a + n);
- u32* cd= reinterpret_cast<u32*>(c.data());
- neo_ntt_avx2_internal::to_mont<P>(cd, n);
- neo_ntt_avx2_internal::idft_stages<P>(cd, n);
- neo_ntt_avx2_internal::scale_by<P>(cd, n, neo_ntt_avx2_internal::smont<P>(neo_ntt_avx2_internal::inv_n_scalar<P>(n)));
- std::fill(a, a + 2 * n, ZMod<P>());
- std::copy(c.begin(), c.end(), a);
- u32* d= reinterpret_cast<u32*>(a);
- neo_ntt_avx2_internal::dft_stages<P>(d, 2 * n);
- neo_ntt_avx2_internal::from_mont<P>(d, 2 * n);
-}
-
-// 畳み込み。Ntt::convolve_range が、最小の長さと法の条件を確かめてから呼ぶ。
-template <unsigned P> void conv_kernel(const ZMod<P>* a, int n, const ZMod<P>* b, int m, int lo, int hi, ZMod<P>* out) {
- neo_ntt_avx2_internal::convolve_entry<P>(a, n, b, m, lo, hi, out);
-}
-
-// 変換した値 (NttTransform) を作る・掛ける・足す・戻す口。段の順と並びは rec と同じで、値をふつうの表現のまま持つ。
-template <unsigned P> void forward_impl(const ZMod<P>* a, int n, int l, NttTransform<ZMod<P>>& t) {
- assert(128 <= l && (l & (l - 1)) == 0 && (P - 1) % unsigned(l) == 0 && 1 <= n && n <= l);
- if (int(t.data.size()) < l) t.data.resize(l);
- u32* d= reinterpret_cast<u32*>(t.data.data());
- const u32* src= reinterpret_cast<const u32*>(a);
- std::copy(src, src + n, d);
- std::fill(d + n, d + l, 0);
- t.len= l;
- neo_ntt_avx2_internal::fwd_full<P>(d, l >> 3, l >> 3);
-}
-
-template <unsigned P> void pointwise_mul_impl(NttTransform<ZMod<P>>& dst, const NttTransform<ZMod<P>>& a, const NttTransform<ZMod<P>>& b) {
- assert(a.len == b.len && a.len >= 128);
- const int l= a.len;
- if (int(dst.data.size()) < l) dst.data.resize(l);
- u32* dd= reinterpret_cast<u32*>(dst.data.data());
- neo_ntt_avx2_internal::leaf_mul<P>(dd, reinterpret_cast<const u32*>(a.data.data()), reinterpret_cast<const u32*>(b.data.data()), l >> 3);
- dst.len= l;
-}
-
-template <unsigned P> void pointwise_mul_add_impl(NttTransform<ZMod<P>>& dst, const NttTransform<ZMod<P>>& a, const NttTransform<ZMod<P>>& b) {
- assert(dst.len == a.len && a.len == b.len && dst.len >= 128);
- neo_ntt_avx2_internal::leaf_mul_add<P>(reinterpret_cast<u32*>(dst.data.data()), reinterpret_cast<const u32*>(a.data.data()), reinterpret_cast<const u32*>(b.data.data()), a.len >> 3);
-}
-
-template <unsigned P> void pointwise_add_impl(NttTransform<ZMod<P>>& dst, const NttTransform<ZMod<P>>& a) {
- assert(dst.len == a.len && dst.len >= 128);
- neo_ntt_avx2_internal::leaf_add<P>(reinterpret_cast<u32*>(dst.data.data()), reinterpret_cast<const u32*>(a.data.data()), a.len >> 3);
-}
-
-template <unsigned P> void inverse_impl(const NttTransform<ZMod<P>>& t, ZMod<P>* out) {
- assert(t.len >= 128);
- const int l= t.len, m= l >> 3;
- std::copy(t.data.begin(), t.data.begin() + l, out);
- u32* d= reinterpret_cast<u32*>(out);
- neo_ntt_avx2_internal::inv_full<P>(d, m, m);
- // 逆変換の段は 8/l 倍の係数を残すので、1/m (l = 8m) を掛けて積の変換を係数に戻す。
- neo_ntt_avx2_internal::scale_shoup<P>(d, l, neo_ntt_avx2_internal::inv_n_scalar<P>(m));
-}
+// 核の口 (ntt_common.hpp の Kernel) に渡す実装。
+struct Avx2 {
+ template <unsigned P> static u32* words(ZMod<P>* a) { return reinterpret_cast<u32*>(a); }
+ template <unsigned P> static const u32* words(const ZMod<P>* a) { return reinterpret_cast<const u32*>(a); }
+ template <unsigned P> static void convolve(const ZMod<P>* a, int n, const ZMod<P>* b, int m, int lo, int hi, int l, ZMod<P>* out) {
+  using namespace neo_ntt_avx2_internal;
+  u32 *fa= conv_work(l), *fb= a == b && n == m ? nullptr : fa + l;
+  std::copy(words(a), words(a) + n, fa), std::fill(fa + n, fa + l, 0);
+  if (fb) std::copy(words(b), words(b) + m, fb), std::fill(fb + m, fb + l, 0);
+  neo_ntt_avx2_internal::walk<P, true, true>(fa, fb, l / 8, 0, [&](int i, int count) { leaf_mul<P, false>(fa, fa, fb ? fb : fa, l / 8, i, count); });
+  std::copy(fa + lo, fa + hi, words(out));
+ }
+ template <bool inv, unsigned P> static void walk(ZMod<P>* a, int l, int pad) { neo_ntt_avx2_internal::walk<P, !inv, inv>(words(a), nullptr, l / 8, pad / 8); }
+ template <bool inv, unsigned P> static void dft(ZMod<P>* a, int n) {
+  if (n < 64) return neo_ntt_avx2_internal::small_dft<inv>(a, n);
+  if constexpr (!inv) walk<false>(a, n, 0);
+  neo_ntt_avx2_internal::leaf_dft<P, inv>(words(a), n / 8);
+  if constexpr (inv) walk<true>(a, n, 0);
+ }
+ template <bool add, unsigned P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) { neo_ntt_avx2_internal::leaf_mul<P, add>(words(dst), words(a), words(b), l / 8, 0, l / 8); }
+ template <int par, unsigned P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) {
+  if (par == 0 && a == b) neo_ntt_avx2_internal::graeffe<P, 0, true>(words(dst), words(a), words(a), l / 8);
+  else neo_ntt_avx2_internal::graeffe<P, par, false>(words(dst), words(a), words(b), l / 8);
+ }
+ template <unsigned P> static void graeffe_up(ZMod<P>* dst, const ZMod<P>* p, const ZMod<P>* q, int l) { neo_ntt_avx2_internal::graeffe_up<P>(words(dst), words(p), words(q), l / 8); }
+};
 }  // namespace ntt_internal
 
 #if defined(NEO_NTT_AVX2_PUSHED)

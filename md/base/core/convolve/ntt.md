@@ -6,75 +6,73 @@ documentation_of: ../../neo/base/core/convolve/ntt.hpp
 `ZMod<P>` (P は NTT に使える素数) の畳み込みを、基数 4 の NTT で求める核です。既定の核で、中身は 8 レーンの AVX2 の実装 `NttSimd` です。核は名前で選びます。
 
 - 既定の `ntt.hpp` は [ntt_simd.hpp](ntt_simd.md) を読んで `using Ntt= NttSimd;` を置きます。分岐は書いていません。x86 は `<immintrin.h>`、ほかは SIMDe で同じ道を通ります。
-- スカラーの核は [ntt_scalar.hpp](ntt_scalar.md) の `NttScalar` です。速さは落ちますが閉包が小さく、Codeforces のソースの上限 64 KiB に収めたいときはこちらを名指しします。
+- スカラーの核は [ntt_scalar.hpp](ntt_scalar.md) の `NttScalar` です。速さは落ちますが、ベクトルを使わないので、どの処理系でもそのまま組めます。1 ファイルに展開した大きさも小さくなります。
 - 1 つの翻訳単位に include する核は 1 本だけです。2 本目を include するとエラーになります。核どうしを比べるときは提出を分けます。
-- `NEO_NTT_SCALAR` は無くなりました。核はマクロではなく、include するヘッダと型の名前で選びます。
 
-どちらの核も口と評価点の並びは同じです。
+どちらの核も口は同じです。`P` は `ntt_friendly<P>` を満たす素数です。
 
 ```cpp
 struct NttSimd {  // NttScalar も同じ口
  template <class K> static void convolve_range(const K* a, int n, const K* b, int m, int lo, int hi, K* out);
- template <unsigned P> requires ntt_friendly<P> static void dft(ZMod<P>* a, int n);
- template <unsigned P> requires ntt_friendly<P> static void idft(ZMod<P>* a, int n);
- template <unsigned P> requires ntt_friendly<P> static void dft_doubling(ZMod<P>* a, int n);
- template <unsigned P> requires ntt_friendly<P> static void even_dft(ZMod<P>* a, int n);
- template <unsigned P> requires ntt_friendly<P> static void odd_dft(ZMod<P>* a, int n);
- // 変換を作り置きして使い回す口 (下の「変換の作り置き」)
- template <class K> using Transform= ntt_internal::NttTransform<K>;
- template <unsigned P> requires ntt_friendly<P> static void forward(const ZMod<P>* a, int n, int l, ntt_internal::NttTransform<ZMod<P>>& t);
- template <unsigned P> requires ntt_friendly<P> static void pointwise_mul(ntt_internal::NttTransform<ZMod<P>>& dst, const ntt_internal::NttTransform<ZMod<P>>& a, const ntt_internal::NttTransform<ZMod<P>>& b);
- template <unsigned P> requires ntt_friendly<P> static void pointwise_mul_add(ntt_internal::NttTransform<ZMod<P>>& dst, const ntt_internal::NttTransform<ZMod<P>>& a, const ntt_internal::NttTransform<ZMod<P>>& b);
- template <unsigned P> requires ntt_friendly<P> static void pointwise_add(ntt_internal::NttTransform<ZMod<P>>& dst, const ntt_internal::NttTransform<ZMod<P>>& a);
- template <unsigned P> requires ntt_friendly<P> static void inverse(const ntt_internal::NttTransform<ZMod<P>>& t, ZMod<P>* out);
+ // 1 点ごとの値に替える変換と、その逆
+ template <unsigned P> static void dft(ZMod<P>* a, int n);
+ template <unsigned P> static void idft(ZMod<P>* a, int n);
+ // 巡回の積を、変換と積と逆変換に分けて回す (下の「変換の使い回し」)
+ template <unsigned P> static void forward(ZMod<P>* a, int l, int pad= 0);
+ template <unsigned P> static void inverse(ZMod<P>* a, int l, int pad= 0);
+ template <bool add= false, unsigned P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l);
+ template <int par, unsigned P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l);
+ template <unsigned P> static void graeffe_up(ZMod<P>* dst, const ZMod<P>* p, const ZMod<P>* q, int l);
 };
 using Ntt= NttSimd;
 ```
 
-`convolve_range` は畳み込みの共通の口 (`convolve.hpp`) から呼ばれる形です。`out[k - lo] = Σ_{i+j=k} a[i] b[j]` を書き、`a` と `b` が同じ配列なら 2 乗として求めます。巡回の長さは `max(hi, n + m - 1 - lo)` 以上の 2 冪です。作業用の配列は呼び出しの間で残すので、小さい畳み込みを何度も呼ぶ道具 (relaxed など) でも確保の費用がかかりません。
-
-- `dft` は DIF で、bit 反転の並べ替えをせず、index の 4 進の桁を逆にした順に評価値を置きます (2 の指数が奇数のときは最後に基数 2 の段を 1 つ)。`idft` は DIT でその逆です。入出力はどちらもふつうの表現 (ZMod の値) です。
-- `dft_doubling` は、長さ $n$ の変換から長さ $2n$ の変換を作ります (係数に戻して 0 を詰めて変換する素直な形)。
-- `even_dft` と `odd_dft` は、長さ $n$ の変換から、偶数次の部分と奇数次の部分の長さ $n/2$ の変換を作ります。
-- AVX2 の核は値とひねりを Montgomery の表現で持って段を回し、段の入出力で直します。段のひねりの表は長さごとに 1 回だけ作って残します。
-
-## 変換の作り置き
-
-同じ列を何度も掛けるとき (多倍長整数の割り算の塊ごとの積、relaxed の畳み込み) は、変換を 1 回だけ作って使い回せます。`NttTransform<K>` は長さ `l` の変換を核の内部の表現のまま持つ型で、中身は外から読みません。
-
-```cpp
-Ntt::Transform<Z> tb, ta, t;
-Ntt::forward(b.data(), m, l, tb);  // b の変換を 1 回だけ作る (m <= l)
-Ntt::forward(a.data(), n, l, ta);  // a の変換 (呼ぶたびに作り直す)
-Ntt::pointwise_mul(t, ta, tb);     // t = ta * tb (評価点ごとの積)
-Ntt::inverse(t, out);              // out[0..l) に巡回畳み込み
-```
-
-- `forward(a, n, l, t)` は `a[0..n)` を 0 で `l` まで埋めて長さ `l` の変換にします。`1 <= n <= l`、`l` は 2 の冪で 128 以上、`P - 1` を割ることです。作業の配列は `t` の中に残すので、同じ長さなら確保しません。
-- `pointwise_mul(dst, a, b)` は `dst = a * b`、`pointwise_mul_add` は `dst += a * b`、`pointwise_add` は `dst += a` です。長さの等しい変換どうしだけを混ぜられ、`dst` は `a` や `b` と同じものでもかまいません。
-- `inverse(t, out)` は変換を係数に戻して `out[0..l)` に書きます。`out` は `t` と重ならないようにします。
-- 約束は、`inverse(pointwise_mul(forward(a), forward(b)))` が長さ `l` の巡回畳み込みになることです (`l >= n + m - 1` なら線形の畳み込みと一致します)。積の和を 1 回の逆変換にまとめてもかまいません。`inverse(forward(a))` は `a` に戻ります。
-- 核が変換の口を持つかは、`Ntt::Transform<K>` と上の呼び出しがあるかで見分けられます (relaxed はそうしています)。`Naive` などは持ちません。
-
-AVX2 の核は `rec` の段の列を順変換・葉の積・逆変換の 3 つに分けた形で、葉の積の `R^{-1}` を `R` で消して「積の変換」にそろえます。スカラーの核は `dft` と `idft` をそのまま使い、値は `ZMod` のまま持ちます。
+- `convolve_range` は、畳み込みの共通の口 ([convolve.hpp](convolve.md)) が呼ぶ関数です。`out[k - lo] = Σ_{i+j=k} a[i] b[j]` を書き、`a` と `b` が同じ配列なら 2 乗として求めます。巡回の長さは `max(hi, n + m - 1 - lo)` 以上の 2 冪です。作業用の配列は呼び出しの間で残すので、小さい畳み込みを何度も呼ぶ道具 (relaxed など) でも確保の費用がかかりません。
+- `dft` は、長さ `n` (2 の冪) の配列を、1 の `n` 乗根での値に替えます。`idft` はその逆で、`1 / n` も掛けます。評価点の並びは核が決め、長さが同じならいつも同じです。割り算のように、積のほかの計算も評価点ごとにしたいときに使います。
+- 積だけなら、次の節の `forward` と `inverse` のほうが速いです。
 
 `ntt_friendly<P>` は、$P > 2$ が素数で、$P - 1$ が $2^{20}$ で割り切れることです (2^20 までの変換を約束します)。`ntt_friendly` でない素数、実行時の法 `ZMod<0>`、`ZMod` 以外の係数は、素朴な積 (`Naive`) に回します。
 
+## 変換の使い回し
+
+同じ列を何度も掛けるとき (多倍長整数の割り算の塊ごとの積、relaxed の畳み込み) は、変換を 1 回だけ作って使い回せます。どれも配列をその場で書き換えます。
+
+```cpp
+// b と as の各列は長さ l。積の次数が l 未満になるよう、0 で埋めてある
+Ntt::forward(b.data(), l);                   // b の変換は 1 回だけ作る
+for (std::vector<Z>& a : as) {
+ Ntt::forward(a.data(), l);
+ Ntt::mul(a.data(), a.data(), b.data(), l);  // a = a b (変換のまま)
+ Ntt::inverse(a.data(), l);                  // 係数に戻す
+}
+```
+
+- 長さ `l` は 2 の冪で、64 以上 (`graeffe` と `graeffe_up` は 128 以上)、$P - 1$ を割ることが要ります。結果は $\bmod x^l - 1$ の積で、`l` 次以上の項は折り返して足されます。
+- 変換の中身は核の内部の表現で、1 点ごとの値ではありません。`mul`、`graeffe`、`graeffe_up` に渡すほかに、足し引きもできます。
+- `inverse` に渡してよいのは、`mul`、`graeffe`、`graeffe_up` の結果と、その和だけです。`1 / l` を積のときに掛けるので、`forward` の結果をそのまま渡しても元に戻りません。
+- `mul<true>` は `dst += a b` です。積の和を 1 回の `inverse` にまとめられます。
+- `graeffe<par>(dst, a, b, l)` は、$a(x) b(-x)$ から次数の偶奇が `par` の項だけを取り、$x^{par}$ で割って $x^2$ を $x$ に替えた多項式の、長さ `l / 2` の変換を作ります。Bostan–Mori の 1 段に当たります。
+- `graeffe_up(dst, p, q, l)` は $p(x^2) q(-x)$ です。`p` は長さ `l / 2` の変換、`q` と `dst` は長さ `l` の変換です。`graeffe` の転置で、[合成](../poly/compose.md)が使います。
+- `forward` と `inverse` の `pad` に 2 の冪を渡すと、その bit より上の桁の段の計算が半分で済みます。`forward` では、添字の bit `pad` が立つ所がすべて 0 のときに渡せます (0 は呼ぶ側が入れておきます)。`inverse` では、そこを要らない所とみなすので、中身は不定になります。
+- 核がこの口を持つかは、`convolve_internal::has_transform<Conv, K>` ([convolve.hpp](convolve.md)) で見分けられます。
+
 ## Codeforces の 64 KiB に収める
 
-Codeforces のソースの上限は 64 KiB (65,536 バイト) です。既定の `ntt.hpp` (AVX2) を読む提出は、1 ファイルに展開するとどれも上限を超えます。収めたいときは [ntt_scalar.hpp](ntt_scalar.md) のスカラーの核で回します。次の表は、読むヘッダを全部展開し、コメントを落として空行を詰めたバイト数です。
+Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表は、読むヘッダを全部展開し、コメントを落として空行を詰めたバイト数です。既定の核でも、多変数の畳み込みと多倍長整数のほかは上限に収まります。提出には入出力のヘッダと解答も入るので、足して超えるときはスカラーの核で回します。
 
-| 読むもの | 既定 (AVX2) | スカラー | スカラーで 64 KiB に |
-| --- | ---: | ---: | --- |
-| 998244353 の畳み込み (`convolve.hpp`) | 67,404 | 28,111 | 入る |
-| 任意の法の畳み込み (`crt.hpp`) | 74,076 | 37,165 | 入る |
-| mod 2^64 の畳み込み (`mod2n.hpp`) | 75,498 | 38,583 | 入る |
-| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 68,534 | 29,190 | 入る |
-| FPS の inv と exp (`fps.hpp`) | 79,821 | 40,528 | 入る |
-| 多項式の根 (`poly_roots.hpp`) | 84,507 | 45,214 | 入る |
-| 多変数の畳み込み (`multivariate.hpp`) | 95,157 | 55,864 | 入る |
-| 多倍長整数 (`BigInt.hpp`) | 93,352 | 56,525 | 入る |
-| 多倍長整数 (`BinaryBigInt.hpp`) | 95,337 | 58,510 | 入る |
+| 読むもの | 既定 (AVX2) | スカラー |
+| --- | ---: | ---: |
+| 998244353 の畳み込み (`convolve.hpp`) | 44,336 | 24,651 |
+| 任意の法の畳み込み (`crt.hpp`) | 51,008 | 33,705 |
+| mod 2^64 の畳み込み (`mod2n.hpp`) | 52,430 | 35,123 |
+| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 45,466 | 25,730 |
+| FPS の inv と exp (`fps.hpp`) | 56,753 | 37,068 |
+| 合成の逆 (`compose_inv.hpp`) | 63,728 | 46,509 |
+| 多項式の根 (`poly_roots.hpp`) | 61,439 | 41,754 |
+| 多変数の畳み込み (`multivariate.hpp`) | 72,089 (超える) | 52,404 |
+| 多倍長整数 (`BigInt.hpp`) | 70,304 (超える) | 53,085 |
+| 多倍長整数 (`BinaryBigInt.hpp`) | 72,289 (超える) | 55,070 |
+| 入出力 (`Scanner.hpp` と `Printer.hpp`) | 14,566 | なし |
 
 スカラーの核の選び方は、道具によって 3 通りあります。
 

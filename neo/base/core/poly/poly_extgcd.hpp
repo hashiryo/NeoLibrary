@@ -2,8 +2,8 @@
 // 多項式の拡張 gcd (half-gcd)。f x + g y = gcd(f, g) の (d, x, y) を O(M(n) log n) で求める。
 // 組み立ては Library Checker の inv_of_polynomials の最速の写し (submission 409589) と同じで、
 // 次数 k の jump (商の行列をまとめて掛ける) を k の 6 割ずつに分けて再帰させ、下の段 (k <= 32) は余りを定数倍したまま
-// 進める学校式の互除法にする。行列と多項式の積は、核が変換の口 (dft、idft) を持つときは巡回の積
-// (x^L - 1 で折り返す) で取り、持たないときは範囲の積 (convolve_range) に回す。
+// 進める学校式の互除法にする。行列と多項式の積は、核が積を変換と積と逆変換に分けて回せるとき (convolve.hpp の has_transform) は
+// 巡回の積 (x^L - 1 で折り返す) で取り、変換を使い回す。そうでないときは範囲の積 (convolve_range) に回す。
 // 最後の d は、余りの列の最後の c から取る (f x + g y の積み直しはしない)。
 // K は体で、多項式は末尾の 0 を取り除いた係数の vector (0 は空)。
 #include <algorithm>
@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
-#include "neo/base/core/poly/has_transforms.hpp"
 #include "neo/base/core/poly/poly_divmod_fast.hpp"
 #include "neo/base/core/util/trim.hpp"
 
@@ -35,10 +34,6 @@ template <class Conv, class K> std::vector<K> mul(const std::vector<K>& a, const
  trim(c);
  return c;
 }
-// 核 Conv が K の変換の口 (dft、idft、even_dft) を持つか。持たなければ範囲の積の道に回る。
-// 使うのは dft と idft で、even_dft は compose と共通の判定に合わせて見る。
-using has_transforms_internal::has_transforms;
-
 // 2x2 の多項式行列 (行が係数の組)。v[0]、v[1] が 1 行目、v[2]、v[3] が 2 行目。
 template <class K> struct Mat {
  std::vector<K> v[4];
@@ -128,7 +123,7 @@ template <class Conv, class K> struct Engine {
  using Poly= std::vector<K>;
  using Krn= kernel_t<Conv, K>;
  static constexpr int kBlock= 32;
- static constexpr bool kTrans= has_transforms<Krn, K>;
+ static constexpr bool kTrans= convolve_internal::has_transform<Krn, K>;
  static constexpr int kLogMax= 20;
  static constexpr int kMinTrans= 256;
  static int length_for(int need) { int l= 16; while (l < need) l<<= 1; return l; }
@@ -154,7 +149,7 @@ template <class Conv, class K> struct Engine {
   std::fill(out, out + l, K());
   const int mask= l - 1;
   for (int i= 0; i < size; ++i) out[i & mask]+= p[i];
-  Krn::dft(out, l);
+  Krn::forward(out, l);
  }
  // c、d = r (a, b) を、[s2, c_deg] の窓に入れる (c と d は添字が次数の配列で、[0, s2) は 0)。
  // c_deg は r を (a, b) に掛けた多項式の次数の見込み。
@@ -170,8 +165,8 @@ template <class Conv, class K> struct Engine {
     K* t[4];
     for (int i= 0; i < 4; ++i) t[i]= take(l), transform_folded(r.v[i].data(), int(r.v[i].size()), l, t[i]);
     K* oc= take(l), *od= take(l);
-    for (int j= 0; j < l; ++j) oc[j]= t[0][j] * ta[j] + t[1][j] * tb[j], od[j]= t[2][j] * ta[j] + t[3][j] * tb[j];
-    Krn::idft(oc, l), Krn::idft(od, l);
+    Krn::mul(oc, t[0], ta, l), Krn::template mul<true>(oc, t[1], tb, l), Krn::inverse(oc, l);
+    Krn::mul(od, t[2], ta, l), Krn::template mul<true>(od, t[3], tb, l), Krn::inverse(od, l);
     std::copy(oc + s2, oc + c_deg + 1, c.begin() + s2);
     std::copy(od + s2, od + c_deg + 1, d.begin() + s2);
     release(mk);
@@ -201,19 +196,12 @@ template <class Conv, class K> struct Engine {
       for (int j= 0; j < 2; ++j) x[2 * i + j]= take(l), transform_folded(r2.v[2 * i + j].data(), int(r2.v[2 * i + j].size()), l, x[2 * i + j]);
     K* y[4];
     for (int i= 0; i < 4; ++i) y[i]= take(l), transform_folded(r1.v[i].data(), int(r1.v[i].size()), l, y[i]);
+    K* const o= take(l);
     for (int i= 0; i < 2; ++i) {
-     const unsigned row= mask >> 2 * i & 3;
-     if (!row) continue;
-     K* o[2];
-     for (int j= 0; j < 2; ++j) o[j]= take(l);
-     for (int j= 0; j < l; ++j) {
-      o[0][j]= x[2 * i][j] * y[0][j] + x[2 * i + 1][j] * y[2][j];
-      o[1][j]= x[2 * i][j] * y[1][j] + x[2 * i + 1][j] * y[3][j];
-     }
      for (int j= 0; j < 2; ++j) {
-      if (!(row >> j & 1)) continue;
-      Krn::idft(o[j], l);
-      out.v[2 * i + j].assign(o[j], o[j] + need);
+      if (!(mask >> (2 * i + j) & 1)) continue;
+      Krn::mul(o, x[2 * i], y[j], l), Krn::template mul<true>(o, x[2 * i + 1], y[2 + j], l), Krn::inverse(o, l);
+      out.v[2 * i + j].assign(o, o + need);
       trim(out.v[2 * i + j]);
      }
     }
@@ -230,7 +218,6 @@ template <class Conv, class K> struct Engine {
  }
 
  static int first_jump(int k) {
-  const unsigned u= unsigned(k);
   return int(long(k) * 60 / 100);
  }
 
