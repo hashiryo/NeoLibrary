@@ -10,9 +10,9 @@
 // 1 段で Q(x) Q(-x) = V(x^2) と P(x) Q(-x) の偶数部か奇数部を作り、k を半分にする。Q = E(x^2) + x O(x^2)、
 // P = Pe(x^2) + x Po(x^2) と分けると、V(y) = E(y)^2 - y O(y)^2、偶数部 = Pe E - y Po O、奇数部 = Po E - Pe O で、
 // 半分の大きさの積 4 回で 1 段進む。
-// 小さい d (40 以下) は積を convolve_internal::conv (短い側が 16 以下ならスカラー、それより大きければ AVX2) で回す
-// O(d^2 log k) の道。d が大きいときは畳み込みの共通の口 (convolve_range) で回す O(M(d) log k) の道
-// (E^2 と O^2 は同じ配列を 2 回渡して 2 乗の道に乗せ、k が d より小さくなったら Q の逆数を k+1 項作って内積で出す)。
+// 小さい d (40 以下) は、積を convolve_internal::conv (短い側が 16 以下ならスカラー、それより大きければ AVX2) で回す O(d^2 log k) の道。
+// d が大きいときは O(M(d) log k) の道で、核が変換の口を持てば 1 段を核の graeffe で回し、持たなければ畳み込みの共通の口 (convolve_range) で回す (E^2 と O^2 は同じ配列を 2 回渡して 2 乗の道に乗せる)。
+// どちらも k が d より小さくなったら、Q の逆数を k+1 項作って内積で出す。
 // procon-judge の self-poly-kth-term で書き比べた bmo を写したもの。
 namespace linrec_internal {
 using u32= unsigned;
@@ -146,10 +146,34 @@ template <class Conv, class K> void bm_step(std::vector<K>& p, std::vector<K>& q
  while (!S.empty() && S.back() == K()) S.pop_back();
  q= std::move(V), p= std::move(S);
 }
+// bm_step と同じ 1 段を、核の変換の口で回す。P(x) Q(-x) と Q(x) Q(-x) の要る偶奇の項を、graeffe で長さ半分の変換のまま取る。
+// wp と wq は作業の配列。
+template <class Kern, class K> void bm_step_transform(std::vector<K>& p, std::vector<K>& q, bool odd, std::vector<K>& wp, std::vector<K>& wq) {
+ const int lp= int(p.size()), lq= int(q.size());
+ int l= 128;
+ while (l < lp + lq - 1 || l < 2 * lq - 1) l*= 2;
+ wp.resize(l), wq.resize(l);
+ std::copy(p.begin(), p.end(), wp.begin()), std::fill(wp.begin() + lp, wp.begin() + (lp <= l / 2 ? l / 2 : l), K());
+ std::copy(q.begin(), q.end(), wq.begin()), std::fill(wq.begin() + lq, wq.begin() + l / 2, K());
+ Kern::forward(wp.data(), l, lp <= l / 2 ? l / 2 : 0), Kern::forward(wq.data(), l, l / 2);
+ if (odd) Kern::template graeffe<1>(wp.data(), wp.data(), wq.data(), l);
+ else Kern::template graeffe<0>(wp.data(), wp.data(), wq.data(), l);
+ Kern::template graeffe<0>(wq.data(), wq.data(), wq.data(), l);
+ Kern::inverse(wp.data(), l / 2), Kern::inverse(wq.data(), l / 2);
+ p.assign(wp.begin(), wp.begin() + (lp + lq - int(odd)) / 2), q.assign(wq.begin(), wq.begin() + lq);
+ while (!p.empty() && p.back() == K()) p.pop_back();
+ while (!q.empty() && q.back() == K()) q.pop_back();
+}
 // [x^k] P/Q (Q[0] は 1 にそろえてある)。k が d より小さくなるまで段を回し、あとは Q の逆数で出す。
 template <class Conv, class K> K div_at_fast(std::vector<K> p, std::vector<K> q, u64 k) {
+ using Kern= kernel_t<Conv, K>;
  const int m= int(q.size());
- for (; k >= u64(m); k>>= 1) bm_step<Conv, K>(p, q, (k & 1) != 0);
+ if constexpr (convolve_internal::has_transform<Kern, K>) {
+  std::vector<K> wp, wq;
+  for (; k >= u64(m) && !p.empty(); k>>= 1) bm_step_transform<Kern, K>(p, q, (k & 1) != 0, wp, wq);
+  if (p.empty()) return K();
+ } else
+  for (; k >= u64(m); k>>= 1) bm_step<Conv, K>(p, q, (k & 1) != 0);
  const int kk= int(k);
  const std::vector<K> iq= fps::inv<Conv>(q, kk + 1);
  K ret= K();
