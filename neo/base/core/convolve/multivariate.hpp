@@ -24,6 +24,7 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/ntt_common.hpp"
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/simd.hpp"
 
 // ranked は 8 レーンの小道具 (ntt_avx2_tools.hpp) で回す。x86 は AVX2、ほかは SIMDe で同じ道。
@@ -166,173 +167,194 @@ template <class Ntt, class K> std::vector<K> graded_class(const std::vector<int>
  return r;
 }
 
+// split と graded が使う、行の計算。行の長さは 8 の倍数で、値は 2P 未満。8 レーンの小道具があるときは、それで回す。
+template <unsigned P> struct Rows {
+ using Z= ZMod<P>;
+ static constexpr int BLOCK= 64;  // dot がまとめて求める個数
+ static constexpr u64 r= (u64(1) << 32) % P;
+ // 積 (P^2 未満) の和は、2^32 で割った商が 4P 未満に収まる所まで足せる。そこで上の桁に r を掛けて畳むと、2^32 (r + 1) 未満に戻る。畳むまでに足せる積の数。
+ static constexpr int FOLD= int(((u64(4 * P) << 32) - ((r + 1) << 32)) / (u64(P - 1) * (P - 1)));
+#if defined(NEO_MULTIVARIATE_VEC)
+ static constexpr unsigned dot_factor= unsigned(r);                    // dot の結果に掛けると、積の和になる
+ static Z weight(Z w) { return w * Z(r); }                             // mul に渡す重みの表現
+ static u32* words(Z* a) { return reinterpret_cast<u32*>(a); }
+ static const u32* words(const Z* a) { return reinterpret_cast<const u32*>(a); }
+ // dst = a w (add なら dst += a w)。
+ template <bool add> static void mul(Z* dst, const Z* a, const Z* w, int n) {
+  using namespace neo_ntt_avx2_internal;
+  for (int i= 0; i < n; i+= 8) {
+   V x= vmul<P>(vload<P>(words(a + i)), vload<P>(words(w + i)));
+   if constexpr (add) x= vlow<P>(vplus<P>(x, vload<P>(words(dst + i))));
+   vstore<P>(words(dst + i), x);
+  }
+ }
+ static void canon(Z* a) {
+  using namespace neo_ntt_avx2_internal;
+  for (int i= 0; i < BLOCK; i+= 8) vstore<P>(words(a + i), vcanon<P>(vload<P>(words(a + i))));
+ }
+ // h[t] = Σ_i f[x[i] + t] g[y[i] + t] / dot_factor (t < BLOCK)。f と g の値は P 未満。
+ // 積は 64 bit のまま足し、還元は最後の 1 回だけにする。組ごとに還元する形より、掛け算が 3 分の 1 になる。
+ static void dot(Z* h, const Z* f, const Z* g, const u32* x, const u32* y, int count) {
+  using namespace neo_ntt_avx2_internal;
+  const V zero= _mm256_setzero_si256(), pv= vsplat<P>(P), inv= vsplat<P>(0u - mc<P>::ni), rv= vsplat<P>(mc<P>::r);
+  const auto step= [&](V& e, V& o, const u32* a, const u32* b) __attribute__((always_inline)) {
+   const V u= vload<P>(a), v= vload<P>(b);
+   e= _mm256_add_epi64(e, _mm256_mul_epu32(u, v)), o= _mm256_add_epi64(o, _mm256_mul_epu32(_mm256_srli_epi64(u, 32), _mm256_srli_epi64(v, 32)));
+   keep_order(e), keep_order(o);
+  };
+  const auto fold= [&](V& z) __attribute__((always_inline)) { z= _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(z, 32), rv), _mm256_blend_epi32(z, zero, 0xAA)); };
+  // 和は 2^34 P 近くまであるので、P の倍数を足す還元では溢れる。2^32 で割った商どうしの差で求める。
+  const auto reduce= [&](V e, V o) __attribute__((always_inline)) {
+   const V p= _mm256_mul_epu32(_mm256_mul_epu32(e, inv), pv), q= _mm256_mul_epu32(_mm256_mul_epu32(o, inv), pv);
+   return vlow<P>(_mm256_sub_epi32(vplus<P>(vlow<P>(_mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA)), pv), _mm256_blend_epi32(_mm256_srli_epi64(p, 32), q, 0xAA)));
+  };
+  for (int t= 0; t < BLOCK; t+= 16) {
+   const u32 *a= words(f + t), *b= words(g + t);
+   V e0= zero, o0= zero, e1= zero, o1= zero;
+   for (int i= 0; i < count;) {
+    for (const int end= std::min(count, i + FOLD); i < end; ++i) step(e0, o0, a + x[i], b + y[i]), step(e1, o1, a + x[i] + 8, b + y[i] + 8);
+    if (i < count) fold(e0), fold(o0), fold(e1), fold(o1);
+   }
+   vstore<P>(words(h + t), reduce(e0, o0)), vstore<P>(words(h + t + 8), reduce(e1, o1));
+  }
+ }
+#else
+ static constexpr unsigned dot_factor= 1;
+ static Z weight(Z w) { return w; }
+ template <bool add> static void mul(Z* dst, const Z* a, const Z* w, int n) {
+  for (int i= 0; i < n; ++i) dst[i]= add ? dst[i] + a[i] * w[i] : a[i] * w[i];
+ }
+ static void canon(Z* a) {
+  for (int i= 0; i < BLOCK; ++i) a[i]= Z::raw(a[i].val());
+ }
+ static void dot(Z* h, const Z* f, const Z* g, const u32* x, const u32* y, int count) {
+  u64 z[BLOCK]= {};
+  for (int i= 0; i < count; ++i) {
+   const Z *a= f + x[i], *b= g + y[i];
+   if (i && i % FOLD == 0)
+    for (u64& v : z) v= (v >> 32) * r + u32(v);
+   for (int t= 0; t < BLOCK; ++t) z[t]+= u64(a[t].val()) * b[t].val();
+  }
+  for (int t= 0; t < BLOCK; ++t) h[t]= Z(z[t]);
+ }
+#endif
+};
+// grade の重み。位置 i の重みは w^{s chi(i)} で、戻すときは w^{-s chi(i)} scale / m を掛ける (w は 1 の原始 m 乗根、m は grade の法)。
+// 表の長さは 8 の倍数にそろえ、余りは 0 にする。
+template <unsigned P> struct Grades {
+ using Z= ZMod<P>;
+ int m;
+ std::vector<u32> chi;
+ std::vector<Z> weight, inverse;
+ Grades(const std::vector<int>& dim, int n): m(grade_modulus<P>(dim.size())), chi(n), weight((n + 7) & ~7), inverse(weight.size()) {
+  assert(m > 0), chi_table<u32>(dim, chi.data());
+  for (u32& c : chi) c%= unsigned(m);
+ }
+ void set(int s, Z scale) {
+  const Z up= ntt_internal::pow_mod(ntt_internal::primitive_root<P>(), u64(P - 1) / unsigned(m) * unsigned(s)), down= up.inv();
+  Z a= Rows<P>::weight(Z(1)), b= Rows<P>::weight(scale / Z(m)), up_to[32], down_to[32];
+  for (int r= 0; r < m; ++r, a*= up, b*= down) up_to[r]= Z::raw(a.val()), down_to[r]= Z::raw(b.val());
+  for (std::size_t i= 0; i < chi.size(); ++i) weight[i]= up_to[chi[i]], inverse[i]= down_to[chi[i]];
+ }
+};
+
 // ---------------------------------------------------------------------------------------------
 // graded (fused): grade s ごとに f と g を w^{s chi} で重みづけし、1 回の畳み込み (葉で積をまとめる
 // Ntt::convolve_range) の先頭 n 項を w^{-s chi} / m で足す。写しの graded と同じ組み立て。
 // chi の差は桁上がりの数だけずれるので、m >= k 回の和で、溢れた組は消える。
 template <class Ntt, class K> std::vector<K> graded_fused(const std::vector<int>& dim, const std::vector<K>& f, const std::vector<K>& g) {
  constexpr unsigned P= ntt_internal::static_ntt_mod<K>::mod;
- const int k= int(dim.size());
- std::size_t n= 1;
- for (int d: dim) n*= std::size_t(d);
- if (k == 0) return {f[0] * g[0]};
- if (n == 0) return {};
- const int m= grade_modulus<P>(std::size_t(k));
- const K root= ntt_internal::pow_mod(ntt_internal::primitive_root<P>(), u64(P - 1) / unsigned(m));
- const K inverse_m= K(m).inv();
- std::vector<u32> chi(n);
- chi_table<u32>(dim, chi.data());
- std::vector<unsigned char> grade(n);
- for (std::size_t i= 0; i < n; ++i) grade[i]= (unsigned char)(chi[i] % u32(m));
- std::vector<K> wf(n), wg(n), h(n), c(n, K());
- for (int s= 0; s < m; ++s) {
-  // 重み w^{s r} と w^{-s r} / m の表
-  K forward[32], inverse[32];
-  {
-   const K step= ntt_internal::pow_mod(root, u64(s)), istep= ntt_internal::pow_mod(root, u64((m - s) % m));
-   K x= 1, y= inverse_m;
-   for (int r= 0; r < m; ++r) forward[r]= x, inverse[r]= y, x*= step, y*= istep;
-  }
-  if (s == 0) std::copy(f.begin(), f.end(), wf.begin()), std::copy(g.begin(), g.end(), wg.begin());
-  else
-   for (std::size_t i= 0; i < n; ++i) wf[i]= f[i] * forward[grade[i]], wg[i]= g[i] * forward[grade[i]];
-  Ntt::template convolve_range<K>(wf.data(), int(n), wg.data(), int(n), 0, int(n), h.data());
-  if (s == 0)
-   for (std::size_t i= 0; i < n; ++i) c[i]= h[i] * inverse[grade[i]];
-  else
-   for (std::size_t i= 0; i < n; ++i) c[i]+= h[i] * inverse[grade[i]];
+ using Row= Rows<P>;
+ const int n= int(f.size());
+ Grades<P> grade(dim, n);
+ const int width= int(grade.weight.size());
+ std::vector<K> a(f), b(g), wa(width), wb(width), h(width), c(width);
+ a.resize(width), b.resize(width);
+ for (int s= 0; s < grade.m; ++s) {
+  grade.set(s, K(1));
+  if (s) Row::template mul<false>(wa.data(), a.data(), grade.weight.data(), width), Row::template mul<false>(wb.data(), b.data(), grade.weight.data(), width);
+  Ntt::template convolve_range<K>(s ? wa.data() : a.data(), n, s ? wb.data() : b.data(), n, 0, n, h.data());
+  Row::template mul<true>(c.data(), h.data(), grade.inverse.data(), width);
  }
- return c;
+ return c.resize(n), c;
 }
-
-// 2^32 mod P。
-template <unsigned P> constexpr u32 mont_r() { return u32((u64(1) << 32) % P); }
-// h[t] += a[t] b[t] / 2^32 (mod P) (t < len)。値はどれも 2P 未満で、h も 2P 未満に保つ。len は 8 の倍数。
-// u128 を使わない Montgomery の掛け算なので、繰り返しをベクトルの命令にできる。
-// GCC の -O2 はこの繰り返しをベクトルにしないので、ここだけ O3 で組む (clang はこの pragma を知らず、-O2 でベクトルにする)。
-#if defined(__GNUC__) && !defined(__clang__)
-#pragma GCC push_options
-#pragma GCC optimize("O3")
-#define NEO_MULTIVARIATE_PUSHED 1
-#endif
-template <unsigned P> void dot_add(u32* h, const u32* a, const u32* b, std::size_t len) {
-#if defined(NEO_MULTIVARIATE_VEC)
- // 8 レーンを小道具で直接書く (GCC は O3 でも並べ替えの多い組み方になるため)。h は 2P 未満に保つ。
- using namespace neo_ntt_avx2_internal;
- for (std::size_t t= 0; t < len; t+= 8) vstore<P>(h + t, vlow<P>(vplus<P>(vload<P>(h + t), vmul<P>(vload<P>(a + t), vcanon<P>(vload<P>(b + t))))));
-#else
- constexpr u32 ni= [] {
-  u32 x= 1;
-  for (int i= 0; i < 5; ++i) x*= 2 - P * x;
-  return 0u - x;
- }();
- const auto step= [](u32 x, u32 y, u32 z) {
-  const u64 t= u64(y) * z;
-  u32 r= u32((t + u64(u32(t) * ni) * P) >> 32);  // 2P 未満 (y z < 4P^2 < P 2^32)
-  r= r >= P ? r - P : r, r+= x;
-  return r >= P ? r - P : r;
- };
- std::size_t t= 0;
- for (; t + 64 <= len; t+= 64)
-  for (int j= 0; j < 64; ++j) h[t + j]= step(h[t + j], a[t + j], b[t + j]);
- for (; t < len; ++t) h[t]= step(h[t], a[t], b[t]);
-#endif
-}
-#if defined(NEO_MULTIVARIATE_PUSHED)
-#pragma GCC pop_options
-#undef NEO_MULTIVARIATE_PUSHED
-#endif
 
 // ---------------------------------------------------------------------------------------------
 // split: 外の変数を学校式で回し、内の変数を grade ごとの変換で積む。
-// 並べ替えは [外の位置][内の位置]、外の桁は大きい方から。変換は Ntt::dft / idft (長さ 2^lg)。
+// 入力を [外の位置][内の位置] に並べ替えて行にする。外の桁は大きい方から。変換は Ntt::dft / idft (長さ 2^lg)。
+// 外の位置の組 a + b = e (桁ごとに a <= e) の積の和は、行の BLOCK 個ずつで取る。どの行の同じ所もキャッシュに載ったまま回せる。
 template <class Ntt, class K>
 std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>& f, const std::vector<K>& g, const std::vector<char>& outer) {
  constexpr unsigned P= ntt_internal::static_ntt_mod<K>::mod;
+ using Row= Rows<P>;
+ using Buf= std::vector<K, alloc_internal::AllocNoInit<K>>;
  const int k= int(dim.size());
- std::size_t size= 1;
- for (int d: dim) size*= std::size_t(d);
- // 外の変数を選ぶ (入力の順のまま)、内の変数の chi を作る
- std::vector<int> outer_sizes, inner_sizes;
- std::size_t q= 1, inner= 1;
- for (int l= 0; l < k; ++l) {
-  if (outer[l]) outer_sizes.push_back(dim[l]), q*= std::size_t(dim[l]);
-  else inner_sizes.push_back(dim[l]), inner*= std::size_t(dim[l]);
- }
- assert(1 < q && q < size);
- const int lg= split_log(inner);
- const std::size_t len= std::size_t(1) << lg;
- const int m= grade_modulus<P>(inner_sizes.size());
- assert(m > 0);
- std::vector<u32> chi(inner);
- chi_table<u32>(inner_sizes, chi.data());
- // 並べ替え: 入力の位置 -> [外][内] の位置。行の長さ len での位置 (a * len + i) と、i の grade (chi mod m) も表にする
- std::vector<u32> to_split(size), place(size);
- std::vector<unsigned char> grade(size);
+ std::vector<int> outer_sizes, inner_sizes, step(k);  // step は、その変数の位置が 1 進むときの、並べ替えた先での進み
+ int q= 1, inner= 1;
+ for (int l= 0; l < k; ++l)
+  if (outer[l]) outer_sizes.push_back(dim[l]), step[l]= q, q*= dim[l];
+  else inner_sizes.push_back(dim[l]), step[l]= inner, inner*= dim[l];
+ const int size= q * inner, width= (inner + 7) & ~7, lg= split_log(std::size_t(inner)), len= 1 << lg;
+ assert(1 < q && q < size && size == int(f.size()));
+ std::vector<u32> place(size);  // place[s] は、入力の位置 s の、行の幅 width での位置
+ for (int l= 0; l < k; ++l)
+  if (outer[l]) step[l]*= width;
  {
-  std::vector<int> outer_stride(k, 0), inner_stride(k, 0);
-  int so= 1, si= 1;
-  for (int l= 0; l < k; ++l)
-   if (outer[l]) outer_stride[l]= so, so*= dim[l];
-   else inner_stride[l]= si, si*= dim[l];
   std::vector<int> digit(k, 0);
-  u32 a= 0, i= 0;
-  for (std::size_t s= 0; s < size; ++s) {
-   to_split[s]= u32(a * inner + i), place[s]= u32(a * len + i), grade[s]= (unsigned char)(chi[i] % u32(m));
+  int at= 0;
+  for (int s= 0; s < size; ++s) {
+   place[s]= u32(at);
    for (int l= 0; l < k; ++l) {
-    a+= outer_stride[l], i+= inner_stride[l];
+    at+= step[l];
     if (++digit[l] < dim[l]) break;
-    digit[l]= 0, a-= outer_stride[l] * dim[l], i-= inner_stride[l] * dim[l];
+    digit[l]= 0, at-= step[l] * dim[l];
    }
   }
  }
- static_assert(sizeof(K) == sizeof(u32), "ZMod を u32 の列として読み書きする");
- std::vector<K> fs(q * len), gs(q * len), hs(q * len), cs(size, K());
- const K root= ntt_internal::pow_mod(ntt_internal::primitive_root<P>(), u64(P - 1) / unsigned(m));
- const K scale= K(m).inv();
- for (int s= 0; s < m; ++s) {
-  K forward[32], inverse[32];
-  {
-   const K step= ntt_internal::pow_mod(root, u64(s)), istep= ntt_internal::pow_mod(root, u64((m - s) % m));
-   K x= 1, y= scale;
-   for (int r= 0; r < m; ++r) forward[r]= x, inverse[r]= y, x*= step, y*= istep;
-  }
-  std::fill(fs.begin(), fs.end(), K()), std::fill(gs.begin(), gs.end(), K());
-  if (s == 0)
-   for (std::size_t s2= 0; s2 < size; ++s2) fs[place[s2]]= f[s2], gs[place[s2]]= g[s2];
-  else
-   for (std::size_t s2= 0; s2 < size; ++s2) {
-    const K w= forward[grade[s2]];
-    fs[place[s2]]= f[s2] * w, gs[place[s2]]= g[s2] * w;
+ // e ごとの組 (a, e - a) を、変換の行の先頭の位置で持つ。
+ std::vector<u32> x, y, start{0};
+ {
+  std::vector<int> digit(outer_sizes.size(), 0), sub(outer_sizes.size());
+  for (int e= 0; e < q; ++e) {
+   std::fill(sub.begin(), sub.end(), 0);
+   for (std::size_t j= 0; j < sub.size();) {
+    int a= 0;
+    for (std::size_t t= sub.size(); t--;) a= a * outer_sizes[t] + sub[t];
+    x.push_back(u32(a) << lg), y.push_back(u32(e - a) << lg);
+    for (j= 0; j < sub.size() && sub[j] == digit[j]; ++j) sub[j]= 0;
+    if (j < sub.size()) ++sub[j];
    }
-  for (std::size_t a= 0; a < q; ++a) Ntt::template dft<P>(fs.data() + a * len, int(len));
-  for (std::size_t a= 0; a < q; ++a) Ntt::template dft<P>(gs.data() + a * len, int(len));
-  std::fill(hs.begin(), hs.end(), K());
-  // 外の位置 e ごとに、a <= e (桁ごと) の組の積を足す
-  {
-   std::vector<u32> sub(outer_sizes.size(), 0), digit(outer_sizes.size(), 0);
-   for (std::size_t e= 0; e < q; ++e) {
-    K* he= hs.data() + e * len;
-    std::fill(sub.begin(), sub.end(), 0);
-    while (true) {
-     std::size_t a= 0;
-     for (std::size_t j= outer_sizes.size(), st= q; j-- > 0;) st/= outer_sizes[j], a+= sub[j] * st;
-     const std::size_t b= e - a;
-     dot_add<P>(reinterpret_cast<u32*>(he), reinterpret_cast<const u32*>(fs.data() + a * len), reinterpret_cast<const u32*>(gs.data() + b * len), len);
-     std::size_t j= 0;
-     while (j < outer_sizes.size() && sub[j] == digit[j]) sub[j++]= 0;
-     if (j == outer_sizes.size()) break;
-     ++sub[j];
-    }
-    for (std::size_t j= 0; j < outer_sizes.size() && ++digit[j] == u32(outer_sizes[j]); ++j) digit[j]= 0;
-   }
+   start.push_back(u32(x.size()));
+   for (std::size_t j= 0; j < digit.size() && ++digit[j] == outer_sizes[j]; ++j) digit[j]= 0;
   }
-  for (std::size_t e= 0; e < q; ++e) Ntt::template idft<P>(hs.data() + e * len, int(len));
-  // dot_add の積は R で割られているので、戻す重みに R を掛ける
-  for (int r= 0; r < m; ++r) inverse[r]*= K(mont_r<P>());
-  for (std::size_t s2= 0; s2 < size; ++s2) cs[s2]+= hs[place[s2]] * inverse[grade[s2]];
  }
- return cs;
+ const std::size_t area= std::size_t(q) * width;
+ Buf in(2 * area), sum(area), work(std::size_t(3 * q) << lg);
+ std::vector<K> c(size);
+ Grades<P> grade(inner_sizes, inner);
+ std::fill(in.begin(), in.end(), K());
+ for (int s= 0; s < size; ++s) in[place[s]]= f[s], in[area + place[s]]= g[s];
+ K *fs= work.data(), *gs= fs + (std::size_t(q) << lg), *hs= gs + (std::size_t(q) << lg);
+ for (int s= 0; s < grade.m; ++s) {
+  grade.set(s, K(Row::dot_factor));
+  for (int a= 0; a < 2 * q; ++a) {
+   K* row= fs + (std::size_t(a) << lg);
+   Row::template mul<false>(row, in.data() + std::size_t(a) * width, grade.weight.data(), width);
+   std::fill(row + width, row + len, K()), Ntt::template dft<P>(row, len);
+  }
+  for (int t= 0; t < len; t+= Row::BLOCK) {
+   for (int a= 0; a < 2 * q; ++a) Row::canon(fs + (std::size_t(a) << lg) + t);
+   for (int e= 0; e < q; ++e) Row::dot(hs + (std::size_t(e) << lg) + t, fs + t, gs + t, x.data() + start[e], y.data() + start[e], int(start[e + 1] - start[e]));
+  }
+  for (int e= 0; e < q; ++e) {
+   K *row= hs + (std::size_t(e) << lg), *to= sum.data() + std::size_t(e) * width;
+   Ntt::template idft<P>(row, len);
+   if (s) Row::template mul<true>(to, row, grade.inverse.data(), width);
+   else Row::template mul<false>(to, row, grade.inverse.data(), width);
+  }
+ }
+ for (int s= 0; s < size; ++s) c[s]= sum[place[s]];
+ return c;
 }
 
 // ---------------------------------------------------------------------------------------------
