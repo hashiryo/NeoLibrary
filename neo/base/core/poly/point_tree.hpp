@@ -67,6 +67,20 @@ template <class Conv, class K> struct PlainTree {
  }
 };
 
+// 木の配列を順に切り出す、1 本の領域。
+// 配列ごとに確保すると、小さい配列は 4 KB のページに、1 MB の配列は 2 MB の huge page 1 枚に載り、初めて触る費用が、計算と同じくらいになる。
+template <class K> class Pool {
+ Buffer<K> mem;
+ size_t used= 0;
+public:
+ static size_t round(size_t n) { return (n + 15) & ~size_t(15); }
+ explicit Pool(size_t n): mem(n) {}
+ K* take(size_t n) {
+  K* p= mem.data() + used;
+  return used+= round(n), assert(used <= mem.size()), p;
+ }
+};
+
 // 大きさ s 2^j の節が m 2^{-j} 個ずつ並ぶ木。W 本を並べて同時に回す。節は P* の長さ s 2^{j+1} の変換を持つ。
 // 点の無い葉は点 0 とみなす。P* は 1 のまま変わらないので、どの節もちょうど大きさの次数と考えてよく、降ろす積の窓は上半分になり、まとめる積は折り返さない。
 // 大きさ s の節の中は Leaf が受け持つ。poly(i, c) は節 i の P* の係数 s + 1 個を書き、down<NEWTON>(i, v) は降りてきた列 s 個を受け取り、up<NEWTON>(i, g) はまとめた列 s 個を書く。
@@ -76,13 +90,21 @@ template <class Kern, int W, class K> struct Levels {
   K v[W];  // いちばん上の次数の係数
  };
  int s, m, top= 0;
- std::vector<Buffer<K>> tr;
- Buffer<K> c;  // 根の P* の係数 (大きさ + 1 個)
- template <class Leaf> Levels(int s, int m, const Leaf& leaf): s(s), m(m) {
+ K* tr[32];  // 大きさごとの、節の変換の列
+ K* c;       // 根の P* の係数 (大きさ + 1 個)
+ Levels(int s, int m): s(s), m(m) {
   while (m > 1 << top) ++top;
-  for (int j= 0; j < top; ++j) tr.emplace_back(size_t(2 * W * (s << j)) * ((count(j) + 1) & ~1));
-  c.resize(size_t(W) * (size() + 1));
-  if (top == 0) leaf.poly(0, c.data());
+ }
+ // 使う領域の大きさ。
+ size_t room() const {
+  size_t n= Pool<K>::round(size_t(W) * (size() + 1));
+  for (int j= 0; j < top; ++j) n+= Pool<K>::round(width(j));
+  return n;
+ }
+ template <class Leaf> void init(Pool<K>& pool, const Leaf& leaf) {
+  for (int j= 0; j < top; ++j) tr[j]= pool.take(width(j));
+  c= pool.take(size_t(W) * (size() + 1));
+  if (top == 0) leaf.poly(0, c);
   else {
    const Lead r= build(top, 0, leaf);
    for (int t= 0; t < W; ++t) c[W * size() + t]= r.v[t], c[t]-= r.v[t];
@@ -90,8 +112,8 @@ template <class Kern, int W, class K> struct Levels {
  }
  int size() const { return s << top; }
  int count(int j) const { return (m + (1 << j) - 1) >> j; }  // 点のある節の数
- K* node(int j, int i) { return tr[j].data() + size_t(2 * W * (s << j)) * i; }
- const K* node(int j, int i) const { return tr[j].data() + size_t(2 * W * (s << j)) * i; }
+ size_t width(int j) const { return size_t(2 * W * (s << j)) * ((count(j) + 1) & ~1); }
+ K* node(int j, int i) const { return tr[j] + size_t(2 * W * (s << j)) * i; }
  // 節 (j, i) の変換を作り、いちばん上の係数を返す。根だけは、それが t^0 に折り返したままの係数を c に残す。
  template <class Leaf> Lead build(int j, int i, const Leaf& leaf) {
   const int l= W * (s << j);
@@ -108,9 +130,9 @@ template <class Kern, int W, class K> struct Levels {
    const Lead t= build(j - 1, 2 * i + 1, leaf);
    for (int k= 0; k < W; ++k) r.v[k]*= t.v[k];
   } else std::fill(b, b + W, K(1)), std::fill(b + W, b + l, K()), std::fill(r.v, r.v + W, K()), Kern::forward(b, l);
-  Tr::template mul<W>(c.data(), node(j - 1, 2 * i), b, l);
-  if (j == top) Kern::inverse(c.data(), l);
-  else Tr::template doubling<W>(node(j, i), c.data(), l, r.v);
+  Tr::template mul<W>(c, node(j - 1, 2 * i), b, l);
+  if (j == top) Kern::inverse(c, l);
+  else Tr::template doubling<W>(node(j, i), c, l, r.v);
   return r;
  }
  // 根の列 v を降ろす。v は壊れる。w は v と同じ広さの作業の配列。
@@ -160,53 +182,62 @@ template <class Kern, int W, class K> struct Levels {
 };
 
 // LANES 組の木の葉。点を LANES 個ずつの組にし、組 s 個を 1 つの節にする。節の中は学校式で回す。
+// 節の中の部分積は覚えず、使うたびに作り直す。255 ベクトルでキャッシュに収まるので、全部の節の分を覚えて読み直すより軽い。
 template <class Kern, class K> struct Points {
  using Tr= NttTree<Kern>;
- static constexpr int W= Kern::LANES;
- int s= 1, m, stride;           // 節の大きさ (組の数) と、節の数と、節 1 つ分の p の広さ
- Buffer<K> p;                   // 節ごとに、大きさ 1, 2, 4, ..., s の P* を並べて持つ
- mutable Buffer<K> val;         // 葉の値
- // at(i) は、並びの i 番目に置く点の番号 (点の数以上なら点 0)。組は n 個。
- template <class F> Points(const std::vector<K>& x, int n, const F& at) {
-  while (s < 32 && s < n) s*= 2;
-  m= (n + s - 1) / s, stride= W * offset(__builtin_ctz(s) + 1), p.resize(size_t(stride) * m), val.resize(size_t(W) * s * m);
-  for (int i= 0; i < m; ++i) {
-   K* a= p.data() + size_t(stride) * i;
-   for (int k= 0; k < s * W; ++k) {
-    const size_t q= at(s * W * i + k);
-    a[2 * k - k % W]= K(1), a[2 * k - k % W + W]= q < x.size() ? -x[q] : K();
-   }
-   for (int d= 1, q= 0; d < s; d*= 2, ++q)
-    for (int k= 0; 2 * d * k < s; ++k) Tr::template range<W>(poly(i, q, 2 * k), d + 1, poly(i, q, 2 * k + 1), d + 1, 0, 2 * d + 1, a + W * (offset(q + 1) + k * (2 * d + 1)));
+ static constexpr int W= Kern::LANES, MAX= 32, TREE= W * 255;
+ int s= 1, m, lg= 0;  // 節の大きさ (組の数) と、節の数と、log2(s)
+ K *neg, *val;        // 点の値に -1 を掛けたものと、葉の値
+ explicit Points(int n) {  // n は組の数
+  while (s < MAX && s < n) s*= 2, ++lg;
+  m= (n + s - 1) / s;
+ }
+ int size() const { return W * s * m; }
+ // at(i) は、並びの i 番目に置く点の番号 (点の数以上なら点 0)。
+ template <class F> void init(Pool<K>& pool, const std::vector<K>& x, const F& at) {
+  neg= pool.take(size()), val= pool.take(size());
+  for (int i= 0; i < size(); ++i) {
+   const size_t q= at(i);
+   neg[i]= q < x.size() ? -x[q] : K();
   }
  }
- int offset(int q) const { return s * q + 2 * s - (2 * s >> q); }  // 大きさ 2^q の P* が始まる所
- const K* poly(int i, int q, int k) const { return p.data() + size_t(stride) * i + W * (offset(q) + k * ((1 << q) + 1)); }
- void poly(int i, K* c) const { std::copy_n(poly(i, __builtin_ctz(s), 0), W * (s + 1), c); }
+ // 部分積の列 a の中で、大きさ 2^q の k 番目の P* が始まる所。
+ template <class T> T* poly(T* a, int q, int k) const { return a + W * (s * q + 2 * s - (2 * s >> q) + k * ((1 << q) + 1)); }
+ // 節 i の中の、大きさ 1, 2, ..., 2^top の P* を a に並べる。
+ void build(int i, K* a, int top) const {
+  const K* x= neg + size_t(W) * s * i;
+  for (int k= 0; k < s; ++k) std::fill_n(a + 2 * W * k, W, K(1)), std::copy_n(x + W * k, W, a + W * (2 * k + 1));
+  for (int q= 0; q < top; ++q)
+   for (int d= 1 << q, k= 0; 2 * d * k < s; ++k) Tr::template range<W>(poly(a, q, 2 * k), d + 1, poly(a, q, 2 * k + 1), d + 1, 0, 2 * d + 1, poly(a, q + 1, k));
+ }
+ void poly(int i, K* c) const {
+  alignas(32) K a[TREE];
+  build(i, a, lg), std::copy_n(poly(a, lg, 0), W * (s + 1), c);
+ }
  template <bool NEWTON> void down(int i, const K* v) const {
-  alignas(32) K buf[2][32 * W];
-  std::copy(v, v + s * W, buf[0]);
+  alignas(32) K a[TREE], buf[2][MAX * W];
+  build(i, a, lg - 1), std::copy(v, v + s * W, buf[0]);
   int z= 0;
-  for (int q= __builtin_ctz(s); q--; z^= 1)
+  for (int q= lg; q--; z^= 1)
    for (int d= 1 << q, k= 0; k * d < s; ++k) {
-    const K* a= buf[z] + W * d * (k & ~1);
+    const K* u= buf[z] + W * d * (k & ~1);
     K* o= buf[z ^ 1] + W * d * k;
-    if (NEWTON && (k & 1)) std::copy(a, a + W * d, o);
-    else Tr::template range<W>(a, 2 * d, poly(i, q, k ^ 1), d + 1, d, 2 * d, o);
+    if (NEWTON && (k & 1)) std::copy(u, u + W * d, o);
+    else Tr::template range<W>(u, 2 * d, poly(a, q, k ^ 1), d + 1, d, 2 * d, o);
    }
-  std::copy(buf[z], buf[z] + s * W, val.data() + size_t(W) * s * i);
+  std::copy(buf[z], buf[z] + s * W, val + size_t(W) * s * i);
  }
  template <bool NEWTON> void up(int i, K* g) const {
-  alignas(32) K buf[2][32 * W], t[32 * W];
-  std::copy_n(val.data() + size_t(W) * s * i, s * W, buf[0]);
+  alignas(32) K a[TREE], buf[2][MAX * W], t[MAX * W];
+  build(i, a, lg - 1), std::copy_n(val + size_t(W) * s * i, s * W, buf[0]);
   int z= 0;
-  for (int d= 1, q= 0; d < s; d*= 2, ++q, z^= 1)
-   for (int k= 0; k * d < s; k+= 2) {
-    const K *a= buf[z] + W * d * k, *b= a + W * d;
+  for (int q= 0; q < lg; ++q, z^= 1)
+   for (int d= 1 << q, k= 0; k * d < s; k+= 2) {
+    const K *u= buf[z] + W * d * k, *v= u + W * d;
     K* o= buf[z ^ 1] + W * d * k;
-    Tr::template range<W>(b, d, poly(i, q, k), d + 1, 0, 2 * d, o);
-    if constexpr (NEWTON) add_sub<W == 8>(o + W * d, W * d, o + W * d, a, nullptr);
-    else Tr::template range<W>(a, d, poly(i, q, k + 1), d + 1, 0, 2 * d, t), add_sub<W == 8>(o, 2 * W * d, o, t, nullptr);
+    Tr::template range<W>(v, d, poly(a, q, k), d + 1, 0, 2 * d, o);
+    if constexpr (NEWTON) add_sub<W == 8>(o + W * d, W * d, o + W * d, u, nullptr);
+    else Tr::template range<W>(u, d, poly(a, q, k + 1), d + 1, 0, 2 * d, t), add_sub<W == 8>(o, 2 * W * d, o, t, nullptr);
    }
   std::copy(buf[z], buf[z] + s * W, g);
  }
@@ -233,31 +264,37 @@ template <class Kern, class K> struct LaneTree {
  bool ordered;
  Points<Kern, K> pts;
  Levels<Kern, W, K> low;
- mutable Buffer<K> root, block, w;
  Levels<Kern, 1, K> high;
+ int size;      // 点の無い所も入れた、根の大きさ
+ Pool<K> pool;
+ K *root, *block, *w;
  static int slots(int n, bool ordered) {
   int h= (n + W - 1) / W;
   while (ordered && (h & (h - 1))) h+= h & -h;
   return h;
  }
  int at(int i) const { return ordered ? i % W * h + i / W : i; }
- LaneTree(const std::vector<K>& x, bool ordered): n(int(x.size())), h(slots(n, ordered)), ordered(ordered), pts(x, h, [&](int i) { return at(i); }), low(pts.s, pts.m, pts),
-   root(size_t(W) * low.size()), block(root.size()), w(2 * root.size()), high(low.size(), W, roots()) {}
- Roots<W, K> roots() const { return {low.size(), low.c.data(), block.data()}; }
- std::vector<K> poly() const { return std::vector<K>(high.c.begin(), high.c.begin() + n + 1); }
+ LaneTree(const std::vector<K>& x, bool ordered): n(int(x.size())), h(slots(n, ordered)), ordered(ordered), pts(h), low(pts.s, pts.m), high(low.size(), W), size(W * low.size()),
+   pool(2 * Pool<K>::round(pts.size()) + low.room() + high.room() + 4 * Pool<K>::round(size)) {
+  pts.init(pool, x, [&](int i) { return at(i); }), low.init(pool, pts);
+  root= pool.take(size), block= pool.take(size), w= pool.take(2 * size_t(size)), high.init(pool, roots());
+ }
+ LaneTree(const LaneTree&)= delete;  // 中の配列は pool を指している
+ Roots<W, K> roots() const { return {low.size(), low.c, block}; }
+ std::vector<K> poly() const { return std::vector<K>(high.c, high.c + n + 1); }
  template <bool NEWTON> void down(std::vector<K>& v) const {
-  std::fill(root.begin(), root.end() - n, K()), std::copy(v.begin(), v.end(), root.end() - n);
-  high.template down<NEWTON>(root.data(), w.data(), roots()), low.template down<NEWTON>(block.data(), w.data(), pts);
-  for (int i= 0; i < int(pts.val.size()); ++i)
+  std::fill(root, root + size - n, K()), std::copy(v.begin(), v.end(), root + size - n);
+  high.template down<NEWTON>(root, w, roots()), low.template down<NEWTON>(block, w, pts);
+  for (int i= 0; i < pts.size(); ++i)
    if (const int q= at(i); q < n) v[q]= pts.val[i];
  }
  template <bool NEWTON> void up(std::vector<K>& v) const {
-  for (int i= 0; i < int(pts.val.size()); ++i) {
+  for (int i= 0; i < pts.size(); ++i) {
    const int q= at(i);
    pts.val[i]= q < n ? v[q] : K();
   }
-  low.template up<NEWTON>(block.data(), w.data(), pts), high.template up<NEWTON>(root.data(), w.data(), roots());
-  std::copy_n(NEWTON ? root.end() - n : root.begin(), n, v.begin());
+  low.template up<NEWTON>(block, w, pts), high.template up<NEWTON>(root, w, roots());
+  std::copy_n(NEWTON ? root + size - n : root, n, v.begin());
  }
 };
 
