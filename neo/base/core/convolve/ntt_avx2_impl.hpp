@@ -169,37 +169,37 @@ template <unsigned P> u32 product_scale(int m) { return u32(u64(mc<P>::r) * inv_
 
 // dst = a b / m。add なら dst += a b / m。dst は a や b と同じでもよい。
 // 窓 [w a | a] を置き、a を 1 つずつ回した列を 8 回の読み出しで作る。
-// 窓は 2 回に分けて書き、それをまたいで読むので、x86 では、書き込みがキャッシュに届く前に読むと待たされる。待たないよう、窓は 8 つ先に作る (1 つ先だと、葉の積が 1.4 倍遅い)。
+// 窓は 2 回に分けて書き、それをまたいで読むので、x86 では、書き込みがキャッシュに届く前に読むと待たされる。待たないよう、窓は 8 つずつまとめて、1 まとまり先に作る (1 つ先に作る形より、葉の積が 1.4 倍速い)。
 // a は 2^30 未満なので w a は 1.25P 未満になり、8 項の和に還元で足す分を加えても 2^64 に収まる。
 template <unsigned P, bool add> void leaf_mul(u32* dst, const u32* a, const u32* b, int m, int first, int count) {
  const u32* lw= leaf_table<P>(m);
  const factor c= splat<P>(product_scale<P>(m));
  const V pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
- alignas(64) u32 win[8][16], ys[8][8];
- const auto build= [&](int i) {
-  const V x= vcanon<P>(vload<P>(a + 8 * i));
-  vstore<P>(win[i % 8], vscale<P>(x, splat<P>(lw[i], lw[m + i]))), vstore<P>(win[i % 8] + 8, x), vstore<P>(ys[i % 8], vcanon<P>(vload<P>(b + 8 * i)));
- };
+ alignas(64) u32 win[16][16], ys[16][8];
  const int end= first + count;
- for (int i= first; i < std::min(end, first + 8); ++i) build(i);
- for (int i= first; i < end; ++i) {
-  const u32 *x= win[i % 8] + 8, *y= ys[i % 8];
-  // 偶数レーンの積は x を j だけずらした列の偶数レーン、奇数レーンの積は 1 つ前の列の偶数レーンから取る。
-  V prev= vload<P>(x), yj= vsplat<P>(y[0]);
-  V e= _mm256_mul_epu32(prev, yj), o= _mm256_mul_epu32(_mm256_srli_epi64(prev, 32), yj);
-#pragma GCC unroll 8
-  for (int j= 1; j < 8; ++j) {
-   const V cur= vload<P>(x - j);
-   yj= vsplat<P>(y[j]);
-   e= _mm256_add_epi64(e, _mm256_mul_epu32(cur, yj)), o= _mm256_add_epi64(o, _mm256_mul_epu32(prev, yj));
-   prev= cur;
+ for (int s= first - 8; s < end; s+= 8) {
+  for (int i= s + 8; i < std::min(end, s + 16); ++i) {
+   const V x= vcanon<P>(vload<P>(a + 8 * i));
+   vstore<P>(win[i % 16], vscale<P>(x, splat<P>(lw[i], lw[m + i]))), vstore<P>(win[i % 16] + 8, x), vstore<P>(ys[i % 16], vcanon<P>(vload<P>(b + 8 * i)));
   }
-  e= _mm256_add_epi64(e, _mm256_mul_epu32(_mm256_mul_epu32(e, niv), pv));
-  o= _mm256_add_epi64(o, _mm256_mul_epu32(_mm256_mul_epu32(o, niv), pv));
-  V r= vscale<P>(_mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA), c);
-  if constexpr (add) r= vlow<P>(vplus<P>(vload<P>(dst + 8 * i), r));
-  vstore<P>(dst + 8 * i, r);
-  if (i + 8 < end) build(i + 8);
+  for (int i= std::max(first, s); i < std::min(end, s + 8); ++i) {
+   const u32 *x= win[i % 16] + 8, *y= ys[i % 16];
+   // 偶数レーンの積は x を j だけずらした列の偶数レーン、奇数レーンの積は 1 つ前の列の偶数レーンから取る。
+   V prev= vload<P>(x), yj= vsplat<P>(y[0]);
+   V e= _mm256_mul_epu32(prev, yj), o= _mm256_mul_epu32(_mm256_srli_epi64(prev, 32), yj);
+#pragma GCC unroll 8
+   for (int j= 1; j < 8; ++j) {
+    const V cur= vload<P>(x - j);
+    yj= vsplat<P>(y[j]);
+    e= _mm256_add_epi64(e, _mm256_mul_epu32(cur, yj)), o= _mm256_add_epi64(o, _mm256_mul_epu32(prev, yj));
+    prev= cur;
+   }
+   e= _mm256_add_epi64(e, _mm256_mul_epu32(_mm256_mul_epu32(e, niv), pv));
+   o= _mm256_add_epi64(o, _mm256_mul_epu32(_mm256_mul_epu32(o, niv), pv));
+   V r= vscale<P>(_mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA), c);
+   if constexpr (add) r= vlow<P>(vplus<P>(vload<P>(dst + 8 * i), r));
+   vstore<P>(dst + 8 * i, r);
+  }
  }
 }
 
