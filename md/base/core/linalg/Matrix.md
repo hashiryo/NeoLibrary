@@ -33,7 +33,7 @@ bool operator==(const Matrix& l, const Matrix& r);
 
 テンプレート引数 `X` は構造の場所です。`X` が値の型 `T` を持つなら `X` が構造で、要素の型は `X::T` です (`Matrix<MinPlus<int>>` の要素は `int`)。持たなければ `PlusTimes<X>` の略記で、要素の型は `X` です (`Matrix<long long>`、`Matrix<ZMod<P>>`)。読み替えは [構造の読み替え](../algebra/structure.md) にあります。構造は値の型 `T` と、和 `add`、積 `mul`、0 の `zero`、1 の `one` を持てばよく、積は可換でなくてかまいません。引き算 `sub` とスカラー倍は、構造がそれを持つときだけ使えます。
 
-初期化子の並びは、`Matrix<ZMod<P>> a = {{1, 1}, {1, 0}};` とも `Matrix<ZMod<P>> a({{1, 1}, {1, 0}});` とも書けます。`std::vector<std::vector<T>>` を渡す構築子もあるので、`std::vector<std::vector<T>>` の変数からも作れます。中括弧の並びが初期化子の並びに直せないとき (`Matrix<T> a{3, 4}` や `Matrix<T> a(3, 4)`) は `(int h, int w)` の構築子が選ばれ、3 行 4 列になります。
+初期化子の並びは、`Matrix<ZMod<P>> a = {{1, 1}, {1, 0}};` とも `Matrix<ZMod<P>> a({{1, 1}, {1, 0}});` とも書けます。`std::vector<std::vector<T>>` を渡すコンストラクタもあるので、`std::vector<std::vector<T>>` の変数からも作れます。中括弧の並びが初期化子の並びに直せないとき (`Matrix<T> a{3, 4}` や `Matrix<T> a(3, 4)`) は `(int h, int w)` のコンストラクタが選ばれ、3 行 4 列になります。
 
 `a.submatrix(rows, cols)` は、行の番号を並べた `rows` と列の番号を並べた `cols` を選んだ小行列を返します。`a.submatrix_rm(rows, cols)` は、その番号の行と列を除いた小行列を返します。番号は重複してもよく、`submatrix_rm` は sort と unique をしてから除きます。どちらも今の Library の `Matrix` と同じ名前で同じ意味です。
 
@@ -53,9 +53,9 @@ bool operator==(const Matrix& l, const Matrix& r);
 
 要素が `ZMod<2>` のときは、`neo/base/core/linalg/gf2_matrix.hpp` を include すると、中が bit を 64 bit の語に詰めた実装になります ([BitMatrix](BitMatrix.md) と同じものです)。`SegmentTree` が構造体に合わせて速い木を選ぶのと同じ作りで、`gf2_matrix.hpp` の特殊化が中身を替えます。`gf2_matrix.hpp` を include しないで `Matrix<ZMod<2>>` を使うと、`gf2_matrix.hpp` を include するように案内する `static_assert` で止まります。法を実行時に決める `ZMod<0>` は、2 にしても要素ごとの実装のままです。
 
-構築子 (`(h, w)`、`(h, w, v)`、`vector<vector<T>>`、初期化子の並び)、`identity`、`height`、`width`、`+=`、`-=`、スカラー倍と `*=`、`+`、`-`、両側からのスカラー倍、行列の積と `*=`、`vector<ZMod<2>>` との積、`pow`、`transpose`、`submatrix`、`submatrix_rm`、`==`、`!=` は、`Matrix<X>` と同じ名前と意味で使えます。足し算と引き算は XOR で、スカラー倍は 0 なら零行列、1 ならそのままです。`a[i][j]` は bit の代理を返し、`ZMod<2>` でも `bool` でも読めて、`ZMod<2>`、`bool`、整数を代入でき、`+=` と `-=` は XOR になります。代理どうしと、代理と `ZMod<2>`、代理と整数 (bool を含む) の `+`、`-`、`*` は `ZMod<2>` を返し、単項の `-` も `ZMod<2>` を返します。要素ごとの実装で `a[i][j]` を `ZMod<2>` の値として使ったときと同じ値になります。この代理も読み書きのメンバが `&&` 付きなので、`auto x = a[i][j]; x = 1;` のようには使えません。
+コンストラクタ (`(h, w)`、`(h, w, v)`、`vector<vector<T>>`、初期化子の並び)、`identity`、`height`、`width`、`+=`、`-=`、スカラー倍と `*=`、`+`、`-`、両側からのスカラー倍、行列の積と `*=`、`vector<ZMod<2>>` との積、`pow`、`transpose`、`submatrix`、`submatrix_rm`、`==`、`!=` は、`Matrix<X>` と同じ名前と意味で使えます。足し算と引き算は XOR で、スカラー倍は 0 なら零行列、1 ならそのままです。`a[i][j]` は bit の代理を返し、`ZMod<2>` でも `bool` でも読めて、`ZMod<2>`、`bool`、整数を代入でき、`+=` と `-=` は XOR になります。代理どうしと、代理と `ZMod<2>`、代理と整数 (bool を含む) の `+`、`-`、`*` は `ZMod<2>` を返し、単項の `-` も `ZMod<2>` を返します。要素ごとの実装で `a[i][j]` を `ZMod<2>` の値として使ったときと同じ値になります。この代理も読み書きのメンバが `&&` 付きなので、`auto x = a[i][j]; x = 1;` のようには使えません。
 
-`BitMatrix` にしか無い口 (各行を文字列で与える構築子、`transposed_from`、`to_strings`、`get`、`set`、`flip`、`row_words`、`words`) は、`Matrix<ZMod<2>>` からも使えます。`transitive_closure` は or と and の推移閉包で GF(2) の演算ではないので、`Matrix<ZMod<2>>` にはありません。
+`BitMatrix` にしか無い口 (各行を文字列で与えるコンストラクタ、`transposed_from`、`to_strings`、`get`、`set`、`flip`、`row_words`、`words`) は、`Matrix<ZMod<2>>` からも使えます。`transitive_closure` は or と and の推移閉包で GF(2) の演算ではないので、`Matrix<ZMod<2>>` にはありません。
 
 行列式、階数、連立方程式、核、逆行列は、[det](../../../algo/compute/linalg/det.md)、[matrix_rank](../../../algo/compute/linalg/matrix_rank.md)、[solve](../../../algo/compute/linalg/solve.md) (`solve`、`solve_with_kernel`、`kernel`)、[inverse](../../../algo/compute/linalg/inverse.md) と同名の自由関数を `Matrix<ZMod<2>>` に対して呼べます。中は `BitMatrix` の同じ名前の関数で、これらの多重定義は [gf2_matrix](gf2_matrix.md) が置きます。これらのヘッダと一緒に include したときも、template の汎用の版ではなく `Matrix<ZMod<2>>` を受ける版が選ばれます。
 

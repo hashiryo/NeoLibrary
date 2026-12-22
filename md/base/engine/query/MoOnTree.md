@@ -50,7 +50,7 @@ auto out = [&](int id) { ans[id] = distinct; };
 mo.run(toggle, out);
 ```
 
-骨格 [Tree](../../ds/tree/Tree.md) を先に作ってあるときは、その構築子に渡せます。木を 2 回作らずに済みます。親、深さ、LCA、部分木の大きさは骨格から借り、括弧列は骨格の位置から作ります。位置 $i$（深さ $d$、部分木の大きさ $s$）の頂点は、括弧列の $2i - d$ 番目に入り、$2(i + s) - d - 1$ 番目に出ます。`build(root)` の `root` には骨格の根（`tree.root(v)`）を渡してください。
+骨格 [Tree](../../ds/tree/Tree.md) を先に作ってあるときは、そのコンストラクタに渡せます。木を 2 回作らずに済みます。親、深さ、LCA、部分木の大きさは骨格から借り、括弧列は骨格の位置から作ります。位置 $i$（深さ $d$、部分木の大きさ $s$）の頂点は、括弧列の $2i - d$ 番目に入り、$2(i + s) - d - 1$ 番目に出ます。`build(root)` の `root` には骨格の根（`tree.root(v)`）を渡してください。
 
 ```cpp
 Tree tree(n, es, 0);
@@ -66,4 +66,4 @@ mo.run(toggle, out);
 
 辺の列から作ったときも、中で骨格を組んで同じ道を通ります。
 
-$N$ を頂点数、$Q$ をクエリ数、$T$ を `toggle` 1 回の計算量とすると、$O((N + Q)\sqrt{N}\,T)$ です。骨格の構築は $O(N)$ で、LCA は骨格の `lca` から 1 クエリ $O(\log N)$ です。`MoOnTreeWithUpdates` は同じ木の上に時間軸を足したもので、`query(u, v, t)` と `run(toggle, apply, undo, out)` を使います。`apply(t, on)` と `undo(t, on)` の `on` は、そのときどの頂点が区間に入っているかです。`MoOnTreeWithUpdates` も骨格を受ける構築子を持ちます。
+$N$ を頂点数、$Q$ をクエリ数、$T$ を `toggle` 1 回の計算量とすると、$O((N + Q)\sqrt{N}\,T)$ です。骨格の構築は $O(N)$ で、LCA は骨格の `lca` から 1 クエリ $O(\log N)$ です。`MoOnTreeWithUpdates` は同じ木の上に時間軸を足したもので、`query(u, v, t)` と `run(toggle, apply, undo, out)` を使います。`apply(t, on)` と `undo(t, on)` の `on` は、そのときどの頂点が区間に入っているかです。`MoOnTreeWithUpdates` も骨格を受けるコンストラクタを持ちます。

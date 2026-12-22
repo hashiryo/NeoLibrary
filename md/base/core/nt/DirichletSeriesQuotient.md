@@ -17,7 +17,7 @@ template <class T> struct DirichletSeriesQuotient {
 };
 ```
 
-[DirichletSeries](DirichletSeries.md) との違いは、$\sqrt N$ より下の値をすべて持たず、$Q_N$ の上だけで計算することです。`DirichletSeries` の関数の構築子は $1 \le i \le K$ ($K$ は $\sqrt N$ より大きい) の全部で $f$ を呼ぶので、$Q_N$ の上の累積和だけを与える Library Checker の `dirichlet_convolution_and_prefix_sums` のような問題には使えません。ここでは $K = \lfloor\sqrt N\rfloor$ として、$Q_N$ の要素だけを持ちます。
+[DirichletSeries](DirichletSeries.md) との違いは、$\sqrt N$ より下の値をすべて持たず、$Q_N$ の上だけで計算することです。`DirichletSeries` の関数のコンストラクタは $1 \le i \le K$ ($K$ は $\sqrt N$ より大きい) の全部で $f$ を呼ぶので、$Q_N$ の上の累積和だけを与える Library Checker の `dirichlet_convolution_and_prefix_sums` のような問題には使えません。ここでは $K = \lfloor\sqrt N\rfloor$ として、$Q_N$ の要素だけを持ちます。
 
 **畳み込みは $O(N^{2/3})$。** $F$、$G$ から $f$、$g$ の $i \le K$ の値を差分で戻し、$ij \le K$ の組は約数の上で畳みます。$ij > K$ の組は $d = \lfloor N/(ij)\rfloor$ ごとの桶に配ります ($x = \lfloor N/d\rfloor$ の答えは下から $d$ までの桶の和になります)。$i \le \sqrt[3]{N}$ で $j \le \sqrt{N/i}$ の組は桶に入れずに残し、商の列を大きいほうから双曲線の方法 ($i \le \sqrt x$ の和と $j \le \sqrt x$ の和から $\sqrt x$ の重なりを引く) で数えます。桶に入れた組と双曲線の重なりは、端の補正で引きます。
 

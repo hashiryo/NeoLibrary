@@ -8,7 +8,7 @@
 // 根を固定した木の静的な top tree (static top tree)。木を HLD の重い道と軽い辺で分解し、重い道を compress、
 // 同じ頂点にぶら下がる軽い子の部分木を rake でまとめて、深さ O(log n) の二分木に組み直す。各節はクラスタ
 // (木の連結な一部分) の要約を持ち、頂点の値や辺の値を書き換えたあと update(v) で根までの節を作り直すと、
-// 木全体の DP の値が O(log n) で取り直せる。関数の受け方は Rerooting と同じく構築子に渡す。
+// 木全体の DP の値が O(log n) で取り直せる。関数の受け方は Rerooting と同じくコンストラクタに渡す。
 //   auto stt= make_static_top_tree<Path, Point>(n, edges, root, vertex, compress, rake, add_edge, add_vertex, tip);
 //   auto stt= make_static_top_tree<Path, Point>(t, vertex, compress, rake, add_edge, add_vertex, tip);  // 骨格 Tree から
 //     vertex(v) -> Path:           子を持たない頂点 v だけの道のクラスタ

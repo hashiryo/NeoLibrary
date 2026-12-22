@@ -793,7 +793,7 @@ template <class X> struct Matrix {
   }
  }
  // 初期化子の並び (Matrix<T> a = {{1, 1}, {1, 0}};)。内側の並びの長さはすべて同じでなければならない。
- // 中括弧の並びが初期化子の並びに直せないとき (Matrix<T> a{3, 4} など) は (int, int) の構築子が選ばれる。
+ // 中括弧の並びが初期化子の並びに直せないとき (Matrix<T> a{3, 4} など) は (int, int) のコンストラクタが選ばれる。
  Matrix(std::initializer_list<std::initializer_list<T>> v): h((int)v.size()), w(v.size() ? (int)v.begin()->size() : 0), a((size_t)h * w) {
   int i= 0;
   for(const auto& row: v) {

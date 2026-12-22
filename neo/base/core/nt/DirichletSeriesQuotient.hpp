@@ -15,7 +15,7 @@
 //   f.inv()        // Dirichlet 逆元 (f(1) が 0 でないこと)
 //
 // DirichletSeries との違いは、√N より下の値をすべて持たず、Q_N の上だけで計算すること。DirichletSeries の
-// 関数の構築子は 1..K (K は √N より大きい) の全部で f を呼ぶので、Q_N の上の累積和だけを与える Library
+// 関数のコンストラクタは 1..K (K は √N より大きい) の全部で f を呼ぶので、Q_N の上の累積和だけを与える Library
 // Checker の dirichlet_convolution_and_prefix_sums のような問題には使えない。
 //
 // 畳み込みは O(N^{2/3})。F, G から f, g の i ≤ K の値を差分で戻し、ij ≤ K の組は約数の上で畳む。ij > K の組は

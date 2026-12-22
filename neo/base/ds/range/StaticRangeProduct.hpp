@@ -10,7 +10,7 @@
 // 静的な列の区間積の口。中の構造を、具体的な型の特殊化、宣言した法則、汎用の順に選ぶ。
 //   具体的な型: 32 bit の値の monoid::Min と monoid::Max は RangeMin。RangeMin が受ける値の型は
 //               std::vector<unsigned> だけなので、Min<int> は符号の bit を反転して unsigned の順序に直し、
-//               Max は順序を反転して最小に読み替える (Max<int> は unsigned(x) ^ 0x7fffffff) 写しを構築子で
+//               Max は順序を反転して最小に読み替える (Max<int> は unsigned(x) ^ 0x7fffffff) 写しをコンストラクタで
 //               当て、prod の答えを逆の写しで戻す。64 bit の型は法則の道に回す。
 //   冪等:       M が using idempotent = void; を名乗れば BlockSparseTable。op(a, a) = a の印。
 //   群:         M が inv と commute を名乗れば接頭辞の積。区間は inv(pre[l]) と pre[r] の積で出す。

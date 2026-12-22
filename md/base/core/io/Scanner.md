@@ -40,7 +40,7 @@ auto b = in.read_vec<long long>(n);       // n 個読んで vector で返す
 
 - `auto x = in.read();` は組めますが、`x` をそのあと使うと組めません。
 - 型を推論する関数は、`Reader` のまま推論します。`std::make_pair(in.read(), in.read())` は `std::pair<Reader, Reader>` になり、使うときに組めません。
-- クラスの型の括弧と波括弧の初期化は、その型への変換が選ばれるとは限りません。`std::vector<int> v(in.read());` は大きさの構築子と取り違え、`Scanner` が読めない型として組めません。`BigInt` など `read` を持つ型は `BigInt x(in.read());` でも組めますが、迷ったら `BigInt x = in.read();` と書いてください。
+- クラスの型の括弧と波括弧の初期化は、その型への変換が選ばれるとは限りません。`std::vector<int> v(in.read());` は大きさのコンストラクタと取り違え、`Scanner` が読めない型として組めません。`BigInt` など `read` を持つ型は `BigInt x(in.read());` でも組めますが、迷ったら `BigInt x = in.read();` と書いてください。
 
 ## 型ごとの読み方
 

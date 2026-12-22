@@ -130,8 +130,8 @@ public:
    dp_[v]= put_vertex(v, pre);
   }
  }
- // 骨格 Tree から親と子の CSR を借りる構築子。辺の列は、Tree を作ったのと同じ森の辺を、同じ並び順で渡す
- // (辺の番号は edges の添字)。辺の列を 1 回走って子の頂点に親への辺の番号を置き、あとは今の構築子と同じく、
+ // 骨格 Tree から親と子の CSR を借りるコンストラクタ。辺の列は、Tree を作ったのと同じ森の辺を、同じ並び順で渡す
+ // (辺の番号は edges の添字)。辺の列を 1 回走って子の頂点に親への辺の番号を置き、あとは今のコンストラクタと同じく、
  // 根を全部先に置いて children をたどった BFS の順 (兄弟が隣り合う) に並べ直してから 2 つの段を回す。
  template <EdgeRange Es, class U, class PE, class OP, class PV> Rerooting(const Tree& t, const Es& edges, const PE& put_edge, const OP& op, const U& ui, const PV& put_vertex): n(int(t.size())) {
   const int N= n;

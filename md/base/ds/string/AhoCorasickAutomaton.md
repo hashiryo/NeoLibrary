@@ -35,7 +35,7 @@ std::span<const int> matched(int s) const;  // s で終わるパターンの番�
 
 | 今の Library | この型 |
 | --- | --- |
-| `AhoCorasick(ps)` | 構築子 |
+| `AhoCorasick(ps)` | コンストラクタ |
 | `state_size()` | `size()` |
 | `initial_state()` | `initial_state()` |
 | `transition(s, c)` | `transition(s, c)` (Library は suffix link をたどるので $O(\text{深さ})$、こちらは表を 1 回引く) |

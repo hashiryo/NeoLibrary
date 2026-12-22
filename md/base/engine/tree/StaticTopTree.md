@@ -3,7 +3,7 @@ title: 静的な top tree
 documentation_of: ../../neo/base/engine/tree/StaticTopTree.hpp
 ---
 
-根を固定した木の、形が変わらないあいだ何度も頂点や辺の値を書き換えて木全体の DP を聞くための道具です。木を HLD の重い道と軽い辺で分解し、重い道を compress、同じ頂点にぶら下がる軽い子の部分木を rake でまとめて、深さ $O(\log N)$ の二分木に組み直します。各節はクラスタ (木の連結な一部分) の要約を持ち、頂点の値や辺の値を書き換えたあと `update(v)` で根までの節を作り直すと、木全体の DP が $O(\log N)$ で取り直せます。関数の受け方は [全方位木 DP](Rerooting.md) と同じく構築子に渡します。
+根を固定した木の、形が変わらないあいだ何度も頂点や辺の値を書き換えて木全体の DP を聞くための道具です。木を HLD の重い道と軽い辺で分解し、重い道を compress、同じ頂点にぶら下がる軽い子の部分木を rake でまとめて、深さ $O(\log N)$ の二分木に組み直します。各節はクラスタ (木の連結な一部分) の要約を持ち、頂点の値や辺の値を書き換えたあと `update(v)` で根までの節を作り直すと、木全体の DP が $O(\log N)$ で取り直せます。関数の受け方は [全方位木 DP](Rerooting.md) と同じくコンストラクタに渡します。
 
 ```cpp
 template <class Path, class Point, class VF, class CF, class RF, class EF, class AF>
@@ -17,7 +17,7 @@ const Path& root() const;    // 木全体の道のクラスタ
 std::size_t size() const;
 ```
 
-木は辺の列か骨格 [Tree](../../ds/tree/Tree.md) で渡します。辺の列は [EdgeRange](../../core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` などです。木は $N - 1$ 本の辺を持つ 1 本の木に限ります。森は受けず、構築子の `assert` で止まります (森は [Rerooting](Rerooting.md) の側です)。
+木は辺の列か骨格 [Tree](../../ds/tree/Tree.md) で渡します。辺の列は [EdgeRange](../../core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` などです。木は $N - 1$ 本の辺を持つ 1 本の木に限ります。森は受けず、コンストラクタの `assert` で止まります (森は [Rerooting](Rerooting.md) の側です)。
 
 - 辺の列を渡す形は、(n, edges, root) を受け、根を `root` にします。中で骨格を組んで同じ組み立てを使い、値の配列を確保する前に骨格を手放すので、構築のメモリの山は Tree を渡すときと同じです。
 - Tree を渡す形は、根を骨格の根 (位置 0) にします。別の根にしたいときは、その根で骨格を作り直してください。親、行きがけ順、部分木の大きさ、重い子、子の列は骨格から借ります。

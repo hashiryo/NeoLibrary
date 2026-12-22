@@ -10,7 +10,7 @@
 // 先に線形の漸化式で作っておく。前計算は O(L + NB)、1 問は区画を 1 回引くだけ。
 //
 // 冪: 原始根 g を固定して log の表を作り、a^e = g^{e log a} とする。log の表の作り方は
-// neo/base/core/nt/log_table.hpp にあり、DiscreteLogTable と共有する。原始根は構築子に渡すこともできる
+// neo/base/core/nt/log_table.hpp にあり、DiscreteLogTable と共有する。原始根はコンストラクタに渡すこともできる
 // (渡さないときは p - 1 の試し割りで求める)。g^x は 2^15 ずつの 2 段の表で引く。
 // 前計算は O(p^{2/3} log p)、1 問は表を 2 回引くだけ。
 // p が小さい (2 · 10^6 未満) ときは、g の冪をたどって全部の log と逆元を表にする。
@@ -184,7 +184,7 @@ class FareyPow {
  }
 public:
  explicit FareyPow(unsigned p_): p(p_), pm1(p_ - 1), halfp(p_ / 2), direct(p_ < farey_mod_internal::DIRECT) { setup(0); }
- // 原始根 g を渡す形。g が原始根であることは構築子で確かめる (assert)。
+ // 原始根 g を渡す形。g が原始根であることはコンストラクタで確かめる (assert)。
  FareyPow(unsigned p_, unsigned g_): p(p_), pm1(p_ - 1), halfp(p_ / 2), direct(p_ < farey_mod_internal::DIRECT) { setup(g_); }
  // a^e mod p (0 <= a < p、e は 64 bit の任意の値)
  [[gnu::always_inline]] u32 pow(u32 a, unsigned long long e) const {

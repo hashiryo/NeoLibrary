@@ -75,7 +75,7 @@ template <class Int, bool reduction= true> struct Rational {
   }
   if constexpr(reduction) reduce(num, den);
  }
- // "n" か "n/d" の文字列から。文字列の構築子と同じく、Int の範囲で読み、reduction なら約分する。
+ // "n" か "n/d" の文字列から。文字列のコンストラクタと同じく、Int の範囲で読み、reduction なら約分する。
  static constexpr Rational read(std::string_view s) {
   Rational ret;
   std::size_t i= 0;
