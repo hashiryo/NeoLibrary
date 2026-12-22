@@ -1,5 +1,5 @@
 #pragma once
-// AVX2 の小道具。NTT の核 (ntt_avx2_impl.hpp)、木のための変換 (ntt_tree.hpp)、多変数の畳み込み (multivariate.hpp) が使う。
+// AVX2 の小道具。NTT の核 (ntt_avx2_impl.hpp)、積の結果をまた掛けるための変換 (ntt_double.hpp と ntt_tree.hpp)、列に添字を掛ける道具 (index_scale.hpp)、多変数の畳み込み (multivariate.hpp) が使う。
 // 掛け算は Montgomery (R = 2^32) で、8 レーンを mul_epu32 の 2 本に分けて掛け、blend で戻す。
 #include <algorithm>
 #include <cstdint>

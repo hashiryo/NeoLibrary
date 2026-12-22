@@ -3,7 +3,7 @@ title: NTT の AVX2 の小道具
 documentation_of: ../../neo/base/core/convolve/ntt_avx2_tools.hpp
 ---
 
-[AVX2 の実装](ntt_avx2_impl.md)、[積の結果をまた掛けるための変換](ntt_tree.md)、[多変数の畳み込み](multivariate.md)が使う、8 レーンの小さな部品です。提出から直接 include するものではありません。
+[AVX2 の実装](ntt_avx2_impl.md)、[積の結果をまた掛けるための変換](ntt_double.md) と[それを使う木の変換](ntt_tree.md)、[多変数の畳み込み](multivariate.md)が使う、8 レーンの小さな部品です。提出から直接 include するものではありません。
 
 ```cpp
 namespace neo_ntt_avx2_internal {

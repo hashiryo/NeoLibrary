@@ -413,7 +413,7 @@ static_assert(sizeof(ZMod<998244353>) == 4 && alignof(ZMod<998244353>) == 4, "AV
 // 核の口 (ntt_common.hpp の Kernel) に渡す実装。
 struct Avx2 {
  static constexpr int LANES= 8;
- // 段のひねりの表と 1 の冪根。ntt_tree.hpp が使う。
+ // 段のひねりの表と 1 の冪根。ntt_double.hpp と ntt_tree.hpp が使う。
  template <unsigned P> static const u32* stage_table(int L, bool inv) { return neo_ntt_avx2_internal::stage_table<P>(L, inv); }
  template <unsigned P> static u32 unity_root(int n, bool inv) { return neo_ntt_avx2_internal::unity_root<P>(n, inv); }
  template <unsigned P> static u32* words(ZMod<P>* a) { return reinterpret_cast<u32*>(a); }

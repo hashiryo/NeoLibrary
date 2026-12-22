@@ -60,7 +60,7 @@ for (std::vector<Z>& a : as) {
 - `graeffe_up(dst, p, q, l)` は $p(x^2) q(-x)$ です。`p` は長さ `l / 2` の変換、`q` と `dst` は長さ `l` の変換です。`graeffe` の転置で、[合成](../poly/compose.md)が使います。
 - `forward` と `inverse` の `pad` に 2 の冪を渡すと、その bit より上の桁の段の計算が半分で済みます。`forward` では、添字の bit `pad` が立つ所がすべて 0 のときに渡せます (0 は呼ぶ側が入れておきます)。ただし `pad = l / 2` のときは後ろ半分を読まないので、0 を入れなくてかまいません。`inverse` では、そこを要らない所とみなすので、中身は不定になります。
 - 核がこの口を持つかは、`convolve_internal::has_transform<Conv, K>` ([convolve.hpp](convolve.md)) で見分けられます。
-- 部分積の木のように、積の結果をまた掛けていくときは、[ntt_tree.hpp](ntt_tree.md) の `doubling` と `halving` で、長さを倍や半分にした変換を作れます。8 本の多項式を並べて同時に回す積も、そこにあります。
+- 部分積の木のように、積の結果をまた掛けていくときは、[ntt_double.hpp](ntt_double.md) の `doubling` と [ntt_tree.hpp](ntt_tree.md) の `halving` で、長さを倍や半分にした変換を作れます。8 本の多項式を並べて同時に回す積も、そこにあります。
 
 ## Codeforces の 64 KiB に収める
 
@@ -72,13 +72,13 @@ Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表
 | 任意の法の畳み込み (`crt.hpp`) | 51,997 | 34,438 |
 | mod 2^64 の畳み込み (`mod2n.hpp`) | 53,419 | 35,856 |
 | ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 46,455 | 26,463 |
-| FPS の inv と exp (`fps.hpp`) | 61,544 | 44,069 |
-| 合成の逆 (`compose_inv.hpp`) | 68,218 (超える) | 50,743 |
+| FPS の inv と exp (`fps.hpp`) | 62,892 | 50,033 |
+| 合成の逆 (`compose_inv.hpp`) | 69,867 (超える) | 57,008 |
 | 多項式の根 (`poly_roots.hpp`) | 66,291 (超える) | 46,350 |
 | 多変数の畳み込み (`multivariate.hpp`) | 67,443 (超える) | 47,502 |
 | 多倍長整数 (`BigInt.hpp`) | 71,293 (超える) | 53,818 |
 | 多倍長整数 (`BinaryBigInt.hpp`) | 73,278 (超える) | 55,803 |
-| 入出力 (`Scanner.hpp` と `Printer.hpp`) | 14,566 | なし |
+| 入出力 (`Scanner.hpp` と `Printer.hpp`) | 16,734 | なし |
 
 スカラーの核の選び方は、道具によって 3 通りあります。
 

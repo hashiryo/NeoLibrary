@@ -1,14 +1,13 @@
 #pragma once
 // 積の結果をまた掛けていく計算 (部分積の木など) のために、単独の NTT の核 (ntt_common.hpp の Kernel) に足す関数。核の変換を外から使うので、どちらの核でも同じ口になる。
-// 核に入れないのは、使わない道具の、1 ファイルに展開した大きさを増やさないため。
-//   doubling と halving: 長さ 2 l の変換は、前半が x^l - 1 で、後半が x^l + 1 で割った余りの変換になっている。長さ l の積の結果から長さ 2 l の変換を作るときと、その転置で長さ 2 l の積の結果から
-//   上半分の係数の変換を作るときは、片方の半分だけを係数に戻して作り直せばよく、変換の計算が inverse と forward を続けるときの 2/3 で済む。
+//   doubling (ntt_double.hpp) は長さ l の積の結果から長さ 2 l の変換を作り、halving はその転置で、長さ 2 l の積の結果から、上半分の係数の変換を作る。
 //   mul と range の W: 核の LANES (AVX2 なら 8) 本の多項式を並べて (i 次の係数を LANES 個続けて) 置いた列は、核のどの変換でも LANES 本を同時に変換できる。長さ l は、係数の数の LANES 倍で渡す。
 //   積だけは並べ方で変わるので、並べたときは W を LANES に、ふつうの列なら 1 にする。
 #include <algorithm>
 #include <cassert>
 #include "neo/base/core/convolve/ntt_avx2_tools.hpp"
 #include "neo/base/core/convolve/ntt_common.hpp"
+#include "neo/base/core/convolve/ntt_double.hpp"
 
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
@@ -18,32 +17,23 @@
 namespace ntt_tree_internal {
 using namespace neo_ntt_avx2_internal;
 // 以下、AVX2 の核の実装。Impl は核の中身で、長さは 8 語のベクトルの数で受ける。
-// 長さ 2 nv の変換の、いちばん上の基数 4 の段のうち、後ろ半分に関わる所だけ (inv ならその逆)。残りは、前半と後半の nv / 2 ベクトルずつの変換になる。
-template <class Impl, unsigned P, bool inv> void upper_stage(u32* dst, const u32* src, int nv) {
+// 長さ 2 nv ベクトルの逆変換の、いちばん上の基数 4 の段のうち、後ろ半分に関わる所だけ。d の前半と後半の nv / 2 ベクトルずつは、下の段の逆変換を済ませておく。
+template <class Impl, unsigned P> void lower_stage(u32* d, int nv) {
  const int h= nv >> 1;
- const u32* t= h > 1 ? Impl::template stage_table<P>(2 * nv, inv) : nullptr;
- const factor im= splat<P>(Impl::template unity_root<P>(4, inv));
+ const u32* t= h > 1 ? Impl::template stage_table<P>(2 * nv, true) : nullptr;
+ const factor im= splat<P>(Impl::template unity_root<P>(4, true));
 #pragma GCC unroll 2
  for (int j= 0; j < h; ++j) {
   const auto twist= [&](V x, int k) { return h > 1 ? vscale<P>(x, splat<P>(t[(k - 1) * h + j], t[(k + 2) * h + j])) : vlow<P>(x); };
-  const V x= vload<P>(src + 8 * j), y= vload<P>(src + 8 * (j + h));
-  if constexpr (!inv) {
-   const V e= vscale<P>(y, im);
-   vstore<P>(dst + 8 * j, twist(vplus<P>(x, e), 2)), vstore<P>(dst + 8 * (j + h), twist(vdiff<P>(x, e), 3));
-  } else {
-   const V a= twist(x, 2), b= twist(y, 3);
-   vstore<P>(dst + 8 * j, vlow<P>(vplus<P>(a, b))), vstore<P>(dst + 8 * (j + h), vscale<P>(vdiff<P>(a, b), im));
-  }
+  u32 *p= d + 8 * j, *q= p + 8 * h;
+  const V a= twist(vload<P>(p), 2), b= twist(vload<P>(q), 3);
+  vstore<P>(p, vlow<P>(vplus<P>(a, b))), vstore<P>(q, vscale<P>(vdiff<P>(a, b), im));
  }
 }
-// dst = src c - sub (sub が null なら引かない)。
+// dst = src c - sub。
 template <unsigned P> void scale_sub(u32* dst, const u32* src, u32 c, const u32* sub, int nv) {
  const factor f= splat<P>(c);
- for (int i= 0; i < 8 * nv; i+= 8) {
-  V x= vscale<P>(vload<P>(src + i), f);
-  if (sub) x= vlow<P>(vdiff<P>(x, vload<P>(sub + i)));
-  vstore<P>(dst + i, x);
- }
+ for (int i= 0; i < 8 * nv; i+= 8) vstore<P>(dst + i, vlow<P>(vdiff<P>(vscale<P>(vload<P>(src + i), f), vload<P>(sub + i))));
 }
 // dst = a b / nv。add なら足す。積は Montgomery で落とすので、R を掛けて戻す。
 template <unsigned P, bool add> void lane_mul(u32* dst, const u32* a, const u32* b, int nv) {
@@ -84,7 +74,7 @@ template <unsigned P> void lane_range(const u32* a, int n, const u32* b, int m, 
 }
 }  // namespace ntt_tree_internal
 
-template <class Kern> struct NttTree {
+template <class Kern> struct NttTree: NttDouble<Kern> {
  using Impl= typename Kern::impl;
  static constexpr int LANES= Kern::LANES;
  // dst = a b。add なら dst += a b。dst は a や b と同じでもよい。
@@ -100,50 +90,26 @@ template <class Kern> struct NttTree {
   if constexpr (W == 1) Kern::convolve_range(a, n, b, m, lo, hi, out);
   else assert(n <= 64 && m <= 64), ntt_tree_internal::lane_range<P>(Impl::words(a), n, Impl::words(b), m, lo, hi, Impl::words(out));
  }
- // 積の結果 src を、forward の結果と同じ倍率に直して dst に置く。sub があれば、さらに引く。dst は src と同じでもよい。
- template <unsigned P> static void lift(ZMod<P>* dst, const ZMod<P>* src, int l, const ZMod<P>* sub= nullptr) {
-  if constexpr (LANES == 8) ntt_tree_internal::scale_sub<P>(Impl::words(dst), Impl::words(src), u32(l / 8), sub ? Impl::words(sub) : nullptr, l / 8);
-  else {
-   const auto c= ZMod<P>(l).fixed();
-   for (int i= 0; i < l; ++i) dst[i]= sub ? src[i] * c - sub[i] : src[i] * c;
-  }
- }
- // 係数 src[0..l) から、長さ 2 l の変換の後ろ半分を作って dst[0..l) に置く。dst は src と同じでもよい。
- template <unsigned P> static void forward_upper(ZMod<P>* dst, const ZMod<P>* src, int l) {
-  stage<false>(dst, src, l), Impl::template walk<false>(dst, l / 2, 0), Impl::template walk<false>(dst + l / 2, l / 2, 0);
- }
- // 長さ l の積の結果 c から、その多項式の長さ 2 l の変換を作って out[0..2l) に置く。多項式の x^l の係数は top (W 個。null なら 0) で、それより上は 0 であること。
- // c は l 次未満の係数になる。c は out + l でもよく、そのときは残らない。
- template <int W= 1, unsigned P> static void doubling(ZMod<P>* out, ZMod<P>* c, int l, const ZMod<P>* top= nullptr) {
-  lift(out, c, l), Kern::inverse(c, l);
-  for (int i= 0; top && i < W; ++i) c[i]-= top[i] + top[i];
-  forward_upper(out + l, c, l);
-  for (int i= 0; top && c != out + l && i < W; ++i) c[i]+= top[i];
- }
  // doubling の転置。長さ 2 l の積の結果 c の、l 次から 2 l - 1 次の係数を 0 次から詰めた多項式の、長さ l の変換を作って out[0..l) に置く。c は壊れる。out は c と同じでもよい。
  template <unsigned P> static void halving(ZMod<P>* out, ZMod<P>* c, int l) {
-  ZMod<P>* d= c + l;
-  Impl::template walk<true>(d, l / 2, 0), Impl::template walk<true>(d + l / 2, l / 2, 0), stage<true>(d, d, l);
-  Kern::forward(d, l), lift(out, c, l, d);
- }
-private:
- using u32= unsigned;
- template <bool inv, unsigned P> static void stage(ZMod<P>* dst, const ZMod<P>* src, int l) {
   assert(l >= 16 && (l & (l - 1)) == 0 && (P - 1) % unsigned(2 * l) == 0);
-  if constexpr (LANES == 8) ntt_tree_internal::upper_stage<Impl, P, inv>(Impl::words(dst), Impl::words(src), l / 8);
+  const int h= l / 2;
+  ZMod<P>* d= c + l;
+  Impl::template walk<true>(d, h, 0), Impl::template walk<true>(d + h, h, 0);
+  if constexpr (LANES == 8) ntt_tree_internal::lower_stage<Impl, P>(Impl::words(d), l / 8);
   else {
-   const int h= l / 2;
-   const ZMod<P>* t= Impl::template twiddles<P>(h, inv);
-   static const auto im= Impl::template unity_root<P>(4, inv).fixed();
+   const ZMod<P>* t= Impl::template twiddles<P>(h, true);
+   static const auto im= Impl::template unity_root<P>(4, true).fixed();
    for (int j= 0; j < h; ++j) {
-    if constexpr (inv) {
-     const ZMod<P> u= src[j] * t[j], v= src[j + h] * t[2 * h + j];
-     dst[j]= u + v, dst[j + h]= (u - v) * im;
-    } else {
-     const ZMod<P> u= src[j], v= src[j + h] * im;
-     dst[j]= (u + v) * t[j], dst[j + h]= (u - v) * t[2 * h + j];
-    }
+    const ZMod<P> u= d[j] * t[j], v= d[j + h] * t[2 * h + j];
+    d[j]= u + v, d[j + h]= (u - v) * im;
    }
+  }
+  Kern::forward(d, l);
+  if constexpr (LANES == 8) ntt_tree_internal::scale_sub<P>(Impl::words(out), Impl::words(c), unsigned(l / 8), Impl::words(d), l / 8);
+  else {
+   const auto s= ZMod<P>(l).fixed();
+   for (int i= 0; i < l; ++i) out[i]= c[i] * s - d[i];
   }
  }
 };
