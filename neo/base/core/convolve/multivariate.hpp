@@ -208,7 +208,7 @@ template <class Ntt, class K> std::vector<K> graded_fused(const std::vector<int>
 
 // 2^32 mod P。
 template <unsigned P> constexpr u32 mont_r() { return u32((u64(1) << 32) % P); }
-// h[t] += a[t] b[t] / 2^32 (mod P) (t < len)。値はどれも 2P 未満で、h は P 未満に保つ。
+// h[t] += a[t] b[t] / 2^32 (mod P) (t < len)。値はどれも 2P 未満で、h も 2P 未満に保つ。len は 8 の倍数。
 // u128 を使わない Montgomery の掛け算なので、繰り返しをベクトルの命令にできる。
 // GCC の -O2 はこの繰り返しをベクトルにしないので、ここだけ O3 で組む (clang はこの pragma を知らず、-O2 でベクトルにする)。
 #if defined(__GNUC__) && !defined(__clang__)
@@ -217,6 +217,11 @@ template <unsigned P> constexpr u32 mont_r() { return u32((u64(1) << 32) % P); }
 #define NEO_MULTIVARIATE_PUSHED 1
 #endif
 template <unsigned P> void dot_add(u32* h, const u32* a, const u32* b, std::size_t len) {
+#if defined(NEO_MULTIVARIATE_VEC)
+ // 8 レーンを小道具で直接書く (GCC は O3 でも並べ替えの多い組み方になるため)。h は 2P 未満に保つ。
+ using namespace neo_ntt_avx2_internal;
+ for (std::size_t t= 0; t < len; t+= 8) vstore<P>(h + t, vlow<P>(vplus<P>(vload<P>(h + t), vmul<P>(vload<P>(a + t), vcanon<P>(vload<P>(b + t))))));
+#else
  constexpr u32 ni= [] {
   u32 x= 1;
   for (int i= 0; i < 5; ++i) x*= 2 - P * x;
@@ -232,6 +237,7 @@ template <unsigned P> void dot_add(u32* h, const u32* a, const u32* b, std::size
  for (; t + 64 <= len; t+= 64)
   for (int j= 0; j < 64; ++j) h[t + j]= step(h[t + j], a[t + j], b[t + j]);
  for (; t < len; ++t) h[t]= step(h[t], a[t], b[t]);
+#endif
 }
 #if defined(NEO_MULTIVARIATE_PUSHED)
 #pragma GCC pop_options
