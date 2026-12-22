@@ -3,19 +3,22 @@
 // 既定の Crt は crt.hpp にあり、このヘッダは核を受ける本体 (CrtEngine<Kern>) だけを置く。スカラーの核で回すときは、
 // このヘッダと ntt_scalar.hpp を読んで CrtEngine<NttScalar> と書く。
 // 素数の本数は値の上界から選ぶ。上界が素数の積で覆えない大きさは Naive に回す。
-// 位の高い使い方として、素数ごとの畳み込みの前後に掛け算を挟む道 (each と garner) を持つ。Hurwitz 級数環の積
-// (neo/base/core/poly/hurwitz.hpp) が、二項係数を素因数に分けて戻すのに使う。
 // 口はほかの核と同じ convolve_range<ZMod<M>>(a, n, b, m, lo, hi, out)。K は ZMod (M は素数でも合成数でもよい)。
+// ほかの道具が部品として使う口もある。each は素数ごとに呼び、conv_at は 1 つの素数の下で畳み込み、garner は素数ごとの剰余を
+// mod M の値に戻す (Hurwitz 級数環の積が使う)。crt_internal::mixed_radix は剰余を混合基数の桁に直して渡す (多倍長の積と mod 2^64 が使う)。
 // 素数は 2^20 以上の 2 冪を p - 1 が持つ、2^30 未満のもの。2 の指数の大きい順に並べる (長さ len の畳み込みに使える
 // 素数が先頭からの本数になる)。2^20 までの長さを約束する。
 #include <algorithm>
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/naive.hpp"
+#include "neo/base/core/util/alloc.hpp"
 
 namespace crt_internal {
 using u32= unsigned;
@@ -71,27 +74,70 @@ struct PrefixTable {
 };
 inline constexpr PrefixTable PT= PrefixTable();
 
-// Garner の定数。W_t = q_0 ... q_{t-1} として、WM[s][t] = W_t mod q_s (t < s)、IW[t] = W_t^{-1} mod q_t。
+// x c mod q を、前計算した商 cq = floor(c 2^32 / q) で求める (Shoup の方法)。x < 2^32、c < q < 2^30 で、結果は 2q 未満。
+constexpr u32 shoup_quot(u32 c, u32 q) { return u32((u64(c) << 32) / q); }
+constexpr u32 shoup_mul(u32 x, u32 c, u32 cq, u32 q) { return x * c - u32((u64(x) * cq) >> 32) * q; }
+
+// Garner の定数。W_t = q_0 ... q_{t-1} として、c[t][s] = W_s W_t^{-1} mod q_t (s < t) と、その商 cq。
 struct GarnerTable {
- u32 wm[MAX_PRIMES][MAX_PRIMES];
- u32 iw[MAX_PRIMES];
- constexpr GarnerTable(): wm{}, iw{} {
-  for (int s= 0; s < MAX_PRIMES; ++s) {
-   u64 w= 1;
-   for (int t= 0; t < s; ++t) {
-    wm[s][t]= u32(w % PRIMES[s]);
-    w= w * PRIMES[t] % PRIMES[s];
-   }
-  }
-  iw[0]= 1;
+ u32 c[MAX_PRIMES][MAX_PRIMES], cq[MAX_PRIMES][MAX_PRIMES];
+ constexpr GarnerTable(): c{}, cq{} {
   for (int t= 1; t < MAX_PRIMES; ++t) {
-   u64 w= 1;
-   for (int s= 0; s < t; ++s) w= w * PRIMES[s] % PRIMES[t];
-   iw[t]= u32(pow_mod_c(w, u64(PRIMES[t]) - 2, PRIMES[t]));
+   const u64 q= PRIMES[t];
+   u64 w[MAX_PRIMES]= {1};
+   for (int s= 0; s < t; ++s) w[s + 1]= w[s] * PRIMES[s] % q;
+   const u64 iw= pow_mod_c(w[t], q - 2, q);
+   for (int s= 0; s < t; ++s) c[t][s]= u32(w[s] * iw % q), cq[t][s]= shoup_quot(c[t][s], u32(q));
   }
  }
 };
 inline constexpr GarnerTable GT= GarnerTable();
+
+// 剰余の行。どの要素も使う前に書くので 0 で埋めず、大きいときは huge page に載せる。
+using Row= std::vector<u32, alloc_internal::AllocNoInit<u32>>;
+
+// 1 塊の要素数。GCC の -O2 は、長さが定数の繰り返しだけをベクトルにする。12 行でも L1 に収まる。
+constexpr int BLOCK= 128;
+
+// out[i] = f(a[i]) (0 <= i < n)。
+template <class T, class F> void map_row(const T* __restrict a, int n, u32* __restrict out, F f) {
+ int i= 0;
+ for (; i + BLOCK <= n; i+= BLOCK)
+  for (int j= 0; j < BLOCK; ++j) out[i + j]= f(a[i + j]);
+ for (; i < n; ++i) out[i]= f(a[i]);
+}
+// y[i] <- (y[i] - x[i]) c mod q (0 <= i < BLOCK)。x と y は 2q 未満で受けて、y を 2q 未満で返す。
+inline void sub_then_mul(u32* __restrict y, const u32* __restrict x, u32 c, u32 cq, u32 q) {
+ for (int i= 0; i < BLOCK; ++i) y[i]= shoup_mul(y[i] + 2 * q - x[i], c, cq, q);
+}
+// y[i] <- y[i] - x[i] c mod q (0 <= i < BLOCK)。y は 2q 未満で受けて 2q 未満で返す。x は u32 の範囲で何でもよい。
+inline void sub_mul(u32* __restrict y, const u32* __restrict x, u32 c, u32 cq, u32 q) {
+ for (int i= 0; i < BLOCK; ++i) {
+  const u32 t= y[i] + 2 * q - shoup_mul(x[i], c, cq, q);
+  y[i]= std::min(t, t - 2 * q);
+ }
+}
+// 1 塊の剰余 c[t][i] ≡ x_i mod q_t (2 q_t 未満) を、混合基数の桁 x_i = Σ_t c[t][i] W_t (c[t][i] < q_t) に直す。
+// c_t = r_t W_t^{-1} - Σ_{s<t} c_s W_s W_t^{-1} mod q_t。s = 0 の項は r_t とまとめて掛ける (c_0 < q_0 < 2 q_t)。
+inline void to_digits(u32 (*c)[BLOCK], int cnt) {
+ for (int t= 0; t < cnt; ++t) {
+  const u32 q= PRIMES[t];
+  if (t > 0) sub_then_mul(c[t], c[0], GT.c[t][0], GT.cq[t][0], q);
+  for (int s= 1; s < t; ++s) sub_mul(c[t], c[s], GT.c[t][s], GT.cq[t][s], q);
+  for (int i= 0; i < BLOCK; ++i) c[t][i]= std::min(c[t][i], c[t][i] - q);
+ }
+}
+// 行 t に x_k ≡ r[t * stride + k] mod q_t を持つ表を、塊ごとに桁に直して f(c, k, len) に渡す (x_{k+i} の桁が c[t][i]、0 <= i < len)。
+// x_k は先頭 cnt 本の素数の積未満。c は BLOCK 個の行で、len より後ろは読んでも書いてもよい (中身は不定)。
+template <class F> void mixed_radix(const u32* r, std::size_t stride, int cnt, int size, F f) {
+ alignas(64) u32 c[MAX_PRIMES][BLOCK]= {};
+ for (int k= 0; k < size; k+= BLOCK) {
+  const int len= std::min(BLOCK, size - k);
+  for (int t= 0; t < cnt; ++t) std::copy(r + std::size_t(t) * stride + k, r + std::size_t(t) * stride + k + len, c[t]);
+  to_digits(c, cnt);
+  f(c, k, len);
+ }
+}
 
 // 長さ len の畳み込み (NTT の長さは len 以上の 2 冪) に使える、先頭からの素数の本数。
 constexpr int usable(int len) {
@@ -122,105 +168,51 @@ template <class Kern> struct CrtEngine {
   return 0;
  }
 
- // 素数 P の下での全体の積 (長さ sz)。a と b の値は P 未満。
- template <u32 P> static void conv_at(const u32* a, int n, const u32* b, int m, int sz, u32* out) {
+ // 素数 P の下での積。out[k - lo] ≡ Σ_{i+j=k} a[i] b[j] mod P (lo <= k < hi)。a と b の値は 2P 未満で、書く値も 2P 未満
+ // (ZMod<P> の値の持ち方と同じ)。どの素数でも 2P > 2^30 なので、2^30 未満の値はそのまま渡せる。
+ template <u32 P> static void conv_at(const u32* a, int n, const u32* b, int m, int lo, int hi, u32* out) {
   using Z= ZMod<P>;
-  std::vector<Z> fa(n), fb(m), fc(sz);
-  for (int i= 0; i < n; ++i) fa[i]= Z::raw(a[i]);
-  for (int i= 0; i < m; ++i) fb[i]= Z::raw(b[i]);
-  Kern::template convolve_range<Z>(fa.data(), n, fb.data(), m, 0, sz, fc.data());
-  for (int i= 0; i < sz; ++i) out[i]= fc[i].val();
+  static_assert(sizeof(Z) == sizeof(u32) && alignof(Z) == alignof(u32), "ZMod を u32 の列として渡す");
+  Kern::template convolve_range<Z>(reinterpret_cast<const Z*>(a), n, reinterpret_cast<const Z*>(b), m, lo, hi, reinterpret_cast<Z*>(out));
  }
- // 素数を実行時の番号で選ぶ形。
- static void conv_at(int t, const u32* a, int n, const u32* b, int m, int sz, u32* out) {
-  switch (t) {
-   case 0: conv_at<prime(0)>(a, n, b, m, sz, out); break;
-   case 1: conv_at<prime(1)>(a, n, b, m, sz, out); break;
-   case 2: conv_at<prime(2)>(a, n, b, m, sz, out); break;
-   case 3: conv_at<prime(3)>(a, n, b, m, sz, out); break;
-   case 4: conv_at<prime(4)>(a, n, b, m, sz, out); break;
-   case 5: conv_at<prime(5)>(a, n, b, m, sz, out); break;
-   case 6: conv_at<prime(6)>(a, n, b, m, sz, out); break;
-   case 7: conv_at<prime(7)>(a, n, b, m, sz, out); break;
-   case 8: conv_at<prime(8)>(a, n, b, m, sz, out); break;
-   case 9: conv_at<prime(9)>(a, n, b, m, sz, out); break;
-   case 10: conv_at<prime(10)>(a, n, b, m, sz, out); break;
-   case 11: conv_at<prime(11)>(a, n, b, m, sz, out); break;
-   default: assert(false);
-  }
+ // 先頭 cnt 本の素数それぞれで f<T, P>() を呼ぶ (T は番号、P は素数)。cnt <= CAP で、CAP 本ぶんだけが実体になる。
+ template <int CAP= max_primes, class F> static void each(int cnt, F&& f) {
+  assert(0 <= cnt && cnt <= CAP);
+  [&]<int... T>(std::integer_sequence<int, T...>) { ((T < cnt ? f.template operator()<T, prime(T)>() : void()), ...); }(std::make_integer_sequence<int, CAP>());
  }
- // 先頭 cnt 本の素数それぞれで f<T, P>() を呼ぶ (T は番号、P は素数)。前後に掛け算を挟む道が使う。
- template <class F> static void each(int cnt, F&& f) {
-  switch (cnt) {
-   case 12: f.template operator()<11, prime(11)>(); [[fallthrough]];
-   case 11: f.template operator()<10, prime(10)>(); [[fallthrough]];
-   case 10: f.template operator()<9, prime(9)>(); [[fallthrough]];
-   case 9: f.template operator()<8, prime(8)>(); [[fallthrough]];
-   case 8: f.template operator()<7, prime(7)>(); [[fallthrough]];
-   case 7: f.template operator()<6, prime(6)>(); [[fallthrough]];
-   case 6: f.template operator()<5, prime(5)>(); [[fallthrough]];
-   case 5: f.template operator()<4, prime(4)>(); [[fallthrough]];
-   case 4: f.template operator()<3, prime(3)>(); [[fallthrough]];
-   case 3: f.template operator()<2, prime(2)>(); [[fallthrough]];
-   case 2: f.template operator()<1, prime(1)>(); [[fallthrough]];
-   case 1: f.template operator()<0, prime(0)>(); [[fallthrough]];
-   default: assert(cnt >= 0 && cnt <= max_primes);
-  }
- }
- // r[t] = x mod prime(t) (t < cnt) から、x mod M を求める。x は先頭 cnt 本の素数の積未満の一意な値。
- static u32 garner(const u32* r, int cnt, u32 M) {
+ // 行 t に x_k ≡ r[t * stride + k] mod prime(t) を持つ表から、x_k mod M を out[k] に書く (0 <= k < size)。
+ // x_k は先頭 cnt 本の素数の積未満の一意な値。r の値は 2 prime(t) 未満、書く値は 2M 未満 (ZMod の値の持ち方と同じ)。
+ static void garner(const u32* r, std::size_t stride, int cnt, int size, u32 M, u32* out) {
   using namespace crt_internal;
-  if (M == 1) return 0;
-  u32 c[MAX_PRIMES];
-  c[0]= r[0];
-  u64 acc= u64(r[0]) % M, w= 1;  // w = W_t (t = 0 のとき 1)
-  for (int t= 1; t < cnt; ++t) {
-   const u32 q= PRIMES[t];
-   u64 xq= 0;
-   for (int s= 0; s < t; ++s) xq= (xq + u64(c[s]) * GT.wm[t][s]) % q;
-   c[t]= u32((u64(r[t]) + q - xq) % q * GT.iw[t] % q);
-   w= w * PRIMES[t - 1] % M;  // W_t = W_{t-1} q_{t-1}
-   acc= (acc + u64(c[t]) * w) % M;
-  }
-  return u32(acc);
+  u32 w[MAX_PRIMES], wq[MAX_PRIMES];  // -W_t mod M と商
+  u64 v= 1 % M;
+  for (int t= 0; t < cnt; ++t) w[t]= v ? M - u32(v) : 0, wq[t]= shoup_quot(w[t], M), v= v * PRIMES[t] % M;
+  mixed_radix(r, stride, cnt, size, [&](const u32 (*c)[BLOCK], int k, int len) {
+   u32 acc[BLOCK]= {};
+   for (int t= 0; t < cnt; ++t) sub_mul(acc, c[t], w[t], wq[t], M);
+   std::copy(acc, acc + len, out + k);
+  });
  }
 
  // out[k - lo] = Σ_{i+j=k} a[i] b[j] (lo <= k < hi)。n >= 1、m >= 1、0 <= lo < hi <= n + m - 1。
  template <class K> static void convolve_range(const K* a, int n, const K* b, int m, int lo, int hi, K* out) {
   static_assert(is_zmod_v<K>, "Crt は ZMod の係数だけ");
+  static_assert(sizeof(K) == sizeof(u32) && alignof(K) == alignof(u32), "ZMod を u32 の列として読み書きする");
   using namespace crt_internal;
+  constexpr int CAP= 3;  // M < 2^30 なら、min(n, m) M^2 は 3 本の積で足りる
   const u32 M= K::mod();
-  if (M == 1) {
-   std::fill(out, out + (hi - lo), K());
-   return;
-  }
-  if (std::min(n, m) < 60) {
+  const int cnt= std::min(n, m) < 60 ? 0 : count_for(std::min(n, m), std::max(hi, n + m - 1 - lo), 0, M);
+  if (cnt == 0 || cnt > CAP) {
    Naive::convolve_range(a, n, b, m, lo, hi, out);
    return;
   }
-  const int sz= n + m - 1;
-  const int cnt= count_for(std::min(n, m), sz, 0, M);
-  if (cnt == 0) {
-   Naive::convolve_range(a, n, b, m, lo, hi, out);
-   return;
-  }
-  std::vector<u32> xa(n), xb(m), rs(size_t(cnt) * sz);
-  for (int t= 0; t < cnt; ++t) {
-   const u32 q= PRIMES[t];
-   for (int i= 0; i < n; ++i) {
-    const u32 x= a[i].val();
-    xa[i]= x >= q ? x - q : x;  // M < 2q (q >= 880803841、M < 2^30)
-   }
-   for (int i= 0; i < m; ++i) {
-    const u32 x= b[i].val();
-    xb[i]= x >= q ? x - q : x;
-   }
-   conv_at(t, xa.data(), n, xb.data(), m, sz, rs.data() + size_t(t) * sz);
-  }
-  u32 r[MAX_PRIMES];
-  for (int k= lo; k < hi; ++k) {
-   for (int t= 0; t < cnt; ++t) r[t]= rs[size_t(t) * sz + k];
-   out[k - lo]= K::raw(garner(r, cnt, M));
-  }
+  const bool square= a == b && n == m;
+  const std::size_t size= std::size_t(hi - lo);
+  Row xa(n), xb(square ? 0 : m), rs(size * cnt);
+  const auto val= [=](u32 x) { return std::min(x, x - M); };
+  map_row(reinterpret_cast<const u32*>(a), n, xa.data(), val);
+  if (!square) map_row(reinterpret_cast<const u32*>(b), m, xb.data(), val);
+  each<CAP>(cnt, [&]<int T, u32 P>() { conv_at<P>(xa.data(), n, square ? xa.data() : xb.data(), m, lo, hi, rs.data() + size * T); });
+  garner(rs.data(), size, cnt, hi - lo, M, reinterpret_cast<u32*>(out));
  }
 };

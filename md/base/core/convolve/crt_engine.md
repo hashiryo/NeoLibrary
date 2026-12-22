@@ -10,10 +10,9 @@ template <class Kern> struct CrtEngine {
  static constexpr int max_primes;
  static constexpr u32 prime(int t);
  static int count_for(int bound_len, int sz, int k, u32 M);
- template <u32 P> static void conv_at(const u32* a, int n, const u32* b, int m, int sz, u32* out);
- static void conv_at(int t, const u32* a, int n, const u32* b, int m, int sz, u32* out);
- template <class F> static void each(int cnt, F&& f);
- static u32 garner(const u32* r, int cnt, u32 M);
+ template <u32 P> static void conv_at(const u32* a, int n, const u32* b, int m, int lo, int hi, u32* out);
+ template <int CAP= max_primes, class F> static void each(int cnt, F&& f);
+ static void garner(const u32* r, std::size_t stride, int cnt, int size, u32 M, u32* out);
  template <class K> static void convolve_range(const K* a, int n, const K* b, int m, int lo, int hi, K* out);
 };
 ```
@@ -28,4 +27,4 @@ using CrtScalar= CrtEngine<NttScalar>;
 auto c= convolve<CrtScalar>(a, b);  // スカラーの核で法 10^9+7 の畳み込み
 ```
 
-素数の一覧と Garner の表、`count_for`、`conv_at`、`each`、`garner` の中身は [crt.md](crt.md) にあります。
+素数の選び方、それぞれの口の約束、Garner の計算は [crt.md](crt.md) にあります。

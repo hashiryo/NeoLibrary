@@ -5,10 +5,7 @@
 // 10 進の入出力は基数の変換が要るので、10^9 の塊に分け、塊の数が 2 の冪になるよう上を 0 で埋めて、
 // (10^9)^{2^j} を掛けて足す分割統治 (from_decimal) と、同じ冪で割って上と下に分ける分割統治 (to_decimal) で
 // O(M(n) log n) にする。(10^9)^{2^j} の表は変換の中で作り、使い回す。
-// 積は 3 素数の NTT (crt.hpp の Crt::conv_at) と Garner で求める。先に ntt_scalar.hpp を読むと
-// Crt が CrtEngine<NttScalar> になるので、積はスカラーの核で回る (Codeforces の 64 KiB 用)。係数の上界
-// min(n, m) (2^32 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、2^32 進法では
-// min(n, m) が 2^25 桁 (16 進で 2^28 文字) まで覆うので、実際の大きさでは気にしなくてよい。
+// 積は bigint_mul.hpp にあり、3 素数の NTT で求める。先に ntt_scalar.hpp を読むとスカラーの核で回る (Codeforces の 64 KiB 用)。
 // 割り算は、除数か商が短いときは Knuth の D。長いときは除数の逆数の近似を倍々に詰めて作り、
 // 商を P 桁ずつの塊に分けて求める。塊ごとの商は割られる数の上の桁だけを逆数に掛けて求め、余りを見て直す。
 // 逆数の段の積も、上の桁への繰り上げに要る分だけを掛ける。
@@ -26,8 +23,7 @@
 #include <string_view>
 #include <type_traits>
 #include <vector>
-#include "neo/base/core/convolve/crt.hpp"
-#include "neo/base/core/nt/pow_mod.hpp"
+#include "neo/base/core/nt/bigint_mul.hpp"
 #include "neo/base/core/util/trim.hpp"
 
 namespace binary_bigint_internal {
@@ -39,24 +35,6 @@ constexpr u64 BASE= u64(1) << 32;
 constexpr int HEX_DIG= 8;
 constexpr int DEC_DIG= 9;
 constexpr u32 DEC_BASE= 1000000000;
-
-// 積に使う 3 素数 (crt_internal::PRIMES の先頭 3 本と同じ)。
-constexpr u32 Q0= 998244353, Q1= 897581057, Q2= 880803841;
-
-using pow_mod_internal::pow_mod;
-// Garner の定数: Q0^{-1} mod Q1 と (Q0 Q1)^{-1} mod Q2。
-constexpr u32 I01= u32(pow_mod(Q0, Q1 - 2, Q1));
-constexpr u64 Q0Q1= u64(Q0) * Q1;
-constexpr u32 I012= u32(pow_mod(Q0Q1 % Q2, Q2 - 2, Q2));
-
-// 3 つの素数の下の値から、Q0 Q1 Q2 未満の真の値 (積の係数) を戻す。
-inline u128 garner3(u32 r0, u32 r1, u32 r2) {
- const u32 c0= r0;
- const u32 c1= u32(u64((r1 + Q1 - c0 % Q1) % Q1) * I01 % Q1);
- const u64 x01= u64(c0) + u64(c1) * Q0;  // < Q0 Q1 < 2^63
- const u32 c2= u32(u64((r2 + Q2 - x01 % Q2) % Q2) * I012 % Q2);
- return u128(x01) + u128(c2) * Q0Q1;
-}
 
 using trim_internal::trim;
 
@@ -137,7 +115,7 @@ inline std::vector<u32> divmod_small(const std::vector<u32>& a, u32 m, u32& rem)
  return q;
 }
 
-inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b);
+inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b) { return bigint_mul_internal::mul<BASE>(a, b); }
 
 // a (n 桁) を b (m 桁) で割った商 q と余り r。n >= m >= 1、b の末尾は 0 でない (Knuth の D)。
 inline void knuth_divmod(const u32* a, int n, const u32* b, int m, std::vector<u32>& q, std::vector<u32>& r) {
@@ -265,44 +243,6 @@ inline std::vector<u32> reciprocal(const u32* b, int m, int P) {
  I= above ? sub_or_zero(I, W) : add_abs(I, W);
  trim(I);
  return I;
-}
-
-inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b) {
- const int n= int(a.size()), m= int(b.size());
- if (n == 0 || m == 0) return {};
- if (std::min(n, m) <= 64) {
-  std::vector<u128> c(n + m);
-  for (int i= 0; i < n; ++i)
-   for (int j= 0; j < m; ++j) c[i + j]+= u128(a[i]) * b[j];
-  std::vector<u32> r(n + m);
-  u128 carry= 0;
-  for (int i= 0; i < n + m; ++i) {
-   const u128 t= c[i] + carry;
-   r[i]= u32(t), carry= t >> 32;
-  }
-  assert(carry == 0);
-  trim(r);
-  return r;
- }
- const int sz= n + m - 1;
- std::vector<u32> xa(n), xb(m), rs(std::size_t(3) * sz);
- auto conv= [&]<u32 P>(u32* out) {
-  for (int i= 0; i < n; ++i) xa[i]= a[i] % P;
-  for (int i= 0; i < m; ++i) xb[i]= b[i] % P;
-  Crt::template conv_at<P>(xa.data(), n, xb.data(), m, sz, out);
- };
- conv.template operator()<Q0>(rs.data());
- conv.template operator()<Q1>(rs.data() + sz);
- conv.template operator()<Q2>(rs.data() + 2 * sz);
- std::vector<u32> r(n + m);
- u128 carry= 0;
- for (int i= 0; i < sz; ++i) {
-  const u128 t= garner3(rs[i], rs[sz + i], rs[2 * sz + i]) + carry;
-  r[i]= u32(t), carry= t >> 32;
- }
- for (int i= sz; carry; ++i) r[i]= u32(carry), carry>>= 32;
- trim(r);
- return r;
 }
 
 // a / b の商と余り (どちらも非負)。a >= b >= 1 で、b の末尾は 0 でない。

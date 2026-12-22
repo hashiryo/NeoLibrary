@@ -15,7 +15,6 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/convolve.hpp"
-#include "neo/base/core/nt/pow_mod.hpp"
 
 namespace hurwitz_internal {
 using u32= unsigned;
@@ -66,20 +65,6 @@ template <u32 P> struct barrett_q {
  static u32 inv(u32 a) { return pow(a, u64(P) - 2); }
  // M 未満の値 x の mod P (P >= 880803841、M < 2^30 < 2P なので 1 回引けばよい)。
  static u32 red_small(u32 x) { return x >= P ? x - P : x; }
-};
-
-// 実行時に決まる法 m の Barrett 還元。mu = floor((2^64 - 1) / m)。x < 2^64 で商の誤差は 2 までなので、
-// 2 回引けば m 未満になる。法がテンプレートの定数のときは % でよいが、ZMod<0> の法のような実行時の値では
-// 割り算のままになるので、こちらを使う (Garner の 1 要素あたりの還元を軽くする)。
-struct barrett_dyn {
- u64 m= 1, mu= ~0ull;
- barrett_dyn()= default;
- explicit barrett_dyn(u32 md): m(md), mu(md ? (~0ull) / md : 0) {}
- u32 red(u64 x) const {
-  u64 r= x - u64((u128(x) * mu) >> 64) * m;
-  r= r >= m ? r - m : r;
-  return u32(r >= m ? r - m : r);
- }
 };
 
 // 二項畳み込みの素朴な形。min(n, m) が小さいときと、素数の積で上界を覆えないときに使う。
@@ -199,10 +184,8 @@ template <class Crt, class K> std::vector<K> convolve_composite(const std::vecto
  // pv[k] と qv[k] は配列に持たない。pv は後ろから配りながら xa/xb に掛け、qv は畳み込みのあとに
  // 前から作って掛ける。配列は素数ごとに作らず、使い回す。
  std::vector<u32> res(size_t(cnt) * sz), xa(n), xb(m), bprod(size_t(sz) / 4 + 2);
- u32 qs[12];
  Crt::each(cnt, [&]<int T, u32 P>() {
   using B= barrett_q<P>;
-  qs[T]= P;
   // xa/xb に要るのは k < max(n, m) までなので、pv[max(n, m) - 1] から始める。
   const int k0= std::max(n, m) - 1;
   u32 acc= 1;
@@ -218,7 +201,7 @@ template <class Crt, class K> std::vector<K> convolve_composite(const std::vecto
    acc= B::mul(acc, ppart[k]);
   }
   u32* out= res.data() + size_t(T) * sz;
-  Crt::template conv_at<P>(xa.data(), n, xb.data(), m, sz, out);
+  Crt::template conv_at<P>(xa.data(), n, xb.data(), m, 0, sz, out);
   // qv[k] = ∏_{j<=k} ppart[j] を掛ける。1 本の鎖で配ると Barrett の掛け算の待ちがそのまま並ぶので、
   // 4 つずつの区画に分ける (区画の積は互いに独立、区画の前積は 1/4 の長さ、中は 4 つの鎖が並ぶ)。
   constexpr int LB= 4;
@@ -240,39 +223,10 @@ template <class Crt, class K> std::vector<K> convolve_composite(const std::vecto
    for (int j= b * LB; j < e; ++j) x= B::mul(x, ppart[j]), out[j]= B::mul(out[j], x);
   }
  });
- // 5. Garner で S_n を戻し、u_n を掛ける。c_t は前の素数での剰余を引きずらない形で作り、
- // 要素ごとに t = 0, 1, ... と進めずに素数ごとのパスに分ける (前の素数での値に依存して待ちが続くのを避ける)。
- // パス t は res の行 t を c_t で上書きする (r_t はパス t でしか使わない)。
- // 法 q_t が実行時の値でも割り算にならないよう、還元は Barrett で行う。
- u32 wmt[12][12]= {}, iwt[12]= {}, wt[12]= {};
- barrett_dyn bq[12];
- for (int t= 0; t < cnt; ++t) {
-  bq[t]= barrett_dyn(qs[t]);
-  u64 w= 1;
-  for (int s= 0; s < t; ++s) wmt[t][s]= u32(w % qs[t]), w= w * qs[s] % qs[t];
-  iwt[t]= u32(pow_mod_internal::pow_mod(w, u64(qs[t]) - 2, qs[t]));
- }
- {
-  u64 w= 1;
-  for (int t= 0; t < cnt; ++t) wt[t]= u32(w % M), w= w * qs[t] % M;
- }
- for (int t= 1; t < cnt; ++t) {
-  const u32 qt= qs[t];
-  u32* ct= res.data() + size_t(t) * sz;
-  for (int k= 0; k < sz; ++k) {
-   u64 xq= 0;
-   for (int s= 0; s < t; ++s) xq+= u64(res[size_t(s) * sz + k]) * wmt[t][s];
-   const u32 d= ct[k] + qt - bq[t].red(xq);
-   ct[k]= bq[t].red(u64(d >= qt ? d - qt : d) * iwt[t]);
-  }
- }
- const barrett_dyn bm(M);
+ // 5. Garner で S_n mod M を戻し、u_n を掛ける。
  std::vector<K> c(sz);
- for (int k= 0; k < sz; ++k) {
-  u64 acc= 0;
-  for (int t= 0; t < cnt; ++t) acc+= u64(res[size_t(t) * sz + k]) * wt[t];
-  c[k]= u[k] * K(bm.red(acc));
- }
+ Crt::garner(res.data(), std::size_t(sz), cnt, sz, M, reinterpret_cast<u32*>(c.data()));
+ for (int k= 0; k < sz; ++k) c[k]*= u[k];
  return c;
 }
 }  // namespace hurwitz_internal

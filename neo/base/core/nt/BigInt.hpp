@@ -1,16 +1,11 @@
 #pragma once
 // 多倍長整数。桁は u32 で 10^9 進法に持ち (下位の桁から並べる)、符号は別に持つ。
-// 積は 3 素数の NTT (crt.hpp の Crt::conv_at) で求め、Garner で u128 に戻してから桁上げする。
-// 先に ntt_scalar.hpp を読むと Crt が CrtEngine<NttScalar> になるので、積はスカラーの核で回る
-// (Codeforces の 64 KiB 用)。
+// 積は bigint_mul.hpp にあり、3 素数の NTT で求める。先に ntt_scalar.hpp を読むとスカラーの核で回る (Codeforces の 64 KiB 用)。
 // 割り算は、除数が短いか商が短いときは Knuth の D、大きいときは Newton 法:
 // 正規化した除数の、BASE^(m+K) / b の近似 I を倍々に詰め、q = floor(a I / BASE^(m+K)) を最後に 2、3 回直す。
 // 近似は常に真の値を下から押さえるので、直す回数は定数で済む。
 // 10^9 進法にしたのは、10 進の入出力が桁数に比例する割り算だけで済むため (2^32 進法だと基数の変換に
-// もう 1 回多倍長の割り算が要る)。桁の値は 10^9 未満で、NTT の素数 (最小 880803841) の 2 倍未満なので、
-// 法を取るのは 1 回の条件付きの引き算で足りる。
-// 積の係数の上界 min(n, m) (10^9 - 1)^2 は 3 素数の積 (約 2^89.2) 未満でなければならないが、
-// 10^9 進法では min(n, m) が 2^56 桁まで覆うので、実際の大きさでは気にしなくてよい。
+// もう 1 回多倍長の割り算が要る)。
 // 10 進の入出力は文字列の構築子と to_string、と 1 トークンを受ける read と out に書き足す write。
 // 最大公約数は Lehmer の gcd で、上 3 桁の近似から Euclid の段をまとめて行列にし、小さい数の掛け算と足し算で
 // 全体に掛ける (割り算の Euclid より、Fibonacci の隣り合う 2 数 (10^4 桁) で 34 倍速い)。
@@ -27,8 +22,7 @@
 #include <string_view>
 #include <type_traits>
 #include <vector>
-#include "neo/base/core/convolve/crt.hpp"
-#include "neo/base/core/nt/pow_mod.hpp"
+#include "neo/base/core/nt/bigint_mul.hpp"
 #include "neo/base/core/util/trim.hpp"
 
 namespace bigint_internal {
@@ -37,24 +31,6 @@ using u64= unsigned long long;
 using u128= unsigned __int128;
 constexpr u32 BASE= 1000000000;
 constexpr int DIG= 9;
-
-// 積に使う 3 素数 (crt_internal::PRIMES の先頭 3 本と同じ)。
-constexpr u32 Q0= 998244353, Q1= 897581057, Q2= 880803841;
-
-using pow_mod_internal::pow_mod;
-// Garner の定数: Q0^{-1} mod Q1 と (Q0 Q1)^{-1} mod Q2。
-constexpr u32 I01= u32(pow_mod(Q0, Q1 - 2, Q1));
-constexpr u64 Q0Q1= u64(Q0) * Q1;
-constexpr u32 I012= u32(pow_mod(Q0Q1 % Q2, Q2 - 2, Q2));
-
-// 3 つの素数の下の値から、Q0 Q1 Q2 未満の真の値 (積の係数) を戻す。
-inline u128 garner3(u32 r0, u32 r1, u32 r2) {
- const u32 c0= r0;
- const u32 c1= u32(u64((r1 + Q1 - c0 % Q1) % Q1) * I01 % Q1);
- const u64 x01= u64(c0) + u64(c1) * Q0;  // < Q0 Q1 < 2^63
- const u32 c2= u32(u64((r2 + Q2 - x01 % Q2) % Q2) * I012 % Q2);
- return u128(x01) + u128(c2) * Q0Q1;
-}
 
 using trim_internal::trim;
 
@@ -145,7 +121,7 @@ inline std::vector<u32> divmod_small(const std::vector<u32>& a, u32 m, u32& rem)
  return q;
 }
 
-inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b);
+inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b) { return bigint_mul_internal::mul<BASE>(a, b); }
 
 // a (n 桁) を b (m 桁) で割った商 q と余り r。n >= m >= 1、b の末尾は 0 でない (Knuth の D)。
 inline void knuth_divmod(const u32* a, int n, const u32* b, int m, std::vector<u32>& q, std::vector<u32>& r) {
@@ -259,44 +235,6 @@ inline std::vector<u32> reciprocal(const u32* b, int m, int K) {
  }
  trim(I);
  return I;
-}
-
-inline std::vector<u32> mul(const std::vector<u32>& a, const std::vector<u32>& b) {
- const int n= int(a.size()), m= int(b.size());
- if (n == 0 || m == 0) return {};
- if (std::min(n, m) <= 64) {
-  std::vector<u128> c(n + m);
-  for (int i= 0; i < n; ++i)
-   for (int j= 0; j < m; ++j) c[i + j]+= u128(a[i]) * b[j];
-  std::vector<u32> r(n + m);
-  u128 carry= 0;
-  for (int i= 0; i < n + m; ++i) {
-   const u128 t= c[i] + carry;
-   r[i]= u32(t % BASE), carry= t / BASE;
-  }
-  assert(carry == 0);
-  trim(r);
-  return r;
- }
- const int sz= n + m - 1;
- std::vector<u32> xa(n), xb(m), rs(std::size_t(3) * sz);
- auto conv= [&]<u32 P>(u32* out) {
-  for (int i= 0; i < n; ++i) xa[i]= a[i] >= P ? a[i] - P : a[i];
-  for (int i= 0; i < m; ++i) xb[i]= b[i] >= P ? b[i] - P : b[i];
-  Crt::template conv_at<P>(xa.data(), n, xb.data(), m, sz, out);
- };
- conv.template operator()<Q0>(rs.data());
- conv.template operator()<Q1>(rs.data() + sz);
- conv.template operator()<Q2>(rs.data() + 2 * sz);
- std::vector<u32> r(n + m);
- u128 carry= 0;
- for (int i= 0; i < sz; ++i) {
-  const u128 t= garner3(rs[i], rs[sz + i], rs[2 * sz + i]) + carry;
-  r[i]= u32(t % BASE), carry= t / BASE;
- }
- for (int i= sz; carry; ++i) r[i]= u32(carry % BASE), carry/= BASE;
- trim(r);
- return r;
 }
 
 // a / b の商と余り (どちらも非負)。a >= b >= 1 で、b の末尾は 0 でない。

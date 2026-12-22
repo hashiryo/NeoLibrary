@@ -31,13 +31,13 @@ friend void divmod(const BinaryBigInt& a, const BinaryBigInt& b, BinaryBigInt& q
 
 10 進の入出力は `from_decimal` と `to_decimal` です。10 進の 9 文字を $10^9$ の塊にして、塊の数が 2 の冪になるよう上を 0 で埋めます。`from_decimal` は区間を半分 ($h$ 個の塊) に分けて $(10^9)^h$ を掛けて足す分割統治、`to_decimal` は同じ冪で割って上と下に分ける分割統治で、どちらも $O(M(n) \log n)$ です。$(10^9)^{2^j}$ の表は変換の中で作ります。`from_decimal` は符号 ('+' と '-' を複数でも) を受け、先頭の 0 は無視します。`to_decimal` は負の数に '-' を付け、先頭に 0 を付けず、0 は "0" を返します。
 
-積は、小さい側が 64 桁以下なら素朴な二重ループ、それより大きければ 3 素数の NTT (`CrtEngine<Ntt>` の `conv_at`) と Garner です。桁が $2^{32}$ 未満なので NTT の素数で割った余りを渡します。係数の上界 $\min(n, m)(2^{32} - 1)^2$ は 3 素数の積 (約 $2^{89.2}$) 未満でなければなりませんが、$\min(n, m)$ が $2^{25}$ 桁 (16 進で $2^{28}$ 文字) まで覆うので、実際の大きさでは問題になりません。
+積は [bigint_mul.hpp](bigint_mul.md) にあり、`BigInt` と共通です。短い側が 64 桁以下なら素朴な積、それより長ければ 3 素数の NTT で求めます。
 
-## 核の選び方と大きさ
+## 核の選び方
 
-このヘッダは [crt.hpp](../convolve/crt.md) と ntt.hpp を読み、積は既定の核 (AVX2) の `Crt` で回します。BinaryBigInt.hpp より先に [ntt_scalar.hpp](../convolve/ntt_scalar.md) を読むと crt.hpp が ntt.hpp を読まなくなり、積は `CrtEngine<NttScalar>` で回ります。
+積は [crt.hpp](../convolve/crt.md) の `Crt` で回し、既定の核は AVX2 です。BinaryBigInt.hpp より先に [ntt_scalar.hpp](../convolve/ntt_scalar.md) を読むと、スカラーの核で回ります。提出用に 1 ファイルへ展開した大きさは [ntt.md](../convolve/ntt.md) の「Codeforces の 64 KiB に収める」の表にあります。スカラーの核にしても 64 KiB には入りません。
 
-提出用の展開 ([ntt.md](../convolve/ntt.md) の「Codeforces の 64 KiB に収める」の節) のバイト数は、既定の核で 106,620、ntt_scalar.hpp を先に読む形で 114,974 です。後者は使っていない枝の ntt.hpp も展開されるためで、それを除いた見積もりは 69,363 です。BigInt と同じく本体と共通部が大きいので、スカラーの核にしても 64 KiB (65,536) には入りません。
+## 割り算とシフト
 
 割り算は、除数か商が 24 桁以下のときと除数が 512 桁以下のときは Knuth の D です。それより長いときは、正規化した除数の逆数の近似 $I \approx \lfloor \mathrm{BASE}^{m+P} / b \rfloor$ を作り、商を $P$ 桁ずつの塊に分けて求めます。
 

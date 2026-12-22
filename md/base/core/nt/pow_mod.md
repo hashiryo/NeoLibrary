@@ -1,9 +1,9 @@
 ---
-title: 累乗の核 (多倍長整数の共通の部品)
+title: 累乗の核 (共通の部品)
 documentation_of: ../../neo/base/core/nt/pow_mod.hpp
 ---
 
-多倍長整数の 2 本 (10^9 進法の [BigInt](BigInt.md) と 2^32 進法の [BinaryBigInt](BinaryBigInt.md)) が、Garner の定数を作るのに使う累乗です。公開の名前ではありません。
+64 bit までの法での累乗です。[mod64.hpp](mod64.md) の `pow_mod` と [ラベル付きグラフの数え上げ](../../../algo/count/graph/labeled_graph_count.md) が使います。公開の名前ではないので、提出からは mod64.hpp の `pow_mod` を呼んでください。
 
 ```cpp
 namespace pow_mod_internal {
@@ -11,4 +11,4 @@ constexpr unsigned long long pow_mod(unsigned long long a, unsigned long long e,
 }
 ```
 
-$a^e \bmod p$ を繰り返し二乗法で求めます。2 つの多倍長整数のヘッダが同じ 8 行を持っていたので、ここに 1 つにまとめました。どちらのヘッダも、内部の名前空間から `using pow_mod_internal::pow_mod;` で使います。
+$a^e \bmod p$ を繰り返し二乗法で求めます。`constexpr` なので、定数の表を作るときにも使えます。
