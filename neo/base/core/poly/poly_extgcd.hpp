@@ -1,315 +1,304 @@
 #pragma once
-// 多項式の拡張 gcd (half-gcd)。f x + g y = gcd(f, g) の (d, x, y) を O(M(n) log n) で求める。
-// 組み立ては Library Checker の inv_of_polynomials の最速の写し (submission 409589) と同じで、
-// 次数 k の jump (商の行列をまとめて掛ける) を k の 6 割ずつに分けて再帰させ、下の段 (k <= 32) は余りを定数倍したまま
-// 進める学校式の互除法にする。行列と多項式の積は、核が積を変換と積と逆変換に分けて回せるとき (convolve.hpp の has_transform) は
-// 巡回の積 (x^L - 1 で折り返す) で取り、変換を使い回す。そうでないときは範囲の積 (convolve_range) に回す。
-// 最後の d は、余りの列の最後の c から取る (f x + g y の積み直しはしない)。
-// K は体で、多項式は末尾の 0 を取り除いた係数の vector (0 は空)。
+// 多項式の拡張 gcd と、多項式を法とする逆元。どちらも half-gcd で O(M(n) log n)。K は体で、多項式は末尾の 0 を取り除いた係数の vector (0 は空)。
+//   poly_extgcd(f, g, x, y): f x + g y = gcd(f, g) を満たす (d, x, y)。
+//   poly_inv_mod(f, g): f h ≡ 1 (mod g)、deg h < deg g の h。無ければ nullopt。
+// 組み立ては Library Checker の inv_of_polynomials の最速の写し (submission 409589) にならった。次数 k の jump (余りの列を k 次ぶん進める商の行列) を、2 冪の所で 2 つに分けて再帰させる。
+// 核が変換の口を持つとき (convolve.hpp の has_transform) は、積の長さを 2 冪ちょうどに収め、折り返した所を分けて求める。行列の要素は変換を覚え、長さが倍になるときは後ろ半分だけを足す (ntt_tree.hpp)。
+// そうでないときは範囲の積 (convolve_range) に回す。
 #include <algorithm>
+#include <bit>
 #include <cassert>
+#include <cstddef>
+#include <optional>
 #include <utility>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/convolve/ntt_tree.hpp"
 #include "neo/base/core/poly/poly_divmod_fast.hpp"
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/trim.hpp"
 
 namespace poly_extgcd_internal {
-template <class K> int deg(const std::vector<K>& p) { return int(p.size()) - 1; }
 using trim_internal::trim;
-template <class K> std::vector<K> add(const std::vector<K>& a, const std::vector<K>& b) {
- std::vector<K> r(std::max(a.size(), b.size()));
- for (size_t i= 0; i < r.size(); ++i) r[i]= (i < a.size() ? a[i] : K()) + (i < b.size() ? b[i] : K());
- trim(r);
- return r;
-}
-template <class K> std::vector<K> sub(const std::vector<K>& a, const std::vector<K>& b) {
- std::vector<K> r(std::max(a.size(), b.size()));
- for (size_t i= 0; i < r.size(); ++i) r[i]= (i < a.size() ? a[i] : K()) - (i < b.size() ? b[i] : K());
- trim(r);
- return r;
-}
-template <class Conv, class K> std::vector<K> mul(const std::vector<K>& a, const std::vector<K>& b) {
- std::vector<K> c= convolve<Conv>(a, b);
- trim(c);
- return c;
-}
-// 2x2 の多項式行列 (行が係数の組)。v[0]、v[1] が 1 行目、v[2]、v[3] が 2 行目。
-template <class K> struct Mat {
- std::vector<K> v[4];
- int progress= 0;
-};
 
-// 余りを定数倍したまま進める学校式の互除法。deg a = n > m = deg b で、n <= 2k。
-// (c, d) を (a, b) の列の続きとし、deg d < n - k になるまで進める。progress は n - deg c。
-// 行列の行 (u, v) は c = u a + v b の係数で、同じ alpha と tau で移す。
-template <class K, int B> void euclid_block(const K* a, int n, const K* b, int m, int k, Mat<K>& out) {
- const int target= n - k;
- K c[B + 2], d[B + 2], e[B + 2];
- for (int i= 0; i <= n; ++i) c[i]= a[i];
- for (int i= 0; i <= m; ++i) d[i]= b[i];
- K r0a[B + 10], r0b[B + 10], r1a[B + 10], r1b[B + 10], r2a[B + 10], r2b[B + 10];
- K* cu= r0a, *cv= r0b, *du= r1a, *dv= r1b, *eu= r2a, *ev= r2b;
- std::fill(cu, cu + B + 10, K()), std::fill(cv, cv + B + 10, K());
- std::fill(du, du + B + 10, K()), std::fill(dv, dv + B + 10, K());
- cu[0]= K(1), dv[0]= K(1);
- int scu= 1, scv= 0, sdu= 0, sdv= 1;
- K* pc= c, *pd= d, *pe= e;
- int c_deg= n, d_deg= m;
- while (d_deg >= target) {
-  const int delta= c_deg - d_deg;
-  const K alpha= pd[d_deg];
-  // e は c から始め、1 段ごとに e <- alpha e - tau x^t d とする (tau = e[d_deg + t] で、上の項が消える)。
-  for (int j= 0; j <= c_deg; ++j) pe[j]= pc[j];
-  std::fill(eu, eu + B + 10, K()), std::fill(ev, ev + B + 10, K());
-  for (int j= 0; j < scu; ++j) eu[j]= cu[j];
-  for (int j= 0; j < scv; ++j) ev[j]= cv[j];
-  int seu= scu, sev= scv;
-  for (int t= delta; t >= 0; --t) {
-   const K tau= pe[d_deg + t];
-   for (int j= 0; j <= d_deg + t; ++j) {
-    const K dj= j >= t ? pd[j - t] : K();
-    pe[j]= alpha * pe[j] - tau * dj;
+// out[j] = x u[j] + y v[j - 1] + z v[j] (lo <= j < hi)。u、v、out は前後に 8 個ずつの余りがあること。AVX2 の核では 8 個ずつ求め、u と v は P 未満の値であること。
+template <class Kern, class K> void combine3(const K* u, const K* v, K* out, int lo, int hi, K x, K y, K z) {
+ if constexpr (requires { requires Kern::LANES == 8; }) {
+  [&]<unsigned P>(const ZMod<P>*) {
+   using namespace neo_ntt_avx2_internal;
+   using Impl= typename Kern::impl;
+   const V xs= vsplat<P>(smont<P>(x.val())), ys= vsplat<P>(smont<P>(y.val())), zs= vsplat<P>(smont<P>(z.val())), pv= vsplat<P>(P), niv= vsplat<P>(mc<P>::ni);
+   const auto sum= [&](V a, V b, V c) {
+    const V s= _mm256_add_epi64(_mm256_add_epi64(_mm256_mul_epu32(a, xs), _mm256_mul_epu32(b, ys)), _mm256_mul_epu32(c, zs));
+    return _mm256_add_epi64(s, _mm256_mul_epu32(_mm256_mul_epu32(s, niv), pv));
+   };
+   const auto odd= [](V a) { return _mm256_srli_epi64(a, 32); };
+   for (int j= lo & ~7; j < hi; j+= 8) {
+    const V a= vload<P>(Impl::words(u + j)), b= vload<P>(Impl::words(v + j - 1)), c= vload<P>(Impl::words(v + j));
+    vstore<P>(Impl::words(out + j), vcanon<P>(_mm256_blend_epi32(odd(sum(a, b, c)), sum(odd(a), odd(b), odd(c)), 0xAA)));
    }
-   for (int j= 0; j < seu; ++j) eu[j]*= alpha;
-   for (int j= 0; j < sev; ++j) ev[j]*= alpha;
-   if (tau != K()) {
-    for (int j= 0; j < sdu; ++j) eu[j + t]-= tau * du[j];
-    for (int j= 0; j < sdv; ++j) ev[j + t]-= tau * dv[j];
-    seu= std::max(seu, sdu + t), sev= std::max(sev, sdv + t);
-   }
-  }
-  std::swap(pc, pd), std::swap(pd, pe);
-  std::swap(cu, du), std::swap(cv, dv), std::swap(du, eu), std::swap(dv, ev);
-  std::swap(scu, sdu), std::swap(scv, sdv), std::swap(sdu, seu), std::swap(sdv, sev);
-  c_deg= d_deg, d_deg= c_deg - 1;
-  while (d_deg >= target && pd[d_deg] == K()) --d_deg;
- }
- out.progress= n - c_deg;
- out.v[0].assign(cu, cu + scu), out.v[1].assign(cv, cv + scv);
- out.v[2].assign(du, du + sdu), out.v[3].assign(dv, dv + sdv);
- for (int i= 0; i < 4; ++i) trim(out.v[i]);
+  }(u);
+ } else
+  for (int j= lo; j < hi; ++j) out[j]= x * u[j] + y * v[j - 1] + z * v[j];
 }
 
-// 商と余りを 1 段だけ取って、行列 [[0, 1], [1, -q]] を返す。q = a quo b。rest に余りを返す。
-template <class Conv, class K> void divide_step(const std::vector<K>& a, const std::vector<K>& b, Mat<K>& out, std::vector<K>& rest_out) {
- const int n= deg(a), m= deg(b), delta= n - m;
- const std::size_t count= std::size_t(delta + 1) * std::size_t(m + 1);
- std::vector<K> q(delta + 1), r;
- if (count <= 8192) {  // 学校式の割り算
-  std::vector<K> rest(a.begin(), a.end());
-  const K lead= b[m].inv();
-  for (int i= delta; i >= 0; --i) {
-   const K qi= rest[m + i] * lead;
-   q[i]= qi;
-   if (qi != K())
-    for (int t= 0; t <= m; ++t) rest[i + t]-= qi * b[t];
-  }
-  r.assign(rest.begin(), rest.begin() + m);
- } else {
-  auto qr= poly_divmod_fast<Conv>(a, b);
-  q= std::move(qr.first), r= std::move(qr.second);
- }
- trim(r);
- for (int i= 0; i <= delta; ++i) q[i]= -q[i];
- out.v[0]= {}, out.v[1]= {K(1)}, out.v[2]= {K(1)}, out.v[3]= std::move(q);
- trim(out.v[3]);
- out.progress= delta;
- rest_out= std::move(r);
-}
-
-// 次数 k の jump を回す道具。作業の配列は 1 本の領域から取って使い回す。
-template <class Conv, class K> struct Engine {
- using Poly= std::vector<K>;
- using Krn= kernel_t<Conv, K>;
- static constexpr int kBlock= 32;
- static constexpr bool kTrans= convolve_internal::has_transform<Krn, K>;
- static constexpr int kLogMax= 20;
- static constexpr int kMinTrans= 256;
- static int length_for(int need) { int l= 16; while (l < need) l<<= 1; return l; }
-
- std::vector<K> arena_;
- std::size_t top_= 0;
-
- void init(int n) {
-  const std::size_t size= std::size_t(32) * std::size_t(n + 1) + 16384;
-  arena_.assign(size, K());
-  top_= 0;
- }
- std::size_t mark() const { return top_; }
- void release(std::size_t m) { top_= m; }
+template <class Conv, class K> class HalfGcd {
+ using Kern= kernel_t<Conv, K>;
+ static constexpr bool TRANS= convolve_internal::has_transform<Kern, K>;
+ static constexpr int DIRECT= 64;  // この次数までの jump は互除法をそのまま回す
+ std::vector<K, alloc_internal::AllocNoInit<K>> mem;
+ std::size_t used= 0;
+ // 作業の配列は 1 本の領域から順に取り、jump を抜けるときに戻す。
  K* take(int n) {
-  assert(top_ + std::size_t(n) <= arena_.size());
-  K* p= arena_.data() + top_;
-  top_+= std::size_t(n);
+  K* p= mem.data() + used;
+  used+= (n + 15) & ~15, assert(used <= mem.size());
   return p;
  }
- // 多項式を x^L - 1 で折って変換する (L は 2 の冪)。
- void transform_folded(const K* p, int size, int l, K* out) const {
-  std::fill(out, out + l, K());
-  const int mask= l - 1;
-  for (int i= 0; i < size; ++i) out[i & mask]+= p[i];
-  Krn::forward(out, l);
+ K* take_zero(int n) {  // 前後に 8 個ずつの 0 を付ける
+  K* p= take(n + 16);
+  return std::fill(p, p + n + 16, K()), p + 8;
  }
- // c、d = r (a, b) を、[s2, c_deg] の窓に入れる (c と d は添字が次数の配列で、[0, s2) は 0)。
- // c_deg は r を (a, b) に掛けた多項式の次数の見込み。
- void apply(const Mat<K>& r, const K* a, int n, const K* b, int m, int c_deg, int s2, Poly& c, Poly& d) {
-  const int need= c_deg + 1;
-  c.assign(need, K()), d.assign(need, K());
-  if constexpr (kTrans) {
-   if (need <= (1 << kLogMax) && length_for(need) >= kMinTrans) {
-    const int l= length_for(need);
-    const std::size_t mk= mark();
-    K* ta= take(l), *tb= take(l);
-    transform_folded(a, n + 1, l, ta), transform_folded(b, m + 1, l, tb);
-    K* t[4];
-    for (int i= 0; i < 4; ++i) t[i]= take(l), transform_folded(r.v[i].data(), int(r.v[i].size()), l, t[i]);
-    K* oc= take(l), *od= take(l);
-    Krn::mul(oc, t[0], ta, l), Krn::template mul<true>(oc, t[1], tb, l), Krn::inverse(oc, l);
-    Krn::mul(od, t[2], ta, l), Krn::template mul<true>(od, t[3], tb, l), Krn::inverse(od, l);
-    std::copy(oc + s2, oc + c_deg + 1, c.begin() + s2);
-    std::copy(od + s2, od + c_deg + 1, d.begin() + s2);
-    release(mk);
-    return;
-   }
+ static int length(int n) { return std::max(64, int(std::bit_ceil(unsigned(n)))); }
+public:
+ // 2 x 2 の多項式の行列。e[2 i + j] が i 行 j 列で、係数は size 個 (0 なら 0 個)。
+ // t は変換の置き場 (room 個) で、len が正なら、その長さの変換が入っている。at0 は定数項で、jump が求めない要素にも入れる。
+ // progress は、列の先頭の多項式の次数が下がった分で、要素の次数の上限になる。
+ struct Matrix {
+  K *e[4], *t[4], at0[4];
+  int size[4], len[4]= {}, room, progress= 0;
+ };
+ explicit HalfGcd(int n): mem(std::size_t(48) * length(n) + (1 << 14)) {}
+ Matrix matrix(int k, int room= 0) {
+  Matrix r;
+  r.room= room;
+  for (int i= 0; i < 4; ++i) r.e[i]= take(k + 1), r.t[i]= take(room), r.e[i][0]= r.at0[i]= K(i % 3 == 0), r.size[i]= i % 3 == 0;
+  return r;
+ }
+ // deg a = n > m = deg b、0 <= k <= n。out (a, b) = (c, d) が、deg c >= n - k > deg d となる余りの列の続いた 2 項になる行列を求める。
+ // need の bit i が立つ要素だけを求める。out は、作ったままの matrix(k 以上)。
+ void jump(const K* a, int n, const K* b, int m, int k, Matrix& out, unsigned need= 15) {
+  const int target= n - k;
+  if (m < target) return;
+  if (const int s= n - 2 * k; s > 0) return jump(a + s, n - s, b + s, m - s, k, out, need);  // 下の方の係数は商に効かない
+  if (k <= DIRECT) return euclid(a, n, b, m, k, out);
+  const std::size_t mark= used;
+  const int room= TRANS ? length(k) : 0, k1= std::has_single_bit(unsigned(k)) ? k / 2 : int(std::bit_floor(unsigned(k))), s1= std::max(0, n - 2 * k1);
+  Matrix r1= matrix(k1, room);
+  jump(a + s1, n - s1, b + s1, m - s1, k1, r1);
+  const K *c= b, *d;
+  int cd= m;
+  if (r1.progress == 0) {  // 最初の商の次数が k1 を超える
+   r1= matrix(n - m, room);
+   d= divide(a, n, b, m, r1);
+  } else {
+   cd= n - r1.progress;
+   K *p= take(cd + 1), *q= take(cd + 1);
+   apply(r1, a, n, b, m, cd, std::max(0, 2 * target - cd), p, q), c= p, d= q;
   }
-  // 範囲の積の道。
-  std::vector<K> ca(need - s2), cb(need - s2), da(need - s2), db(need - s2);
-  convolve_range<Conv>(a, n + 1, r.v[0].data(), int(r.v[0].size()), s2, c_deg + 1, ca.data());
-  convolve_range<Conv>(b, m + 1, r.v[1].data(), int(r.v[1].size()), s2, c_deg + 1, cb.data());
-  convolve_range<Conv>(a, n + 1, r.v[2].data(), int(r.v[2].size()), s2, c_deg + 1, da.data());
-  convolve_range<Conv>(b, m + 1, r.v[3].data(), int(r.v[3].size()), s2, c_deg + 1, db.data());
-  for (int j= s2; j < need; ++j) c[j]= ca[j - s2] + cb[j - s2], d[j]= da[j - s2] + db[j - s2];
+  int dd= cd - 1;
+  while (dd >= target && d[dd] == K()) --dd;
+  if (dd < target) {
+   for (int i= 0; i < 4; ++i) std::copy(r1.e[i], r1.e[i] + r1.size[i], out.e[i]), out.size[i]= r1.size[i], out.at0[i]= r1.at0[i];
+   out.progress= r1.progress;
+  } else {
+   const int k2= cd - target, s2= std::max(0, cd - 2 * k2);
+   Matrix r2= matrix(k2, room);
+   jump(c + s2, cd - s2, d + s2, dd - s2, k2, r2, (need & 3 ? 3 : 0) | (need & 12 ? 12 : 0));
+   combine(r2, r1, out, need);
+  }
+  used= mark;
  }
-
- // out = r2 r1。progress は p1 + p2。mask の bit i が立つ行だけを求める (4 行は v[0..3])。
- void combine(const Mat<K>& r2, const Mat<K>& r1, Mat<K>& out, unsigned mask= 0xF) {
-  const int p= r1.progress + r2.progress;
-  const int need= p + 1;
-  if constexpr (kTrans) {
-   if (need <= (1 << kLogMax) && length_for(need) >= kMinTrans) {
-    const int l= length_for(need);
-    const std::size_t mk= mark();
-    K* x[4]= {nullptr, nullptr, nullptr, nullptr};
-    for (int i= 0; i < 2; ++i)
-     if (mask & (3u << 2 * i))
-      for (int j= 0; j < 2; ++j) x[2 * i + j]= take(l), transform_folded(r2.v[2 * i + j].data(), int(r2.v[2 * i + j].size()), l, x[2 * i + j]);
-    K* y[4];
-    for (int i= 0; i < 4; ++i) y[i]= take(l), transform_folded(r1.v[i].data(), int(r1.v[i].size()), l, y[i]);
-    K* const o= take(l);
+private:
+ // 余りと行列の行を定数倍したまま進める互除法。残りの商に効くのは、進むたびに上がる floor 次以上の係数だけなので、そこだけを求める。
+ void euclid(const K* a, int n, const K* b, int m, int k, Matrix& out) {
+  const std::size_t mark= used;
+  const int target= n - k;
+  int floor= n - 2 * k, cd= n, dd= m;
+  K *c= take_zero(n + 1), *d= take_zero(n + 1), *e= take_zero(n + 1);
+  for (int i= 0; i <= n; ++i) c[i]= K::raw(a[i].val());
+  for (int i= 0; i <= m; ++i) d[i]= K::raw(b[i].val());
+  K* r[3][2];
+  int size[3][2]= {{1, 0}, {0, 1}, {0, 0}};
+  for (auto& row : r)
+   for (K*& x : row) x= take_zero(k + 8);
+  r[0][0][0]= r[1][1][0]= K(1);
+  while (dd >= target) {
+   const int delta= cd - dd;
+   const K alpha= d[dd];
+   floor+= delta;
+   const int lo= std::max(0, floor);
+   if (delta == 1) {  // e = alpha^2 c - (alpha beta x + gamma) d。上の 2 つの係数が消える
+    const K beta= c[cd], gamma= alpha * c[cd - 1] - beta * d[dd - 1], x= alpha * alpha, y= K() - alpha * beta, z= K() - gamma;
+    combine3<Kern>(c, d, e, lo, dd, x, y, z);
     for (int i= 0; i < 2; ++i) {
-     for (int j= 0; j < 2; ++j) {
-      if (!(mask >> (2 * i + j) & 1)) continue;
-      Krn::mul(o, x[2 * i], y[j], l), Krn::template mul<true>(o, x[2 * i + 1], y[2 + j], l), Krn::inverse(o, l);
-      out.v[2 * i + j].assign(o, o + need);
-      trim(out.v[2 * i + j]);
+     const int s= std::max(size[0][i], size[1][i] ? size[1][i] + 1 : 0);
+     combine3<Kern>(r[0][i], r[1][i], r[2][i], 0, s, x, y, z);
+     if (size[2][i] > s) std::fill(r[2][i] + s, r[2][i] + size[2][i], K());
+     size[2][i]= s;
+    }
+   } else {  // e = c から始め、上の係数から順に e = alpha e - tau x^t d で消す
+    std::copy(c + lo, c + cd + 1, e + lo);
+    for (int i= 0; i < 2; ++i) std::fill(std::copy(r[0][i], r[0][i] + size[0][i], r[2][i]), r[2][i] + k + 8, K()), size[2][i]= size[0][i];
+    for (int t= delta; t >= 0; --t) {
+     const K tau= e[dd + t];
+     const auto step= [&](K* u, const K* v, int from, int to) {
+      for (int j= from; j < to; ++j) u[j]= K::raw((alpha * u[j] - (j >= t ? tau * v[j - t] : K())).val());
+     };
+     step(e, d, lo, dd + t + 1);
+     for (int i= 0; i < 2; ++i) size[2][i]= std::max(size[2][i], size[1][i] ? size[1][i] + t : 0), step(r[2][i], r[1][i], 0, size[2][i]);
+    }
+   }
+   std::swap(c, d), std::swap(d, e), std::swap(r[0], r[1]), std::swap(r[1], r[2]), std::swap(size[0], size[1]), std::swap(size[1], size[2]);
+   cd= dd, dd= cd - 1;
+   while (dd >= target && d[dd] == K()) --dd;
+  }
+  for (int i= 0; i < 4; ++i) {
+   const K* x= r[i >> 1][i & 1];
+   out.size[i]= size[i >> 1][i & 1], std::copy(x, x + out.size[i], out.e[i]), out.at0[i]= x[0];
+  }
+  out.progress= n - cd, used= mark;
+ }
+ // r = [[0, 1], [1, -q]] (q は a を b で割った商) にして、余りを返す。
+ const K* divide(const K* a, int n, const K* b, int m, Matrix& r) {
+  auto [q, rest]= poly_divmod_fast<Conv>(std::vector<K>(a, a + n + 1), std::vector<K>(b, b + m + 1));
+  K* d= take(m + 1);
+  std::fill(std::copy(rest.begin(), rest.end(), d), d + m + 1, K());
+  for (int i= 0; i <= n - m; ++i) r.e[3][i]= K() - q[i];
+  r.e[1][0]= r.e[2][0]= K(1), r.size[0]= 0, r.size[1]= r.size[2]= 1, r.size[3]= n - m + 1, r.progress= n - m;
+  for (int i= 0; i < 4; ++i) r.at0[i]= r.size[i] ? r.e[i][0] : K();
+  return d;
+ }
+ // c[0..size) を x^l - 1 で割った余りの変換を out に作る。
+ static void transform(const K* c, int size, int l, K* out) {
+  const int n= std::min(size, l), pad= n <= l / 2 ? l / 2 : 0;
+  std::copy(c, c + n, out), std::fill(out + n, out + (pad ? pad : l), K());
+  for (int i= l; i < size; ++i) out[i & (l - 1)]+= c[i];
+  Kern::forward(out, l, pad);
+ }
+ // r の要素 i の変換を、長さ l の積に使えるようにする。半分の長さの変換を持っていれば、後ろ半分だけを足す。
+ static void extend(Matrix& r, int i, int l) {
+  if (r.len[i] >= l) return;  // 長い変換の先頭は、折った列の変換になっている
+  const int h= l / 2, n= r.size[i];
+  if (r.len[i] == h && n <= h + 1) {
+   K* p= r.t[i] + h;
+   std::fill(std::copy(r.e[i], r.e[i] + std::min(n, h), p), p + h, K());
+   if (n > h) p[0]-= r.e[i][h];
+   NttTree<Kern>::forward_upper(p, p, h);
+  } else transform(r.e[i], n, l, r.t[i]);
+  r.len[i]= l;
+ }
+ // out = u x + v y の係数。長さは l で、x^l - 1 で折り返す。
+ static void product_sum(K* out, const K* u, const K* x, const K* v, const K* y, int l) { Kern::mul(out, u, x, l), Kern::template mul<true>(out, v, y, l), Kern::inverse(out, l); }
+ // out[0..hi - lo) = (a[0..n) b[0..m) + c[0..s) d[0..t)) の [lo, hi) 次。
+ static void range_sum(K* out, const K* a, int n, const K* b, int m, const K* c, int s, const K* d, int t, int lo, int hi) {
+  std::vector<K> w(hi - lo);
+  convolve_range<Conv>(a, n, b, m, lo, hi, out), convolve_range<Conv>(c, s, d, t, lo, hi, w.data());
+  for (int i= 0; i < hi - lo; ++i) out[i]+= w[i];
+ }
+ // (c, d) = r (a, b) の [lo, cd] 次の係数を求める。cd = deg c > deg d。
+ void apply(Matrix& r, const K* a, int n, const K* b, int m, int cd, int lo, K* c, K* d) {
+  if constexpr (TRANS) {
+   const std::size_t mark= used;
+   const int l= length((n + 1) / 2), w= cd - l + 1;  // cd < 2 l なので、折り返すのは l 次からの w 個だけ
+   K *ta= take(l), *tb= take(l), *all[2]= {take(l), take(l)}, *low[2]= {take(l), take(l)};
+   for (int i= 0; i < 4; ++i) extend(r, i, l);
+   transform(a, n + 1, l, ta), transform(b, m + 1, l, tb);
+   for (int i : {0, 1}) product_sum(all[i], r.t[2 * i], ta, r.t[2 * i + 1], tb, l);
+   if (w > 0) {
+    // 先頭の w 個だけは、a と b (と r) を x^w で切って掛ければ、折り返しなしで求まる。w が小さければ短い長さで求める。
+    const int s= std::min(l, length(2 * w - 1));
+    const K* t[4];
+    for (int i= 0; i < 4; ++i) {
+     if (s == l) t[i]= r.t[i];
+     else {
+      K* p= take(s);
+      transform(r.e[i], std::min(w, r.size[i]), s, p), t[i]= p;
      }
     }
-    release(mk);
-    out.progress= p;
-    return;
+    transform(a, w, s, ta), transform(b, std::min(w, m + 1), s, tb);
+    // s = l のとき、l 次の項だけは x^0 に折り返すことがあるので、定数項は別に求める。
+    for (int i : {0, 1}) product_sum(low[i], t[2 * i], ta, t[2 * i + 1], tb, s), low[i][0]= r.at0[2 * i] * a[0] + r.at0[2 * i + 1] * b[0];
    }
+   for (int i : {0, 1}) {
+    K* o= i ? d : c;
+    for (int j= lo; j < std::min(w, cd + 1); ++j) o[j]= low[i][j];
+    for (int j= std::max({lo, w, 0}); j <= std::min(l - 1, cd); ++j) o[j]= all[i][j];
+    for (int j= std::max(lo, l); j <= cd; ++j) o[j]= all[i][j - l] - low[i][j - l];
+   }
+   used= mark;
+  } else
+   for (int i : {0, 1}) range_sum((i ? d : c) + lo, r.e[2 * i], r.size[2 * i], a, n + 1, r.e[2 * i + 1], r.size[2 * i + 1], b, m + 1, lo, cd + 1);
+ }
+ // out = r2 r1。
+ void combine(Matrix& r2, Matrix& r1, Matrix& out, unsigned need) {
+  const int p= r1.progress + r2.progress, l= length(p);
+  K* w= nullptr;
+  if constexpr (TRANS) {
+   for (int i= 0; i < 4; ++i) {
+    if (need >> (i & 2) & 3) extend(r2, i, l);
+    if (need & 5u << (i & 1)) extend(r1, i, l);
+   }
+   w= take(l);
   }
-  for (int i= 0; i < 2; ++i) {
-   if (!(mask >> 2 * i & 3)) continue;
-   for (int j= 0; j < 2; ++j) out.v[2 * i + j]= add(mul<Conv>(r2.v[2 * i], r1.v[j]), mul<Conv>(r2.v[2 * i + 1], r1.v[2 + j]));
+  for (int i= 0; i < 4; ++i) {
+   const int x= i & 2, y= i & 1;
+   const K c0= out.at0[i]= r2.at0[x] * r1.at0[y] + r2.at0[x + 1] * r1.at0[y + 2];
+   if (!(need >> i & 1)) continue;
+   K* e= out.e[i];
+   if constexpr (TRANS) {
+    Kern::mul(w, r2.t[x], r1.t[y], l), Kern::template mul<true>(w, r2.t[x + 1], r1.t[y + 2], l);
+    if (out.room >= l) NttTree<Kern>::lift(out.t[i], w, l), out.len[i]= l;
+    Kern::inverse(w, l), std::copy(w, w + std::min(p + 1, l), e);
+    if (p == l) e[l]= e[0] - c0, e[0]= c0;  // l 次の項が x^0 に折り返している
+   } else range_sum(e, r2.e[x], r2.size[x], r1.e[y], r1.size[y], r2.e[x + 1], r2.size[x + 1], r1.e[y + 2], r1.size[y + 2], 0, p + 1);
+   int s= p + 1;
+   while (s && e[s - 1] == K()) --s;
+   out.size[i]= s;
   }
   out.progress= p;
- }
-
- static int first_jump(int k) {
-  return int(long(k) * 60 / 100);
- }
-
- // out = (a, b) の次数 k の jump。(a, b) は deg a = n > m = deg b で、a[n] != 0、b[m] != 0 (m = -1 は b = 0)。
- void jump(const K* a, int n, const K* b, int m, int k, Mat<K>& out, unsigned mask= 0xF) {
-  const int target= n - k;
-  if (m < target) return set_identity(out);
-  if (n > 2 * k) {
-   const int s= n - 2 * k;
-   assert(m >= s);
-   return jump(a + s, n - s, b + s, m - s, k, out);
-  }
-  if (k <= kBlock) return euclid_block<K, 8*kBlock>(a, n, b, m, k, out);
-  const int k1= first_jump(k), s1= std::max(0, n - 2 * k1);
-  Mat<K> r1;
-  jump(a + s1, n - s1, b + s1, m - s1, k1, r1);
-  Poly c, d;
-  int c_est, s2;
-  if (r1.progress == 0) {
-   c.assign(b, b + m + 1), d.assign(m, K());
-   std::vector<K> aa(a, a + n + 1), bb(b, b + m + 1), rest;
-   Mat<K> r;
-   divide_step<Conv>(aa, bb, r, rest);
-   r1= std::move(r);
-   std::copy(rest.begin(), rest.end(), d.begin());
-   c_est= m, s2= 0;
-  } else {
-   c_est= n - r1.progress;
-   s2= std::max(0, 2 * target - c_est);
-   apply(r1, a, n, b, m, c_est, s2, c, d);
-  }
-  int c_deg= c_est, d_deg= c_est - 1;
-  while (c_deg >= s2 && c[c_deg] == K()) --c_deg;
-  while (d_deg >= 0 && d[d_deg] == K()) --d_deg;
-  if (d_deg < target) {
-   out= std::move(r1);
-   return;
-  }
-  const int k2= c_deg - target, q2= std::max(0, c_deg - 2 * k2);
-  Mat<K> r2;
-  jump(c.data() + q2, c_deg - q2, d.data() + q2, d_deg - q2, k2, r2, (mask & 3 ? 3u : 0u) | (mask & 12 ? 12u : 0u));
-  combine(r2, r1, out, mask);
- }
-
- static void set_identity(Mat<K>& out) {
-  out.v[0]= {K(1)}, out.v[1]= {}, out.v[2]= {}, out.v[3]= {K(1)};
-  out.progress= 0;
  }
 };
 }  // namespace poly_extgcd_internal
 
-// f x + g y = gcd(f, g) を満たす (d, x, y) を求める。d は gcd を monic にしない形 (f と g の線形結合)。
+// f x + g y = gcd(f, g) を満たす (d, x, y) を求める。d は gcd を monic にしない形 (f と g の線形結合)。f と g は 0 でないこと。
 template <class Conv= convolve_internal::Auto, class K>
 std::vector<K> poly_extgcd(const std::vector<K>& f, const std::vector<K>& g, std::vector<K>& x, std::vector<K>& y) {
  using namespace poly_extgcd_internal;
  std::vector<K> a= f, b= g;
  trim(a), trim(b);
  assert(!a.empty() && !b.empty());
- const bool swapped= deg(a) < deg(b);
- if (swapped) std::swap(a, b);
- // 戻すときは x と y の役を入れ替える。
- const auto set_xy= [&](std::vector<K>&& xa, std::vector<K>&& yb) {
-  if (!swapped) x= std::move(xa), y= std::move(yb);
-  else x= std::move(yb), y= std::move(xa);
- };
- // deg a >= deg b >= 0。
- if (deg(b) == 0) {
-  set_xy({}, {K(1)});
-  return b;
- }
- auto qr= poly_divmod_fast<Conv>(a, b);
- if (qr.second.empty()) {
-  set_xy({}, {K(1)});
-  return b;
- }
- // (b, r) の Euclid の列を 1 回の jump で最後まで進める。
- Engine<Conv, K> eng;
- eng.init(deg(b));
- Mat<K> m;
- eng.jump(b.data(), deg(b), qr.second.data(), deg(qr.second), deg(b), m);
- // m の 1 行目 (u, v) が c = u b + v r = gcd の係数。c の次数は deg b - m.progress。
- const int c_deg= deg(b) - m.progress;
- std::vector<K> d;
- if (c_deg == 0) {
-  const K c0= (m.v[0].empty() ? K() : m.v[0][0]) * b[0] + (m.v[1].empty() ? K() : m.v[1][0]) * qr.second[0];
-  d= {c0};
- } else {
-  d= add(mul<Conv>(m.v[0], b), mul<Conv>(m.v[1], qr.second));
- }
- // r = a - q b なので c = v a + (u - v q) b。
- std::vector<K> xa= m.v[1];
- std::vector<K> yb= sub(m.v[0], mul<Conv>(m.v[1], qr.first));
- set_xy(std::move(xa), std::move(yb));
+ std::vector<K> *xa= &x, *xb= &y;
+ if (a.size() < b.size()) std::swap(a, b), std::swap(xa, xb);
+ const auto [q, r]= poly_divmod_fast<Conv>(a, b);
+ if (r.empty()) return xa->clear(), xb->assign(1, K(1)), b;
+ // (b, r) の余りの列を最後まで進める。d = u b + v r で、r = a - q b なので d = v a + (u - v q) b。
+ const int n= int(b.size()) - 1;
+ HalfGcd<Conv, K> hg(n);
+ auto m= hg.matrix(n);
+ hg.jump(b.data(), n, r.data(), int(r.size()) - 1, n, m, 3);
+ std::vector<K> u(m.e[0], m.e[0] + m.size[0]), v(m.e[1], m.e[1] + m.size[1]);
+ std::vector<K> d= convolve_range<Conv>(u, b, 0, n - m.progress + 1), e= convolve_range<Conv>(v, r, 0, n - m.progress + 1);
+ for (std::size_t i= 0; i < d.size(); ++i) d[i]+= e[i];
+ e= convolve<Conv>(v, q), u.resize(std::max(u.size(), e.size()));
+ for (std::size_t i= 0; i < e.size(); ++i) u[i]-= e[i];
+ trim(u), *xa= std::move(v), *xb= std::move(u);
  return d;
+}
+
+// f h ≡ 1 (mod g)、deg h < deg g を満たす h。f と g が互いに素でなければ nullopt。g は 0 でないこと。g が定数なら、どの多項式も 0 と合同なので h = 0。
+template <class Conv= convolve_internal::Auto, class K> std::optional<std::vector<K>> poly_inv_mod(const std::vector<K>& f, std::vector<K> g) {
+ poly_extgcd_internal::trim(g);
+ assert(!g.empty());
+ const int n= int(g.size()) - 1;
+ if (n == 0) return std::vector<K>();
+ const std::vector<K> r= poly_divmod_fast<Conv>(f, g).second;
+ if (r.empty()) return std::nullopt;
+ poly_extgcd_internal::HalfGcd<Conv, K> hg(n);
+ auto m= hg.matrix(n);
+ hg.jump(g.data(), n, r.data(), int(r.size()) - 1, n, m, 2);
+ if (m.progress != n) return std::nullopt;
+ std::vector<K> h(m.e[1], m.e[1] + m.size[1]);
+ const K c= K(1) / (m.at0[0] * g[0] + m.at0[1] * r[0]);
+ for (K& x : h) x*= c;
+ return h;
 }
