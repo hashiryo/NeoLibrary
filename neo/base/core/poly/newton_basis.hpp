@@ -3,7 +3,7 @@
 //   monomial_to_newton: f(X) = Σ a_i X^i = Σ b_i Π_{j<i} (X - p_j) となる b を返す。
 //   newton_to_monomial: その逆向きで、b から f の単項式の係数を返す。
 // どちらも O(M(n) log n)。n は 2 の冪に切り上げて、余りの葉は X で埋める (答えの先頭 n 個だけを読む)。
-// 核はテンプレート引数 Conv で受け、畳み込みの共通の口と fps::inv に渡す。K は体で、点は何でもよい。
+// 核はテンプレート引数 Conv で受け、畳み込みの共通の口と fps::div に渡す。K は体で、点は何でもよい。
 //
 // monomial_to_newton は、Newton 基底から monomial 基底への写像 T: b -> f が下三角 (Q_i = Π_{j<i}(X - p_j) の
 // X^i の係数が 1) なので、その転置を降ろして T^{-1} f を作る。根の多項式 P = Π (X - p_j) の反転の逆数を
@@ -123,12 +123,11 @@ std::vector<K> monomial_to_newton(const std::vector<K>& a, const std::vector<K>&
    convolve_range<Conv>(lc, half + 1, lc + half + 1, half + 1, 0, cap + 1, tr.data() + base + (o - nodes) * (cap + 1));
   }
  }
- // 根の多項式の反転の逆数と、f の反転の積。g = rev(rev(f) / rev(P))。
- std::vector<K> f(s, K()), pr(s + 1), g(s);
+ // 根の多項式の反転で、f の反転を割る。g = rev(rev(f) / rev(P))。
+ std::vector<K> f(s, K()), pr(s + 1);
  for (int i= 0; i < n; ++i) f[s - 1 - i]= a[i];
  std::reverse_copy(tr.begin(), tr.begin() + s + 1, pr.begin());
- const std::vector<K> iv= fps::inv<Conv>(pr, s);
- convolve_range<Conv>(f.data(), s, iv.data(), s, 0, s, g.data());
+ std::vector<K> g= fps::div<Conv>(f, pr, s);
  std::reverse(g.begin(), g.end());
  // 転置の降下。段 d の節 o のブロックは g[(o - 2^d) * cap] から cap 項で、子のブロックが同じ場所に入る。
  std::vector<K> scratch(std::max(1, s>> 1));

@@ -1,6 +1,8 @@
 #pragma once
 // スカラーの実装 (基数 4)。核のヘッダ (ntt_scalar.hpp) が読む。
 // 変換はいつも 1 点ごとの値まで下ろすので、forward と dft、inverse と idft は同じものになる。
+#include <algorithm>
+#include <utility>
 #include <vector>
 #include "neo/base/core/convolve/ntt_common.hpp"
 
@@ -41,14 +43,15 @@ struct Scalar {
     for (int s= 0; s < h; s+= 2 * run)
      for (int j= s; j < s + run; ++j) {
       ZMod<P> *p= a + i + j, u0= p[0], u1= p[h], u2= p[2 * h], u3= p[3 * h];
-      if constexpr (inv) u1*= t[j], u2*= t[h + j], u3*= t[2 * h + j];
+      if constexpr (inv) std::swap(u1, u2), u1*= t[j], u2*= t[h + j], u3*= t[2 * h + j];
       const ZMod<P> t0= u0 + u2, t1= u0 - u2, t2= u1 + u3, t3= (u1 - u3) * im;
       p[0]= t0 + t2;
       if constexpr (inv) p[h]= t1 + t3, p[2 * h]= t0 - t2, p[3 * h]= t1 - t3;
-      else p[h]= (t1 + t3) * t[j], p[2 * h]= (t0 - t2) * t[h + j], p[3 * h]= (t1 - t3) * t[2 * h + j];
+      else p[h]= (t0 - t2) * t[h + j], p[2 * h]= (t1 + t3) * t[j], p[3 * h]= (t1 - t3) * t[2 * h + j];
      }
   };
   const bool odd= __builtin_ctz(unsigned(l)) & 1;
+  if (!inv && pad && pad == l / 2) std::fill(a + pad, a + l, ZMod<P>());
   if constexpr (inv) {
    if (odd) stage2();
    for (int len= odd ? 8 : 4; len <= l; len<<= 2) stage4(len);
@@ -63,6 +66,10 @@ struct Scalar {
  template <bool add, unsigned P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) {
   for (int i= 0; i < l; ++i) dst[i]= add ? dst[i] + a[i] * b[i] : a[i] * b[i];
  }
+ template <bool fwd, unsigned P> static void product(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l, int zero, int drop) {
+  if constexpr (fwd) walk<false>(dst, l, zero);
+  mul<false>(dst, a, b, l), walk<true>(dst, l, drop);
+ }
  template <int par, unsigned P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) {
   // 1 / (2 z)。z は対の評価点で、偶数次だけのときは 1 / 2。
   static thread_local std::vector<ZMod<P>> table[30];
@@ -70,21 +77,20 @@ struct Scalar {
   const ZMod<P> half= ZMod<P>(2).inv();
   if (par && t.empty()) {
    t.assign(l / 2, half);
-   for (int n= 1, r= __builtin_ctz(unsigned(l)) & 1 ? 4 : 2; n < l / 2; n*= r, r= 4) {
-    const auto w= pow_mod(unity_root<P>(l, true), l / 2 / (n * r)).fixed();
-    for (int i= n; i < n * r; ++i) t[i]= t[i - n] * w;
+   for (int n= 1; n < l / 2; n*= 2) {
+    const auto w= pow_mod(unity_root<P>(l, true), l / (4 * n)).fixed();
+    for (int i= n; i < 2 * n; ++i) t[i]= t[i - n] * w;
    }
   }
   for (int k= 0; k < l / 2; ++k) {
-   const int i= pair_index(l, k), j= i + pair_gap(l);
-   dst[k]= par ? (a[i] * b[j] - a[j] * b[i]) * t[k] : (a[i] * b[j] + a[j] * b[i]) * half;
+   const ZMod<P> x= a[2 * k] * b[2 * k + 1], y= a[2 * k + 1] * b[2 * k];
+   dst[k]= par ? (x - y) * t[k] : (x + y) * half;
   }
  }
  template <unsigned P> static void graeffe_up(ZMod<P>* dst, const ZMod<P>* p, const ZMod<P>* q, int l) {
   for (int k= 0; k < l / 2; ++k) {
-   const int i= pair_index(l, k), j= i + pair_gap(l);
-   const ZMod<P> x= q[i], y= q[j];
-   dst[i]= p[k] * y, dst[j]= p[k] * x;
+   const ZMod<P> x= q[2 * k], y= q[2 * k + 1];
+   dst[2 * k]= p[k] * y, dst[2 * k + 1]= p[k] * x;
   }
  }
  // 作業の配列は使い回す (relaxed のように、小さい畳み込みを何度も呼ぶ道具のため)。

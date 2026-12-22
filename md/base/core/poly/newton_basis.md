@@ -16,7 +16,7 @@ std::vector<K> newton_to_monomial(const std::vector<K>& b, const std::vector<K>&
 - `newton_to_monomial(b, p)`: $b$ を Newton 基底の係数とする多項式の、単項式の係数を返します。
 - 手間はどちらも $O(M(n) \log n)$。点 $p$ は何でもよく、相異なる必要もありません。
 - $n$ は 2 の冪に切り上げて、余りの葉は $X$ で埋めます ($p_i = 0$ と同じ)。答えの先頭 $n$ 個だけを読みます。
-- 核はテンプレート引数 `Conv` で受け、畳み込みと `fps::inv` に渡します。省くと既定の核になります。
+- 核はテンプレート引数 `Conv` で受け、畳み込みと `fps::div` に渡します。省くと既定の核になります。
 
 ## 中身 (monomial_to_newton)
 
@@ -24,7 +24,7 @@ Newton 基底から monomial 基底への写像 $T\colon b \mapsto f$ は下三�
 
 部分積木 (葉が $X - p_i$) は、平らな配列に段ごとに並べます。一番下の段 (8 点ずつ) は点から Horner の形で直接作り、その上は子の多項式どうしの積で積み上げます。
 
-根の多項式 $P$ の反転の逆数を 1 回だけ `fps::inv` で作り、$\operatorname{rev}(f)$ との積で $g = \operatorname{rev}(\operatorname{rev}(f)/\operatorname{rev}(P))$ を作ります。そのあと木を上から下ります。節の多項式 $h$ に右の子の多項式を掛け、高い側の半分を左の子へ渡します。残りは右の子へ渡します。8 点以下の区間は畳み込みを呼ばずに直接降ろします。葉に着いた $h$ の定数項が $b_i$ です。
+根の多項式 $P$ の反転で $\operatorname{rev}(f)$ を 1 回だけ割り (`fps::div`)、$g = \operatorname{rev}(\operatorname{rev}(f)/\operatorname{rev}(P))$ を作ります。そのあと木を上から下ります。節の多項式 $h$ に右の子の多項式を掛け、高い側の半分を左の子へ渡します。残りは右の子へ渡します。8 点以下の区間は畳み込みを呼ばずに直接降ろします。葉に着いた $h$ の定数項が $b_i$ です。
 
 出典: Library Checker の conversion_from_monomial_basis_to_newton_basis の correct.cpp (2026-11-29 に参照)。2026-12-04 に、節ごとに vector を 2 本ずつ確保する形から、平らな配列の部分積木と 8 点以下の直接の形に直しました。
 

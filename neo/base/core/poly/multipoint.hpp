@@ -49,10 +49,7 @@ template <class Conv, class K> std::vector<std::vector<K>> build_tree(const std:
 }
 // v = rv / P* の先頭 d 項。rv は S の反転した係数で、S は次数 d 未満 (f mod P)。
 template <class Conv, class K> std::vector<K> root_series(const std::vector<K>& pstar, const std::vector<K>& rv, int d) {
- const std::vector<K> invp= fps::inv<Conv>(pstar, d);
- std::vector<K> v(d);
- convolve_range<Conv>(rv.data(), d, invp.data(), d, 0, d, v.data());
- return v;
+ return fps::div<Conv>(rv, pstar, d);
 }
 // 各節のブロックを子へ降ろす。節 o のブロックは v[start, start + deg(o)) にあり、子のブロックも同じ場所に入る。
 // 点は前詰めなので、点の無い部分木のブロックは作らない。

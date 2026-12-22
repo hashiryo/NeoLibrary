@@ -1,7 +1,8 @@
 #pragma once
 // 単独の NTT の核の共通部。核のヘッダ (ntt_simd.hpp、ntt_scalar.hpp) は、自分の実装を下の Kernel に渡して核の型 (NttSimd、NttScalar) を作り、default_kernel と default_ntt も置く。
 // どちらの核も口は同じで、変換は 2 通りある。
-//   forward と inverse: 核の計算しやすい所で止めた変換。中身は核の内部の表現で、mul、graeffe、graeffe_up にだけ渡す。
+//   forward と inverse: 核の計算しやすい所で止めた変換。中身は核の内部の表現で、積の関数 (mul、times、product、graeffe、graeffe_up) に渡す。
+//   長さ 2 l の変換の前半は、同じ列を x^l - 1 で割った余りの長さ l の変換と同じになる。
 //   dft と idft: 1 点ごとの値まで下ろす変換。評価点の並びは核が決め、長さが同じならいつも同じになる。
 // 小さい積と、NTT に使えない係数の型 (ntt_friendly でない素数、実行時の法 ZMod<0>、ZMod 以外) は Naive に回す。
 #include <algorithm>
@@ -67,11 +68,6 @@ template <unsigned P> const ZMod<P>& primitive_root() {
  return g;
 }
 
-// 核の変換の並び。位置 i の評価点は ω^{rev(i)} (ω は 1 の原始 n 乗根) で、rev は i の桁を逆にした数。桁は 4 進で、n の指数が奇数なら最下位だけ 2 進。
-// 評価点が z と -z の 2 つを対にすると、対 k の z の位置は pair_index(n, k)、-z の位置はその pair_gap(n) 先になる。長さ n / 2 の変換では、対 k が位置 k (評価点 z^2) になる。
-inline int pair_index(int n, int k) { return __builtin_ctz(unsigned(n)) & 1 ? 2 * k : k >> 1 << 2 | (k & 1); }
-inline int pair_gap(int n) { return __builtin_ctz(unsigned(n)) & 1 ? 1 : 2; }
-
 template <class K> struct static_ntt_mod: std::false_type {
  static constexpr unsigned mod= 0;
 };
@@ -99,14 +95,19 @@ template <class Impl> struct Kernel {
  // dft の逆。1 / n も掛ける。
  template <unsigned P> requires ntt_friendly<P> static void idft(ZMod<P>* a, int n) { check<P>(n, 1), Impl::template dft<true>(a, n); }
 
- // 以下、長さ l の巡回の積 (mod x^l - 1) を、変換と積と逆変換に分けて回す。l は 2 の冪で、64 以上 (graeffe と graeffe_up は 128 以上)、P - 1 を割る。
+ // 以下、長さ l の巡回の積 (mod x^l - 1) を、変換と積と逆変換に分けて回す。l は 2 の冪で、16 以上 (graeffe と graeffe_up は 128 以上)、P - 1 を割る。
  // a[0..l) を変換に替える。
- // pad に 2 の冪を渡すと、添字の bit pad が立つ所は 0 だとして (呼ぶ側が 0 を入れておく)、その bit より上の桁の段の計算を半分にする。inverse では、そこを要らない所とみなす (中身は不定になる)。
- template <unsigned P> requires ntt_friendly<P> static void forward(ZMod<P>* a, int l, int pad= 0) { check<P>(l, 64), Impl::template walk<false>(a, l, pad); }
+ // pad に 2 の冪を渡すと、添字の bit pad が立つ所は 0 だとして (呼ぶ側が 0 を入れておく)、その bit より上の桁の段の計算を半分にする。pad = l / 2 のときは後ろ半分を読まないので、0 を入れなくてよい。
+ // inverse の pad は、添字の bit pad が立つ所が要らないという印で、そこの中身は不定になる。
+ template <unsigned P> requires ntt_friendly<P> static void forward(ZMod<P>* a, int l, int pad= 0) { check<P>(l, 16), Impl::template walk<false>(a, l, pad); }
  // 積の変換を係数に戻す。渡してよいのは mul、graeffe、graeffe_up の結果と、その和だけ (forward の結果をそのまま渡しても元に戻らない)。
- template <unsigned P> requires ntt_friendly<P> static void inverse(ZMod<P>* a, int l, int pad= 0) { check<P>(l, 64), Impl::template walk<true>(a, l, pad); }
+ template <unsigned P> requires ntt_friendly<P> static void inverse(ZMod<P>* a, int l, int pad= 0) { check<P>(l, 16), Impl::template walk<true>(a, l, pad); }
  // dst = a b。add なら dst += a b。dst は a や b と同じでもよい。
- template <bool add= false, unsigned P> requires ntt_friendly<P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) { check<P>(l, 64), Impl::template mul<add>(dst, a, b, l); }
+ template <bool add= false, unsigned P> requires ntt_friendly<P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) { check<P>(l, 16), Impl::template mul<add>(dst, a, b, l); }
+ // a (係数) を、a b (mod x^l - 1) の係数に替える。b は変換。forward、mul、inverse を続けて呼ぶのと同じだが、区画ごとに 3 つを済ませるので、キャッシュに載らない長さで速い。zero は forward の、drop は inverse の pad。
+ template <unsigned P> requires ntt_friendly<P> static void times(ZMod<P>* a, const ZMod<P>* b, int l, int zero= 0, int drop= 0) { check<P>(l, 16), Impl::template product<true>(a, a, b, l, zero, drop); }
+ // dst を、a b (mod x^l - 1) の係数にする。a と b は変換。mul、inverse を続けて呼ぶのと同じで、drop は inverse の pad。
+ template <unsigned P> requires ntt_friendly<P> static void product(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l, int drop= 0) { check<P>(l, 16), Impl::template product<false>(dst, a, b, l, 0, drop); }
  // a(x) b(-x) から次数の偶奇が par の項だけを取り、x^par で割って x^2 を x に替えたもの。a と b は長さ l、dst は長さ l / 2 の変換で、dst は a や b と同じでもよい。
  template <int par, unsigned P> requires ntt_friendly<P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) { check<P>(l, 128), Impl::template graeffe<par>(dst, a, b, l); }
  // dst(x) = p(x^2) q(-x)。p は長さ l / 2、q と dst は長さ l の変換で、dst は q と同じでもよい。

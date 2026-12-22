@@ -22,8 +22,6 @@ namespace ntt_internal {
 template <unsigned P> constexpr bool ntt_friendly;  // P > 2 が素数で、P - 1 が 2^20 で割り切れる
 template <unsigned P> ZMod<P> pow_mod(ZMod<P> a, unsigned long long e);
 template <unsigned P> const ZMod<P>& primitive_root();
-int pair_index(int n, int k);
-int pair_gap(int n);
 template <class K> struct static_ntt_mod;  // ZMod<P> で ntt_friendly<P> なら true_type、mod を持つ
 template <class Impl> struct Kernel;       // 核の口。Impl は実装 (Avx2 か Scalar)
 template <class K> struct default_ntt;     // 核のヘッダが ZMod<P> の特殊化を置く (::type が既定の核)
@@ -38,11 +36,15 @@ struct Impl {
  template <bool inv, unsigned P> static void walk(ZMod<P>* a, int l, int pad);  // forward と inverse
  template <bool inv, unsigned P> static void dft(ZMod<P>* a, int n);            // dft と idft
  template <bool add, unsigned P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l);
+ template <bool fwd, unsigned P> static void product(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l, int zero, int drop);  // times と product
  template <int par, unsigned P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l);
  template <unsigned P> static void graeffe_up(ZMod<P>* dst, const ZMod<P>* p, const ZMod<P>* q, int l);
 };
 ```
 
-`pair_index` と `pair_gap` は、評価点が $z$ と $-z$ の 2 つを対にするための番号です。どちらの実装も変換の並びは番号の桁の逆順 (4 進で、2 の指数が奇数なら最下位だけ 2 進) で、対 $k$ の $z$ の位置が `pair_index(n, k)`、$-z$ の位置がその `pair_gap(n)` 先です。長さ $n / 2$ の変換では、対 $k$ が位置 $k$ に来ます。
+どちらの実装も、変換の並びは番号の 2 進の桁を逆にした順です。そのため次の 2 つが成り立ち、`graeffe` などの実装と、使う側の変換の使い回しがこれに頼っています。
+
+- 位置 $2k$ と $2k + 1$ の評価点 (AVX2 の実装では葉の重み) は $z$ と $-z$ の対になり、長さ半分の変換の位置 $k$ には $z^2$ が来ます。
+- 長さ $2l$ の変換の前半は、同じ列を $x^l - 1$ で割った余りの、長さ $l$ の変換と同じです。列が $l$ 項以下なら、余りは列そのものです。
 
 `default_ntt<K>` は、`::type` が既定の核になる型です。核を include していないと、`typename default_ntt<K>::type` を引くところで不完全な型のエラーになります。[poly_roots](../../../algo/compute/poly/poly_roots.md) がテンプレート引数の既定に使っています。
