@@ -2,7 +2,7 @@
 // 形式的冪級数の道具。係数の型 K は std::vector<K> で受け、先頭 n 項だけを求める。
 // 核はテンプレート引数 Conv で受ける。Conv を省くと、include した核のうち K を受け持つ既定の核になる (convolve.hpp の kernel_t を参照)。
 // どれも先頭の BASE 項を漸化式で求め、そこから Newton 法で項の数を倍々に伸ばす。1 段は巡回の積だけで書き、変換を使い回す (spectrum.hpp)。
-// 核が変換の口を持つときは、最後の段だけ、求める項を前半と後半に分けて半分の長さの変換で回す (割り算は 4 つまでに分ける)。
+// 核が変換の口を持つときは、最後の段だけ、求める項を前半と後半に分けて半分の長さの変換で回す。割り算は、もっと細かい区画に分ける。
 // 以下、θ f は x f' (i 次の係数の i 倍) を表す。名前の最後が _to の関数は、結果を呼ぶ側の配列に書く。
 #include <algorithm>
 #include <cassert>
@@ -58,35 +58,50 @@ template <class Conv, class K> void inv_to(const K* f, int nf, int n, K* g, Spec
  }
 }
 // p / f の先頭 n 項を q[0..n) に書く。q は p と同じでもよい。
-// 商を k 項ずつの区画 q_0, q_1, ... に分けて前から求める。1 / f は k 項だけ要る。W_t を f の (t - 1) k 次から 2 k 項の窓とすると、f q の区画 j は Σ_{i < j} W_{j-i} q_i の [k, 2 k) に出る。
+// 商を k 項ずつの区画 q_0, q_1, ... に分けて前から求める。1 / f は k 項だけ要る。W_t を f の (t - 1) k 次から 2 k 項の窓とすると、f q の区画 j は Σ_{i < j} W_{j-i} q_i の [k, 2 k) に出る。中身が 0 の窓は飛ばす。
 // 長さ 2 k の変換は、区画が B 個で 5 B + 3 本 (1 / f の分を含む)、積は B (B + 1) / 2 個。k は 2 冪なので、区画が 7 つまでになる最小の k を選ぶ。変換を使い回せない核では、2 つに分ける。
+// f の次数 d が k / 2 以下なら、区画 j に届くのは q_{j-1} の末尾 d 項だけなので、その d 項と f の短い積で済ませる。窓を覚えないので、区画は 4 d 項ほどに縮めて、いくつに分けてもよい。
 template <class Conv, class K> void div_to(const K* p, int np, const K* f, int nf, int n, K* q) {
  using S= Spectrum<Conv, K>;
  constexpr bool SIMD= lanes<Conv, K>;
- if (n <= BASE) return small_div(p, np, f, nf, n, q);
- int k= S::TRANS ? BASE : std::max(BASE, (n + 1) / 2);
+ const int d= nf - 1;
+ if (n <= BASE || d == 0) return small_div(p, np, f, nf, n, q);
+ int k= S::TRANS ? BASE : std::max(BASE, (n + 1) / 2), tl= 16;
  while (7 * k < n) k*= 2;
- const int B= (n + k - 1) / k, l= 2 * k;
- // W_{B-1} は q_0 としか掛けないので、最後の区画を求める場所にもする。
- typename S::Area area(l, 2 * B - 1);
+ const bool tail= 2 * d <= k;
+ while (tl < 2 * d) tl*= 2;
+ if (tail) k= std::min(k, std::max(BASE, 2 * tl));
+ const int B= (n + k - 1) / k, w= tail ? 1 : std::min(B - 1, (nf + k - 1) / k), l= 2 * k;
+ typename S::Area area(l, tail ? 3 : B + w);
  S H= area[0], W[8], Q[8];
- for (int t= 1; t < B; ++t) W[t]= area[t], Q[t - 1]= area[B - 1 + t];
+ for (int t= 1; t <= w; ++t) W[t]= area[t];
+ for (int t= 0; t < (tail ? 1 : B - 1); ++t) Q[t]= area[w + 1 + t];
  inv_to(f, std::min(nf, k), k, W[1].data(), H, Q[0]), H.assign(W[1].data(), k, l);
- for (int t= 1; t < B; ++t) {
-  const int lo= std::min(nf, (t - 1) * k);
-  W[t].assign(f + lo, std::min(nf - lo, l), l);
- }
+ if (tail) W[1].assign(f, nf, tl);
+ else
+  for (int t= 1; t <= w; ++t) W[t].assign(f + (t - 1) * k, std::min(nf - (t - 1) * k, l), l);
  for (int j= 0; j < B; ++j) {
-  const int lo= j * k, c= std::min(k, n - lo);
-  S x= j < B - 1 ? Q[j] : W[j], a[8];
-  for (int i= 0; i < j; ++i) a[i]= W[j - i];
-  const K* s= j ? x.sum(a, Q, j, l, k, l) : nullptr;  // f q の区画 j
-  const int e= std::clamp(np - lo, 0, c);             // p の届く項の数
+  const int lo= j * k, c= std::min(k, n - lo), e= std::clamp(np - lo, 0, c);  // e は、p の届く項の数
+  // 最後の区画は、もう使わない所で求める。W_{B-1} は q_0 としか掛けない。
+  S x= tail ? Q[0] : j < B - 1 ? Q[j] : w == j ? W[j] : Q[0], a[8];
+  const K* s= nullptr;  // f q の区画 j の、先頭 m 項
+  int m= 0;
+  if (j && tail) s= x.times(q + lo - d, d, W[1], tl, d, 2 * d), m= std::min(d, c);
+  else if (j) {
+   const int terms= std::min(j, w);
+   for (int i= 0; i < terms; ++i) a[i]= W[terms - i];
+   s= x.sum(a, Q + (j - terms), terms, l, k, l), m= c;
+  }
   K* r= x.data();
-  add_sub<SIMD>(r, e, p + std::min(lo, np), nullptr, s), add_sub<SIMD>(r + e, c - e, nullptr, nullptr, s ? s + e : s);
+  const K* u= p + std::min(lo, np);
+  const int both= std::min(e, m);
+  add_sub<SIMD>(r, both, u, nullptr, s);
+  if (m > e) add_sub<SIMD>(r + e, m - e, nullptr, nullptr, s + e);
+  else std::copy(u + m, u + e, r + m);
+  std::fill(r + std::max(e, m), r + c, K());
   const K* y= x.times(r, c, H, l, 0, c);
   std::copy(y, y + c, q + lo);
-  if (j < B - 1) Q[j].assign(q + lo, k, l);
+  if (!tail && j < B - 1) Q[j].assign(q + lo, k, l);
  }
 }
 // θ f = d (n 項) となる f の exp の定数倍を g[0..n) に書く。定数 g[0] (0 でない) は、呼ぶ側が入れておく。
