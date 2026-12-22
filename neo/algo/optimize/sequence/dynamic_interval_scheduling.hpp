@@ -42,19 +42,19 @@ public:
   const int kcap= n / (base_ >> 1) + 2;
   blocks_.reserve(kcap), trace_.reserve(kcap), last_.reserve(kcap);
  }
- // 取っ手の表は初期化せずに確保するので、コピーは中身を写す。
+ // 取っ手の表は初期化せずに確保するので、コピーは渡したことのある取っ手 (high_ 個) の分だけを写す。
  DynamicIntervalScheduling(const DynamicIntervalScheduling& o)
   : cap_(o.cap_), size_(o.size_), high_(o.high_), ans_(o.ans_), base_(o.base_), limit_(o.limit_),
     slot_l_(new long long[o.cap_]), slot_r_(new long long[o.cap_]), alive_(o.alive_), free_(o.free_),
     blocks_(o.blocks_), trace_(o.trace_), last_(o.last_), lazy_(o.lazy_), lazy_cnt_(o.lazy_cnt_), tx_(o.tx_), tmax_(o.tmax_) {
-  std::copy_n(o.slot_l_.get(), cap_, slot_l_.get()), std::copy_n(o.slot_r_.get(), cap_, slot_r_.get());
+  std::copy_n(o.slot_l_.get(), high_, slot_l_.get()), std::copy_n(o.slot_r_.get(), high_, slot_r_.get());
  }
  DynamicIntervalScheduling(DynamicIntervalScheduling&&) = default;
  DynamicIntervalScheduling& operator=(const DynamicIntervalScheduling& o) {
   if(this != &o) {
    cap_= o.cap_, size_= o.size_, high_= o.high_, ans_= o.ans_, base_= o.base_, limit_= o.limit_;
    slot_l_.reset(new long long[cap_]), slot_r_.reset(new long long[cap_]);
-   std::copy_n(o.slot_l_.get(), cap_, slot_l_.get()), std::copy_n(o.slot_r_.get(), cap_, slot_r_.get());
+   std::copy_n(o.slot_l_.get(), high_, slot_l_.get()), std::copy_n(o.slot_r_.get(), high_, slot_r_.get());
    alive_= o.alive_, free_= o.free_, blocks_= o.blocks_, trace_= o.trace_, last_= o.last_, lazy_= o.lazy_;
    lazy_cnt_= o.lazy_cnt_, tx_= o.tx_, tmax_= o.tmax_;
   }

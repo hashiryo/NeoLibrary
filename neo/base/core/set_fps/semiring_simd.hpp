@@ -81,12 +81,13 @@ constexpr int lane_mask(int E, int u) {
 }
 // レーン s に F のレーン s ^ u を置き、u ⊆ s でないレーンは H にする。
 template <int E, int u> SS_AI V pxor(V F, V H) {
+ constexpr int m= lane_mask(E, u); // 即値の引数に関数の呼び出しを直接書くと、GCC の -O0 で組めない。
  if constexpr(E == 4) {
   const V idx= _mm256_setr_epi32(0 ^ u, 1 ^ u, 2 ^ u, 3 ^ u, 4 ^ u, 5 ^ u, 6 ^ u, 7 ^ u);
-  return _mm256_blend_epi32(H, _mm256_permutevar8x32_epi32(F, idx), lane_mask(4, u));
+  return _mm256_blend_epi32(H, _mm256_permutevar8x32_epi32(F, idx), m);
  } else {
   constexpr int p= (0 ^ u) | (1 ^ u) << 2 | (2 ^ u) << 4 | (3 ^ u) << 6;
-  return _mm256_blend_epi32(H, _mm256_permute4x64_epi64(F, p), lane_mask(8, u));
+  return _mm256_blend_epi32(H, _mm256_permute4x64_epi64(F, p), m);
  }
 }
 // h[S] = ⊕_{T ⊆ S} f[T] ⊗' g[S \ T] (n >= B、⊗' は止めない足し算か min)。hv は和の単位元になる値 (MinPlus は INF、MaxPlus は

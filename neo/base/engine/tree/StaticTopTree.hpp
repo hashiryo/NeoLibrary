@@ -48,7 +48,7 @@ struct Structure {
 };
 // 重みつきの平衡二分木。(節, 重み) の並びを、累積の重みが半分を超える所で 2 つに分ける。左右とも空にならない。
 // 深さは O(log(重みの和 / 最小の重み)) になる。並びの順は compress では道の順、rake では子の並びの順。
-int merge_weighted(Structure& st, const int* nds, const int* ws, int lo, int hi, NodeType t) {
+inline int merge_weighted(Structure& st, const int* nds, const int* ws, int lo, int hi, NodeType t) {
  if(hi - lo == 1) return nds[lo];
  long long total= 0;
  for(int i= lo; i < hi; ++i) total+= ws[i];
@@ -65,7 +65,7 @@ int merge_weighted(Structure& st, const int* nds, const int* ws, int lo, int hi,
  return st.make(t, l, r, -1);
 }
 // 骨格 Tree から組む。木だけを受け (森は assert で止める)、根は骨格の根 (位置 0)。
-void build(Structure& st, const Tree& t) {
+inline void build(Structure& st, const Tree& t) {
  st= Structure();
  const int n= int(t.size());
  st.n= n;

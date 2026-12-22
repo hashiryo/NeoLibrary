@@ -387,7 +387,7 @@ template <class T> class RangeMode {
   }
   const bool split= !heavy_ids.empty() && (int)heavy_ids.size() <= range_mode_internal::heavy_capacity && (int)heavy_ids.size() * 4 <= k;
   // 層の道を先に見る。頻度表の道は 1 回の問いが k/16 に比例するので、F が層の上限以下なら、k が小さくても層が速い
-  // (n = 10^5、問い 10^5、k = 1024、F = 127 で層 4.0 + 6.1 ms 対 頻度表 1.1 + 32 ms)。
+  // (n = 10^5、問い 10^5、k = 1024、F = 127 で層 4.0 + 6.1 ms 対 頻度表 0.8 + 18.7 ms)。
   if(max_freq_ <= range_mode_internal::layer_capacity)
    build_layers(heavy_of, std::move(heavy_ids), cnt, false);
   // 重い値の道は、種類数が少ないときは頻度表に負ける (k = 316、重い値 5 種類では頻度表のほうが速い)。重い値の合計が
