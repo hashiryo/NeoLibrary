@@ -3,7 +3,7 @@ title: 永続遅延セグメント木
 documentation_of: ../../neo/base/ds/range/PersistentLazySegmentTree.hpp
 ---
 
-モノイドと作用を渡す永続遅延セグメント木です。`apply` と `copy_range` が新しい版を返し、版の写しは根 1 個です。
+モノイドと作用を渡す永続遅延セグメント木です。`apply` と `copy_range` が新しい版を返し、版の写しは根への辺 1 本です。
 
 ```cpp
 template <class M> class PersistentLazySegmentTree;
@@ -30,6 +30,6 @@ PLST v2 = v1.copy_range(l, r, v0);  // v1 の [l, r) を v0 から写す
 auto s = v2.prod(l, r);
 ```
 
-`copy_range` は、写す側と写される側の両方の道の節を写してから遅延を配ります。元の版を変えず、元の祖先の遅延を写した範囲に残さないためです。`apply` も `copy_range` も O(log n) 個の節が増えます。`prod` と `get` は上から遅延を合成して当てるので、版を写しません。
+遅延は節ではなく、親から子への辺に持ちます (版は根への辺を持ちます)。下りるときは辺の作用を合成して渡すだけなので、遅延を配るために節を写すことはありません。`apply` と `copy_range` で増えるのは範囲の端を通る道の節だけで、1 回 2 log n 個までです。`prod` と `get` は上から作用を合成して当てるので、節は増えません。
 
 手元の値は algo-notes の `notes/persistent-data-structures.md` にあります。Library Checker の persistent_range_affine_range_sum を通しました。
