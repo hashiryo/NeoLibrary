@@ -6,10 +6,13 @@
 #include <limits>
 #include <queue>
 #include <ranges>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/core/graph/adjacency.hpp"
+#include "neo/base/core/util/radix_sort.hpp"
+#include "neo/base/ds/set/RadixHeap.hpp"
 // s から t への短いほうから k 本の歩行 (walk。同じ頂点と辺を何度通ってもよい) の長さを、短い順に返す。歩行が k 本に
 // 足りなければ、あるだけ返す。歩行が 1 本も無ければ空。
 // 有向グラフ (頂点 n 個、辺の並び es、辺の番号で引く重み w) を受ける。辺 i は es[i] の [0] から [1] へ向かう。重みは 0 以上で、
@@ -21,20 +24,60 @@
 // 3. 木の辺でない辺 e = (u -> v) を「横道」と呼び、δ(e) = 重み + d[v] - d[u] >= 0 を持たせる。
 // 4. 各頂点 v について、v から t への木の道の上の横道を集めた永続のヒープ H(v) を作る。
 //    H(v) = meld(v から出る横道, H(木の子)) を木の順 (t から外へ) に。
+//    v から出る横道は、δ の昇順に並べて左の子でつないだ鎖にしてから、1 回だけ meld する。鎖も左ist ヒープの形になる。
 //    節は横道の辺の番号を持ち、行き先が v のヒープは、辺を取ったあとに H(行き先) の続きとして表す。
 // 5. 列挙: 最初の答えは d[s]。優先度付きキューに (d[s] + δ(H(s) の根), 根) を入れる。取り出した (cost, h) を答えに足し、
 //    h の左の子・右の子 (同じ位置の別の横道) と、続きの H(横道の行き先) の根を、差の分だけ cost を直して push する。
-// ヒープは経路複写の永続左ist ヒープをヘッダの中で持つ (melding で節を書き換えない)。O((n + m) log n + k log k)。
+// ヒープは経路複写の永続左ist ヒープをヘッダの中で持つ (melding で節を書き換えない)。O(n log m + m log m + k log k)。
+// Dijkstra と列挙は取り出す鍵が減らないので、重みが 64 bit までの整数なら、大きくなったキューは radix heap にする。
 namespace k_shortest_walks_internal {
 // 経路複写の永続左ist ヒープ。節は配列に積み、番号で持つ。0 は空。melding は、根から下りながら節を写す。
+// 鍵と番号の最小優先度付きキュー。取り出す鍵が減らない使い方に限る。
+// 重みが 64 bit までの整数なら、小さいうちは 2 分ヒープで持ち、大きくなったら radix heap に移す。
+// 小さいキューでは 2 分ヒープが、大きいキューでは radix heap が速い。
+template <class W, bool= std::is_integral_v<W> && sizeof(W) <= 8> struct MinQueue {
+ std::priority_queue<std::pair<W, int>, std::vector<std::pair<W, int>>, std::greater<std::pair<W, int>>> q;
+ bool empty() const { return q.empty(); }
+ void push(W key, int v) { q.emplace(key, v); }
+ std::pair<W, int> pop() {
+  const auto r= q.top();
+  q.pop();
+  return r;
+ }
+};
+template <class W> struct MinQueue<W, true> {
+ static constexpr std::size_t SMALL= 4096;
+ std::vector<std::pair<W, int>> h;  // big でない間の 2 分ヒープ
+ RadixHeap<std::conditional_t<sizeof(W) <= 4, unsigned, unsigned long long>, int> r;
+ bool big= false;
+ bool empty() const { return big ? r.empty() : h.empty(); }
+ [[gnu::always_inline]] void push(W key, int v) {
+  if(big) return r.push(key, v);
+  h.emplace_back(key, v), std::push_heap(h.begin(), h.end(), std::greater<std::pair<W, int>>{});
+  if(h.size() > SMALL) {
+   for(const auto& [k, x]: h) r.push(k, x);
+   big= true, h= {};
+  }
+ }
+ [[gnu::always_inline]] std::pair<W, int> pop() {
+  if(big) {
+   const auto x= r.pop();
+   return {W(x.first), x.second};
+  }
+  std::pop_heap(h.begin(), h.end(), std::greater<std::pair<W, int>>{});
+  const auto x= h.back();
+  h.pop_back();
+  return x;
+ }
+};
 template <class W> class PersistentHeap {
 public:
  [[gnu::always_inline]] PersistentHeap(): node_(1, Node{W(0), 0, 0, 0, -1}) {}
  [[gnu::always_inline]] static int empty() { return 0; }
  void reserve(std::size_t n) { node_.reserve(n); }
- // 辺 e の横道を 1 つだけ持つヒープを作る。
- [[gnu::always_inline]] int make(W key, int e) {
-  node_.push_back(Node{key, 0, 0, 1, e});
+ // 辺 e の横道を根にし、ヒープ next (根の鍵が key 以上) を左の子にしたヒープを作る。
+ [[gnu::always_inline]] int link(W key, int e, int next) {
+  node_.push_back(Node{key, next, 0, 1, e});
   return (int)node_.size() - 1;
  }
  // a と b を併合した新しい根を返す。a と b は書き換えない。
@@ -87,17 +130,15 @@ std::vector<std::ranges::range_value_t<Ws>> k_shortest_walks(int n, int s, int t
  std::vector<W> d(n, INF);
  std::vector<int> te(n, -1);  // v の木の辺 (v から t へ向かう)
  {
-  using P= std::pair<W, int>;
-  std::priority_queue<P, std::vector<P>, std::greater<P>> pq;
-  d[t]= W(0), pq.emplace(W(0), t);
+  internal::MinQueue<W> pq;
+  d[t]= W(0), pq.push(W(0), t);
   while(!pq.empty()) {
-   const auto [dv, v]= pq.top();
-   pq.pop();
+   const auto [dv, v]= pq.pop();
    if(dv != d[v]) continue;
    for(int i= off[v]; i < off[v + 1]; ++i) {
     const int e= from[i];
     const W nd= dv + w[e];
-    if(nd < d[ea[e]]) d[ea[e]]= nd, te[ea[e]]= e, pq.emplace(nd, ea[e]);
+    if(nd < d[ea[e]]) d[ea[e]]= nd, te[ea[e]]= e, pq.push(nd, ea[e]);
    }
   }
  }
@@ -119,33 +160,36 @@ std::vector<std::ranges::range_value_t<Ws>> k_shortest_walks(int n, int s, int t
  }
  // H(v) を木の順に作る。
  internal::PersistentHeap<W> heap;
- // 節は、横道 1 本につき 1 つと、meld が写す分だけ増える。いちばん多い dense の入力では辺の数の 8.9 倍に
- // なった。予約が足りないと倍々に伸び、そのたびに全部を写して遅くなるので、余裕を見て 20 倍を予約する。
- heap.reserve((size_t)m * 20 + 16);
+ // 節は、横道 1 本につき 1 つと、頂点ごとの 1 回の meld が写す分 (O(log m)) だけ増える。
+ heap.reserve((size_t)m + (size_t)n * 8 + 16);
  std::vector<int> root(n, 0);
  std::vector<std::pair<W, int>> tracks;
  for(const int v: order) {
   int cur= (v == t) ? 0 : root[tchild[v]];
   tracks.clear();
   for(int e= ehead[v]; e != -1; e= enxt[e]) tracks.emplace_back(w[e] + d[eb[e]] - d[ea[e]], e);
-  std::sort(tracks.begin(), tracks.end());
-  for(const auto& [delta, e]: tracks) cur= heap.meld(cur, heap.make(delta, e));
-  root[v]= cur;
+  // 短い列は std::sort (radix_sort は 256 個未満で作業領域を確保する stable_sort を呼ぶので、頂点ごとに呼ぶと重い)。
+  if constexpr(std::is_integral_v<W> && sizeof(W) <= 8) {
+   if(tracks.size() >= 256) radix_sort(tracks, [](const auto& x) { return x.first; });
+   else std::sort(tracks.begin(), tracks.end());
+  } else std::sort(tracks.begin(), tracks.end());
+  int chain= 0;
+  for(auto it= tracks.rbegin(); it != tracks.rend(); ++it) chain= heap.link(it->first, it->second, chain);
+  root[v]= heap.meld(cur, chain);
  }
  std::vector<W> ans;
  ans.reserve(k), ans.push_back(d[s]);
- using Q= std::pair<W, int>;
- std::priority_queue<Q, std::vector<Q>, std::greater<Q>> pq;
- if(root[s]) pq.emplace(d[s] + heap.key(root[s]), root[s]);
+ internal::MinQueue<W> pq;
+ if(root[s]) pq.push(d[s] + heap.key(root[s]), root[s]);
  while((int)ans.size() < k) {
   if(pq.empty()) break;
-  const auto [cost, h]= pq.top();
-  pq.pop();
+  const auto [cost, h]= pq.pop();
   ans.push_back(cost);
+  if((int)ans.size() == k) break;
   const W dh= heap.key(h);
-  if(const int l= heap.left(h)) pq.emplace(cost - dh + heap.key(l), l);
-  if(const int r= heap.right(h)) pq.emplace(cost - dh + heap.key(r), r);
-  if(const int cont= root[eb[heap.edge(h)]]) pq.emplace(cost + heap.key(cont), cont);
+  if(const int l= heap.left(h)) pq.push(cost - dh + heap.key(l), l);
+  if(const int r= heap.right(h)) pq.push(cost - dh + heap.key(r), r);
+  if(const int cont= root[eb[heap.edge(h)]]) pq.push(cost + heap.key(cont), cont);
  }
  return ans;
 }
