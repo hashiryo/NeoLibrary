@@ -55,15 +55,36 @@ inline char* put_int(char* p, long long x) {
  return put_u64(p, (unsigned long long)x);
 }
 #ifdef __SIZEOF_INT128__
+// x (10^8 未満) を、先頭の 0 も書く 8 桁にして p に書く。
+inline void put8(char* p, unsigned x) {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+ unsigned long long v= x / 10000 | (unsigned long long)(x % 10000) << 32;  // 4 桁ずつ (上の桁を下の byte に)
+ const unsigned long long h= (v * 10486 >> 20) & 0x0000007f0000007full;   // 各 32 bit を 100 で割る
+ v= h | (v - h * 100) << 16;
+ const unsigned long long t= (v * 103 >> 10) & 0x000f000f000f000full;  // 各 16 bit を 10 で割る
+ v= (t | (v - t * 10) << 8) | 0x3030303030303030ull;
+ std::memcpy(p, &v, 8);
+#else
+ for (int i= 6; i >= 0; i-= 2, x/= 100) std::memcpy(p + i, digits2 + 2 * (x % 100), 2);
+#endif
+}
 // 書き先は 39 byte 以上あけること (128 bit の最大値で 39 文字)。10^19 で割った商を先に書き、余りを 19 桁で続ける。
+// 128 bit の割り算の呼び出し (__udivti3) を避け、10^19 の逆数を掛けて商を求める (Möller と Granlund の 2 語を 1 語で割る方法)。
 inline char* put_u128(char* p, unsigned __int128 u) {
  if (!(u >> 64)) return put_u64(p, (unsigned long long)u);
- constexpr unsigned long long E19= 10000000000000000000ull;
- const unsigned __int128 h= u / E19;
- unsigned long long l= (unsigned long long)(u - h * E19);
- p= put_u128(p, h);
- for (int i= 17; i > 0; i-= 2, l/= 100) std::memcpy(p + i, digits2 + 2 * (l % 100), 2);
- *p= char('0' + l);
+ constexpr unsigned long long E19= 10000000000000000000ull;  // 2^63 より大きいので、そのまま正規化されている
+ constexpr unsigned long long INV= (unsigned long long)(~(unsigned __int128)0 / E19 - ((unsigned __int128)1 << 64));
+ unsigned long long h= (unsigned long long)(u >> 64);
+ const unsigned long long lo= (unsigned long long)u, qh= h >= E19;
+ if (qh) h-= E19;
+ const unsigned __int128 m= (unsigned __int128)INV * h + ((unsigned __int128)h << 64 | lo);
+ unsigned long long q= (unsigned long long)(m >> 64) + 1, r= lo - q * E19;
+ if (r > (unsigned long long)m) --q, r+= E19;
+ if (r >= E19) ++q, r-= E19;
+ p= put_u128(p, (unsigned __int128)qh << 64 | q);
+ const unsigned long long top= r / 10000000000000000ull, rest= r % 10000000000000000ull;  // 3 桁と 16 桁
+ p[0]= char('0' + top / 100), std::memcpy(p + 1, digits2 + 2 * (top % 100), 2);
+ put8(p + 3, unsigned(rest / 100000000)), put8(p + 11, unsigned(rest % 100000000));
  return p + 19;
 }
 #endif
