@@ -90,14 +90,16 @@ template <class K> std::pair<Point<K>, Point<K>> closest_pair(std::vector<Point<
  auto rec= [&](auto& rec, int l, int r) -> void {
   if(r - l == 1) return;
   int m= (l + r) / 2;
-  const wide_t<K> y= ps[m].y;  // 座標の差は K をはみ出しうるので、wide_t で引く
-  wide_t<K> d, tmp;
+  using D= std::conditional_t<std::is_integral_v<K>, wide_t<K>, K>;  // 座標の差。整数は K をはみ出しうる
+  const D y= ps[m].y;
+  D d;
+  wide_t<K> tmp;
   rec(rec, l, m), rec(rec, m, r), std::inplace_merge(ps.begin() + l, ps.begin() + m, ps.begin() + r);
   for(int i= l, cnt= 0; i < r; ++i) {
-   if(d= wide_t<K>(ps[i].y) - y; d * d >= best) continue;
+   if(d= D(ps[i].y) - y; wide_t<K>(d) * d >= best) continue;
    for(int j= cnt; j--;) {
-    if(d= wide_t<K>(ps[i].x) - memo[j].x, tmp= d * d; tmp >= best) break;
-    if(d= wide_t<K>(ps[i].y) - memo[j].y, tmp+= d * d; best > tmp) best= tmp, ret= {ps[i], memo[j]};
+    if(d= D(ps[i].x) - memo[j].x, tmp= wide_t<K>(d) * d; tmp >= best) break;
+    if(d= D(ps[i].y) - memo[j].y, tmp+= wide_t<K>(d) * d; best > tmp) best= tmp, ret= {ps[i], memo[j]};
    }
    memo[cnt++]= ps[i];
   }
