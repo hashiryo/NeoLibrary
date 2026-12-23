@@ -9,8 +9,7 @@
 //   t.parent(i): 親。根は -1
 //   t.root(): 根。空の列なら -1
 //   t.range(i): i の値が最小 (最大) になる区間 [l, r)
-// 作り方は単調スタックで O(n)。今の Library の misc/CartesianTree.hpp と同じ算法で、作業の配列を
-// 可変長配列から std::vector にした。
+// 作り方は単調スタックの 1 回の走査で、区間、子、親をまとめて作る。O(n)。
 class CartesianTree {
  std::vector<std::array<int, 2>> rg, ch;
  std::vector<int> par;
@@ -18,18 +17,20 @@ class CartesianTree {
 public:
  template <class Vec> CartesianTree(const Vec& a, bool is_min= true): rg(a.size()), ch(a.size(), std::array{-1, -1}), par(a.size(), -1) {
   const int n= int(a.size());
-  auto comp= [&](int l, int r) { return (is_min ? a[l] < a[r] : a[l] > a[r]) || (a[l] == a[r] && l < r); };
   std::vector<int> st(n);
   int t= 0;
-  for(int i= n; i--; rg[i][1]= (t ? st[t - 1] : n), st[t++]= i)
-   while(t && comp(i, st[t - 1])) ch[i][1]= st[--t];
-  for(int i= t= 0; i < n; rg[i][0]= (t ? st[t - 1] + 1 : 0), st[t++]= i++)
-   while(t && comp(i, st[t - 1])) ch[i][0]= st[--t];
-  for(int i= 0; i < n; ++i)
-   for(int b= 2; b--;)
-    if(ch[i][b] != -1) par[ch[i][b]]= i;
-  for(int i= 0; i < n; ++i)
-   if(par[i] == -1) rt= i;
+  for(int i= 0; i < n; ++i) {
+   int last= -1;  // 最後にポップした頂点 (i の左の子になる)
+   while(t && (is_min ? a[i] < a[st[t - 1]] : a[i] > a[st[t - 1]])) last= st[--t], rg[last][1]= i;
+   if(last >= 0) ch[i][0]= last, par[last]= i;
+   if(t) {
+    const int p= st[t - 1];
+    rg[i][0]= p + 1, ch[p][1]= i, par[i]= p;
+   } else rg[i][0]= 0;
+   st[t++]= i;
+  }
+  if(n) rt= st[0];
+  while(t) rg[st[--t]][1]= n;
  }
  [[gnu::always_inline]] std::array<int, 2> children(int i) const { return ch[i]; }
  [[gnu::always_inline]] int parent(int i) const { return par[i]; }
