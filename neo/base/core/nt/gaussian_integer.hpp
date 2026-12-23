@@ -5,15 +5,14 @@
 //   x + y、x - y、x * y、-x、x == y、x.norm() (a^2 + b^2)
 //   gcd(x, y);                     // 最大公約数 (単位 ±1、±i 倍の不定性がある)
 //
-// gcd は Stein の方法 (2 進 gcd) の Z[i] 版で、割り算を使わない。a + b i が 1 + i で割り切れるのは a と b の偶奇が
-// 同じときで、商は ((a + b) / 2) + ((b - a) / 2) i になる。両方から 1 + i を割れるだけ割って奇数にし、ノルムの
-// 大きいほうから小さいほうの単位倍を引く。x と y がどちらも奇数 (2 で割れない) なら、差は必ず 1 + i で割れる
-// ので、引いたあとに 1 + i を割れるだけ割る。これを繰り返すとノルムが減って止まる。共通に持っていた 1 + i は
-// 最後に掛け戻す。
-// 引くときは、4 つの単位 (±1、±i) のうち差のノルムが最小になるものを選ぶ。単位を掛けないと、x = 1、
-// y = i のようにノルムが等しいときに差のノルムが増えて回り続ける。|x| ≥ |y| なら、4 つの候補が円周を 90 度
-// ずつ分けるので、最小のノルムは |x| より小さい。最小の単位は、Re(x conj(y)) と Im(x conj(y)) の絶対値の
-// 大きいほうの符号で決まる。
+// gcd は Z[i] の Euclid の互除法で、商は x / y = x conj(y) / |y|^2 の実部と虚部をそれぞれ最も近い整数に丸める。
+// 余りのノルムは割る数の半分以下になる。成分は double で持ち、余り x - q y は fma 2 回ずつで求める。途中の値が
+// どれも 2^53 未満の整数になるので、丸めが入らない (|a|、|b| が 2^50 未満のとき)。
+// Int が 64 bit より大きいときは、割り算を使わない Stein の方法 (2 進 gcd) の Z[i] 版を使う。a + b i が 1 + i で
+// 割り切れるのは a と b の偶奇が同じときで、商は ((a + b) / 2) + ((b - a) / 2) i になる。両方から 1 + i を割れるだけ
+// 割って奇数にし、ノルムの大きいほうから小さいほうの単位倍を引く。どちらも奇数なら差は必ず 1 + i で割れるので、
+// 引いたあとに 1 + i を割れるだけ割る。共通に持っていた 1 + i は最後に掛け戻す。引くときは 4 つの単位 (±1、±i) の
+// うち差のノルムが最小になるものを選ぶ (単位を掛けないと、x = 1、y = i のようなノルムの等しい組で回り続ける)。
 // ノルムは Int で計算するので、|a| と |b| が 3 × 10^9 未満なら long long に収まる。
 template <class Int> struct GaussianInteger {
  static_assert(std::is_signed_v<Int>, "GaussianInteger は符号つきの整数の型で使う");
@@ -53,30 +52,42 @@ template <class Int> struct GaussianInteger {
 };
 // x と y の最大公約数。0 との gcd は 0 でないほう、両方 0 なら 0。単位 ±1、±i 倍の不定性がある。
 template <class Int> [[gnu::always_inline]] GaussianInteger<Int> gcd(const GaussianInteger<Int>& x, const GaussianInteger<Int>& y) {
- using G= GaussianInteger<Int>;
- if(x.is_zero()) return y;
- if(y.is_zero()) return x;
- G p= x, q= y;
- int kp= 0, kq= 0;
- while(p.div_1pi_ok()) p= p.div_1pi(), ++kp;
- while(q.div_1pi_ok()) q= q.div_1pi(), ++kq;
- const int k= kp < kq ? kp : kq;
- if(p.norm() < q.norm()) {
-  const G t= p;
-  p= q, q= t;
- }
- while(!q.is_zero()) {
-  p= G::sub_best_unit(p, q);
-  if(p.is_zero()) {
-   p= q;
-   break;
+ if constexpr(sizeof(Int) <= 8) {
+  double a= (double)x.a, b= (double)x.b, c= (double)y.a, d= (double)y.b;
+  while(c != 0 || d != 0) {
+   const double inv= 1.0 / (c * c + d * d);
+   const double qa= __builtin_nearbyint((a * c + b * d) * inv), qb= __builtin_nearbyint((b * c - a * d) * inv);
+   const double ra= __builtin_fma(qb, d, __builtin_fma(-qa, c, a));   // a - (qa c - qb d)
+   const double rb= __builtin_fma(-qb, c, __builtin_fma(-qa, d, b));  // b - (qa d + qb c)
+   a= c, b= d, c= ra, d= rb;
   }
-  while(p.div_1pi_ok()) p= p.div_1pi();
+  return {(Int)a, (Int)b};
+ } else {
+  using G= GaussianInteger<Int>;
+  if(x.is_zero()) return y;
+  if(y.is_zero()) return x;
+  G p= x, q= y;
+  int kp= 0, kq= 0;
+  while(p.div_1pi_ok()) p= p.div_1pi(), ++kp;
+  while(q.div_1pi_ok()) q= q.div_1pi(), ++kq;
+  const int k= kp < kq ? kp : kq;
   if(p.norm() < q.norm()) {
    const G t= p;
    p= q, q= t;
   }
+  while(!q.is_zero()) {
+   p= G::sub_best_unit(p, q);
+   if(p.is_zero()) {
+    p= q;
+    break;
+   }
+   while(p.div_1pi_ok()) p= p.div_1pi();
+   if(p.norm() < q.norm()) {
+    const G t= p;
+    p= q, q= t;
+   }
+  }
+  for(int i= 0; i < k; ++i) p= p.mul_1pi();
+  return p;
  }
- for(int i= 0; i < k; ++i) p= p.mul_1pi();
- return p;
 }
