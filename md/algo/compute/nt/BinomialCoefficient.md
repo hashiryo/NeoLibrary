@@ -28,4 +28,4 @@ $m = \prod p^e$ と分け、素数べき $p^e$ ごとに Granville の方法で 
 
 今の Library の `BinomialCoefficient` と同じ算法で、因数分解に `factorize_pairs`、逆元 (前計算の 1 回) に `inv_mod` を使います。
 
-`yosupo-binomial-coefficient` の全 30 入力を手元の Apple M2 Max (ほかの処理の負荷あり) で動かすと、CPU 時間の最大は 135 ms から 57 ms に、合計は 1151 ms から 782 ms になりました。比べた相手は、割り算の命令と問いごとの逆元を使い、途中で打ち切らない版です。$p = 2$ の割り算をシフトにするだけの効果は、procon-judge の `_shared/nt/binomial_div.hpp` で測ってあり、CI の x64 で 1 割から 2 割でした。
+`yosupo-binomial-coefficient` の全 30 入力を手元の Apple M2 Max (ほかの処理の負荷あり) で動かすと、CPU 時間の最大は 128 ms から 72 ms に、合計は 1652 ms から 956 ms になりました。比べた相手は、割り算の命令と問いごとの逆元を使い、途中で打ち切らない版です。$p = 2$ の割り算をシフトにするだけの効果は、procon-judge の `_shared/nt/binomial_div.hpp` で測ってあり、CI の x64 で 1 割から 2 割でした。
