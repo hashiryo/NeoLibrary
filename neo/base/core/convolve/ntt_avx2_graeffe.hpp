@@ -68,7 +68,7 @@ template <class Impl> struct NttGraeffeAvx2 {
  }
  // dst(x^2) x^par = a(x) b(-x) の、次数の偶奇が par の部分。a と b は葉 m 個、dst は葉 m / 2 個で、dst は a や b と同じでもよい。
  // dst の葉 first, ..., first + count - 1 を求める。square は a = b の印で、対称な項をまとめる。
- template <unsigned P, int par, bool square> static void graeffe(u32* dst, const u32* a, const u32* b, int m, int first, int count) {
+ template <unsigned P, int par, bool square> static void graeffe(u32* dst, const u32* a, const u32* b, int m, int first, int count, int base= 0) {
   using namespace ntt_graeffe_internal;
   const factor s= splat<P>(product_scale<P>(m));
   for (int k= first; k < first + count; k+= 8) {
@@ -78,8 +78,8 @@ template <class Impl> struct NttGraeffeAvx2 {
    for (int side= 0; side < 2; ++side) {
     const factor sw= side ? vneg<P>(w) : w;
     V x[8], y[8], wy[8];
-    load_pairs<P, false>(a, k, side, x);
-    load_pairs<P, true>(b, k, side, y);
+    load_pairs<P, false>(a, k - base / 2, side, x);
+    load_pairs<P, true>(b, k - base / 2, side, y);
 #pragma GCC unroll 8
     for (int j= square ? 4 : 1 + par; j < 8; ++j) wy[j]= vcanon<P>(vscale<P, true>(y[j], sw));
 #pragma GCC unroll 4
@@ -103,7 +103,7 @@ template <class Impl> struct NttGraeffeAvx2 {
   }
  }
  // dst(x) = p(x^2) q(-x)。p は葉 m / 2 個、q と dst は葉 m 個で、dst は q と同じでもよい。p の葉 first, ..., first + count - 1 の分を求める。
- template <unsigned P> static void graeffe_up(u32* dst, const u32* p, const u32* q, int m, int first, int count) {
+ template <unsigned P> static void graeffe_up(u32* dst, const u32* p, const u32* q, int m, int first, int count, int base= 0) {
   using namespace ntt_graeffe_internal;
   const factor s= splat<P>(product_scale<P>(m));
   for (int k= first; k < first + count; k+= 8) {
@@ -112,7 +112,7 @@ template <class Impl> struct NttGraeffeAvx2 {
    // p の葉は u^8 - w^2 の余りなので、u^4 = ±w を入れて 4 次に下げる。
    V f[8];
 #pragma GCC unroll 8
-   for (int i= 0; i < 8; ++i) f[i]= vload<P>(p + 8 * (k + i));
+   for (int i= 0; i < 8; ++i) f[i]= vload<P>(p + 8 * (k - base + i));
    transpose8<P>(f);
 #pragma GCC unroll 4
    for (int i= 4; i < 8; ++i) f[i]= vscale<P, true>(f[i], w);
