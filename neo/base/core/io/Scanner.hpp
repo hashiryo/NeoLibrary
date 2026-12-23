@@ -4,12 +4,14 @@
 // 長いトークンは領域を倍々に広げて受け、その領域を指す std::string_view として型の read に渡す (写さない)。
 // 読める型は、符号つきと符号なしの整数 (64 bit までと __int128)、char (空白でない次の 1 文字)、std::string (トークン)、
 // 浮動小数点数、static T read(std::string_view) を持つ型 (BigInt、ZMod、GF2p64 など)、
-// in から >> で読む static T read(In&) を持つ型 (幾何の型)、法を持つ整数の型 (static mod() と val() を持つ型。ZMod など)。
+// in から >> で読む static T read(In&) を持つ型 (幾何の型)、法を持つ整数の型 (static mod() と val() を持つ型。ZMod など)、
+// これらを並べた std::pair、std::tuple、std::array (前から順に読む) と、大きさを決めた std::vector と std::span。
 // 型の側の read を先に見て、無いときだけ整数の決まりに落ちる。
 // 法を持つ整数の型は、18 桁までのトークンなら整数で読んでから剰余にし、それより長ければ read があれば read で、無ければ桁ごとに法で畳んで読む (値は同じ)。
 // 入力の終わりを過ぎて読もうとしたときと、整数か浮動小数点数のトークンが読めないときは、stderr に 1 行出して exit(1) する。
 // scanf や std::cin と混ぜてはいけない (Scanner は fd 0 から直接読むので、stdio のバッファと食い違う)。同じ fd に 2 つ以上の Scanner を作ってもいけない。
 // read(2) の所だけ #ifdef で切り替える (Windows は _read)。Windows では確かめていない。
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -17,10 +19,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #ifdef _WIN32
 #include <io.h>
@@ -64,6 +68,13 @@ inline bool digits8(const char* p, unsigned long long& w) {
 template <class T> struct is_vector: std::false_type {};
 template <class T> struct is_vector<std::vector<T>>: std::true_type {};
 template <class T> constexpr bool is_vector_v= is_vector<T>::value;
+// std::pair、std::tuple、std::array。
+template <class T> constexpr bool is_tuple_v= requires { std::tuple_size<T>::value; };
+template <class T> constexpr bool is_array_v= false;
+template <class T, std::size_t N> constexpr bool is_array_v<std::array<T, N>> = true;
+// 要素を順に読む並び。
+template <class T> constexpr bool is_sequence_v= is_vector_v<T> || is_array_v<T>;
+template <class T> constexpr bool is_sequence_v<std::span<T>> = true;
 // static T read(std::string_view) を持つ型。
 template <class T> constexpr bool has_read_v= requires(std::string_view s) { T::read(s); };
 // in から >> で読む static T read(In&) を持つ型 (幾何の型)。In は Scanner か istream。
@@ -104,14 +115,24 @@ class Scanner {
    read_into(x);
    return *this;
   }
+  // 並びの一部だけを読む。a[1] から読むなら in >> std::span(a).subspan(1)。
+  template <class T> Scanner& operator>>(std::span<T> x) {
+   read_into(x);
+   return *this;
+  }
  protected:  // ScannerSimd が、読んだ分の領域と 1 個ずつの読み方を使う
   template <class T> void read_into(T& x) {
-   if constexpr (scanner_internal::is_vector_v<T>) {
+   if constexpr (scanner_internal::is_sequence_v<T>) {
     for (auto& e : x) read_into(e);
-   } else x= read_one<T>();
+   } else if constexpr (scanner_internal::is_tuple_v<T>) std::apply([this](auto&... e) { (this->read_into(e), ...); }, x);
+   else x= read_one<T>();
   }
   template <class T> T read_one() {
-   if constexpr (scanner_internal::is_modular_v<T>) return read_modular<T>();
+   if constexpr (scanner_internal::is_tuple_v<T>) {
+    T x;
+    read_into(x);
+    return x;
+   } else if constexpr (scanner_internal::is_modular_v<T>) return read_modular<T>();
    else if constexpr (scanner_internal::has_read_v<T>) return T::read(next_token());
    else if constexpr (scanner_internal::has_in_read_v<T, Scanner>) return T::read(*this);
    else if constexpr (std::is_same_v<T, char>) return read_char();

@@ -20,6 +20,10 @@ int n, m;
 in >> n >> m;                  // 左から順に読む
 std::vector<int> a(n);
 in >> a;                       // 大きさを決めた vector は、要素を a[0] から順に読む
+std::vector<std::pair<int, int>> es(m);
+in >> es;                      // 組の列。前の成分から順に読む (std::tuple と std::array も同じ)
+std::vector<int> b1(n + 1);
+in >> std::span(b1).subspan(1);  // b1[1] から b1[n] を読む
 
 int x = in.read();             // 型を省く形。int として読む
 auto [u, v] = in.read<int, long long>();  // tuple を返し、u、v の順に読む
@@ -51,6 +55,7 @@ auto b = in.read_vec<long long>(n);       // n 個読んで vector で返す
 - 浮動小数点数は `float`、`double`、`long double` を読みます。
 - `static T read(std::string_view)` を持つ型は、トークンをそのまま `T::read` に渡します。`BigInt`、`BinaryBigInt`、`Rational`、`DyadicRational`、`GF2p64` がこれに当たります。トークンは領域を指す `std::string_view` なので写しません。`T::read` はトークンを保持しないでください。
 - `in` から `>>` で読む `static T read(In&)` を持つ型は、`Scanner` 自身を `In` として渡します。幾何の `Point`、`Line`、`Segment`、`Circle` がこれに当たり、座標を 1 つずつ読みます。この形は `In` に `>>` があるかを型の側で制約しているので、上のトークン 1 つの `read(std::string_view)` とは取り違えません。
+- `std::pair`、`std::tuple`、`std::array` は、前の成分から順に読みます。成分は、ここに挙げた型なら何でもかまいません。
 - 法を持つ整数の型は、18 桁までのトークンなら、整数で読んでから `T(long long)` で剰余にします。それより長いトークンは、`T::read` があればそれで、無ければ符号と桁を法で畳みながら読みます。どちらも値は同じです。`static mod()` と `val()` を持つ型がこれに当たり、`ZMod`、`RuntimeMod64`、`GF2p61m1` があります。
 
 ```cpp

@@ -1,6 +1,7 @@
 #pragma once
 // 整数の長い列をまとめて読む Scanner。使い方は Scanner と同じで、AVX2 を使う (arm は SIMDe)。
 // 32 bit と 64 bit の整数と、法を持つ整数の型 (ZMod など) の vector を in >> a か in.read_vec<T>(n) で読むとき、64 文字ずつ空白の位置を調べ、4 個か 8 個ずつ同時に数に直す。
+// 32 bit と 64 bit の整数だけの組 (std::pair、std::tuple、std::array と、幾何の Point など) の vector も、整数の列としてまとめて読んでから組に分ける。
 // ほかの型の vector と、in >> x で 1 個ずつ読むときは、Scanner と変わらない。
 // 読み足すのは Scanner の読み方で、まとめて読むのは届いた分の中だけ。Scanner より余分に入力を待つことはないので、対話の問題でも使える。
 // 数字、空白、先頭の '-' のほかの文字がある所と、24 文字 (法を持つ整数の型なら 18 文字) を超えるトークンは 1 個ずつ読む。読む値はいつも Scanner と同じ。
@@ -9,13 +10,36 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include "neo/base/core/io/Scanner.hpp"
 #include "neo/base/core/util/simd.hpp"
 namespace scanner_simd_internal {
 // まとめて読む型。
-template <class T> constexpr bool is_bulk_v= scanner_internal::is_modular_v<T> || (std::is_integral_v<T> && (sizeof(T) == 4 || sizeof(T) == 8));
+template <class T> constexpr bool is_word_v= std::is_integral_v<T> && (sizeof(T) == 4 || sizeof(T) == 8);
+template <class T> constexpr bool is_bulk_v= scanner_internal::is_modular_v<T> || is_word_v<T>;
+// 読んだ整数の列 p から、組の成分に順に渡す In。K が 32 bit なら K の成分だけ、64 bit なら 32 bit と 64 bit の整数の成分を受ける。p が空なら、個数だけを数える。
+template <class K> struct Values {
+ const K* p;
+ std::size_t n= 0;
+ template <class T> requires(is_word_v<T> && (sizeof(K) == 8 || std::is_same_v<T, K>)) Values& operator>>(T& x) { return x= p ? T(p[n]) : T(), ++n, *this; }
+ template <class T> requires(scanner_internal::has_in_read_v<T, Values>) Values& operator>>(T& x) { return x= T::read(*this), *this; }
+};
+template <class T, class K> constexpr bool is_part_v= requires(Values<K>& in, T& x) { in >> x; };
+template <class A, class B, class K> constexpr bool is_part_v<std::pair<A, B>, K> = is_part_v<A, K> && is_part_v<B, K>;
+template <class... A, class K> constexpr bool is_part_v<std::tuple<A...>, K> = (is_part_v<A, K> && ...);
+template <class A, std::size_t N, class K> constexpr bool is_part_v<std::array<A, N>, K> = is_part_v<A, K>;
+template <class K, class T> void take(Values<K>& in, T& x) {
+ if constexpr (scanner_internal::is_array_v<T>)
+  for (auto& e : x) take(in, e);
+ else if constexpr (scanner_internal::is_tuple_v<T>) std::apply([&in](auto&... e) { (take(in, e), ...); }, x);
+ else in >> x;
+}
+// 組の成分を読む整数の型。整数だけの組でなければ void。
+template <class T> using part_t= std::conditional_t<is_part_v<T, int>, int, std::conditional_t<is_part_v<T, unsigned>, unsigned, std::conditional_t<is_part_v<T, long long>, long long, void>>>;
 // 前の 32 byte が 0 で、後ろの 32 byte が 0xFF。l byte ずらして読むと、後ろの l byte だけを残すマスクになる。
 alignas(64) inline constexpr std::array<unsigned char, 64> KEEP= [] {
  std::array<unsigned char, 64> a{};
@@ -191,12 +215,37 @@ class ScannerSimd: public Scanner {
    read_into(x);
    return *this;
   }
+  template <class T> ScannerSimd& operator>>(std::span<T> x) {
+   read_into(x);
+   return *this;
+  }
  private:
   template <class T> void read_into(T& x) {
-   if constexpr (scanner_internal::is_vector_v<T>) {
-    if constexpr (scanner_simd_internal::is_bulk_v<typename T::value_type>) read_many(x.data(), x.size());
+   if constexpr (scanner_internal::is_sequence_v<T>) {
+    using V= typename T::value_type;
+    if constexpr (scanner_simd_internal::is_bulk_v<V>) read_many(x.data(), x.size());
+    else if constexpr (!std::is_void_v<scanner_simd_internal::part_t<V>>) read_tuples(x.data(), x.size());
     else for (auto& e : x) read_into(e);
    } else Scanner::read_into(x);
+  }
+  // 整数だけの組の列。整数の列として読んでから、組に分ける。
+  template <class T> void read_tuples(T* x, std::size_t n) {
+   using K= scanner_simd_internal::part_t<T>;
+   constexpr std::size_t CHUNK= 1024;
+   K a[CHUNK];
+   scanner_simd_internal::Values<K> count{nullptr};
+   T dummy;
+   take(count, dummy);
+   const std::size_t w= count.n, once= CHUNK / 8 / w * 8;  // 組 1 つの整数の数と、1 回に読む組の数
+   if (!once) {
+    for (std::size_t i= 0; i < n; ++i) read_into(x[i]);
+    return;
+   }
+   for (std::size_t m; n; x+= m, n-= m) {
+    m= std::min(n, once), read_many(a, m * w);
+    scanner_simd_internal::Values<K> in{a};
+    for (std::size_t i= 0; i < m; ++i) take(in, x[i]);
+   }
   }
   template <class T> void read_many(T* x, const std::size_t n) {
    // まとめて読めなかったら、次に試すまでに 1 個ずつ読む数を倍にする。まとめて読めない書式が続くときに、試す手間がかさまないようにする。

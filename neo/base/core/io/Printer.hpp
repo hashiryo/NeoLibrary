@@ -4,7 +4,8 @@
 // 破棄のときに flush するが、exit() で終えると破棄が走らず、溜めた分が残るので、そのときは先に flush() すること。
 // 書ける型は、整数 (64 bit までと __int128)、char、const char*、std::string、std::string_view、浮動小数点数、
 // void write(std::string&) const を持つ型 (BigInt、GF2p64 など)、out に << で書く void write(Out&) const を持つ型 (幾何の型)、
-// 法を持つ整数の型 (ZMod など。write があっても val() を整数として書く)、data() と size() を持つ並び (std::vector、std::array、std::span。要素を空白で区切る)。
+// 法を持つ整数の型 (ZMod など。write があっても val() を整数として書く)、これらの std::pair と std::tuple (空白で区切る)、
+// data() と size() を持つ並び (std::vector、std::array、std::span。要素を空白で区切る)。
 // 浮動小数点数は既定で、その型で往復して同じ値に戻る最短の %g で書く (out.shortest())。out.fixed(k) で小数 k 桁の固定の形に変えられる。
 // std::to_chars が浮動小数点数を受ける処理系では to_chars で書き、無いときは固定の形を snprintf("%.*f")、最短の形を %g の探索に落とす。
 // printf や std::cout と混ぜると順序が入れ替わるので、混ぜないこと。
@@ -15,7 +16,9 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 #include <charconv>
 #include <memory>
 #ifndef NEO_PRINTER_TO_CHARS
@@ -202,6 +205,8 @@ class Printer {
     x.write(*this);
    } else if constexpr (printer_internal::is_sequence_v<U>) {
     put_each(x.data(), x.size(), ' '), len_-= x.size() > 0;  // 最後の空白は、いつも領域に残っている
+   } else if constexpr (requires { std::tuple_size<U>::value; }) {
+    std::apply([this](const auto&... e) { ((this->put(e), this->put(' ')), ...); }, x), len_-= std::tuple_size<U>::value > 0;
    } else {
     static_assert(printer_internal::always_false_v<U>, "Printer が書けない型");
    }
