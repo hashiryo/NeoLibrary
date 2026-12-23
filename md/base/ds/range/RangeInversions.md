@@ -5,6 +5,8 @@ documentation_of: ../../neo/base/ds/range/RangeInversions.hpp
 
 静的な列について、区間 `[l, r)` の転倒数 (i < j かつ a[i] > a[j] の組の数) を答えます。同じ値どうしは転倒に数えません。列は作ったあと変えられません。
 
+クエリを先に全部読めるときは、[range_inversions](../../../algo/count/sequence/range_inversions.md) のほうがずっと速く、記憶も少なくて済みます。
+
 ```cpp
 template <class T> class RangeInversions;
 RangeInversions() = default;                  // 空。query は呼べない
