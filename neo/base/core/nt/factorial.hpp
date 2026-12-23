@@ -1,6 +1,7 @@
 #pragma once
 #include <cassert>
 #include <vector>
+#include "neo/base/core/util/alloc.hpp"
 // 素数 p を法とする階乗と、その逆元の表。Z は ZMod (法が素数で、0 <= n < p の範囲で使う)。
 //   Factorial<Z> f(n);  // 0! から n! までを用意する
 //   f.ensure(m);        // 必要になったら m! まで延ばす (延ばした分だけ作る)
@@ -11,7 +12,7 @@
 // 2 本にするとメモリが 3 分の 2 になり、fiv の作り方も掛け算だけになる (n = 10^7 で 150 MB が 80 MB)。
 // n >= p ではファクトリオドが 0 になるので、nCr は Lucas の定理が要る。この表は n < p のときだけ正しい。
 template <class Z> struct Factorial {
- std::vector<Z> fac_, ifac_;
+ std::vector<Z, alloc_internal::AllocNoInit<Z>> fac_, ifac_;  // 大きい表は huge page に置き、0 埋めもしない
  int n_= -1;
  [[gnu::always_inline]] void ensure(int n) {
   assert(0 <= n);
