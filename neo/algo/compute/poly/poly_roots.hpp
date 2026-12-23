@@ -6,6 +6,7 @@
 #include "neo/base/core/convolve/convolve.hpp"
 #include "neo/base/core/convolve/naive.hpp"
 #include "neo/base/core/convolve/ntt_common.hpp"
+#include "neo/base/core/convolve/ntt_double.hpp"
 #include "neo/base/core/convolve/ntt_graeffe.hpp"
 #include "neo/base/core/poly/poly_divmod.hpp"
 #include "neo/base/core/poly/taylor_shift.hpp"
@@ -230,7 +231,8 @@ template <class Kern, class K> PointSet<K> make_points(K w, int n) {
 // 8 つの coset v_i W (W は 1 の n 乗根、n は 2 以上の 2 冪) で、係数 c[0..len) (P 未満) の多項式を評価する。out[8 q + i] が v_i w^{rev(q)} での値 (2P 未満) になる。
 // c_j = v^j Σ_t c[j + n t] V^t (V = v^n) の n 個を 8 つの coset ぶんレーンに並べると、8 レーンの核の変換が列ごとの長さ n の DFT になる (葉の 8 レーンが 8 本の列)。
 // 和は剰余を取らずに 64 bit に貯める。積は P^2 未満なので、8 個までならそのまま、それより多ければ 16 個ずつ畳む。
-template <class Kern, u32 P> void evaluate8(const u32* c, int len, int n, const u32* v, u32* out, std::vector<u32>& pw) {
+// j は 4 つずつ進める。V^t の読み出しを 4 つで使い回し、v^j も 4 本の列に分けて進めるので、掛け算の待ちが重ならない。c の長さは n の倍数で、n は 4 以上。
+template <class Kern, u32 P> void evaluate8(const std::vector<u32>& c, int n, const u32* v, u32* out, std::vector<u32>& pw) {
  using M= Mont<P>;
  using V= __m256i;
  const auto splat= [](u32 x) { return _mm256_set1_epi32(int(x)); };
@@ -245,25 +247,33 @@ template <class Kern, u32 P> void evaluate8(const u32* c, int len, int n, const 
  alignas(32) u32 vm[8];
  for (int i= 0; i < 8; ++i) vm[i]= M::to(v[i]);
  const V x= _mm256_load_si256(reinterpret_cast<const V*>(vm));
- V big= x, y= splat(M::to(1)), f= y;  // V、V^t、v^j (どれも Montgomery の表現)
+ V big= x, y= splat(M::to(1)), f[4]= {y}, step= x;  // V、V^t、v^{j + b}、v^4 (どれも Montgomery の表現)
+ for (int b= 1; b < 4; ++b) f[b]= mul(f[b - 1], x), step= mul(step, x);
  for (int m= 1; m < n; m*= 2) big= mul(big, big);
- const int T= (len + n - 1) / n;
+ const int T= int(c.size()) / n;
  pw.resize(16 * std::size_t(T));
  V* const p= reinterpret_cast<V*>(pw.data());  // V^t と、その奇数レーンを偶数レーンに寄せたものを交互に置く
  for (int t= 0; t < T; ++t) _mm256_storeu_si256(p + 2 * t, y), _mm256_storeu_si256(p + 2 * t + 1, _mm256_srli_epi64(y, 32)), y= mul(y, big);
- for (int j= 0; j < n; ++j) {
-  const int tn= (len - j + n - 1) / n;
-  V e= zero, o= zero;
-  for (int t0= 0; t0 < tn; t0+= 16) {
-   V se= zero, so= zero;
-   for (int t= t0, te= std::min(tn, t0 + 16); t < te; ++t) {
-    const V a= splat(c[j + n * t]);
-    se= _mm256_add_epi64(se, _mm256_mul_epu32(a, _mm256_loadu_si256(p + 2 * t))), so= _mm256_add_epi64(so, _mm256_mul_epu32(a, _mm256_loadu_si256(p + 2 * t + 1)));
+ for (int j= 0; j < n; j+= 4) {
+  V e[4]= {zero, zero, zero, zero}, o[4]= {zero, zero, zero, zero};
+  for (int t0= 0; t0 < T; t0+= 16) {
+   V se[4]= {zero, zero, zero, zero}, so[4]= {zero, zero, zero, zero};
+   for (int t= t0, te= std::min(T, t0 + 16); t < te; ++t) {
+    const V ye= _mm256_loadu_si256(p + 2 * t), yo= _mm256_loadu_si256(p + 2 * t + 1);
+#pragma GCC unroll 4
+    for (int b= 0; b < 4; ++b) {
+     const V a= splat(c[j + b + n * t]);
+     se[b]= _mm256_add_epi64(se[b], _mm256_mul_epu32(a, ye)), so[b]= _mm256_add_epi64(so[b], _mm256_mul_epu32(a, yo));
+    }
    }
-   if (tn > 8) se= fold(_mm256_add_epi64(e, fold(se))), so= fold(_mm256_add_epi64(o, fold(so)));
-   e= se, o= so;
+#pragma GCC unroll 4
+   for (int b= 0; b < 4; ++b) {
+    if (T > 8) se[b]= fold(_mm256_add_epi64(e[b], fold(se[b]))), so[b]= fold(_mm256_add_epi64(o[b], fold(so[b])));
+    e[b]= se[b], o[b]= so[b];
+   }
   }
-  _mm256_storeu_si256(reinterpret_cast<V*>(out + 8 * j), mul(join(e, o), f)), f= mul(f, x);
+#pragma GCC unroll 4
+  for (int b= 0; b < 4; ++b) _mm256_storeu_si256(reinterpret_cast<V*>(out + 8 * (j + b)), mul(join(e[b], o[b]), f[b])), f[b]= mul(f[b], step);
  }
  Kern::forward(reinterpret_cast<ZMod<P>*>(out), 8 * n);
 }
@@ -278,38 +288,53 @@ template <class Kern, class K> struct GraeffeSolver {
  K root_{};      // 原始根 (核の dft と同じもの)
  int l_= 0;      // 部分群 H の 2 の側の指数 (|H| = odd * 2^l)
  int k_= 0;      // Graeffe の段数 (m - l)
- int climb_= 8;  // 1 回の climb でたどる段数
- std::vector<poly> lev_a_, lev_b_;  // 各段の A_j、B_j
+ static constexpr int CLIMB= 8;  // 1 回の climb でたどる段数の上限
  K shift_{};
- std::vector<K> roots_;
+ std::vector<K> roots_, num_, den_;  // 見つけた根と、根を num / den (を shift だけずらした値) で表すもの
  std::vector<u64> tracked_;         // climb する零点の指数 (まだ 2 で割り切れる形)
  std::vector<PointSet<K>> stage_pts_;  // 核の dft の点 (長さ 2^s)
  std::vector<std::vector<int>> perm_;  // perm_[s][q] は、核の dft の出力で w^{rev(q)} の点が来る位置 (s = log2 n)
  std::vector<u32> pw_;               // evaluate8 の作業の配列
- std::vector<K> wa_, wb_;            // Graeffe の段の作業の配列
  std::vector<u32> vr_, fo_;          // coset の v^r (Montgomery 表現) と、畳み込んだ値
  std::vector<u32> ca_, cx_, cb_, va_, vx_, vb_;  // 評価する多項式の係数と、8 つの coset での値
  u32 vn_= 0, vq_= 0;                 // coset の v^n と、その Shoup の商
 
- // 1 段の Graeffe 変換。(a, b) -> (A, B) で A(x^2) = a(x) a(-x)、B(x^2) = (a(x) b(-x) + b(x) a(-x)) / 2 (a(x) b(-x) の偶数次)。
- // a = A_j、b = A_j' / 2^j のとき、根 r で A_{j+1}(r^2) = 0、r = r^2 A_{j+1}'(r^2) / B_{j+1}(r^2)。
- // a と b を長さ l で変換し、核の graeffe で偶数次の項を長さ l / 2 の変換のまま取る。
- void graeffe_step(const poly& a, const poly& b, poly& an, poly& bn) {
-  const int d= int(a.size()) - 1;
+ // 調べる段の A_j、x A_j'、B_j の係数。段 0 では A_0 = g だけ。長さは、その段で評価する点の数 n の倍数に、0 で延ばしておく (evaluate8 が使う)。
+ struct Level {
+  std::vector<u32> a, x, b;
+ };
+ // g と g' に Graeffe 変換を k 段かけ、stops の段の係数を残す。1 段は (A, B) -> (A(x) A(-x), (A(x) B(-x) + B(x) A(-x)) / 2) の偶数次で、x^2 を x に替える。
+ // B_0 = g' から始めると、g の根 r と z = r^{2^j} で A_j(z) = 0、r = z A_j'(z) / B_j(z) になる。
+ // 長さ l の変換から、核の graeffe で長さ l / 2 の変換を作る。次の段の長さ l の変換は、前半がそれと同じなので、後ろ半分だけを作る (ntt_double.hpp)。
+ std::vector<Level> run_graeffe(const poly& g, const std::vector<int>& stops) {
+  using G= NttGraeffe<Kern>;
   int l= 128;
-  while (l < 2 * d + 2) l*= 2;
-  wa_.assign(l, K()), wb_.assign(l, K());
-  std::copy(a.begin(), a.end(), wa_.begin()), std::copy(b.begin(), b.end(), wb_.begin());
-  Kern::forward(wa_.data(), l, l / 2), Kern::forward(wb_.data(), l, l / 2);
-  NttGraeffe<Kern>::template graeffe<0>(wb_.data(), wa_.data(), wb_.data(), l);
-  NttGraeffe<Kern>::template graeffe<0>(wa_.data(), wa_.data(), wa_.data(), l);
-  Kern::inverse(wa_.data(), l / 2), Kern::inverse(wb_.data(), l / 2);
-  an.assign(wa_.begin(), wa_.begin() + d + 1), bn.assign(wb_.begin(), wb_.begin() + d);
- }
- static std::vector<u32> words(const poly& a) {
-  std::vector<u32> w(a.size());
-  for (std::size_t i= 0; i < a.size(); ++i) w[i]= a[i].val();
-  return w;
+  while (l < 2 * d_ + 2) l*= 2;
+  std::vector<K> mem(3 * std::size_t(l));
+  K *a= mem.data(), *b= a + l, *na= b + l, *nb= na + l / 2;
+  std::copy(g.begin(), g.end(), a);
+  for (int i= 1; i <= d_; ++i) b[i - 1]= g[i] * K(u32(i));
+  std::vector<Level> res(stops.size());
+  const auto save= [&](int j, const K* p, const K* q) {
+   for (std::size_t t= 0; t < stops.size(); ++t)
+    if (stops[t] == j) {
+     Level& v= res[t];
+     v.a.resize(d_ + 1);
+     for (int i= 0; i <= d_; ++i) v.a[i]= p[i].val();
+     if (j == 0) continue;
+     v.x.resize(d_ + 1), v.b.resize(d_);
+     for (int i= 0; i <= d_; ++i) v.x[i]= (p[i] * K(u32(i))).val();
+     for (int i= 0; i < d_; ++i) v.b[i]= q[i].val();
+    }
+  };
+  save(0, a, b), Kern::forward(a, l, l / 2), Kern::forward(b, l, l / 2);
+  for (int j= 1; j <= k_; ++j) {
+   G::template graeffe<0>(nb, a, b, l), G::template graeffe<0>(na, a, a, l);
+   if (j < k_) NttDouble<Kern>::doubling(a, na, l / 2), NttDouble<Kern>::doubling(b, nb, l / 2);
+   else Kern::inverse(na, l / 2), Kern::inverse(nb, l / 2);
+   save(j, na, nb);
+  }
+  return res;
  }
  // coset v W (W は 1 の n 乗根の全体) を選ぶ。
  void twist(K v, int n) {
@@ -328,10 +353,10 @@ template <class Kern, class K> struct GraeffeSolver {
  void evaluate(const std::vector<u32>& c, int n, const K* v, std::vector<u32>& out) {
   out.resize(8 * std::size_t(n));
   if constexpr (Kern::LANES == 8)
-   if (n >= 2 && (P - 1) % (8u * unsigned(n)) == 0) {
+   if (n >= 4 && (P - 1) % (8u * unsigned(n)) == 0) {
     u32 w[8];
     for (int i= 0; i < 8; ++i) w[i]= v[i].val();
-    return evaluate8<Kern, P>(c.data(), int(c.size()), n, w, out.data(), pw_);
+    return evaluate8<Kern, P>(c, n, w, out.data(), pw_);
    }
   const int s= __builtin_ctz(unsigned(n));
   if (int(perm_.size()) <= s) perm_.resize(s + 1);
@@ -375,53 +400,44 @@ template <class Kern, class K> struct GraeffeSolver {
   k_= m_ - l_;
  }
 
- // 段 j の A_j、x A_j'、B_j の係数。
- void words_at(int j, std::vector<u32>& ca, std::vector<u32>& cx, std::vector<u32>& cb) {
-  const poly& A= lev_a_[j];
-  ca= words(A), cx.assign(d_ + 1, 0), cb.clear();
-  if (j == 0) return;
-  for (int i= 1; i <= d_; ++i) cx[i]= (A[i] * K(u32(i))).val();
-  cb= words(lev_b_[j]);
- }
  // 指数 base[0..cnt) の点の 2^s 乗根を、段 j で調べる (s = log2 n)。指数 e の点は g^e で、step は w (1 の原始 n 乗根) の指数。
  // 零点が 1 つだけなら重根の像なので、B を評価せずに次の段へ送る。2 つ以上なら、B で単根を選り分ける。段 0 では零点がそのまま根。
  // first は H の上の最初の評価で、零点が 1 つでも B で調べる。
- void search(int j, int n, const u64* base, int cnt, u64 step, bool first, std::vector<u64>& next) {
+ void search(const Level& lv, bool top, int n, const u64* base, int cnt, u64 step, bool first, std::vector<u64>& next) {
   const int s= __builtin_ctz(unsigned(n));
   K v[8];
   for (int i= 0; i < 8; ++i) v[i]= i < cnt ? pow_mod(root_, base[i]) : K(1);
-  evaluate(ca_, n, v, va_);
+  evaluate(lv.a, n, v, va_);
   int need= 0;
   std::vector<int> zs[8];
   for (int i= 0; i < cnt; ++i) {
    for (int q= 0; q < n; ++q)
     if (zero(va_[8 * q + i])) zs[i].push_back(q);
-   need+= j > 0 && (zs[i].size() >= 2 || (first && !zs[i].empty()));
+   need+= top && (zs[i].size() >= 2 || (first && !zs[i].empty()));
   }
-  if (need) evaluate(cx_, n, v, vx_), evaluate(cb_, n, v, vb_);
+  if (need) evaluate(lv.x, n, v, vx_), evaluate(lv.b, n, v, vb_);
   const K w= pow_mod(root_, step);
   for (int i= 0; i < cnt; ++i) {
    if (zs[i].empty()) continue;  // F_p に根が無い (共役な根だけ) か、起きない
-   if (j > 0 && zs[i].size() == 1 && !first) {
+   if (top && zs[i].size() == 1 && !first) {
     next.push_back(base[i] + step * reverse(zs[i][0], s));
     continue;
    }
    for (int q: zs[i]) {
     const u32 e= reverse(q, s);
-    if (j == 0) roots_.push_back(v[i] * pow_mod(w, e) + shift_);
-    else if (!zero(vb_[8 * q + i])) roots_.push_back(value(vx_[8 * q + i]) * value(vb_[8 * q + i]).inv() + shift_);
+    if (!top) roots_.push_back(v[i] * pow_mod(w, e) + shift_);
+    else if (!zero(vb_[8 * q + i])) num_.push_back(value(vx_[8 * q + i])), den_.push_back(value(vb_[8 * q + i]));
     else next.push_back(base[i] + step * e);
    }
   }
  }
  // H の点 (u^c w^e、u = g^{2^m} の位数は odd、c < odd) で A_k の零点を拾う。
- void evaluate_level() {
-  words_at(k_, ca_, cx_, cb_);
+ void evaluate_level(const Level& lv) {
   u64 base[8];
   for (u32 c0= 0; c0 < odd_; c0+= 8) {
    const int cnt= int(std::min<u32>(8, odd_ - c0));
    for (int i= 0; i < cnt; ++i) base[i]= (u64(1) << m_) * (c0 + i);
-   search(k_, 1 << l_, base, cnt, u64(odd_) << k_, true, tracked_);
+   search(lv, true, 1 << l_, base, cnt, u64(odd_) << k_, true, tracked_);
   }
  }
 
@@ -434,36 +450,39 @@ template <class Kern, class K> struct GraeffeSolver {
  }
 
  // tracked_ の点を、段 cur から段 j (n = 2^(cur-j) の coset) へたどる。
- void climb(int cur, int j) {
-  words_at(j, ca_, cx_, cb_);
+ void climb(const Level& lv, int cur, int j) {
   std::vector<u64> next;
   for (std::size_t g= 0; g < tracked_.size(); g+= 8) {
    const int cnt= int(std::min<std::size_t>(8, tracked_.size() - g));
    u64 base[8];
    for (int i= 0; i < cnt; ++i) base[i]= tracked_[g + i] >> (cur - j);  // 2^(cur-j) 乗で元の点になる代表
-   search(j, 1 << (cur - j), base, cnt, u64(odd_) << (m_ - cur + j), false, next);
+   search(lv, j > 0, 1 << (cur - j), base, cnt, u64(odd_) << (m_ - cur + j), false, next);
   }
   tracked_.swap(next);
  }
 
  // monic、deg d_ >= 2、g(0) != 0 の g (f を shift_ だけずらしたもの) の根を roots_ に足す。
- void solve(poly g) {
+ void solve(const poly& g) {
   choose_levels();
-  lev_a_.assign(k_ + 1, poly());
-  lev_b_.assign(k_ + 1, poly());
-  lev_a_[0]= std::move(g);
-  lev_b_[0].assign(d_, K());
-  for (int i= 1; i <= d_; ++i) lev_b_[0][i - 1]= lev_a_[0][i] * K(u32(i));
-  for (int j = 1; j <= k_; ++j) graeffe_step(lev_a_[j - 1], lev_b_[j - 1], lev_a_[j], lev_b_[j]);
-  evaluate_level();
-  int cur= k_;
-  while (!tracked_.empty() && cur > 0) {
-   const int j= std::max(0, cur - climb_);
-   climb(cur, j);
-   cur= j;
+  // たどる段は、k から 0 まで、長い方から CLIMB 段以下ずつ (409630 と同じ分け方)。
+  const int stages= (k_ + CLIMB - 1) / CLIMB;
+  std::vector<int> stops{k_};
+  for (int s= 1; s <= stages; ++s) stops.push_back(stops.back() - (stops.back() + stages - s) / (stages - s + 1));
+  std::vector<Level> lv= run_graeffe(g, stops);
+  for (std::size_t s= 0; s < lv.size(); ++s) {
+   const std::size_t n= std::size_t(1) << (s ? stops[s - 1] - stops[s] : l_);
+   for (std::vector<u32>* c : {&lv[s].a, &lv[s].x, &lv[s].b}) c->resize((c->size() + n - 1) / n * n);
   }
+  evaluate_level(lv[0]);
+  for (int s= 1; s <= stages && !tracked_.empty(); ++s) climb(lv[s], stops[s - 1], stops[s]);
+  // 単根から戻す num / den の逆元は、まとめて 1 回で求める。
+  const std::size_t c= num_.size();
+  if (!c) return;
+  std::vector<K> pre(c + 1, K(1));
+  for (std::size_t i= 0; i < c; ++i) pre[i + 1]= pre[i] * den_[i];
+  K inv= pre[c].inv();
+  for (std::size_t i= c; i--;) roots_.push_back(num_[i] * pre[i] * inv + shift_), inv*= den_[i];
  }
-
 };
 
 
@@ -481,8 +500,8 @@ template <class Kern, class Z> void graeffe_roots(std::vector<Z>& f, std::vector
   std::vector<Z> g= taylor_shift<convolve_internal::Auto>(f, Z(t));
   if (!(g[0] == Z())) {
    solver.d_= int(g.size()) - 1, solver.shift_= Z(t);
-   solver.roots_.clear(), solver.tracked_.clear(), solver.stage_pts_.clear();
-   solver.solve(std::move(g));
+   solver.roots_.clear(), solver.num_.clear(), solver.den_.clear(), solver.tracked_.clear(), solver.stage_pts_.clear();
+   solver.solve(g);
    for (auto& r: solver.roots_) roots.push_back(r);
    return;
   }

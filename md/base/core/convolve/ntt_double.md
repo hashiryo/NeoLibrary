@@ -3,7 +3,7 @@ title: 長さを倍にした変換
 documentation_of: ../../neo/base/core/convolve/ntt_double.hpp
 ---
 
-積の結果をまた掛ける計算のために、[単独の NTT の核](ntt.md) の変換に足す関数です。[変換を使い回す積の作業場](spectrum.md) ([形式的冪級数](../poly/fps.md)) と、[木のための変換](ntt_tree.md) が使います。
+積の結果をまた掛ける計算のために、[単独の NTT の核](ntt.md) の変換に足す関数です。[変換を使い回す積の作業場](spectrum.md) ([形式的冪級数](../poly/fps.md))、[木のための変換](ntt_tree.md)、[多項式の根](../../../algo/compute/poly/poly_roots.md) の Graeffe の段が使います。
 
 ```cpp
 template <class Kern> struct NttDouble {  // Kern は NttSimd か NttScalar
