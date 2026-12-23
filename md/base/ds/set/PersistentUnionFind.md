@@ -24,4 +24,6 @@ PersistentUnionFind uf1 = uf0.unite(a, b);
 bool c = uf1.same(a, b);
 ```
 
+版を指すクエリを先にすべて読めるなら、版の木を深さ優先でたどりながら [`UndoableUnionFind`](UndoableUnionFind.md) を巻き戻すほうが速く、メモリも少なく済みます。Library Checker の persistent_unionfind では、手元 (Apple M2 Max) の最大が 219 ms から 27 ms、メモリが 254 MB から 10 MB になりました (procon-judge の `lib-neo-offline.cpp`)。
+
 手元の値は algo-notes の `notes/persistent-data-structures.md` にあります。Library Checker の persistent_unionfind を通しました。
