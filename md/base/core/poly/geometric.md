@@ -25,4 +25,6 @@ std::vector<K> interpolate_geometric(const std::vector<K>& y, K a, K r);
 
 $r^n = 1$ のときは $S_n = 0$ になります。$\prod (1 - r^i X)$ の $X^n$ を落とした多項式として扱えば、そのまま通ります (yosupo の `pow_rN_equal_1` のケース)。
 
+累乗の列 $r^t$、$r^{t(t-1)/2}$ と、$1 - r^k$ の前後の積は、4 本の独立な漸化式で作ります。掛け算の依存の鎖が短くなり、手元 (M2、ほかの処理の負荷あり) の $n = 2^{19}$ で、補間が 58 ms から 45 ms、評価が 32 ms から 25 ms になりました。
+
 procon-judge の yosupo-multipoint-evaluation-on-geometric-sequence ($NM \le 524288$) と yosupo-polynomial-interpolation-on-geometric-sequence ($N \le 524288$) で測りました。Xeon 6975P-C の x64-gcc (run 46172008852) の合計は 500.6 ms と 552.2 ms です。

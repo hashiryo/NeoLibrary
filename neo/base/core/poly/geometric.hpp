@@ -16,12 +16,37 @@
 #include "neo/base/core/convolve/convolve.hpp"
 
 namespace geometric_internal {
-// res[t] = rr^{t(t-1)/2} (t < len)
-template <class K> std::vector<K> binom_powers(int len, K rr) {
- std::vector<K> res(len, K(1));
- K pw= K(1);
- for (int t= 1; t < len; ++t) res[t]= res[t - 1] * pw, pw*= rr;
+// 掛け算の依存の鎖を短くするため、累乗の列と前からの積は 4 本の独立な漸化式で作る。
+// res[t] = r^t (t < len)
+template <class K> std::vector<K> geometric_powers(int len, K r) {
+ std::vector<K> res(len);
+ K v[4]= {K(1), r, r * r, r * r * r};
+ const K step= v[2] * v[2];
+ int t= 0;
+ for (; t + 4 <= len; t+= 4)
+  for (int k= 0; k < 4; ++k) res[t + k]= v[k], v[k]*= step;
+ for (int k= 0; t < len; ++t, ++k) res[t]= v[k];
  return res;
+}
+// res[t] = r^{t(t-1)/2} (t < len)。指数の差は (t+4)(t+3)/2 - t(t-1)/2 = 4t + 6。
+template <class K> std::vector<K> triangular_powers(int len, K r) {
+ std::vector<K> res(len);
+ const K r2= r * r, r3= r2 * r, r4= r2 * r2, r8= r4 * r4, r16= r8 * r8;
+ K v[4]= {K(1), K(1), r, r3}, s[4]= {r4 * r2, r4 * r4 * r2, r4 * r4 * r4 * r2, r16 * r2};
+ int t= 0;
+ for (; t + 4 <= len; t+= 4)
+  for (int k= 0; k < 4; ++k) res[t + k]= v[k], v[k]*= s[k], s[k]*= r16;
+ for (int k= 0; t < len; ++t, ++k) res[t]= v[k];
+ return res;
+}
+// a[i] を a[0] a[1] ... a[i] に書き換える (0 <= i < n)。
+template <class It> void prefix_product(It a, int n) {
+ const int q= n / 4;
+ for (int i= 1; i < q; ++i)
+  for (int k= 0; k < 4; ++k) a[k * q + i]*= a[k * q + i - 1];
+ for (int k= 1; k < 4; ++k)
+  for (int i= 0; i < q; ++i) a[k * q + i]*= a[k * q - 1];
+ for (int i= std::max(1, 4 * q); i < n; ++i) a[i]*= a[i - 1];
 }
 }  // namespace geometric_internal
 
@@ -42,8 +67,8 @@ std::vector<K> multipoint_eval_geometric(const std::vector<K>& c, K a, K r, int 
  std::vector<K> f(c);
  K pw= K(1);
  for (int i= 0; i < n; ++i) f[i]*= pw, pw*= a;  // a を 1 に帰着
- const std::vector<K> A= binom_powers(n + m - 1, r);
- const std::vector<K> B= binom_powers(std::max(n, m), r.inv());
+ const std::vector<K> A= triangular_powers(n + m - 1, r);
+ const std::vector<K> B= triangular_powers(std::max(n, m), r.inv());
  // h_i = Σ_j f_j B_j A_{i+j} を middle_product で取る (反転した積の [n-1, n+m-1) だけ計算するので、
  // 全体の積 (2n + m) より変換が短い)。
  std::vector<K> g(n);
@@ -69,17 +94,15 @@ std::vector<K> interpolate_geometric(const std::vector<K>& y, K a, K r) {
  assert(r != K(1) || n == 1);
  using namespace geometric_internal;
  const K ir= r.inv();
- // POW[t] = r^t、tPOW[t] = r^{t(t-1)/2}、iPOW / itPOW は r を ir に替えたもの。
- std::vector<K> POW(2 * n - 1, K(1)), iPOW(2 * n - 1, K(1));
- for (int t= 1; t < 2 * n - 1; ++t) POW[t]= POW[t - 1] * r, iPOW[t]= iPOW[t - 1] * ir;
- std::vector<K> tPOW(2 * n - 1, K(1)), itPOW(2 * n - 1, K(1));
- for (int t= 1; t < 2 * n - 1; ++t) tPOW[t]= tPOW[t - 1] * POW[t - 1], itPOW[t]= itPOW[t - 1] * iPOW[t - 1];
+ // POW[t] = r^t、tPOW[t] = r^{t(t-1)/2}、itPOW は r を ir に替えた tPOW。
+ const std::vector<K> POW= geometric_powers(n + 1, r), tPOW= triangular_powers(2 * n - 1, r), itPOW= triangular_powers(n, ir);
  // S[i] = Π_{k=1..i} (1 - r^k) と、その逆数 (S[i] != 0 は点の相異性から。Sn は 0 になりうる)。
- std::vector<K> S(n, K(1));
- for (int i= 1; i < n; ++i) S[i]= S[i - 1] * (K(1) - POW[i]);
- std::vector<K> iS(n, K(1));
+ std::vector<K> S(n, K(1)), iS(n);
+ for (int i= 1; i < n; ++i) S[i]= K(1) - POW[i];
+ prefix_product(S.begin(), n);
  iS[n - 1]= S[n - 1].inv();
- for (int i= n - 1; i >= 1; --i) iS[i - 1]= iS[i] * (K(1) - POW[i]);
+ for (int i= n - 2; i >= 0; --i) iS[i]= K(1) - POW[i + 1];
+ prefix_product(iS.rbegin(), n);
  const K Sn= S[n - 1] * (K(1) - POW[n]);
  std::vector<K> w(n);
  for (int i= 0; i < n; ++i) {
@@ -99,8 +122,7 @@ std::vector<K> interpolate_geometric(const std::vector<K>& y, K a, K r) {
  f= convolve<Conv>(f, g);
  f.resize(n);
  std::reverse(f.begin(), f.end());
- K pw= K(1);
- const K ia= a.inv();
- for (int i= 0; i < n; ++i) f[i]*= pw, pw*= ia;  // a を戻す
+ const std::vector<K> ia= geometric_powers(n, a.inv());
+ for (int i= 0; i < n; ++i) f[i]*= ia[i];  // a を戻す
  return f;
 }
