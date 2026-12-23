@@ -13,38 +13,47 @@ struct Cycle {
  std::vector<int> edge;    // 長さ k。辺の番号
 };
 namespace find_cycle_internal {
+// 頂点の状態。char の配列に書くと、GCC はほかの配列の先頭も読み直すので、別の型にする。
+enum class State : unsigned char { unseen, on_path, done };
 template <bool UNDIRECTED> std::optional<Cycle> search(const CSR<Arc>& g) {
- struct Frame {
-  int v, from;    // 頂点と、そこへ来た辺の番号
-  int next, end;  // g.dat のまだ見ていない範囲
+ struct Parent {
+  int v, next;  // 道の上の親と、そこで次に見る g.dat の位置。子へ進んだ辺は g.dat[next - 1]
  };
  const int n= g.size();
- std::vector<char> state(n, 0);  // 0 未訪問、1 道の上、2 済み
- std::vector<Frame> st;
+ std::vector<State> state(n, State::unseen);
+ std::vector<Parent> st;  // いまの頂点より上の道
  st.reserve(n);
+ const int* const start= g.start.data();
+ const Arc* const dat= g.dat.data();
  for(int s= 0; s < n; ++s) {
-  if(state[s]) continue;
-  state[s]= 1, st.push_back({s, -1, g.start[s], g.start[s + 1]});
-  while(!st.empty()) {
-   Frame& f= st.back();
-   if(f.next == f.end) {
-    state[f.v]= 2, st.pop_back();
+  if(state[s] != State::unseen) continue;
+  state[s]= State::on_path;
+  int v= s, from= -1, next= start[s], end= start[s + 1];  // いまの頂点と、来た辺の番号と、まだ見ていない辺の範囲
+  while(true) {
+   if(next == end) {
+    state[v]= State::done;
+    if(st.empty()) break;
+    v= st.back().v, next= st.back().next, end= start[v + 1], st.pop_back();
+    if constexpr(UNDIRECTED) from= st.empty() ? -1 : dat[st.back().next - 1].id;
     continue;
    }
-   const Arc a= g.dat[f.next++];
+   const Arc a= dat[next++];
    if constexpr(UNDIRECTED)
-    if(a.id == f.from) continue;
-   if(state[a.to] == 2) continue;
-   if(state[a.to] == 1) {
-    int k= int(st.size()) - 1;
-    while(st[k].v != a.to) --k;
+    if(a.id == from) continue;
+   const State t= state[a.to];
+   if(t == State::done) continue;
+   if(t == State::on_path) {
     Cycle c;
-    for(int i= k; i < int(st.size()); ++i) c.vertex.push_back(st[i].v);
-    for(int i= k + 1; i < int(st.size()); ++i) c.edge.push_back(st[i].from);
-    c.edge.push_back(a.id);
+    int k= int(st.size());
+    if(a.to != v) do
+      --k;
+     while(st[k].v != a.to);
+    for(int i= k; i < int(st.size()); ++i) c.vertex.push_back(st[i].v), c.edge.push_back(dat[st[i].next - 1].id);
+    c.vertex.push_back(v), c.edge.push_back(a.id);
     return c;
    }
-   state[a.to]= 1, st.push_back({a.to, a.id, g.start[a.to], g.start[a.to + 1]});
+   state[a.to]= State::on_path, st.push_back({v, next});
+   v= a.to, from= a.id, next= start[v], end= start[v + 1];
   }
  }
  return std::nullopt;
