@@ -1,12 +1,15 @@
 #pragma once
 #include <algorithm>
-#include <numeric>
+#include <bit>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "neo/base/core/geo/Point.hpp"
-// ドロネー三角形分割 (Guibas–Stolfi の分割統治)。点を x の順に並べ、左右の三角形分割を共通接線で繋ぐ。
-// 辺は quad-edge 構造で両方向に持ち、辺を消すときは両方向を消して番号を使い回す。
+#include "neo/base/core/util/radix_sort.hpp"
+// ドロネー三角形分割 (Guibas–Stolfi の分割統治を、切る向きを x と y で交互にした Dwyer の形)。点の半分ずつを
+// 別々に分割して、共通接線で繋ぐ。細長い三角形を作って消す回数が、x だけで切るより少ない。
+// 辺は quad-edge 構造で両方向に持ち (e と e ^ 1 が逆向き)、辺を消すときは両方向を消して番号を使い回す。
 // 座標が整数なら、外接円の内側かの判定は wide_t<K> の行列式で exact。同じ座標の点は 1 つにまとめ、
 // 元の添字との辺 (長さ 0) も返す。返すのは三角形分割の辺 (点の添字の組)。
 namespace delaunay_internal {
@@ -14,48 +17,39 @@ template <class K> struct Builder {
  using P= Point<K>;
  using W= wide_t<K>;
  struct Edge {
-  int to, ccw, cw, rev;
-  bool enabled= false;
+  int to, ccw, cw;  // to < 0 なら消した辺
  };
- std::vector<int> open_address;
- std::vector<P> pos;
+ std::vector<int> open_address;  // 消した辺の組の、偶数のほうの番号
+ std::vector<P> pos;             // 重複を除いた点 (分割する順)
  std::vector<Edge> edges;
- std::vector<int> mappings;
- int outer_one_edge= -1;
+ std::vector<std::pair<int, int>> dup;  // 同じ座標の点と、まとめた先の点
+ // axis = 0 なら (x, y)、axis = 1 なら (y, -x) の辞書順で p が q より前か。後者は前者を 90 度回した順。
+ static bool before(const P& p, const P& q, int axis) {
+  if(axis) return p.y != q.y ? p.y < q.y : p.x > q.x;
+  return p.x != q.x ? p.x < q.x : p.y < q.y;
+ }
  // d から見て a, b, c の外接円の内側に d があるか。a, b, c は反時計回り。
  static bool inside_circumcircle(P a, P b, P c, P d) {
   a= a - d, b= b - d, c= c - d;
   W val= cross(b, c) * W(norm2(a)) + cross(c, a) * W(norm2(b)) + cross(a, b) * W(norm2(c));
   return val > 0;
  }
- int new_edge_index() {
-  if(open_address.empty()) {
-   edges.push_back({});
-   return (int)edges.size() - 1;
-  }
-  int res= open_address.back();
-  open_address.pop_back();
-  return res;
- }
  std::pair<int, int> new_edge(int u, int v) {
-  int euv= new_edge_index(), evu= new_edge_index();
-  edges[euv].ccw= edges[euv].cw= euv;
-  edges[evu].ccw= edges[evu].cw= evu;
-  edges[euv].to= v, edges[evu].to= u;
-  edges[euv].rev= evu, edges[evu].rev= euv;
-  edges[euv].enabled= edges[evu].enabled= true;
-  return {euv, evu};
+  int e;
+  if(open_address.empty()) e= (int)edges.size(), edges.resize(e + 2);
+  else e= open_address.back(), open_address.pop_back();
+  edges[e]= {v, e, e}, edges[e ^ 1]= {u, e ^ 1, e ^ 1};
+  return {e, e ^ 1};
  }
  void erase_single_edge(int e) {
   int eccw= edges[e].ccw, ecw= edges[e].cw;
   edges[eccw].cw= ecw;
   edges[ecw].ccw= eccw;
-  edges[e].enabled= false;
+  edges[e].to= -1;
  }
  void erase_edge_pair(int e) {
-  int ex= edges[e].rev;
-  erase_single_edge(e), erase_single_edge(ex);
-  open_address.push_back(e), open_address.push_back(ex);
+  erase_single_edge(e), erase_single_edge(e ^ 1);
+  open_address.push_back(e & ~1);
  }
  void insert_ccw_after(int e, int x) {
   int xccw= edges[x].ccw;
@@ -77,12 +71,12 @@ template <class K> struct Builder {
  }
  std::pair<int, int> go_next(int, int ea) const {
   int ap= edges[ea].to;
-  int eap= edges[edges[ea].rev].ccw;
+  int eap= edges[ea ^ 1].ccw;
   return {ap, eap};
  }
  std::pair<int, int> go_prev(int, int ea) const {
   int ap= edges[edges[ea].cw].to;
-  int eap= edges[edges[ea].cw].rev;
+  int eap= edges[ea].cw ^ 1;
   return {ap, eap};
  }
  std::tuple<int, int, int, int> go_bottom(int a, int ea, int b, int eb) const {
@@ -101,19 +95,19 @@ template <class K> struct Builder {
   }
   return {a, ea, b, eb};
  }
- std::pair<int, int> get_maximum(int a, int ea, bool to_min) const {
+ // 凸包の上を 1 周して、axis の順で最初 (to_min) か最後の頂点と、そこから出る凸包の辺を返す。
+ std::pair<int, int> extreme(int a, int ea, bool to_min, int axis) const {
   std::pair<int, int> ans= {a, ea};
   int p= a, ep= ea;
   do {
    std::tie(p, ep)= go_next(p, ep);
-   if(to_min) ans= std::min(ans, std::make_pair(p, ep));
-   else ans= std::max(ans, std::make_pair(p, ep));
+   if(to_min ? before(pos[p], pos[ans.first], axis) : before(pos[ans.first], pos[p], axis)) ans= {p, ep};
   } while(ep != ea);
   return ans;
  }
- std::pair<int, int> merge(int a, int ea, int b, int eb) {
-  std::tie(a, ea)= get_maximum(a, ea, false);
-  std::tie(b, eb)= get_maximum(b, eb, true);
+ std::pair<int, int> merge(int a, int ea, int b, int eb, int axis) {
+  std::tie(a, ea)= extreme(a, ea, false, axis);
+  std::tie(b, eb)= extreme(b, eb, true, axis);
   auto [al, eal, bl, ebl]= go_bottom(a, ea, b, eb);
   auto [bu, ebu, au, eau]= go_bottom(b, eb, a, ea);
   ebl= edges[ebl].cw;
@@ -153,13 +147,13 @@ template <class K> struct Builder {
     else choose_a= inside_circumcircle(pos[ap], pos[bp], pos[b2], pos[a2]);
    }
    if(choose_a) {
-    nxeap= edges[edges[eap].rev].ccw;
+    nxeap= edges[eap ^ 1].ccw;
     auto [hab, hba]= new_edge(a2, bp);
     insert_cw_after(hab, nxeap);
     insert_ccw_after(hba, ebp);
     eap= nxeap, ap= a2;
    } else {
-    nxebp= edges[edges[ebp].rev].cw;
+    nxebp= edges[ebp ^ 1].cw;
     auto [hba, hab]= new_edge(b2, ap);
     insert_ccw_after(hba, nxebp);
     insert_cw_after(hab, eap);
@@ -168,7 +162,8 @@ template <class K> struct Builder {
   }
   return {al, abl};
  }
- std::pair<int, int> solve_range(int l, int r) {
+ // 点 pos[l, r) (arrange と同じ分け方で、axis の順に左右に分かれている) を分割し、凸包の頂点と辺を 1 組返す。
+ std::pair<int, int> solve_range(int l, int r, int axis) {
   if(r - l == 2) {
    int u= l, v= l + 1;
    auto [uv, vu]= new_edge(u, v);
@@ -197,42 +192,78 @@ template <class K> struct Builder {
    return {u, uv};
   }
   int m= (l + r) / 2;
-  auto [a, ea]= solve_range(l, m);
-  auto [b, eb]= solve_range(m, r);
-  return merge(a, ea, b, eb);
+  auto [a, ea]= solve_range(l, m, axis ^ 1);
+  auto [b, eb]= solve_range(m, r, axis ^ 1);
+  return merge(a, ea, b, eb, axis);
  }
- void solve() {
-  int sz= pos.size();
-  if(sz <= 1) return;
-  std::vector<int> pi(sz);
-  std::iota(pi.begin(), pi.end(), 0);
-  std::stable_sort(pi.begin(), pi.end(), [&](int l, int r) { return pos[l].x != pos[r].x ? pos[l].x < pos[r].x : pos[l].y < pos[r].y; });
-  auto posbuf= pos;
-  int posptr= 0;
-  mappings.assign(sz, 0);
-  for(int i= 0; i < sz; ++i) {
-   int v= pi[i];
-   if(i == 0 || !(posbuf[pi[posptr - 1]] == posbuf[v])) {
-    pi[posptr]= v;
-    pos[posptr++]= posbuf[v];
-    mappings[v]= v;
-   } else mappings[v]= pi[posptr - 1];
+ // x[0, n) は axis = 0 の順、y[0, n) は axis = 1 の順に並んだ同じ点の集合。solve_range が分ける形 (axis の順の前半と
+ // 後半に分け、それぞれを向きを変えて繰り返す) に並べたものを x[0, n) に書く。分けるときは、axis の順の列は前後に
+ // 切るだけで、もう一方の列は中央の点と比べて安定に分ける。t は n 個の作業の配列。
+ static void arrange(std::pair<P, int>* x, std::pair<P, int>* y, std::pair<P, int>* t, int n, int axis) {
+  if(n <= 3) {
+   if(axis) std::copy(y, y + n, x);
+   return;
   }
-  if(posptr >= 2) outer_one_edge= solve_range(0, posptr).second;
-  std::swap(pos, posbuf);
-  for(auto& e: edges) e.to= pi[e.to];
+  const int h= n / 2;
+  std::pair<P, int>*s= axis ? y : x, *o= axis ? x : y;
+  const P mid= s[h].first;
+  int a= 0, b= h;
+  for(int i= 0; i < n; ++i) {
+   const bool left= before(o[i].first, mid, axis);
+   t[left ? a : b]= o[i];
+   a+= left, b+= !left;
+  }
+  std::copy(t, t + n, o);
+  arrange(x, y, t, h, axis ^ 1), arrange(x + h, y + h, t + h, n - h, axis ^ 1);
  }
- explicit Builder(std::vector<P> x_points): pos(std::move(x_points)) { solve(); }
+ // 点を (x, y) の順 (axis = 0) か (y, -x) の順 (axis = 1) に並べる。同じ座標の点は元の順のまま。
+ static void sort_points(std::vector<std::pair<P, int>>& a, int axis) {
+  if constexpr(std::is_integral_v<K> && sizeof(K) <= 8) {
+   if(!a.empty()) {
+    K x0= a[0].first.x, x1= x0, y0= a[0].first.y, y1= y0;
+    for(const auto& [p, i]: a) x0= std::min(x0, p.x), x1= std::max(x1, p.x), y0= std::min(y0, p.y), y1= std::max(y1, p.y);
+    const auto ux= [](K v) { return (unsigned long long)v; };
+    const int xw= std::bit_width(ux(x1) - ux(x0)), yw= std::bit_width(ux(y1) - ux(y0));
+    if(xw + yw <= 64) {
+     const auto join= [](unsigned long long hi, unsigned long long lo, int w) { return w < 64 ? hi << w | lo : lo; };
+     if(axis == 0) radix_sort(a, [=](const std::pair<P, int>& p) { return join(ux(p.first.x) - ux(x0), ux(p.first.y) - ux(y0), yw); });
+     else radix_sort(a, [=](const std::pair<P, int>& p) { return join(ux(p.first.y) - ux(y0), ux(x1) - ux(p.first.x), xw); });
+     return;
+    }
+   }
+  }
+  std::stable_sort(a.begin(), a.end(), [axis](const std::pair<P, int>& p, const std::pair<P, int>& q) { return before(p.first, q.first, axis); });
+ }
+ explicit Builder(const std::vector<P>& ps) {
+  const int n= (int)ps.size();
+  std::vector<std::pair<P, int>> a(n);
+  for(int i= 0; i < n; ++i) a[i]= {ps[i], i};
+  sort_points(a, 0);
+  int m= 0;
+  for(const auto& p: a) {
+   if(m && a[m - 1].first == p.first) dup.emplace_back(p.second, a[m - 1].second);
+   else a[m++]= p;
+  }
+  if(m < 2) return;
+  a.resize(m);
+  {
+   std::vector<std::pair<P, int>> y= a, t(m);
+   sort_points(y, 1);
+   arrange(a.data(), y.data(), t.data(), m, 0);
+  }
+  pos.resize(m);
+  for(int i= 0; i < m; ++i) pos[i]= a[i].first;
+  edges.reserve(std::size_t(6) * m);
+  solve_range(0, m, 0);
+  for(Edge& e: edges)
+   if(e.to >= 0) e.to= a[e.to].second;
+ }
  std::vector<std::pair<int, int>> get_edges() const {
   std::vector<std::pair<int, int>> res;
-  for(int e= 0; e < (int)edges.size(); ++e)
-   if(edges[e].enabled) {
-    int re= edges[e].rev;
-    if(e < re) continue;
-    res.push_back({edges[e].to, edges[re].to});
-   }
-  for(int v= 0; v < (int)mappings.size(); ++v)
-   if(mappings[v] != v) res.push_back({v, mappings[v]});
+  res.reserve(edges.size() / 2 + dup.size());
+  for(int e= 0; e < (int)edges.size(); e+= 2)
+   if(edges[e].to >= 0) res.emplace_back(edges[e ^ 1].to, edges[e].to);
+  res.insert(res.end(), dup.begin(), dup.end());
   return res;
  }
 };
