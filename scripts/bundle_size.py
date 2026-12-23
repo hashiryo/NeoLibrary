@@ -33,7 +33,7 @@ ROWS = [
     ("多倍長整数 (`BigInt.hpp`)", ["neo/base/core/nt/BigInt.hpp"], [SCALAR, "neo/base/core/nt/BigInt.hpp"], STRIP),
     ("多倍長整数 (`BinaryBigInt.hpp`)", ["neo/base/core/nt/BinaryBigInt.hpp"], [SCALAR, "neo/base/core/nt/BinaryBigInt.hpp"], STRIP),
     ("入出力 (`Scanner.hpp` と `Printer.hpp`)", ["neo/base/core/io/Scanner.hpp", "neo/base/core/io/Printer.hpp"], [], []),
-    ("入出力 (`ScannerSimd.hpp` と `Printer.hpp`)", ["neo/base/core/io/ScannerSimd.hpp", "neo/base/core/io/Printer.hpp"], [], []),
+    ("入出力 (`ScannerSimd.hpp` と `PrinterSimd.hpp`)", ["neo/base/core/io/ScannerSimd.hpp", "neo/base/core/io/PrinterSimd.hpp"], [], []),
 ]
 
 

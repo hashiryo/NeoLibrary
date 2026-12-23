@@ -26,7 +26,7 @@
 
 | ディレクトリ | 入れるもの |
 | --- | --- |
-| **`core/`** | 数学的な対象・演算の部品。`algebra/`、`convolve/`（畳み込みの実装）、`geo/`（幾何の型と算法）、`graph/`（辺の列と隣接の CSR）、`io/`（入出力の `Scanner`、`ScannerSimd`、`Printer`）、`linalg/`（型本体）、`matroid/`（マトロイドの型）、`nt/`、`poly/`（多項式・形式的冪級数の演算）、`set_fps/`（集合冪級数の核）、`util/`（圧縮・ソート・探索など） |
+| **`core/`** | 数学的な対象・演算の部品。`algebra/`、`convolve/`（畳み込みの実装）、`geo/`（幾何の型と算法）、`graph/`（辺の列と隣接の CSR）、`io/`（入出力の `Scanner`、`ScannerSimd`、`Printer`、`PrinterSimd`）、`linalg/`（型本体）、`matroid/`（マトロイドの型）、`nt/`、`poly/`（多項式・形式的冪級数の演算）、`set_fps/`（集合冪級数の核）、`util/`（圧縮・ソート・探索など） |
 | **`ds/`** | データ構造・インデックス。`range/`（セグ木・Wavelet など）、`set/`、`hash/`、`seq/`、`string/`、`tree/`（HLD・LCA など）、`2d/`、`kd/`（KD 木） |
 | **`engine/`** | データ構造ではなく、処理の枠組み。例: 全方位 DP（`engine/tree/Rerooting.hpp`）、探索の枠組み（`engine/search/alien_trick.hpp`） |
 

@@ -9,8 +9,12 @@ documentation_of: ../../neo/base/core/io/Printer.hpp
 Printer out;
 out << n << ' ' << m << '\n';   // 文字列、char、整数、浮動小数点数などを書ける
 out.print(a, b, c);             // a b c と空白で区切って、最後に改行する
+out.print(v);                   // vector は、要素を空白で区切って 1 行に書く
+out.print_lines(v);             // 要素を 1 行に 1 つずつ書く
 out.flush();                    // 溜めた分を流して fflush する
 ```
+
+整数や `ZMod` が何十万個も並んだ出力では、使い方が同じで、並びをまとめて書く [PrinterSimd](./PrinterSimd.md) のほうが速いです。
 
 `Printer` は破棄のときに `flush()` します。`main` から `return` する形なら、最後の `flush()` は要りません。
 
@@ -20,9 +24,10 @@ out.flush();                    // 溜めた分を流して fflush する
 - `char` はその文字を、`const char*` と `std::string` と `std::string_view` は文字列を書きます。
 - `bool` は `1` と `0` を書きます。
 - 浮動小数点数は `float`、`double`、`long double` を書きます。
-- `void write(std::string&) const` を持つ型は `write` に書かせます。`BigInt`、`BinaryBigInt`、`Rational`、`DyadicRational`、`ZMod`、`GF2p64` がこれに当たります。
+- `void write(std::string&) const` を持つ型は `write` に書かせます。`BigInt`、`BinaryBigInt`、`Rational`、`DyadicRational`、`GF2p64` がこれに当たります。
 - `out` に `<<` で書く `template <class Out> void write(Out&) const` を持つ型は、`Printer` 自身を `Out` として渡します。幾何の `Point`、`Line`、`Segment`、`Circle` がこれに当たります。この形は `Out` に `<<` があるかを型の側で制約しているので、上の `write(std::string&)` とは取り違えません。
-- 法を持つ整数の型は `val()` を書きます。`write` を持たない型がこれに当たり、今の NeoLibrary にはありません。
+- 法を持つ整数の型 (`static mod()` と、整数を返す `val()` を持つ型) は、`val()` を整数として書きます。`write` を持っていても使いません (書く文字は同じです)。`ZMod`、`RuntimeMod64`、`GF2p61m1` がこれに当たります。
+- `data()` と `size()` を持つ並び (`std::vector`、`std::array`、`std::span` など) は、要素を空白で区切って書きます。最後の要素のあとには何も書きません。入れ子の `vector` を 1 行に 1 本ずつ書くときは、`out.print_lines(rows)` を使ってください。
 
 ```cpp
 Printer out;

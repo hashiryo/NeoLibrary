@@ -4,13 +4,15 @@
 // 長いトークンは領域を倍々に広げて受け、その領域を指す std::string_view として型の read に渡す (写さない)。
 // 読める型は、符号つきと符号なしの整数 (64 bit までと __int128)、char (空白でない次の 1 文字)、std::string (トークン)、
 // 浮動小数点数、static T read(std::string_view) を持つ型 (BigInt、ZMod、GF2p64 など)、
-// in から >> で読む static T read(In&) を持つ型 (幾何の型)、法を持つ整数の型 (static mod() と val() を持ち、read を持たない型)。
-// 型の側の read を先に見て、無いときだけ整数や法を持つ整数の決まりに落ちる。ZMod は read を持つので、法を持つ整数の決まりではなく read で読む。
+// in から >> で読む static T read(In&) を持つ型 (幾何の型)、法を持つ整数の型 (static mod() と val() を持つ型。ZMod など)。
+// 型の側の read を先に見て、無いときだけ整数の決まりに落ちる。
+// 法を持つ整数の型は、18 桁までのトークンなら整数で読んでから剰余にし、それより長ければ read があれば read で、無ければ桁ごとに法で畳んで読む (値は同じ)。
 // 入力の終わりを過ぎて読もうとしたときと、整数か浮動小数点数のトークンが読めないときは、stderr に 1 行出して exit(1) する。
 // scanf や std::cin と混ぜてはいけない (Scanner は fd 0 から直接読むので、stdio のバッファと食い違う)。同じ fd に 2 つ以上の Scanner を作ってもいけない。
 // read(2) の所だけ #ifdef で切り替える (Windows は _read)。Windows では確かめていない。
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -66,11 +68,8 @@ template <class T> constexpr bool is_vector_v= is_vector<T>::value;
 template <class T> constexpr bool has_read_v= requires(std::string_view s) { T::read(s); };
 // in から >> で読む static T read(In&) を持つ型 (幾何の型)。In は Scanner か istream。
 template <class T, class In> constexpr bool has_in_read_v= requires(In& in) { T::read(in); };
-// static mod() と val() を持ち、read を持たない型 (ZMod など)。
-template <class T, class= void> struct is_modular: std::false_type {};
-template <class T>
-struct is_modular<T, std::void_t<decltype(T::mod()), decltype(std::declval<const T&>().val()), decltype(T(0ll))>>: std::true_type {};
-template <class T> constexpr bool is_modular_v= is_modular<T>::value && !has_read_v<T>;
+// 法を持つ整数の型 (ZMod など)。static mod() と val() を持ち、T(long long) で剰余になる。
+template <class T> constexpr bool is_modular_v= requires(const T& x) { T::mod(); x.val(); T(0ll); };
 template <class T> constexpr bool always_false_v= false;
 #ifdef __SIZEOF_INT128__
 template <class T> constexpr bool is_int128_v= std::is_same_v<T, __int128> || std::is_same_v<T, unsigned __int128>;
@@ -112,14 +111,14 @@ class Scanner {
    } else x= read_one<T>();
   }
   template <class T> T read_one() {
-   if constexpr (scanner_internal::has_read_v<T>) return T::read(next_token());
+   if constexpr (scanner_internal::is_modular_v<T>) return read_modular<T>();
+   else if constexpr (scanner_internal::has_read_v<T>) return T::read(next_token());
    else if constexpr (scanner_internal::has_in_read_v<T, Scanner>) return T::read(*this);
    else if constexpr (std::is_same_v<T, char>) return read_char();
    else if constexpr (std::is_same_v<T, std::string>) return std::string(next_token());
    else if constexpr (std::is_same_v<T, bool>) return read_integer<unsigned>() != 0;
    else if constexpr (scanner_internal::is_int128_v<T> || std::is_integral_v<T>) return read_integer<T>();
    else if constexpr (std::is_floating_point_v<T>) return read_floating<T>();
-   else if constexpr (scanner_internal::is_modular_v<T>) return read_modular<T>();
    else static_assert(scanner_internal::always_false_v<T>, "Scanner が読めない型");
   }
   int fd_;
@@ -185,23 +184,29 @@ class Scanner {
    if (!skip_white()) scanner_internal::fail("入力の終わりを過ぎて読もうとした。問題の入力の形を確かめる");
    return buf_[pos_++];
   }
-  // 符号と 10 進の桁を読む。型の幅を超えた分は 2^64 (128 bit の型なら 2^128) で切り捨てる。
-  // トークンが読んだ分の中で終わっていれば、切り出さずに直に読む (8 桁ずつまとめて足す)。
-  // トークンが読んだ分の終わりにかかったら、何も進めずに、切り出してから読む遅い道に回す。
-  template <class T> T read_integer() {
-   using U= std::make_unsigned_t<T>;
-   using W= std::conditional_t<(sizeof(T) <= 8), unsigned long long, scanner_internal::wide_unsigned>;
+  // 次のトークンが読んだ分の中で終わっていれば、符号と 10 進の桁を、切り出さずに直に読む (8 桁ずつまとめて足す)。
+  // トークンが読んだ分の終わりにかかるときと、桁が most を超えるときは、何も進めずに false を返すので、切り出してから読む。
+  template <class W> [[gnu::always_inline]] bool read_digits(W& v, bool& minus, std::ptrdiff_t most) {
    if (!skip_white()) scanner_internal::fail("入力の終わりを過ぎて読もうとした。問題の入力の形を確かめる");
    const char *p= buf_.get() + pos_, *const e= buf_.get() + len_;
-   const bool minus= *p == '-';
+   minus= *p == '-';
    p+= minus || *p == '+';
-   if (p < e && unsigned(*p - '0') < 10) {
-    W v= 0;
-    for (unsigned long long w; p + 8 <= e && scanner_internal::digits8(p, w); p+= 8) v= v * 100000000 + w;
-    while (p < e && unsigned(*p - '0') < 10) v= v * 10 + unsigned(*p++ - '0');
-    while (p < e && !scanner_internal::is_white(*p)) ++p;  // 数字のあとに続く文字は、トークンの残りとして読み捨てる
-    if (p < e) return pos_= std::size_t(p - buf_.get()), T(minus ? U(0) - U(v) : U(v));
-   }
+   const char* const first= p;
+   v= 0;
+   for (unsigned long long w; p + 8 <= e && scanner_internal::digits8(p, w); p+= 8) v= v * 100000000 + W(w);
+   while (p < e && unsigned(*p - '0') < 10) v= v * 10 + W(*p++ - '0');
+   if (p == first || p - first > most) return false;
+   while (p < e && !scanner_internal::is_white(*p)) ++p;  // 数字のあとに続く文字は、トークンの残りとして読み捨てる
+   if (p == e) return false;
+   pos_= std::size_t(p - buf_.get());
+   return true;
+  }
+  // 符号と 10 進の桁を読む。型の幅を超えた分は 2^64 (128 bit の型なら 2^128) で切り捨てる。
+  template <class T> T read_integer() {
+   using U= std::make_unsigned_t<T>;
+   std::conditional_t<(sizeof(T) <= 8), unsigned long long, scanner_internal::wide_unsigned> w;
+   bool minus;
+   if (read_digits(w, minus, PTRDIFF_MAX)) return T(minus ? U(0) - U(w) : U(w));
    const std::string_view s= next_token();
    std::size_t first= 0;
    bool neg= false;
@@ -235,9 +240,13 @@ class Scanner {
    if (end == p) scanner_internal::fail_token("浮動小数点数のトークンが読めなかった。問題の入力の形を確かめる", s);
    return v;
   }
-  // 法を持つ整数の型は、符号と 10 進の桁を、桁ごとに法で畳みながら読む (10 万桁の数もそのまま読める)。
+  // 法を持つ整数の型。18 桁までは整数で読んでから剰余にし、長いトークンは桁ごとに法で畳む (10 万桁の数もそのまま読める)。
   template <class T> T read_modular() {
+   unsigned long long v;
+   bool minus;
+   if (read_digits(v, minus, 18)) return T(minus ? -(long long)v : (long long)v);
    const std::string_view s= next_token();
+   if constexpr (scanner_internal::has_read_v<T>) return T::read(s);
    std::size_t first= 0;
    bool neg= false;
    if (first < s.size() && (s[first] == '-' || s[first] == '+')) {

@@ -3,7 +3,7 @@ title: 入力 (Scanner)
 documentation_of: ../../neo/base/core/io/Scanner.hpp
 ---
 
-`fd` から来ている分だけを `read(2)` で読み足す、速い入力の道具です。入力を最初に全部読む形ではないので、対話の問題でも、届いた分だけで読めます。整数が何十万個も並んだ入力では、使い方が同じで、整数の `vector` をまとめて読む [ScannerSimd](./ScannerSimd.md) のほうが速いです。
+`fd` から来ている分だけを `read(2)` で読み足す、速い入力の道具です。入力を最初に全部読む形ではないので、対話の問題でも、届いた分だけで読めます。整数や `ZMod` が何十万個も並んだ入力では、使い方が同じで、`vector` をまとめて読む [ScannerSimd](./ScannerSimd.md) のほうが速いです。
 
 ```cpp
 Scanner in;               // 標準入力 (fd 0)
@@ -12,7 +12,7 @@ Scanner in(0, 1024);      // 最初の領域の大きさを 1024 byte にする 
 
 ## 読み方
 
-読み方は 3 つあります。どれも読む型は、整数、`char`、`std::string`、浮動小数点数、`static T read(std::string_view)` を持つ型、`in` から `>>` で読む `static T read(In&)` を持つ型、法を持つ整数の型です。型の側に `read` があればそれを先に使い、無いときだけ整数や法を持つ整数の決まりに落ちます。
+読み方は 3 つあります。どれも読む型は、整数、`char`、`std::string`、浮動小数点数、`static T read(std::string_view)` を持つ型、`in` から `>>` で読む `static T read(In&)` を持つ型、法を持つ整数の型です。型の側に `read` があればそれを先に使い、無いときだけ整数の決まりに落ちます。法を持つ整数の型だけは、短いトークンなら整数の読み方を先に使います。
 
 ```cpp
 Scanner in;
@@ -49,13 +49,13 @@ auto b = in.read_vec<long long>(n);       // n 個読んで vector で返す
 - `bool` は整数として読み、0 以外を `true` にします。
 - `std::string` はトークン全体です。
 - 浮動小数点数は `float`、`double`、`long double` を読みます。
-- `static T read(std::string_view)` を持つ型は、トークンをそのまま `T::read` に渡します。`BigInt`、`BinaryBigInt`、`Rational`、`DyadicRational`、`ZMod`、`GF2p64` がこれに当たります。トークンは領域を指す `std::string_view` なので写しません。`T::read` はトークンを保持しないでください。
+- `static T read(std::string_view)` を持つ型は、トークンをそのまま `T::read` に渡します。`BigInt`、`BinaryBigInt`、`Rational`、`DyadicRational`、`GF2p64` がこれに当たります。トークンは領域を指す `std::string_view` なので写しません。`T::read` はトークンを保持しないでください。
 - `in` から `>>` で読む `static T read(In&)` を持つ型は、`Scanner` 自身を `In` として渡します。幾何の `Point`、`Line`、`Segment`、`Circle` がこれに当たり、座標を 1 つずつ読みます。この形は `In` に `>>` があるかを型の側で制約しているので、上のトークン 1 つの `read(std::string_view)` とは取り違えません。
-- 法を持つ整数の型は、符号と 10 進の桁を、桁ごとに法で畳みながら読みます。`static mod()` と `val()` を持ち、`read` を持たない型がこれに当たります。`ZMod` は `read` を持つようになったので、この決まりではなく `ZMod::read` で読みます (読む値は同じです)。この決まりは、ほかの型のために残しています。
+- 法を持つ整数の型は、18 桁までのトークンなら、整数で読んでから `T(long long)` で剰余にします。それより長いトークンは、`T::read` があればそれで、無ければ符号と桁を法で畳みながら読みます。どちらも値は同じです。`static mod()` と `val()` を持つ型がこれに当たり、`ZMod`、`RuntimeMod64`、`GF2p61m1` があります。
 
 ```cpp
 Scanner in;
-ZMod<998244353> a = in.read();  // ZMod::read で読む
+ZMod<998244353> a = in.read();  // 法で割った余りになる。10 万桁の数も読める
 ZMod<0> b = in.read();          // 法は set_mod で先に決めておく
 Point<long long> p = in.read(); // x y の順に読む
 ```

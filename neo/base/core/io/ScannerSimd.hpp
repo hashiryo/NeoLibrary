@@ -1,9 +1,9 @@
 #pragma once
 // 整数の長い列をまとめて読む Scanner。使い方は Scanner と同じで、AVX2 を使う (arm は SIMDe)。
-// 32 bit と 64 bit の整数の vector を in >> a か in.read_vec<T>(n) で読むとき、64 文字ずつ空白の位置を調べ、4 個か 8 個ずつ同時に数に直す。
+// 32 bit と 64 bit の整数と、法を持つ整数の型 (ZMod など) の vector を in >> a か in.read_vec<T>(n) で読むとき、64 文字ずつ空白の位置を調べ、4 個か 8 個ずつ同時に数に直す。
 // ほかの型の vector と、in >> x で 1 個ずつ読むときは、Scanner と変わらない。
 // 読み足すのは Scanner の読み方で、まとめて読むのは届いた分の中だけ。Scanner より余分に入力を待つことはないので、対話の問題でも使える。
-// 数字、空白、先頭の '-' のほかの文字がある所と、24 文字を超えるトークンは 1 個ずつ読む。読む値はいつも Scanner と同じ。
+// 数字、空白、先頭の '-' のほかの文字がある所と、24 文字 (法を持つ整数の型なら 18 文字) を超えるトークンは 1 個ずつ読む。読む値はいつも Scanner と同じ。
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -15,7 +15,7 @@
 #include "neo/base/core/util/simd.hpp"
 namespace scanner_simd_internal {
 // まとめて読む型。
-template <class T> constexpr bool is_bulk_v= std::is_integral_v<T> && (sizeof(T) == 4 || sizeof(T) == 8);
+template <class T> constexpr bool is_bulk_v= scanner_internal::is_modular_v<T> || (std::is_integral_v<T> && (sizeof(T) == 4 || sizeof(T) == 8));
 // 前の 32 byte が 0 で、後ろの 32 byte が 0xFF。l byte ずらして読むと、後ろの l byte だけを残すマスクになる。
 alignas(64) inline constexpr std::array<unsigned char, 64> KEEP= [] {
  std::array<unsigned char, 64> a{};
@@ -108,8 +108,8 @@ inline __m256i four64_wide(const char* p, const std::uint32_t* s) {
  return _mm256_add_epi64(l, _mm256_add_epi64(u, _mm256_slli_epi64(v, 32)));
 }
 // p から len 文字の中の整数を、8 の倍数個、多くて n 個まとめて読んで x に置く。読んだ数を返し、読み終えた文字の数を used に置く。
-// まとめて読めない所と、残りの足りない所の手前で止まる。p の手前の 32 文字にも触れる (値には使わない)。
-template <class T> std::size_t parse(const char* p, std::size_t len, T* x, const std::size_t n, std::size_t& used) {
+// まとめて読めない所、longest 文字 (LONGEST 以下) を超えるトークン、残りの足りない所の手前で止まる。p の手前の 32 文字にも触れる (値には使わない)。
+template <class T> requires std::is_integral_v<T> std::size_t parse(const char* p, std::size_t len, T* x, const std::size_t n, std::size_t& used, int longest= LONGEST) {
  constexpr bool Signed= std::is_signed_v<T>;
  constexpr std::size_t CHUNK= 1024;  // 1 回に探すトークンの数
  std::uint32_t s[CHUNK + 48], neg[Signed ? CHUNK + 48 : 1];
@@ -122,7 +122,7 @@ template <class T> std::size_t parse(const char* p, std::size_t len, T* x, const
   __m256i wide= _mm256_setzero_si256();
   for (; c < found; c+= 8) {
    const __m256i l= _mm256_sub_epi32(load(s + c + 1), load(s + c));  // トークンの長さ + 1
-   if (_mm256_movemask_epi8(_mm256_cmpgt_epi32(l, _mm256_set1_epi32(LONGEST + 1)))) break;
+   if (_mm256_movemask_epi8(_mm256_cmpgt_epi32(l, _mm256_set1_epi32(longest + 1)))) break;
    wide= _mm256_or_si256(wide, _mm256_cmpgt_epi32(l, _mm256_set1_epi32(17)));
   }
   const bool any_wide= _mm256_movemask_epi8(wide);
@@ -145,9 +145,38 @@ template <class T> std::size_t parse(const char* p, std::size_t len, T* x, const
     _mm256_storeu_si256((__m256i*)(x + done + k), v);
    }
   }
-  if (c) p+= s[c] - 1, len-= s[c] - 1, used+= s[c] - 1, done+= c;
+  p+= s[c], len-= s[c], used+= s[c], done+= c;  // すぐ次の空白まで進める
   if (c < want) return done;
  }
+}
+// 法を持つ整数の型は、整数で読んでから剰余にする。9 文字までのトークンが続く間は 32 bit で、ほかは 18 文字まで 64 bit で読む。
+template <class T> requires scanner_internal::is_modular_v<T> std::size_t parse(const char* p, std::size_t len, T* x, const std::size_t n, std::size_t& used) {
+ constexpr std::size_t CHUNK= 1024;
+ int a[CHUNK];
+ std::size_t done= 0;
+ used= 0;
+ for (std::size_t c, u= 0; done < n; p+= u, len-= u, used+= u, x+= c, done+= c) {
+  const std::size_t m= std::min(n - done, CHUNK);
+  if (c= parse(p, len, a, m, u, 9); c) {
+   if constexpr (requires { T::raw(0u); }) {  // どれも 0 以上で法より小さければ、割らずに済ませる
+    __m256i t= _mm256_setzero_si256();
+    for (std::size_t i= 0; i < c; i+= 8) t= _mm256_max_epu32(t, load(a + i));
+    unsigned top[8];
+    _mm256_storeu_si256((__m256i*)top, t);
+    if (const unsigned most= *std::max_element(top, top + 8); most < 1000000000 && most < T::mod()) {
+     for (std::size_t i= 0; i < c; i+= 8)
+      for (std::size_t j= i; j < i + 8; ++j) x[j]= T::raw(unsigned(a[j]));
+     continue;
+    }
+   }
+   for (std::size_t i= 0; i < c; ++i) x[i]= T(a[i]);
+  } else {
+   long long b[CHUNK];
+   if (c= parse(p, len, b, m, u, 18); !c) break;
+   for (std::size_t i= 0; i < c; ++i) x[i]= T(b[i]);
+  }
+ }
+ return done;
 }
 }
 class ScannerSimd: public Scanner {
@@ -165,18 +194,19 @@ class ScannerSimd: public Scanner {
  private:
   template <class T> void read_into(T& x) {
    if constexpr (scanner_internal::is_vector_v<T>) {
-    if constexpr (scanner_simd_internal::is_bulk_v<typename T::value_type>) read_integers(x.data(), x.size());
+    if constexpr (scanner_simd_internal::is_bulk_v<typename T::value_type>) read_many(x.data(), x.size());
     else for (auto& e : x) read_into(e);
    } else Scanner::read_into(x);
   }
-  template <class T> void read_integers(T* x, const std::size_t n) {
+  template <class T> void read_many(T* x, const std::size_t n) {
    // まとめて読めなかったら、次に試すまでに 1 個ずつ読む数を倍にする。まとめて読めない書式が続くときに、試す手間がかさまないようにする。
    for (std::size_t i= 0, alone= 8; i < n;) {
     std::size_t c= 0, used= 0;
+    while (pos_ < len_ && scanner_internal::is_white(buf_[pos_])) ++pos_;  // 先頭のトークンの長さに、前の空白を入れない
     if (n - i >= 8 && pos_ >= 32) c= scanner_simd_internal::parse(buf_.get() + pos_, len_ - pos_, x + i, n - i, used);
     alone= c ? 8 : std::min<std::size_t>(alone * 2, 1024);
     i+= c, pos_+= used;
-    for (std::size_t k= 0; k < alone && i < n; ++k) x[i++]= read_integer<T>();
+    for (std::size_t k= 0; k < alone && i < n; ++k) x[i++]= read_one<T>();
    }
   }
 };

@@ -77,8 +77,8 @@ Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表
 | 多変数の畳み込み (`multivariate.hpp`) | 65,979 (超える) | 51,177 |
 | 多倍長整数 (`BigInt.hpp`) | 68,852 (超える) | 54,050 |
 | 多倍長整数 (`BinaryBigInt.hpp`) | 70,837 (超える) | 56,035 |
-| 入出力 (`Scanner.hpp` と `Printer.hpp`) | 16,736 | なし |
-| 入出力 (`ScannerSimd.hpp` と `Printer.hpp`) | 24,622 | なし |
+| 入出力 (`Scanner.hpp` と `Printer.hpp`) | 17,366 | なし |
+| 入出力 (`ScannerSimd.hpp` と `PrinterSimd.hpp`) | 32,799 | なし |
 
 スカラーの核の選び方は、道具によって 3 通りあります。
 

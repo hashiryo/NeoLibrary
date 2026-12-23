@@ -1,10 +1,10 @@
 #pragma once
 // 出力を速く書く道具。64 KiB の領域に溜めて、いっぱいになったら fwrite で流す。
-// out << x、out.print(a, b, c) (空白で区切って最後に改行)、out.flush() を使う。
+// out << x、out.print(a, b, c) (空白で区切って最後に改行)、out.print_lines(v) (要素を 1 行に 1 つずつ)、out.flush() を使う。
 // 破棄のときに flush するが、exit() で終えると破棄が走らず、溜めた分が残るので、そのときは先に flush() すること。
 // 書ける型は、整数 (64 bit までと __int128)、char、const char*、std::string、std::string_view、浮動小数点数、
-// void write(std::string&) const を持つ型 (BigInt、ZMod、GF2p64 など)、out に << で書く void write(Out&) const を持つ型 (幾何の型)、
-// 法を持つ整数の型 (val() を書き、write を持たない型)。型の側の write を先に見て、無いときだけ整数や法を持つ整数の決まりに落ちる。
+// void write(std::string&) const を持つ型 (BigInt、GF2p64 など)、out に << で書く void write(Out&) const を持つ型 (幾何の型)、
+// 法を持つ整数の型 (ZMod など。write があっても val() を整数として書く)、data() と size() を持つ並び (std::vector、std::array、std::span。要素を空白で区切る)。
 // 浮動小数点数は既定で、その型で往復して同じ値に戻る最短の %g で書く (out.shortest())。out.fixed(k) で小数 k 桁の固定の形に変えられる。
 // std::to_chars が浮動小数点数を受ける処理系では to_chars で書き、無いときは固定の形を snprintf("%.*f")、最短の形を %g の探索に落とす。
 // printf や std::cout と混ぜると順序が入れ替わるので、混ぜないこと。
@@ -25,6 +25,7 @@
 #define NEO_PRINTER_TO_CHARS 0
 #endif
 #endif
+class Printer;
 namespace printer_internal {
 // 2 桁ずつ表から写して、整数を速く書く。
 inline constexpr char digits2[] =
@@ -114,10 +115,10 @@ inline int format_fixed(char* buf, std::size_t cap, long double x, int k) {
 template <class T> constexpr bool has_token_write_v= requires(const T& x, std::string& s) { x.write(s); };
 // out に << で書く void write(Out&) const を持つ型 (幾何の型)。Out は Printer か ostream。
 template <class T, class Out> constexpr bool has_out_write_v= requires(const T& x, Out& out) { x.write(out); };
-// static mod() と val() を持ち、write を持たない型 (ZMod など)。
-template <class T, class= void> struct is_modular: std::false_type {};
-template <class T> struct is_modular<T, std::void_t<decltype(T::mod()), decltype(std::declval<const T&>().val())>>: std::true_type {};
-template <class T> constexpr bool is_modular_v= is_modular<T>::value && !has_token_write_v<T>;
+// 法を持つ整数の型 (ZMod など)。static mod() と、整数を返す val() を持つ。
+template <class T> constexpr bool is_modular_v= requires(const T& x) { T::mod(); requires std::is_integral_v<decltype(x.val())>; };
+// data() と size() を持つ並び (std::vector、std::array、std::span など)。文字列と、自分の write を持つ型は除く。
+template <class T> constexpr bool is_sequence_v= !std::is_same_v<T, std::string> && !std::is_same_v<T, std::string_view> && !has_token_write_v<T> && !has_out_write_v<T, Printer> && requires(const T& x) { *x.data(); x.size(); };
 template <class T> constexpr bool always_false_v= false;
 #ifdef __SIZEOF_INT128__
 template <class T> constexpr bool is_signed_int_v= std::is_signed_v<T> || std::is_same_v<T, __int128>;
@@ -144,6 +145,8 @@ class Printer {
    ((put(' '), put(rest)), ...);
    put('\n');
   }
+  // 並びの要素を、1 行に 1 つずつ書く。
+  template <class T> void print_lines(const T& v) { put_each(v.data(), v.size(), '\n'); }
   // 溜めた分を fwrite して fflush する。対話の問題では、読む前に呼ぶ。
   void flush() {
    drain();
@@ -159,7 +162,7 @@ class Printer {
    fixed_digits_= -1;
    return *this;
   }
- private:
+ protected:  // PrinterSimd が、溜める領域と 1 個ずつの書き方を使う
   static constexpr std::size_t CAP= std::size_t(1) << 16;
   std::unique_ptr<char[]> buf_;
   std::size_t len_= 0;
@@ -191,15 +194,21 @@ class Printer {
     put_integer(x);
    } else if constexpr (std::is_floating_point_v<U>) {
     put_floating(x);
+   } else if constexpr (printer_internal::is_modular_v<U>) {
+    put_integer(x.val());
    } else if constexpr (printer_internal::has_token_write_v<U>) {
     tmp_.clear(), x.write(tmp_), append(tmp_.data(), tmp_.size());
    } else if constexpr (printer_internal::has_out_write_v<U, Printer>) {
     x.write(*this);
-   } else if constexpr (printer_internal::is_modular_v<U>) {
-    put_integer(x.val());
+   } else if constexpr (printer_internal::is_sequence_v<U>) {
+    put_each(x.data(), x.size(), ' '), len_-= x.size() > 0;  // 最後の空白は、いつも領域に残っている
    } else {
     static_assert(printer_internal::always_false_v<U>, "Printer が書けない型");
    }
+  }
+  // a[0] から a[n - 1] を書き、どれのあとにも sep を書く。
+  template <class T> void put_each(const T* a, std::size_t n, char sep) {
+   for (std::size_t i= 0; i < n; ++i) put(a[i]), put(sep);
   }
   template <class T> void put_integer(T x) {
    if constexpr (sizeof(T) <= 8) {
