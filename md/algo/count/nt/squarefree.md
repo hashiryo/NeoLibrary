@@ -10,7 +10,7 @@ unsigned long long squarefree_count(unsigned long long n);  // 0 <= n <= 10^18
 std::vector<unsigned long long> squarefree_count(const std::vector<unsigned long long>& ns);
 ```
 
-1 つ目の口は 1 つの $n$ を受け、2 つ目の口は問いの列をまとめて受けて、`squarefree_count(n)` と同じ値を `ns` の順に返します。2 つ目の口は $\mu$ の篩と $M$ の表を $D = \min(\lfloor\sqrt{\max n_i}\rfloor, 2 \times 10^7)$ まで 1 回だけ作り、問いごとの計算ではそれを共有します。$d > D$ の $M$ のメモも問いをまたいで共有し、表が半分を超えたら 2 倍に広げます。
+1 つ目の口は 1 つの $n$ を受けます。2 つ目の口は問いの列をまとめて受け、`squarefree_count(n)` と同じ値を `ns` の順に返します。2 つ目の口は素数の表を 1 回だけ作ります。
 
 ```cpp
 // 問いの列をまとめて受ける
@@ -18,24 +18,31 @@ std::vector<unsigned long long> qs = squarefree_count(std::vector<unsigned long 
 // qs = {608, 60792710185947}
 ```
 
+## 仕組み
+
 $$Q(n) = \sum_{d=1}^{\lfloor\sqrt n\rfloor} \mu(d) \left\lfloor \frac{n}{d^2} \right\rfloor$$
 
-を使います。$\sqrt n$ は $10^{18}$ で $10^9$ になり $\mu$ をそこまで篩えないので、$D = \min(\sqrt n, 2 \times 10^7)$ で切ります。
+この和の $d$ を、$2310 = 2 \cdot 3 \cdot 5 \cdot 7 \cdot 11$ と互いに素な数に限ります。2 から 11 までの素数の分は、$x$ 以下で、それらの平方のどれでも割れない数の個数 $C(x)$ にまとまります。
 
-**$d \le n^{1/3}$ の分:** $\mu(d)$ を 1 つずつ直に足します。$d$ がこの範囲では $\lfloor n/d^2 \rfloor$ が $d$ ごとに変わるので、区間にまとめずに足したほうが速くなります。
+$$Q(n) = \sum_{b \perp 2310} \mu(b)\, C\left(\left\lfloor n / b^2 \right\rfloor\right)$$
 
-**$n^{1/3} < d \le D$ の分:** $\lfloor n/d^2 \rfloor$ が同じになる $d$ の区間 $(d, \lfloor\sqrt{n/v}\rfloor]$ をまとめて、$M$ の差で足します。区間の数は $O(n^{1/3})$ です。
+$b$ を $c$ (約 $0.09 n^{0.4}$) で分けます。
 
-**$d > D$ の分:** $v = \lfloor n/d^2 \rfloor$ ごとにまとめると、部分和分で
+- $b \le c$：直に足します。
+- $b > c$：$w = \lfloor n / b^2 \rfloor$ ごとにまとめます。$w \le n / (c+1)^2$ のうち、2 から 11 までの素数の平方で割れないものについて、$\mu$ の和 $M'(y) = \sum_{b \le y,\, b \perp 2310} \mu(b)$ の差を足します。
 
-$$\sum_{d>D} \mu(d) \left\lfloor \frac{n}{d^2} \right\rfloor = \sum_{v=1}^{V} \left( M\left(\left\lfloor\sqrt{n/v}\right\rfloor\right) - M(D) \right), \qquad V = \left\lfloor \frac{n}{(D+1)^2} \right\rfloor$$
+$M'(\lfloor\sqrt{n/w}\rfloor)$ の求め方は、$y = \lfloor\sqrt{n/w}\rfloor$ の大きさで 3 つに分かれます。
 
-になります。$M(y)$ は $y \le D$ が篩の累積和で、$y > D$ は双曲線の方法
+1. $y \le c$：小さい方の累積和を引きます。
+2. $c < y \le 13 c$：$x \le 13 c$ の $\mu(x)$ を $\lfloor n / x^2 \rfloor$ の箱に足し、後ろから累積します。
+3. それより大きい：$E(x)$ を $x$ 以下の 2310 と互いに素な数の個数とすると、次の式 ($s = \lfloor\sqrt y\rfloor$) で、$w$ の大きい方から順に求まります。
 
-$$M(y) = 1 - \sum_{i=2}^{u} M\left(\left\lfloor y/i \right\rfloor\right) - \sum_{e \le t_1} \mu(e) \left\lfloor y/e \right\rfloor + u M(t_1), \qquad u = \lfloor\sqrt y\rfloor,\ t_1 = \lfloor y/(u+1)\rfloor$$
+$$M'(y) = 1 - \sum_{2 \le j \le s} M'\left(\left\lfloor y/j \right\rfloor\right) - \sum_{d \le s} \mu(d)\, E\left(\left\lfloor y/d \right\rfloor\right) + M'(s)\, E(s)$$
 
-をメモしながら求めます。$y > D$ で必要になる値は $\lfloor\sqrt{n/v}\rfloor$ とその床の商だけで、数は少ない ($D = 2 \times 10^7$、$n = 10^{18}$ で 5000 個ほど) ので、開番地法の小さな表に入れます。$\lfloor y/i \rfloor$ は $(y + 0.5) \cdot (1/i)$ の floor で求め、割り算を避けます。$y < 2^{51}$ なら、丸めの誤差が $y/i$ の小数部分 (0 か $1/i$ 以上) を越えないので正確です。
+$\mu$ は篩の配列を作らず、13 以上の素数の積を小さい順にたどって数えます。箱に足すのは $\mu + 1$ で、$\mu = -1$ の数は何もしなくて済みます。だから、最後の素数を掛ける所の半分ほどが省けます。
 
-$\mu$ の篩は線形篩 (Euler の篩) で、合成数の印はビット列に持ちます。1 つ目の口の手間は $O(D + n D^{-3/2} + n^{1/3})$ で、$n = 10^{18}$ で $D = 2 \times 10^7$ のとき、手元の M2 Max で 200 ms ほど、記憶は 105 MB ほどです。2 つ目の口の手間は $O(D + \sum_i (n_i D^{-3/2} + n_i^{1/3}))$ で、$T = 100$、$n_i = 10^{14}$ のとき、手元の M2 Max で 160 ms ほど、記憶は 60 MB ほどでした。procon-judge の yosupo-counting-squarefrees の提出が 1 つ目の口を、spoj-SQFREE の lib-neo-batch が 2 つ目の口を使っています。
+## 速さと記憶
 
-今の NeoLibrary の `mertens` は 1 つの $N$ の商の列 $\lfloor N/q\rfloor$ の上で $M$ を求める型で、$\lfloor\sqrt{n/v}\rfloor$ のような形の値は引けません ($N = 10^{18}$ では篩の上限が $\sqrt N = 10^9$ になり、場所も足りません)。$M$ の再帰と篩はこの関数の中に持っています。
+手間は $O(n^{2/5})$ ほどです。手元 (M2) で、$n = 10^{18}$ に 17 ms、$n = 10^{14}$ の 100 問に 63 ms、記憶は $10^{18}$ で 10 MB ほどでした (2026-12-23)。前は $\mu$ を $2 \times 10^7$ まで篩っていて、$10^{18}$ に 290 ms、105 MB かかっていました。
+
+procon-judge の yosupo-counting-squarefrees の提出が 1 つ目の口を、spoj-SQFREE の lib-neo-batch が 2 つ目の口を使っています。考え方は、Library Checker の速い提出 (425045) の分け方を参考にしました。
