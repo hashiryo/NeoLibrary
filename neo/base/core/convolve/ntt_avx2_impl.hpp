@@ -72,89 +72,95 @@ template <unsigned P> const u32* leaf_table(int m) {
  return tb;
 }
 
-// 以下、段。
-// 基数 4 の段 (区画が L ベクトル)。順変換は DIF、逆変換 (inv) は DIT で、逆変換の 1/4 は掛けない。変換の並びを 2 進の逆順にするので、4 つの区画のうち中の 2 つを入れ替えて置く。
-// L を翻訳時に決めるときは LC に渡す。pad が正なら、添字の bit pad が立つベクトルを飛ばす。
-// half なら、区画の後ろ半分を、順変換では 0 とみなして読まず、逆変換では要らないので書かない。
-// 逆変換の lazy は、出力を 4P 未満のまま残す印。上の段では、掛け算を通らない 1 本だけを落とせば済む。
-template <unsigned P, bool inv, int LC= 0, bool half= false, bool lazy= false> void stage4(u32* d, int nv, int L, int pad= 0) {
- if constexpr (LC != 0) L= LC;
- const int h= L >> 2, run= LC == 0 && pad ? pad : h;
- const u32* t= h > 1 ? stage_table<P>(L, inv) : nullptr;
- const factor im= splat<P>(unity_root<P>(4, inv));
- for (int b= 0; b < nv; b+= L)
-  for (int s= 0; s < h; s+= 2 * run)
-#pragma GCC unroll 2
-   for (int j= s; j < s + run; ++j) {
-    u32 *p0= d + 8 * (b + j), *p1= p0 + 8 * h, *p2= p1 + 8 * h, *p3= p2 + 8 * h;
-    const auto twist= [&](V x, int k) { return h > 1 ? vscale<P>(x, splat<P>(t[(k - 1) * h + j], t[(k + 2) * h + j])) : x; };
-    const V u0= vload<P>(p0), u1= vload<P>(p1);
-    if constexpr (!inv) {
-     V a= u0, b= u0, c= u1, e= u1;
-     if constexpr (!half) {
-      const V u2= vload<P>(p2), u3= vload<P>(p3);
-      a= vlow<P>(vplus<P>(u0, u2)), b= vlow<P>(vdiff<P>(u0, u2)), c= vlow<P>(vplus<P>(u1, u3)), e= vdiff<P>(u1, u3);
-     }
-     e= vscale<P>(e, im);
-     const V y1= vdiff<P>(a, c), y2= vplus<P>(b, e), y3= vdiff<P>(b, e);
-     vstore<P>(p0, vlow<P>(vplus<P>(a, c)));
-     vstore<P>(p1, h > 1 ? twist(y1, 1) : vlow<P>(y1));
-     vstore<P>(p2, h > 1 ? twist(y2, 2) : vlow<P>(y2));
-     vstore<P>(p3, h > 1 ? twist(y3, 3) : vlow<P>(y3));
-    } else {
-     const V y0= h > 1 ? vlow<P>(u0) : u0, y1= twist(u1, 1), y2= twist(vload<P>(p2), 2), y3= twist(vload<P>(p3), 3);
-     const V a= vlow<P>(vplus<P>(y0, y1)), b= vlow<P>(vdiff<P>(y0, y1)), c= vlow<P>(vplus<P>(y2, y3));
-     const V e= vscale<P>(vdiff<P>(y2, y3), im);
-     const auto put= [](u32* p, V x) { vstore<P>(p, lazy ? x : vlow<P>(x)); };
-     put(p0, vplus<P>(a, c)), put(p1, vplus<P>(b, e));
-     if constexpr (!half) put(p2, vdiff<P>(a, c)), put(p3, vdiff<P>(b, e));
-    }
-   }
-}
-// 区画 NV ベクトルの、長さ L 以下の段。2 の指数が奇数なら、いちばん下に基数 2 の段 (ひねりは 1) を置く。
-template <unsigned P, bool inv, bool lazy, int NV, int L= NV> void stages(u32* d) {
- if constexpr (L >= 4) {
-  if constexpr (inv) stages<P, inv, true, NV, L / 4>(d);
-  stage4<P, inv, L, false, lazy>(d, NV, L);
-  if constexpr (!inv) stages<P, inv, lazy, NV, L / 4>(d);
- } else if constexpr (L == 2) {
-  for (int b= 0; b < NV; b+= 2, d+= 16) {
-   const V u= vload<P>(d), v= vload<P>(d + 8);
-   vstore<P>(d, vlow<P>(vplus<P>(u, v))), vstore<P>(d + 8, vlow<P>(vdiff<P>(u, v)));
-  }
- }
-}
 // 残りの段をまとめて回す区画 (タイル) のベクトル数。8 KB で、L1 に収まる。
 constexpr int tile_vec= 256;
-template <unsigned P, bool inv, bool lazy= false> void tile(u32* d, int nv) {
- [&]<int... e>(std::integer_sequence<int, e...>) { ((nv == 1 << e ? stages<P, inv, lazy, 1 << e>(d) : void()), ...); }(std::make_integer_sequence<int, 9>());
-}
 struct no_leaf {
  void operator()(int, int) const {}
 };
-// 深さ優先で全部の段を回す。fwd なら a (と、null でなければ b) を順変換で下ろし、区画の葉に着くたびに leaf(先頭の葉, 葉の数) を呼び、inv なら a を逆変換で戻す。
-// zero と drop は 0 か 2 の冪。添字の bit zero が立つベクトルは順変換の入力で 0、bit drop が立つベクトルは逆変換の出力で要らない所とみなし、その bit より上の桁の段では丸ごと飛ばす。
-// lazy は再帰の内側の印で、逆変換の出力を 4P 未満のまま上の段に渡す。
-template <unsigned P, bool fwd, bool inv, bool lazy= false, class F= no_leaf> void walk(u32* a, u32* b, int nv, int zero= 0, int drop= 0, const F& leaf= {}, int first= 0) {
- const int h= nv >> 2;
- const bool half_in= zero && 2 * zero == nv, half_out= drop && 2 * drop == nv;
- if (zero >= h || nv < 64) zero= 0;
- if (drop >= h || nv < 64) drop= 0;
- if (nv <= tile_vec && !zero && !drop) {
-  for (u32* d : {a, b})
-   if (fwd && d) {
-    if (half_in) std::fill(d + 4 * nv, d + 8 * nv, 0);
-    tile<P, false>(d, nv);
-   }
-  leaf(first, nv);
-  if constexpr (inv) tile<P, true, lazy>(a, nv);
-  return;
+// 変換の段。深さ優先で、区画 (nv ベクトル) の上の 1 段を回し、4 つに分けた子を順に済ませる。型に入れてあるのは、核の型から引けるようにするため (ntt_avx2_compose.hpp)。
+// pad は 0 か 2 の冪で、添字の bit pad が立つベクトルを、順変換では 0 とみなし、逆変換では要らない所とみなす。その bit より上の桁の段では、丸ごと飛ばす。
+struct Stages {
+ // 基数 4 の段 (区画が L ベクトル)。順変換は DIF、逆変換 (inv) は DIT で、逆変換の 1/4 は掛けない。変換の並びを 2 進の逆順にするので、4 つの区画のうち中の 2 つを入れ替えて置く。
+ // L を翻訳時に決めるときは LC に渡す。pad が正なら、添字の bit pad が立つベクトルを飛ばす。from と to は、区画の 4 分の 1 の中の回す範囲 (to が 0 なら終わりまで)。
+ // part は、4 つの区画のうち使わないもの。1 は後ろの 2 つで、順変換では 0 とみなして読まず、逆変換では要らないので書かない。2 は前の 2 つで、逆変換だけ。
+ // 逆変換の lazy は、出力を 4P 未満のまま残す印。上の段では、掛け算を通らない 1 本だけを落とせば済む。
+ template <unsigned P, bool inv, int LC= 0, int part= 0, bool lazy= false> static void stage4(u32* d, int nv, int L, int pad= 0, int from= 0, int to= 0) {
+  if constexpr (LC != 0) L= LC;
+  const int h= L >> 2, run= LC == 0 && pad ? pad : h, stop= LC == 0 && to ? to : h;
+  const u32* t= h > 1 ? stage_table<P>(L, inv) : nullptr;
+  const factor im= splat<P>(unity_root<P>(4, inv));
+  for (int b= 0; b < nv; b+= L)
+   for (int s= LC == 0 ? from : 0; s < stop; s+= 2 * run)
+#pragma GCC unroll 2
+    for (int j= s; j < s + run; ++j) {
+     u32 *p0= d + 8 * (b + j), *p1= p0 + 8 * h, *p2= p1 + 8 * h, *p3= p2 + 8 * h;
+     const auto twist= [&](V x, int k) { return h > 1 ? vscale<P>(x, splat<P>(t[(k - 1) * h + j], t[(k + 2) * h + j])) : x; };
+     const V u0= vload<P>(p0), u1= vload<P>(p1);
+     if constexpr (!inv) {
+      V a= u0, b= u0, c= u1, e= u1;
+      if constexpr (part == 0) {
+       const V u2= vload<P>(p2), u3= vload<P>(p3);
+       a= vlow<P>(vplus<P>(u0, u2)), b= vlow<P>(vdiff<P>(u0, u2)), c= vlow<P>(vplus<P>(u1, u3)), e= vdiff<P>(u1, u3);
+      }
+      e= vscale<P>(e, im);
+      const V y1= vdiff<P>(a, c), y2= vplus<P>(b, e), y3= vdiff<P>(b, e);
+      vstore<P>(p0, vlow<P>(vplus<P>(a, c)));
+      vstore<P>(p1, h > 1 ? twist(y1, 1) : vlow<P>(y1));
+      vstore<P>(p2, h > 1 ? twist(y2, 2) : vlow<P>(y2));
+      vstore<P>(p3, h > 1 ? twist(y3, 3) : vlow<P>(y3));
+     } else {
+      const V y0= h > 1 ? vlow<P>(u0) : u0, y1= twist(u1, 1), y2= twist(vload<P>(p2), 2), y3= twist(vload<P>(p3), 3);
+      const V a= vlow<P>(vplus<P>(y0, y1)), b= vlow<P>(vdiff<P>(y0, y1)), c= vlow<P>(vplus<P>(y2, y3));
+      const V e= vscale<P>(vdiff<P>(y2, y3), im);
+      const auto put= [](u32* p, V x) { vstore<P>(p, lazy ? x : vlow<P>(x)); };
+      if constexpr (part != 2) put(p0, vplus<P>(a, c)), put(p1, vplus<P>(b, e));
+      if constexpr (part != 1) put(p2, vdiff<P>(a, c)), put(p3, vdiff<P>(b, e));
+     }
+    }
  }
- for (u32* d : {a, b})
-  if (fwd && d) half_in ? stage4<P, false, 0, true>(d, nv, nv) : stage4<P, false>(d, nv, nv, zero);
- for (int t= 0; t < 4; ++t) walk<P, fwd, inv, true>(a + 8 * t * h, b ? b + 8 * t * h : nullptr, h, zero, drop, leaf, first + t * h);
- if constexpr (inv) half_out ? stage4<P, true, 0, true, lazy>(a, nv, nv) : stage4<P, true, 0, false, lazy>(a, nv, nv, drop);
-}
+ // 区画 NV ベクトルの、長さ L 以下の段。2 の指数が奇数なら、いちばん下に基数 2 の段 (ひねりは 1) を置く。
+ template <unsigned P, bool inv, bool lazy, int NV, int L= NV> static void stages(u32* d) {
+  if constexpr (L >= 4) {
+   if constexpr (inv) stages<P, inv, true, NV, L / 4>(d);
+   stage4<P, inv, L, 0, lazy>(d, NV, L);
+   if constexpr (!inv) stages<P, inv, lazy, NV, L / 4>(d);
+  } else if constexpr (L == 2) {
+   for (int b= 0; b < NV; b+= 2, d+= 16) {
+    const V u= vload<P>(d), v= vload<P>(d + 8);
+    vstore<P>(d, vlow<P>(vplus<P>(u, v))), vstore<P>(d + 8, vlow<P>(vdiff<P>(u, v)));
+   }
+  }
+ }
+ template <unsigned P, bool inv, bool lazy> static void tile(u32* d, int nv) {
+  [&]<int... e>(std::integer_sequence<int, e...>) { ((nv == 1 << e ? stages<P, inv, lazy, 1 << e>(d) : void()), ...); }(std::make_integer_sequence<int, 9>());
+ }
+ // 残りの段を 1 度に回してよいか。
+ static bool fits(int nv, int pad) { return nv <= tile_vec && (!pad || 4 * pad >= nv || nv < 64); }
+ // 順変換。last なら残りの段を全部、そうでなければ上の 1 段を回す。
+ template <unsigned P> static void down(u32* d, int nv, int pad, bool last) {
+  if (pad && 2 * pad == nv && !last) return stage4<P, false, 0, 1>(d, nv, nv);
+  if (last || 4 * pad == nv)
+   for (int i= pad; i > 0 && i < nv; i+= 2 * pad) std::fill(d + 8 * i, d + 8 * (i + pad), 0);
+  last ? tile<P, false, false>(d, nv) : stage4<P, false>(d, nv, nv, 4 * pad < nv ? pad : 0);
+ }
+ // 逆変換。lazy は、出力を 4P 未満のまま上の段に渡す印。
+ template <unsigned P, bool lazy> static void up(u32* d, int nv, int pad, bool last) {
+  if (last) tile<P, true, lazy>(d, nv);
+  else if (pad && 2 * pad == nv) stage4<P, true, 0, 1, lazy>(d, nv, nv);
+  else stage4<P, true, 0, 0, lazy>(d, nv, nv, 4 * pad < nv ? pad : 0);
+ }
+ // 全部の段を回す。fwd なら a (と、null でなければ b) を順変換で下ろし、区画の葉に着くたびに leaf(先頭の葉, 葉の数) を呼び、inv なら a を逆変換で戻す。zero は順変換の、drop は逆変換の pad。
+ template <unsigned P, bool fwd, bool inv, bool lazy= false, class F= no_leaf> static void walk(u32* a, u32* b, int nv, int zero= 0, int drop= 0, const F& leaf= {}, int first= 0) {
+  const int h= nv / 4;
+  const bool last= fits(nv, zero) && fits(nv, drop);
+  for (u32* d : {a, b})
+   if (fwd && d) down<P>(d, nv, zero, last);
+  if (last) leaf(first, nv);
+  else
+   for (int t= 0; t < 4; ++t) walk<P, fwd, inv, true>(a + 8 * t * h, b ? b + 8 * t * h : nullptr, h, zero, drop, leaf, first + t * h);
+  if constexpr (inv) up<P, lazy>(a, nv, drop, last);
+ }
+};
 
 // 以下、葉の積。変換は葉 m 個で、葉 first, ..., first + count - 1 を回す。
 // dst = a b / m。add なら dst += a b / m。dst は a や b と同じでもよい。
@@ -280,6 +286,7 @@ static_assert(sizeof(ZMod<998244353>) == 4 && alignof(ZMod<998244353>) == 4, "AV
 // 核の口 (ntt_common.hpp の Kernel) に渡す実装。
 struct Avx2 {
  static constexpr int LANES= 8;
+ using Stages= neo_ntt_avx2_internal::Stages;
  // 段のひねりと葉の重みの表と、1 の冪根。ntt_double.hpp、ntt_tree.hpp、ntt_graeffe.hpp が使う。
  template <unsigned P> static const u32* stage_table(int L, bool inv) { return neo_ntt_avx2_internal::stage_table<P>(L, inv); }
  template <unsigned P> static const u32* leaf_table(int m) { return neo_ntt_avx2_internal::leaf_table<P>(m); }
@@ -292,10 +299,10 @@ struct Avx2 {
   const int half= std::max(n, m) <= l / 2 ? l / 2 : 0, top= half ? half : l;  // 後ろ半分が両方とも 0 なら、そこは埋めない
   std::copy(words(a), words(a) + n, fa), std::fill(fa + n, fa + top, 0);
   if (fb) std::copy(words(b), words(b) + m, fb), std::fill(fb + m, fb + top, 0);
-  neo_ntt_avx2_internal::walk<P, true, true>(fa, fb, l / 8, half / 8, 0, [&](int i, int count) { leaf_mul<P, false>(fa, fa, fb ? fb : fa, l / 8, i, count); });
+  Stages::walk<P, true, true>(fa, fb, l / 8, half / 8, 0, [&](int i, int count) { leaf_mul<P, false>(fa, fa, fb ? fb : fa, l / 8, i, count); });
   std::copy(fa + lo, fa + hi, words(out));
  }
- template <bool inv, unsigned P> static void walk(ZMod<P>* a, int l, int pad) { neo_ntt_avx2_internal::walk<P, !inv, inv>(words(a), nullptr, l / 8, inv ? 0 : pad / 8, inv ? pad / 8 : 0); }
+ template <bool inv, unsigned P> static void walk(ZMod<P>* a, int l, int pad) { Stages::walk<P, !inv, inv>(words(a), nullptr, l / 8, inv ? 0 : pad / 8, inv ? pad / 8 : 0); }
  template <bool inv, unsigned P> static void dft(ZMod<P>* a, int n) {
   if (n < 64) return neo_ntt_avx2_internal::small_dft<inv>(a, n);
   if constexpr (!inv) walk<false>(a, n, 0);
@@ -305,7 +312,7 @@ struct Avx2 {
  template <bool add, unsigned P> static void mul(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) { neo_ntt_avx2_internal::leaf_mul<P, add>(words(dst), words(a), words(b), l / 8, 0, l / 8); }
  template <bool fwd, unsigned P> static void product(ZMod<P>* dst, const ZMod<P>* const* a, const ZMod<P>* const* b, int terms, int l, int zero, int drop) {
   using namespace neo_ntt_avx2_internal;
-  neo_ntt_avx2_internal::walk<P, fwd, true>(words(dst), nullptr, l / 8, zero / 8, drop / 8, [&](int i, int count) {
+  Stages::walk<P, fwd, true>(words(dst), nullptr, l / 8, zero / 8, drop / 8, [&](int i, int count) {
    leaf_mul<P, false>(words(dst), words(a[0]), words(b[0]), l / 8, i, count);
    for (int t= 1; t < terms; ++t) leaf_mul<P, true>(words(dst), words(a[t]), words(b[t]), l / 8, i, count);
   });

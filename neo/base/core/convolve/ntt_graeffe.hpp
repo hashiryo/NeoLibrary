@@ -23,8 +23,8 @@ template <class Kern> struct NttGraeffe {
  template <int par, unsigned P> static void graeffe(ZMod<P>* dst, const ZMod<P>* a, const ZMod<P>* b, int l) {
   check<P>(l);
   if constexpr (LANES == 8) {
-   if (par == 0 && a == b) NttGraeffeAvx2<Impl>::template graeffe<P, 0, true>(Impl::words(dst), Impl::words(a), Impl::words(a), l / 8);
-   else NttGraeffeAvx2<Impl>::template graeffe<P, par, false>(Impl::words(dst), Impl::words(a), Impl::words(b), l / 8);
+   if (par == 0 && a == b) NttGraeffeAvx2<Impl>::template graeffe<P, 0, true>(Impl::words(dst), Impl::words(a), Impl::words(a), l / 8, 0, l / 16);
+   else NttGraeffeAvx2<Impl>::template graeffe<P, par, false>(Impl::words(dst), Impl::words(a), Impl::words(b), l / 8, 0, l / 16);
   } else {
    // 1 / (2 z)。z は対の評価点で、偶数次だけのときは 1 / 2。どちらも、積の結果に掛ける 1 / (l / 2) を込めておく。
    static thread_local std::vector<ZMod<P>> table[30];
@@ -46,7 +46,7 @@ template <class Kern> struct NttGraeffe {
  // dst(x) = p(x^2) q(-x)。p は長さ l / 2、q と dst は長さ l の変換で、dst は q と同じでもよい。
  template <unsigned P> static void graeffe_up(ZMod<P>* dst, const ZMod<P>* p, const ZMod<P>* q, int l) {
   check<P>(l);
-  if constexpr (LANES == 8) NttGraeffeAvx2<Impl>::template graeffe_up<P>(Impl::words(dst), Impl::words(p), Impl::words(q), l / 8);
+  if constexpr (LANES == 8) NttGraeffeAvx2<Impl>::template graeffe_up<P>(Impl::words(dst), Impl::words(p), Impl::words(q), l / 8, 0, l / 16);
   else {
    const auto c= ZMod<P>(l).inv().fixed();
    for (int k= 0; k < l / 2; ++k) {

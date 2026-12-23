@@ -12,7 +12,7 @@
 #include <cassert>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
-#include "neo/base/core/convolve/ntt_graeffe.hpp"
+#include "neo/base/core/convolve/ntt_compose.hpp"
 #include "neo/base/core/util/alloc.hpp"
 
 namespace compose_internal {
@@ -29,23 +29,17 @@ inline int size_log(int n) {
  while ((1 << t) < n) ++t;
  return t;
 }
-// Q = 1 - y g(x)。
+// Q = 1 - y g(x)。幅は l / 4 で、行 0 と行 1 だけに入れる。
 template <class K> void first_denominator(K* q, const std::vector<K>& g, int n, int l) {
- std::fill(q, q + l, K()), q[0]= K(1);
+ std::fill(q, q + l / 4, K()), std::fill(q + l / 2, q + l / 2 + l / 4, K()), q[0]= K(1);
  for (int i= 1; i < n && i < int(g.size()); ++i) q[l / 2 + i]= -g[i];
 }
-// 幅 h の分母の変換 q から、幅 h / 2 の分母の係数を v に作る。v は q と同じでもよい。
-template <class Ntt, class K> void next_denominator(K* v, const K* q, int l, int h) {
- const int half= l / 2, w= h / 2;
- NttGraeffe<Ntt>::template graeffe<0>(v, q, q, l), Ntt::inverse(v, half, w);
- std::copy(v, v + w, v + half), std::fill(v + half + w, v + l, K()), v[half]-= K(1);
- std::fill(v, v + h, K()), v[0]= K(1);
- for (int i= h; i < half; i+= h) std::fill(v + i + w, v + i + h, K());
-}
+// 分母の積の係数 v (幅 w、長さ half) の、行 0 に巻き付いた行を後半の先頭に移し、行 0 を 1 に戻す。
+template <class K> void unwrap(K* v, int half, int w) { std::copy(v, v + w, v + half), v[half]-= K(1), std::fill(v, v + w, K()), v[0]= K(1); }
 // 幅 h の分母の係数 q (行の間隔 2 h) の行 1, ..., m / h を、長さ 2 h の変換に替える。幅 h / 2 の分母の係数を v に作る。w は h 個の作業場。
 template <class Ntt, class K> void rows_denominator(K* q, K* v, K* w, int m, int h) {
  const int deg= m / h;
- std::fill(v, v + 4 * m, K()), v[0]= K(1);
+ std::fill(v, v + h / 2, K()), v[0]= K(1);
  for (int r= 1; r <= deg; ++r) {
   for (int i= 0; i < h / 2; ++i) v[h * r + i]= q[2 * h * r + 2 * i] + q[2 * h * r + 2 * i];
   Ntt::forward(q + 2 * h * r, 2 * h, h);
@@ -53,7 +47,7 @@ template <class Ntt, class K> void rows_denominator(K* q, K* v, K* w, int m, int
  for (int r= 2; r <= 2 * deg; ++r) {
   const int a= r / 2, b= r - a;
   NttGraeffe<Ntt>::template graeffe<0>(w, q + 2 * h * a, q + 2 * h * b, 2 * h), Ntt::inverse(w, h, h / 2);
-  for (int i= 0; i < h / 2; ++i) v[h * r + i]+= a == b ? w[i] : w[i] + w[i];
+  for (int i= 0; i < h / 2; ++i) v[h * r + i]= (r <= deg ? v[h * r + i] : K()) + (a == b ? w[i] : w[i] + w[i]);
  }
 }
 // x^k (1 <= k < h) の係数の、y の多項式。長さ 2 m / h の変換 1 つ分と、もう 1 項の広さがある。
@@ -102,39 +96,35 @@ template <class Ntt, class K> std::vector<K> compose_ntt(const std::vector<K>& f
  int h= m;
  for (; h > ends.top; h/= 2) rows_denominator<Ntt>(q(h), q(h / 2), r, m, h);
  for (; h > ends.bottom; h/= 2)
-  if (Ntt::forward(q(h), l, h); h > 2) next_denominator<Ntt>(q(h / 2), q(h), l, h);
+  if (h > 2) NttCompose<Ntt>::halve(q(h / 2), q(h), l, h, h / 2), unwrap(q(h / 2), half, h / 2);
+  else NttCompose<Ntt>::halve(r, q(h), l, h, 1);
  if (ends.on) {
-  K *w= r + half + 128, *v= u + m + 128;
   split_columns(q(8), r, m, m / 8 + 1);
-  for (; h > 1; h/= 2) cols_denominator<Ntt>(r, q(h), u, w, m, h), std::copy(u, u + half + 128, r);
-  // P を x の多項式とみた係数の列。幅 h の段では h / 2 本あり、それぞれ y の 2 m / h 項。
-  std::fill(u, u + m, K());
-  for (int k= 0; k < nf; ++k) u[m - 1 - k]= f[k];
-  for (h= 2; h <= 8; h*= 2) {
+  for (K* const w= r + half + 128; h > 1; h/= 2) cols_denominator<Ntt>(r, q(h), u, w, m, h), std::swap(u, r);
+  // P を x の多項式とみた係数の列 a。幅 h の段では h / 2 本あり、それぞれ y の 2 m / h 項。
+  K *a= u, *b= u + m + 128, *const w= r + half + 128;
+  std::fill(a, a + m, K());
+  for (int k= 0; k < nf; ++k) a[m - 1 - k]= f[k];
+  for (h= 2; h <= 8; h*= 2, std::swap(a, b)) {
    const int len= 2 * m / h;
-   for (int j= 0; j < h / 2; ++j) std::copy_n(column(u, m, h, j), len, column(r, m, h, j)), Ntt::forward(column(r, m, h, j), len);
+   for (int j= 0; j < h / 2; ++j) std::copy_n(column(a, m, h, j), len, column(r, m, h, j)), Ntt::forward(column(r, m, h, j), len);
    for (int c= 0; c < h; ++c) {
-    const K *x[4], *y[4], *a= column(u, m, h, c / 2) + len / 2;
-    K* b= column(v, m, 2 * h, c);
+    const K *x[4], *y[4], *up= column(a, m, h, c / 2) + len / 2;
+    K* to= column(b, m, 2 * h, c);
     int terms= 0;
     for (; 2 * terms < c; ++terms) x[terms]= column(r, m, h, terms), y[terms]= column(q(h), m, h, c - 2 * terms);
     if (terms) Ntt::product_sum(w, x, y, terms, len);
-    for (int i= 0; i < len / 2; ++i) b[i]= (terms ? w[len / 2 + i] : K()) + (c % 2 ? K() : a[i]);
+    for (int i= 0; i < len / 2; ++i) to[i]= (terms ? w[len / 2 + i] : K()) + (c % 2 ? K() : up[i]);
    }
-   std::copy(v, v + m + 128, u);
   }
-  std::fill(r, r + half, K());
   for (int k= 0; k < 8; ++k)
-   for (int i= 0; i < m / 8; ++i) r[16 * i + k]= column(u, m, 16, k)[i];
+   for (int i= 0; i < m / 8; ++i) r[16 * i + k]= column(a, m, 16, k)[i];
   std::swap(u, r);
  } else {
   std::fill(u, u + half, K()), h= 2;
   for (int k= 0; k < nf; ++k) u[2 * (m - 1 - k)]= f[k];
  }
- for (; h <= ends.top; h*= 2) {
-  Ntt::forward(u, half, h / 2), NttGraeffe<Ntt>::graeffe_up(r, u, q(h), l), Ntt::inverse(r, l, h);
-  for (int i= 0; i < half; i+= 2 * h) std::copy_n(r + half + i, h, u + i), std::fill_n(u + i + h, h, K());
- }
+ for (K* a= u; h <= ends.top; h*= 2) NttCompose<Ntt>::raise(r, u, q(h), l, h / 2, h), u= r + half, std::swap(a, r);  // 答えの後ろ半分が、そのまま次の段の入力になる。a は u のある区画
  // 行 a (幅 h / 2、間隔 h) の P から、P(x^2, y) Q(-x, y) の行 deg, ..., 2 deg - 1 を作る。
  for (; h <= m; h*= 2) {
   const int deg= m / h;
@@ -183,34 +173,32 @@ template <class Ntt, class K> std::vector<K> power_projection_ntt(const std::vec
   std::swap(p, u), std::swap(q, v);
  }
  for (; h > ends.bottom; h/= 2) {
-  Ntt::forward(p, l, h), Ntt::forward(q, l, h);
-  NttGraeffe<Ntt>::template graeffe<1>(p, p, q, l), Ntt::inverse(p, half, h / 2);
+  NttCompose<Ntt>::halve(q, q, l, h, h / 2, p);
   if (h == 2) break;
-  next_denominator<Ntt>(q, q, l, h);
-  for (int i= 0; i < half; i+= h) std::fill_n(p + i + h / 2, h / 2, K());
-  std::fill(p + half, p + l, K());
+  unwrap(q, half, h / 2);
+  std::fill(p + half, p + half + h / 2, K());
  }
  std::vector<K> res(len);
  if (!ends.on) {
   for (int k= 0; k < len && k < m; ++k) res[k]= p[2 * k];
   return res;
  }
- split_columns(q, r, m, m / 8 + 1), split_columns(p, v, m, m / 8), std::copy(v, v + half + 128, p);
- for (; h > 1; h/= 2) {
+ // c は分母の、a は P の、係数の列。c2 と b に次の段の列を作る。
+ K *c= r, *c2= u, *const work_c= r + half + 128, *a= v, *b= p, *const ta= u + half + 128;
+ split_columns(q, c, m, m / 8 + 1), split_columns(p, a, m, m / 8);
+ for (; h > 1; h/= 2, std::swap(c, c2), std::swap(a, b)) {
   const int size= 2 * m / h;
-  K* e= u + half + 128;
-  cols_denominator<Ntt>(r, q, u, r + half + 128, m, h);
-  for (int a= 0; a < h - 1; ++a) std::copy_n(column(p, m, h, a), size / 2, column(v, m, h, a)), Ntt::forward(column(v, m, h, a), size, size / 2);
+  cols_denominator<Ntt>(c, q, c2, work_c, m, h);
+  for (int k= 0; k < h - 1; ++k) std::copy_n(column(a, m, h, k), size / 2, column(ta, m, h, k)), Ntt::forward(column(ta, m, h, k), size, size / 2);
   for (int j= 0; j < h / 2; ++j) {
-   const K *x[8], *y[8], *a= column(p, m, h, 2 * j + 1);
-   for (int b= 1; b <= 2 * j + 1; ++b) x[b - 1]= column(v, m, h, 2 * j + 1 - b), y[b - 1]= column(q, m, h, b);
-   K* b= column(e, m, h / 2, j);
-   Ntt::product_sum(b, x, y, 2 * j + 1, size);
-   for (int i= 0; i < size / 2; ++i) b[i]+= a[i];
+   const K *x[8], *y[8], *odd= column(a, m, h, 2 * j + 1);
+   for (int k= 1; k <= 2 * j + 1; ++k) x[k - 1]= column(ta, m, h, 2 * j + 1 - k), y[k - 1]= column(q, m, h, k);
+   K* to= column(b, m, h / 2, j);
+   Ntt::product_sum(to, x, y, 2 * j + 1, size);
+   for (int i= 0; i < size / 2; ++i) to[i]+= odd[i];
   }
-  std::copy(u, u + half + 128, r), std::copy(e, e + half + 128, p);
  }
- std::copy_n(p, std::min(len, m), res.begin());
+ std::copy_n(a, std::min(len, m), res.begin());
  return res;
 }
 

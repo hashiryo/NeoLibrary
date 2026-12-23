@@ -67,11 +67,11 @@ template <class Impl> struct NttGraeffeAvx2 {
    for (int j= 1; j < 8; j+= 2) r[j]= vneg<P>(r[j]);
  }
  // dst(x^2) x^par = a(x) b(-x) の、次数の偶奇が par の部分。a と b は葉 m 個、dst は葉 m / 2 個で、dst は a や b と同じでもよい。
- // square は a = b の印で、対称な項をまとめる。
- template <unsigned P, int par, bool square> static void graeffe(u32* dst, const u32* a, const u32* b, int m) {
+ // dst の葉 first, ..., first + count - 1 を求める。square は a = b の印で、対称な項をまとめる。
+ template <unsigned P, int par, bool square> static void graeffe(u32* dst, const u32* a, const u32* b, int m, int first, int count) {
   using namespace ntt_graeffe_internal;
   const factor s= splat<P>(product_scale<P>(m));
-  for (int k= 0; k < m / 2; k+= 8) {
+  for (int k= first; k < first + count; k+= 8) {
    const u32* t= pair_table<P>(m) + 4 * k;
    const factor w= {vload<P>(t), vload<P>(t + 8)}, c= {vload<P>(t + 16), vload<P>(t + 24)};
    V v[2][4];
@@ -102,11 +102,11 @@ template <class Impl> struct NttGraeffeAvx2 {
    for (int i= 0; i < 8; ++i) vstore<P>(dst + 8 * (k + i), r[i]);
   }
  }
- // dst(x) = p(x^2) q(-x)。p は葉 m / 2 個、q と dst は葉 m 個で、dst は q と同じでもよい。
- template <unsigned P> static void graeffe_up(u32* dst, const u32* p, const u32* q, int m) {
+ // dst(x) = p(x^2) q(-x)。p は葉 m / 2 個、q と dst は葉 m 個で、dst は q と同じでもよい。p の葉 first, ..., first + count - 1 の分を求める。
+ template <unsigned P> static void graeffe_up(u32* dst, const u32* p, const u32* q, int m, int first, int count) {
   using namespace ntt_graeffe_internal;
   const factor s= splat<P>(product_scale<P>(m));
-  for (int k= 0; k < m / 2; k+= 8) {
+  for (int k= first; k < first + count; k+= 8) {
    const u32* t= pair_table<P>(m) + 4 * k;
    const factor w= {vload<P>(t), vload<P>(t + 8)};
    // p の葉は u^8 - w^2 の余りなので、u^4 = ±w を入れて 4 次に下げる。
