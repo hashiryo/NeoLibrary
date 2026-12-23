@@ -22,6 +22,8 @@ template <EdgeRange Es> std::optional<Cycle> find_cycle_undirected(int n, const 
 
 頂点は 0 から $n - 1$ の番号で、`es` は辺の列です ([EdgeRange](../../../base/core/graph/EdgeRange.md))。$O(N + M)$。
 
+有向は深さ優先でたどります。無向は隣接を作らず、次数 1 の葉を順に削ってから残りを歩くので、有向より速くなります。
+
 ```cpp
 std::vector<std::pair<int, int>> es = {{0, 1}, {1, 2}, {2, 1}, {2, 0}};
 auto c = find_cycle_directed(3, es);  // vertex = {1, 2}, edge = {1, 2}
