@@ -28,16 +28,15 @@ template <class Z> struct Ar {
  u32 M;
  u64 BX;  // floor((2^64 - 1) / M)
  Ar(): M(Z::mod()), BX(~u64(0) / Z::mod()) {}
+ // u64 の t を 3M 未満に。t が 2^62 未満なら 2M 未満になる。
+ [[gnu::always_inline]] u32 lazy(u64 t) const { return u32(t - u64((__uint128_t(t) * BX) >> 64) * M); }
  // u64 の t を M 未満に
- [[gnu::always_inline]] u32 red(u64 t) const {
-  u64 r= t - u64((__uint128_t(t) * BX) >> 64) * M;
-  r= r >= 2 * u64(M) ? r - 2 * u64(M) : r;
-  return u32(r >= M ? r - M : r);
- }
+ [[gnu::always_inline]] u32 red(u64 t) const { return sub1(sub2(lazy(t))); }
  [[gnu::always_inline]] u32 quo(u32 x) const { return u32((u64(x) << 32) / M); }
  // a に x を掛けて 2M 未満で返す (q = quo(x))。
  [[gnu::always_inline]] u32 shoup(u32 a, u32 x, u32 q) const { return a * x - u32((u64(a) * q) >> 32) * M; }
  [[gnu::always_inline]] u32 sub1(u32 r) const { return r >= M ? r - M : r; }
+ [[gnu::always_inline]] u32 sub2(u32 r) const { return r >= 2 * M ? r - 2 * M : r; }
 };
 // x y 2^{-32} mod M を 8 個ずつ (M は奇数、x と y が 2M 未満なら結果も 2M 未満)。
 [[gnu::always_inline]] inline __m256i mont8(__m256i x, __m256i y, __m256i mv, __m256i mi) {
@@ -79,19 +78,21 @@ template <class Z> hvec inverses(int n) {
 }
 template <int... Ts, class F> void dispatch(int t, std::integer_sequence<int, Ts...>, F&& f) { ((t == Ts ? f(std::integral_constant<int, Ts>{}) : void()), ...); }
 constexpr int TMAX= 15;
+// 以下の seg_* の和は、次数の差の大きい項から足す。直前の値を使う項を最後に足すと、値が直列につながる計算が短くなる。
 // h_i = (h_i の初期値) + Σ_{k<t} w_k h_{i - e_k} を [lo, hi) で求める (h は M 未満)。
 template <int T, class Z> void seg_lin(u32* h, int lo, int hi, const int* e, const u32* w, int t, const Ar<Z>& ar) {
  if(lo >= hi) return;
  const int tt= T >= 0 ? T : t;
  if(e[0] == 1) {
+  // 前の値は 4M 未満のまま次に渡し、M 未満に落とす引き算を、値が直列につながる計算から外す。
   const u32 w0= w[0], q0= ar.quo(w0);
   u32 prev= h[lo - 1];
   for(int i= lo; i < hi; ++i) {
    u32 rest;
    if constexpr(T >= 0) {
     u64 s= h[i];
-    for(int k= 1; k < T; ++k) s+= u64(w[k]) * h[i - e[k]];
-    rest= ar.red(s);
+    for(int k= T; --k > 0;) s+= u64(w[k]) * h[i - e[k]];
+    rest= ar.sub2(ar.lazy(s));
    } else {
     u64 s= h[i];
     for(int k= 1, c= 0; k < tt; ++k) {
@@ -100,15 +101,13 @@ template <int T, class Z> void seg_lin(u32* h, int lo, int hi, const int* e, con
     }
     rest= ar.red(s);
    }
-   u32 r= rest + ar.shoup(prev, w0, q0);  // 3M 未満
-   r= r >= 2 * ar.M ? r - 2 * ar.M : r;
-   h[i]= prev= ar.sub1(r);
+   prev= rest + ar.shoup(prev, w0, q0), h[i]= ar.sub1(ar.sub2(prev));
   }
  } else {
   for(int i= lo; i < hi; ++i) {
    u64 s= h[i];
    if constexpr(T >= 0) {
-    for(int k= 0; k < T; ++k) s+= u64(w[k]) * h[i - e[k]];
+    for(int k= T; k-- > 0;) s+= u64(w[k]) * h[i - e[k]];
    } else {
     for(int k= 0, c= 0; k < tt; ++k) {
      s+= u64(w[k]) * h[i - e[k]];
@@ -125,20 +124,19 @@ template <int T, class Z> void seg_exp(u32* g, const u32* iv, int lo, int hi, co
  const int tt= T >= 0 ? T : t;
  auto sum= [&](int i, int k0) {
   u64 s= 0;
-  for(int k= k0, c= 0; k < tt; ++k) {
+  for(int k= tt, c= 0; k-- > k0;) {
    s+= u64(b[k]) * g[i - e[k]];
-   if(T < 0 && ++c == TMAX) s= ar.red(s), c= 0;
+   if(T < 0 && ++c == TMAX - 1) s= ar.lazy(s), c= 0;
   }
-  return ar.red(s);
+  return ar.lazy(s);
  };
  if(e[0] == 1) {
-  // g_i = (b_0 / i) g_{i-1} + (Σ_{k≥1} b_k g_{i-e_k}) / i。鎖に乗るのは前の値との積 1 回だけ。
+  // g_i = (b_0 / i) g_{i-1} + (Σ_{k≥1} b_k g_{i-e_k}) / i。直列につながるのは前の値との積 1 回だけ。前の値は 2M 未満のまま次に渡す。
   const u32 b0= b[0], q0= ar.quo(b0);
   u32 prev= g[lo - 1];
   for(int i= lo; i < hi; ++i) {
-   const u32 ivi= iv[i], c= ar.sub1(ar.shoup(ivi, b0, q0)), d= ar.red(u64(sum(i, 1)) * ivi);
-   u32 r= ar.red(u64(prev) * c) + d;
-   g[i]= prev= ar.sub1(r);
+   const u32 ivi= iv[i], c= ar.shoup(ivi, b0, q0), d= ar.lazy(u64(sum(i, 1)) * ivi);
+   prev= ar.sub2(ar.lazy(u64(prev) * c) + d), g[i]= ar.sub1(prev);
   }
  } else {
   for(int i= lo; i < hi; ++i) g[i]= ar.red(u64(sum(i, 0)) * iv[i]);
@@ -151,11 +149,11 @@ template <int T, class Z> void seg_pow(u32* v, const u32* iv, int lo, int hi, co
  const int tt= T >= 0 ? T : t;
  auto sums= [&](int i, int k0, u32& A, u32& B) {
   u64 sa= 0, sb= 0;
-  for(int k= k0, cnt= 0; k < tt; ++k) {
+  for(int k= tt, cnt= 0; k-- > k0;) {
    sa+= u64(al[k]) * v[i - d[k]], sb+= u64(c[k]) * v[i - d[k]];
-   if(T < 0 && ++cnt == TMAX) sa= ar.red(sa), sb= ar.red(sb), cnt= 0;
+   if(T < 0 && ++cnt == TMAX - 1) sa= ar.lazy(sa), sb= ar.lazy(sb), cnt= 0;
   }
-  A= ar.red(sa), B= ar.red(sb);
+  A= ar.lazy(sa), B= ar.sub2(ar.lazy(sb));  // A は 3M 未満、B は 2M 未満
  };
  if(d[0] == 1) {
   // v_i = (al_0 / i - c_0) v_{i-1} + (Σ_{k≥1} al_k v_{i-d_k}) / i - Σ_{k≥1} c_k v_{i-d_k}
@@ -165,15 +163,15 @@ template <int T, class Z> void seg_pow(u32* v, const u32* iv, int lo, int hi, co
    u32 A, B;
    sums(i, 1, A, B);
    const u32 ivi= iv[i];
-   const u32 gm= ar.sub1(ar.sub1(ar.shoup(ivi, a0, q0)) + c0);
-   const u32 dl= ar.sub1(ar.red(u64(A) * ivi) + ar.M - B);
-   v[i]= prev= ar.sub1(ar.red(u64(prev) * gm) + dl);
+   const u32 gm= ar.sub2(ar.shoup(ivi, a0, q0) + c0);
+   const u32 dl= ar.sub2(ar.lazy(u64(A) * ivi) + 2 * ar.M - B);
+   prev= ar.sub2(ar.lazy(u64(prev) * gm) + dl), v[i]= ar.sub1(prev);
   }
  } else {
   for(int i= lo; i < hi; ++i) {
    u32 A, B;
    sums(i, 0, A, B);
-   v[i]= ar.sub1(ar.red(u64(A) * iv[i]) + ar.M - B);
+   v[i]= ar.sub1(ar.sub2(ar.lazy(u64(A) * iv[i]) + 2 * ar.M - B));
   }
  }
 }
