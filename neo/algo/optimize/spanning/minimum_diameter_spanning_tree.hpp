@@ -15,14 +15,13 @@
 // (EdgeRange)。多重辺、自己ループ (使わない)、重み 0 の辺があってよい。重みは 0 以上で、距離が w の要素の型に収まること。
 // n が 1 なら {0, {}}。
 //
-// 最小直径の全域木は、グラフの「絶対中心」(辺の上にあってもよい点で、そこからの最大距離が最小の点) からの最短路木に
-// なる (Hakimi)。絶対中心は、頂点の上にあるか、辺の上の点にある。辺 (u, v) の上の点で u から x の点から i への距離は
-// min(D[u][i] + x, D[v][i] + w - x) (D は全頂点からの Dijkstra) なので、x を動かすと各 i の距離は折れ線になる。
-// i が u 側を好むのは 2x <= D[v][i] + w - D[u][i] のときなので、この値の昇順に並べると、各 x について u 側を好む頂点は
-// 後ろの一区間になる。区間の切れ目ごとに、両側の最大が釣り合う x を取り、偏心の最小を選ぶ。x は半分の値が出るので 2 倍で持つ。
+// 最小直径の全域木は、グラフの「絶対中心」(辺の上にあってもよい点で、そこからの最大距離が最小の点) からの最短路木になる (Hakimi)。
+// 辺 (u, v) の上で u から x の点から頂点 s への距離は min(d(u, s) + x, d(v, s) + w - x)。頂点を d(u, s) の遠い順に見て、d(v, s) がそれまでの最大を超えるたびに、
+// 両側の最大が釣り合う x が候補になる (Kariv と Hakimi)。x は半分の値になることがあるので、2 倍で持つ。
+// 全頂点の組の距離は、ふつうは要らない。いくつかの頂点だけを見て中心を求め、全頂点がその半径に入れば、それが答えになる。入らない頂点があれば、
+// いちばん遠い頂点を見る頂点に足してやり直す。LIMIT 個で決まらなければ、全頂点を見る。手間は、決まれば LIMIT 回ほどの Dijkstra、決まらなければ O(n m log n)。
 // 中心が決まったら、その辺を入れて、各頂点を近い側の最短路木につなぐ。中心が頂点なら、その頂点からの最短路木にする。
 // 直径は、作った木の上で 2 回の幅優先で出し直す (整数になる)。
-// 手間は O(n m log n + m n log n)。
 template <EdgeRange Es, class Ws>
 std::pair<std::ranges::range_value_t<Ws>, std::vector<int>> minimum_diameter_spanning_tree(int n, const Es& es, const Ws& w) {
  using W= std::ranges::range_value_t<Ws>;
@@ -36,9 +35,20 @@ std::pair<std::ranges::range_value_t<Ws>, std::vector<int>> minimum_diameter_spa
  const W INF= std::numeric_limits<W>::max() / 4;
  // 隣接 (行き先, 辺の番号) の CSR。両向きに張る。
  const CSR<Arc> csr= adjacency_arc(n, es, Dir::both);
- // s からの距離と、入ってきた辺。
- auto dijkstra= [&](int s, std::vector<W>& d, std::vector<int>& pe) {
-  d.assign(n, INF), pe.assign(n, -1);
+ const auto ends= [](const auto& e) {
+  const auto& [u, v]= e;
+  return std::pair<int, int>(u, v);
+ };
+ // s からの距離、入ってきた辺、近い順に並べた頂点。
+ struct Row {
+  std::vector<W> d;
+  std::vector<int> pe, order;
+ };
+ std::vector<Row> memo(n);
+ auto dijkstra= [&](int s) -> const Row& {
+  auto& [d, pe, order]= memo[s];
+  if(!d.empty()) return memo[s];
+  d.assign(n, INF), pe.assign(n, -1), order.reserve(n);
   using P= std::pair<W, int>;
   std::priority_queue<P, std::vector<P>, std::greater<P>> pq;
   d[s]= W(0), pq.emplace(W(0), s);
@@ -46,84 +56,89 @@ std::pair<std::ranges::range_value_t<Ws>, std::vector<int>> minimum_diameter_spa
    const auto [dv, v]= pq.top();
    pq.pop();
    if(dv != d[v]) continue;
+   order.push_back(v);
    for(int e= csr.start[v]; e < csr.start[v + 1]; ++e) {
     const Arc a= csr.dat[e];
     const W nd= dv + w[a.id];
     if(nd < d[a.to]) d[a.to]= nd, pe[a.to]= a.id, pq.emplace(nd, a.to);
    }
   }
+  assert(int(order.size()) == n);  // 連結
+  return memo[s];
  };
- std::vector<std::vector<W>> D(n);
+ // 中心の偏心の 2 倍、中心のある辺 (頂点なら -1)、その頂点、辺の u の側から中心までの長さの 2 倍。
+ struct Center {
+  W ecc2;
+  int e, v;
+  W x2;
+ };
+ // 見る頂点が k 個のときの中心。A[u K + j] は頂点 u から j 番目の見る頂点への距離、ord[u K + i] は u から i 番目に遠い見る頂点の番号。
+ const auto center= [&](const std::vector<W>& A, const std::vector<int>& ord, std::size_t K, int k) {
+  Center best{INF, -1, 0, W(0)};
+  for(int u= 0; u < n; ++u)
+   if(const W e= 2 * A[u * K + ord[u * K]]; e < best.ecc2) best= {e, -1, u, W(0)};
+  for(int e= 0; e < m; ++e) {
+   const auto& [u, v]= es[e];
+   const W *a= A.data() + u * K, *b= A.data() + v * K, ww= w[e];
+   const int* o= ord.data() + u * K;
+   W right= b[o[0]];
+   for(int i= 1; i < k && right + ww < best.ecc2; ++i)
+    if(const int j= o[i]; b[j] > right) {
+     if(const W c= a[j] + right + ww; c < best.ecc2) best= {c, e, 0, right + ww - a[j]};
+     right= b[j];
+    }
+  }
+  return best;
+ };
+ constexpr int LIMIT= 32;
+ Center best;
  {
-  std::vector<int> pe;
-  for(int v= 0; v < n; ++v) dijkstra(v, D[v], pe);
- }
- // 中心を探す。ecc2 は偏心の 2 倍。
- W best2= INF;
- int best_edge= -1, best_v= 0;
- W best_x2= 0;
- for(int v= 0; v < n; ++v) {
-  W e= 0;
-  for(int i= 0; i < n; ++i) e= std::max(e, D[v][i]);
-  if(2 * e < best2) best2= 2 * e, best_edge= -1, best_v= v, best_x2= 0;
- }
- std::vector<int> ord(n);
- std::vector<W> sufA(n + 1), preC(n + 1);
- std::vector<char> hasA(n + 1), hasC(n + 1);
- for(int e= 0; e < m; ++e) {
-  const auto& [u, v]= es[e];
-  const W ww= w[e];
-  if(D[u][v] == INF) continue;
-  for(int i= 0; i < n; ++i) ord[i]= i;
-  // t_i = D[v][i] + w - D[u][i] の昇順。
-  std::sort(ord.begin(), ord.end(), [&](int x, int y) { return D[v][x] + ww - D[u][x] < D[v][y] + ww - D[u][y]; });
-  hasA[n]= 0, sufA[n]= W(0);
-  for(int k= n - 1; k >= 0; --k) {
-   if(D[u][ord[k]] == INF) hasA[k]= hasA[k + 1], sufA[k]= sufA[k + 1];
-   else hasA[k]= 1, sufA[k]= hasA[k + 1] ? std::max(sufA[k + 1], D[u][ord[k]]) : D[u][ord[k]];
-  }
-  hasC[0]= 0, preC[0]= W(0);
-  for(int k= 0; k < n; ++k) {
-   if(D[v][ord[k]] == INF) hasC[k + 1]= hasC[k], preC[k + 1]= preC[k];
-   else hasC[k + 1]= 1, preC[k + 1]= hasC[k] ? std::max(preC[k], D[v][ord[k]] + ww) : D[v][ord[k]] + ww;
-  }
-  for(int k= 0; k <= n; ++k) {
-   const bool fa= hasA[k], fc= hasC[k];
-   const W A= sufA[k], C= preC[k];
-   W x2;
-   if(!fa) x2= 0;             // u 側を好む頂点が無い
-   else if(!fc) x2= 2 * ww;   // v 側を好む頂点が無い
-   else x2= C > A ? C - A : W(0);
-   x2= std::clamp(x2, W(0), 2 * ww);
-   W e2= 0;
-   bool any= false;
-   if(fa) e2= 2 * A + x2, any= true;
-   if(fc) {
-    const W c2= 2 * C - x2;
-    e2= any ? std::max(e2, c2) : c2, any= true;
+  std::vector<W> A(std::size_t(n) * LIMIT);
+  std::vector<int> ord(std::size_t(n) * LIMIT);
+  int far= 0;  // 次に見る頂点
+  for(int k= 0; far != -1 && k < LIMIT; ++k) {
+   const Row& r= dijkstra(far);
+   for(int u= 0; u < n; ++u) {
+    W* const a= A.data() + std::size_t(u) * LIMIT;
+    int *const o= ord.data() + std::size_t(u) * LIMIT, i= k;
+    a[k]= r.d[u];
+    for(; i && a[o[i - 1]] < a[k]; --i) o[i]= o[i - 1];
+    o[i]= k;
    }
-   if(!any) continue;
-   if(e2 < best2) best2= e2, best_edge= e, best_x2= x2;
+   best= center(A, ord, LIMIT, k + 1);
+   // 中心からの距離がいちばん遠い頂点。
+   W mx= best.ecc2;
+   far= -1;
+   const int e= best.e;
+   const Row &p= dijkstra(e < 0 ? best.v : ends(es[e]).first), &q= e < 0 ? p : dijkstra(ends(es[e]).second);
+   const W rest= e < 0 ? W(0) : 2 * w[e] - best.x2;
+   for(int i= 0; i < n; ++i)
+    if(const W c= std::min(2 * p.d[i] + best.x2, 2 * q.d[i] + rest); c > mx) mx= c, far= i;
+  }
+  if(far != -1) {
+   const std::size_t K= std::size_t(n);
+   A.resize(K * K), ord.resize(K * K);
+   for(int u= 0; u < n; ++u) {
+    const Row& r= dijkstra(u);
+    std::copy(r.d.begin(), r.d.end(), A.begin() + u * K), std::reverse_copy(r.order.begin(), r.order.end(), ord.begin() + u * K);
+   }
+   best= center(A, ord, K, n);
   }
  }
  // 木を組む。
- std::vector<int> chosen, pe;
- if(best_edge == -1) {
-  std::vector<W> d;
-  dijkstra(best_v, d, pe);
+ std::vector<int> chosen;
+ if(best.e == -1) {
+  const Row& r= dijkstra(best.v);
   for(int i= 0; i < n; ++i)
-   if(i != best_v) chosen.push_back(pe[i]);
+   if(i != best.v) chosen.push_back(r.pe[i]);
  } else {
-  const auto& [u, v]= es[best_edge];
-  const W ww= w[best_edge];
-  std::vector<W> du, dv;
-  std::vector<int> pu, pv;
-  dijkstra(u, du, pu), dijkstra(v, dv, pv);
-  chosen.push_back(best_edge);
+  const auto& [u, v]= es[best.e];
+  const Row &p= dijkstra(u), &q= dijkstra(v);
+  chosen.push_back(best.e);
   for(int i= 0; i < n; ++i) {
    if(i == u || i == v) continue;
-   const bool left= 2 * du[i] + best_x2 <= 2 * dv[i] + 2 * ww - best_x2;
-   chosen.push_back(left ? pu[i] : pv[i]);
+   const bool left= 2 * p.d[i] + best.x2 <= 2 * q.d[i] + 2 * w[best.e] - best.x2;
+   chosen.push_back(left ? p.pe[i] : q.pe[i]);
   }
  }
  // 直径を木の上で出し直す。
