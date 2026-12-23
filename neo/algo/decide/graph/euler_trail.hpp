@@ -13,86 +13,71 @@
 //
 // 判定と構成は Hierholzer の方法。まず次数を見て、有向なら (出次数 - 入次数) が +1 の頂点が高々 1 つ、-1 の
 // 頂点が高々 1 つで、ほかは 0 であることを確かめる (どちらも無ければ、辺のある頂点をどれでも始点にする)。
-// 無向なら奇数の次数の頂点が 0 個か 2 個であることを確かめる。次に、辺のある頂点が始点から (向きを無視して)
-// すべて届くことを確かめる。そのうえで、行きがけの深さ優先で辺を 1 本ずつ使い、行き止まりから戻りながら
-// 頂点を積むと、積んだ順を逆にしたものが Euler 路になる。O(n + m)。
+// 無向なら奇数の次数の頂点が 0 個か 2 個であることを確かめる。そのうえで、始点から行きがけの深さ優先で辺を 1 本ずつ
+// 使い、行き止まりから戻りながら頂点を書く (後ろから書くので、そのまま歩く順になる)。次数の条件が合っていれば、始点から
+// 届かない辺があるときに限り、使う辺が m 本より少なくなるので、連結かどうかは別に調べない。O(n + m)。
 struct EulerTrail {
  std::vector<int> vertex;  // 長さ m + 1。vertex[i] から vertex[i + 1] へ辺 edge[i] で進む
  std::vector<int> edge;    // 長さ m。辺の番号
 };
+namespace euler_trail_internal {
+// g の頂点 s から Hierholzer の方法でたどる。skip(a) が真の辺は使い済みとして飛ばし、使う辺は take(a) で印を付ける。
+// 使った辺が m 本なら Euler 路を返す。
+template <class Skip, class Take>
+std::optional<EulerTrail> walk(const CSR<Arc>& g, int m, int s, Skip skip, Take take) {
+ std::vector<int> ptr(g.start.begin(), g.start.end() - 1);
+ EulerTrail ret{std::vector<int>(m + 1), std::vector<int>(m)};
+ std::vector<std::pair<int, int>> stk;  // 道の上の (頂点, その頂点へ入ってきた辺)
+ stk.reserve(m);
+ int k= m, x= s, in= -1;  // k は次に頂点を書く位置
+ while(true) {
+  int& p= ptr[x];
+  const int end= g.start[x + 1];
+  while(p < end && skip(g.dat[p])) ++p;
+  if(p < end) {
+   const Arc a= g.dat[p++];
+   take(a);
+   stk.emplace_back(x, in);
+   x= a.to, in= a.id;
+   continue;
+  }
+  ret.vertex[k]= x;
+  if(stk.empty()) break;
+  ret.edge[--k]= in;
+  x= stk.back().first, in= stk.back().second, stk.pop_back();
+ }
+ if(k != 0) return std::nullopt;  // 始点から届かない辺がある
+ return ret;
+}
+}  // namespace euler_trail_internal
 // 有向グラフ。辺 i は es[i] の [0] から [1] へ向かう。
 template <EdgeRange Es> std::optional<EulerTrail> euler_trail_directed(int n, const Es& es) {
  const int m= (int)es.size();
  assert(n >= 1);
  if(m == 0) return EulerTrail{{0}, {}};
- std::vector<int> out(n, 0), in(n, 0), head(n, -1), nxt(m);
- for(int i= 0; i < m; ++i) {
-  const auto& [u, v]= es[i];
+ std::vector<int> d(n, 0);  // 出次数 - 入次数
+ for(const auto& [u, v]: es) {
   assert(0 <= u && u < n && 0 <= v && v < n);
-  ++out[u], ++in[v], nxt[i]= head[u], head[u]= i;
+  ++d[u], --d[v];
  }
  int s= -1, t= -1;
- for(int v= 0; v < n; ++v) {
-  const int d= out[v] - in[v];
-  if(d == 1) {
+ for(int v= 0; v < n; ++v)
+  if(d[v] == 1) {
    if(s != -1) return std::nullopt;
    s= v;
-  } else if(d == -1) {
+  } else if(d[v] == -1) {
    if(t != -1) return std::nullopt;
    t= v;
-  } else if(d != 0) return std::nullopt;
- }
+  } else if(d[v] != 0) return std::nullopt;
  if((s == -1) != (t == -1)) return std::nullopt;
+ const CSR<Arc> g= adjacency_arc(n, es, Dir::forward);
  if(s == -1)
   for(int v= 0; v < n; ++v)
-   if(out[v]) {
+   if(g.start[v] != g.start[v + 1]) {
     s= v;
     break;
    }
- // 辺のある頂点がすべて s から (向きを無視して) 届くこと。
- {
-  std::vector<int> h2(n, -1), n2(2 * m), t2(2 * m);
-  for(int i= 0; i < m; ++i) {
-   const auto& [u, v]= es[i];
-   t2[2 * i]= v, n2[2 * i]= h2[u], h2[u]= 2 * i;
-   t2[2 * i + 1]= u, n2[2 * i + 1]= h2[v], h2[v]= 2 * i + 1;
-  }
-  std::vector<char> seen(n, 0);
-  std::vector<int> q{s};
-  seen[s]= 1;
-  for(size_t qi= 0; qi < q.size(); ++qi)
-   for(int x= h2[q[qi]]; x != -1; x= n2[x])
-    if(!seen[t2[x]]) seen[t2[x]]= 1, q.push_back(t2[x]);
-  for(int v= 0; v < n; ++v)
-   if((out[v] || in[v]) && !seen[v]) return std::nullopt;
- }
- auto target= [&](int e) {
-  const auto& [a, b]= es[e];
-  return b;
- };
- std::vector<int> ptr= head;
- std::vector<std::pair<int, int>> stk;  // (頂点, その頂点へ入ってきた辺)
- stk.reserve(m + 1);
- stk.emplace_back(s, -1);
- std::vector<int> ov, oe;
- ov.reserve(m + 1), oe.reserve(m);
- while(!stk.empty()) {
-  const int x= stk.back().first;
-  int& p= ptr[x];
-  if(p != -1) {
-   const int e= p;
-   p= nxt[e], stk.emplace_back(target(e), e);
-  } else {
-   ov.push_back(x);
-   if(const int e= stk.back().second; e != -1) oe.push_back(e);
-   stk.pop_back();
-  }
- }
- if((int)ov.size() != m + 1) return std::nullopt;
- EulerTrail ret;
- ret.vertex.assign(ov.rbegin(), ov.rend());
- ret.edge.assign(oe.rbegin(), oe.rend());
- return ret;
+ return euler_trail_internal::walk(g, m, s, [](const Arc&) { return false; }, [](const Arc&) {});
 }
 // 無向グラフ。辺 i は es[i] の [0] と [1] を結ぶ。
 template <EdgeRange Es> std::optional<EulerTrail> euler_trail_undirected(int n, const Es& es) {
@@ -100,51 +85,17 @@ template <EdgeRange Es> std::optional<EulerTrail> euler_trail_undirected(int n, 
  assert(n >= 1);
  if(m == 0) return EulerTrail{{0}, {}};
  // 両向きの (行き先, 辺の番号)。次数は start の差で引く。
- const CSR<Arc> csr= adjacency_arc(n, es, Dir::both);
+ const CSR<Arc> g= adjacency_arc(n, es, Dir::both);
  int s= -1, odd= 0;
  for(int v= 0; v < n; ++v)
-  if((csr.start[v + 1] - csr.start[v]) & 1) ++odd, s= v;
+  if((g.start[v + 1] - g.start[v]) & 1) ++odd, s= v;
  if(odd != 0 && odd != 2) return std::nullopt;
  if(odd == 0)
   for(int v= 0; v < n; ++v)
-   if(csr.start[v] != csr.start[v + 1]) {
+   if(g.start[v] != g.start[v + 1]) {
     s= v;
     break;
    }
- // 辺のある頂点がすべて s から届くこと。
- {
-  std::vector<char> seen(n, 0);
-  std::vector<int> q{s};
-  seen[s]= 1;
-  for(size_t qi= 0; qi < q.size(); ++qi)
-   for(int k= csr.start[q[qi]]; k < csr.start[q[qi] + 1]; ++k)
-    if(const int y= csr.dat[k].to; !seen[y]) seen[y]= 1, q.push_back(y);
-  for(int v= 0; v < n; ++v)
-   if(csr.start[v] != csr.start[v + 1] && !seen[v]) return std::nullopt;
- }
  std::vector<char> used(m, 0);
- std::vector<int> ptr(csr.start.begin(), csr.start.end() - 1);
- std::vector<std::pair<int, int>> stk;  // (頂点, その頂点へ入ってきた辺)
- stk.reserve(m + 1);
- stk.emplace_back(s, -1);
- std::vector<int> ov, oe;
- ov.reserve(m + 1), oe.reserve(m);
- while(!stk.empty()) {
-  const int x= stk.back().first;
-  int& p= ptr[x];
-  while(p < csr.start[x + 1] && used[csr.dat[p].id]) ++p;
-  if(p < csr.start[x + 1]) {
-   const Arc a= csr.dat[p];
-   ++p, used[a.id]= 1, stk.emplace_back(a.to, a.id);
-  } else {
-   ov.push_back(x);
-   if(const int e= stk.back().second; e != -1) oe.push_back(e);
-   stk.pop_back();
-  }
- }
- if((int)ov.size() != m + 1) return std::nullopt;
- EulerTrail ret;
- ret.vertex.assign(ov.rbegin(), ov.rend());
- ret.edge.assign(oe.rbegin(), oe.rend());
- return ret;
+ return euler_trail_internal::walk(g, m, s, [&](const Arc& a) { return used[a.id] != 0; }, [&](const Arc& a) { used[a.id]= 1; });
 }
