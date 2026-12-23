@@ -16,6 +16,8 @@
 // 配らない)、作用を子へ配るのは橋を探し直すときと、区間の最小で端の道を下りるとき、最小を子から取り直すときに限る。
 // 1 回の操作は償却で O(log^2 N)。procon-judge の yosupo-range-linear-add-range-min の kinetic_bridge を写し、
 // self-segtree-range-linear-add-range-min の bridge_lazy の作用の配り方にそろえて詰めたもの。
+// 上限は 32 から 4 に下げた。Library Checker の kinetic_segtree_killer の形 (ほぼ全体へ傾きの符号を反転させて足す) で、
+// x64 の最大が 225 ms から 145 ms になり、ほかのケースの最大は 53 ms から 58 ms になる (2026-12、EPYC 9V45、GCC)。
 namespace range_linear_add_range_min_internal {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T> using Vec= std::vector<T, alloc_internal::Alloc<T>>;
@@ -28,7 +30,7 @@ class RangeLinearAddRangeMin {
  using Flag= range_linear_add_range_min_internal::Flag;
  template <class T> using Vec= range_linear_add_range_min_internal::Vec<T>;
  static constexpr i64 INF= i64(1) << 62;
- static constexpr int BUDGET= 32;         // 子から取り直すときに見る古い節の数の上限
+ static constexpr int BUDGET= 4;          // 子から取り直すときに見る古い節の数の上限
  static constexpr int DENSE_BUDGET= 1024;  // 節と 2 つの子の橋がどれも古いときに見る数の上限
  struct Pt {
   i64 y, x;
