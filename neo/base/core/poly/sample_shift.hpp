@@ -21,6 +21,7 @@
 #include "neo/base/core/poly/elementwise.hpp"
 #include "neo/base/core/poly/fps.hpp"
 #include "neo/base/core/poly/newton_basis.hpp"
+#include "neo/base/core/util/running_product.hpp"
 
 template <class Conv= convolve_internal::Auto, class K>
 std::vector<K> sample_points_shift(const std::vector<K>& y, K c, int m) {
@@ -33,10 +34,7 @@ std::vector<K> sample_points_shift(const std::vector<K>& y, K c, int m) {
  }
  // 階乗とその逆数。
  std::vector<K> fact(n), ifact(n);
- fact[0]= K(1);
- for (int i= 1; i < n; ++i) fact[i]= fact[i - 1] * K(i);
- ifact[n - 1]= fact[n - 1].inv();
- for (int i= n - 1; i > 0; --i) ifact[i - 1]= ifact[i] * K(i);
+ running_product_internal::factorials(fact.data(), ifact.data(), n);
  std::vector<K> a(n);
  for (int i= 0; i < n; ++i) {
   const K ai= y[i] * ifact[i] * ifact[n - 1 - i];
@@ -58,12 +56,9 @@ std::vector<K> sample_points_shift(const std::vector<K>& y, K c, int m) {
  convolve_range<Conv>(a.data(), n, b.data(), sz, n - 1, n - 1 + m, sum.data());
  if (z >= 0) b[z]= K(1);
  // P(c+j) は v の窓 [j, j+n-1] の積。0 の所を 1 にした v で作るので、次の窓は v_{j+n} を掛けて v_j で割ればよい。
- K p= K(1);
- for (int k= 0; k < n; ++k) p*= v[k];
- for (int j= 0; j < m; ++j) {
-  out[j]= p * sum[j];
-  if (j + 1 < m) p*= v[j + n] * b[j];
- }
+ out[0]= running_product_internal::product<K>(n, [&](int k) { return v[k]; });
+ running_product_internal::prefix(out.data() + 1, m - 1, out[0], [&](int j) { return v[j + n] * b[j]; });
+ for (int j= 0; j < m; ++j) out[j]*= sum[j];
  // 標本点に重なった所は y をそのまま返す。
  if (z >= 0)
   for (int j= std::max(0, z - n + 1); j <= std::min(m - 1, z); ++j) out[j]= y[n - 1 - z + j];
@@ -78,10 +73,7 @@ std::vector<K> sample_points_eval(const std::vector<K>& f, int n) {
  assert(int(f.size()) <= n);
  // 階乗とその逆数。
  std::vector<K> fact(n), ifact(n);
- fact[0]= K(1);
- for (int i= 1; i < n; ++i) fact[i]= fact[i - 1] * K(i);
- ifact[n - 1]= fact[n - 1].inv();
- for (int i= n - 1; i > 0; --i) ifact[i - 1]= ifact[i] * K(i);
+ running_product_internal::factorials(fact.data(), ifact.data(), n);
  // 単項式の基底から、点 0, 1, ..., n-1 の Newton 基底 (階乗の冪の基底) へ。
  std::vector<K> a(n, K()), p(n);
  for (int i= 0; i < int(f.size()); ++i) a[i]= f[i];
@@ -102,10 +94,7 @@ std::vector<K> sample_points_interpolate(const std::vector<K>& y) {
  if (n == 0) return res;
  // 階乗とその逆数。
  std::vector<K> fact(n), ifact(n);
- fact[0]= K(1);
- for (int i= 1; i < n; ++i) fact[i]= fact[i - 1] * K(i);
- ifact[n - 1]= fact[n - 1].inv();
- for (int i= n - 1; i > 0; --i) ifact[i - 1]= ifact[i] * K(i);
+ running_product_internal::factorials(fact.data(), ifact.data(), n);
  // u_j = y_j / j! に e^{-x} を掛けると、階乗の冪の基底の係数になる (e^{x} の逆数)。
  std::vector<K> u(n), e(n);
  for (int j= 0; j < n; ++j) u[j]= y[j] * ifact[j];

@@ -2,6 +2,7 @@
 #include <cassert>
 #include <vector>
 #include "neo/base/core/util/alloc.hpp"
+#include "neo/base/core/util/running_product.hpp"
 // 素数 p を法とする階乗と、その逆元の表。Z は ZMod (法が素数で、0 <= n < p の範囲で使う)。
 //   Factorial<Z> f(n);  // 0! から n! までを用意する
 //   f.ensure(m);        // 必要になったら m! まで延ばす (延ばした分だけ作る)
@@ -16,14 +17,17 @@ template <class Z> struct Factorial {
  int n_= -1;
  [[gnu::always_inline]] void ensure(int n) {
   assert(0 <= n);
-  if(n <= n_) return;
+  if(n > n_) extend(n);
+ }
+ // n_ < n の分を作る。階乗も逆階乗も、掛け算の列は 4 本に分けて回す (running_product.hpp)。
+ [[gnu::noinline]] void extend(int n) {
   assert((unsigned)n < Z::mod());
   fac_.resize(n + 1), ifac_.resize(n + 1);
-  if(n_ < 0) fac_[0]= Z(1), n_= 0;
-  for(int i= n_ + 1; i <= n; ++i) fac_[i]= fac_[i - 1] * Z(i);
-  Z iv= fac_[n].inv();
-  ifac_[n]= iv;
-  for(int i= n; i > n_; --i) ifac_[i - 1]= ifac_[i] * Z(i);
+  if(n_ < 0) fac_[0]= ifac_[0]= Z(1), n_= 0;
+  const int from= n_ + 1;
+  const auto term= [from](int t) { return Z(from + t); };
+  running_product_internal::prefix(fac_.data() + from, n - n_, fac_[n_], term);
+  running_product_internal::suffix(ifac_.data() + from, n - n_, fac_[n].inv(), term);
   n_= n;
  }
  explicit Factorial(int n= 0) { ensure(n); }
