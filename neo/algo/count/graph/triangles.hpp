@@ -1,48 +1,50 @@
 #pragma once
 #include <algorithm>
-#include <numeric>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
 // 単純無向グラフ (多重辺と自己ループは無い前提) の三角形を 1 つずつ渡す。三角形 {a, b, c} ごとに f(a, b, c) をちょうど 1 回
 // 呼ぶ。3 頂点の順は、内部で頂点を (次数, 番号) の順位に並べ、順位が最大の頂点 c の回で 1 回だけ呼ぶ決まりで、c の回の中は
 // c へ入る辺の相手 a の順位の昇順、a から出る辺の相手 b の順位の昇順 (どの三角形も a < b < c の順位になる)。f に渡すのは
 // 入力の頂点の番号で、呼ぶ順は c、a、b のどれも内部の順位の昇順。
-// 中身は、procon-judge の yosupo-enumerate-triangles (N, M <= 1e5) で書き比べた bitset_hybrid の提出と同じ形。行き先の多い
+// 列挙の中身は、procon-judge の yosupo-enumerate-triangles (N, M <= 1e5) で書き比べた bitset_hybrid の提出と同じ形。行き先の多い
 // 頂点 (出次数が 4 · ceil(n / 64) を超える頂点) だけ、行き先を bitset で持つ。c の回では、まず c へ入る辺の相手 a を印の
 // 配列に置き、重い a の走査の手間が見合えば c へ入る辺の bitset も作る。a と c の共通の行き先は、a の bitset と c へ入る辺の
 // bitset の AND の popcount で大きさを見てから、bit を拾うか、bit を拾わずに短い方の列 (c へ入る辺か a から出る辺) を走査して
 // membership を引くかを選ぶ。まばらなグラフでは印の配列の走査だけになる。値や重みは持たない (和などは f の中で足す)。
-// 前処理 (次数の順位、CSR、bitset) も呼び出しの中で行う。O(N log N + M log M + M · ceil(N / 64) + M√M)。
+// 前処理 (次数の順位、CSR、bitset) も呼び出しの中で行い、並べ替えは数え上げだけで済ませる。O(N + M · ceil(N / 64) + M√M)。
 // f は三角形の数だけ呼ばれるので、1 回の呼び出しを軽くしておく (呼ぶ側のループに展開させるため always_inline)。
 template <EdgeRange Es, class F> [[gnu::always_inline]] inline void for_each_triangle(int n, const Es& es, const F& f) {
  const int m= (int)es.size();
  std::vector<int> deg(n, 0);
  for(const auto& [u, v]: es) ++deg[u], ++deg[v];
- // (次数, 番号) の順位。
+ // (次数, 番号) の順位。次数で数え上げソートする。
  std::vector<int> ord(n), rank(n);
- std::iota(ord.begin(), ord.end(), 0);
- std::sort(ord.begin(), ord.end(), [&](int p, int q) { return deg[p] != deg[q] ? deg[p] < deg[q] : p < q; });
- for(int i= 0; i < n; ++i) rank[ord[i]]= i;
- // 向きを付けた辺を (小, 大) の順に並べ、in と out の CSR を組む。行き先はどちらも昇順に詰まる。
- std::vector<int> ea(m), eb(m), ord2(m);
+ {
+  int top= 0;
+  for(int v= 0; v < n; ++v) top= std::max(top, deg[v]);
+  std::vector<int> head(top + 2, 0);
+  for(int v= 0; v < n; ++v) ++head[deg[v] + 1];
+  for(int d= 0; d <= top; ++d) head[d + 1]+= head[d];
+  for(int v= 0; v < n; ++v) rank[v]= head[deg[v]]++, ord[rank[v]]= v;
+ }
+ // 向きを付けた辺 (小, 大) の in と out の CSR を、数え上げだけで行き先の昇順に組む。
+ std::vector<int> out_head(n + 1, 0), in_head(n + 1, 0), ea(m), eb(m);
  for(int i= 0; i < m; ++i) {
   const auto& [u, v]= es[i];
   int p= rank[u], q= rank[v];
   if(p > q) std::swap(p, q);
-  ea[i]= p, eb[i]= q, ord2[i]= i;
+  ea[i]= p, eb[i]= q, ++out_head[p + 1], ++in_head[q + 1];
  }
- std::sort(ord2.begin(), ord2.end(), [&](int p, int q) { return ea[p] != ea[q] ? ea[p] < ea[q] : eb[p] < eb[q]; });
- std::vector<int> out_head(n + 1, 0), in_head(n + 1, 0);
- for(int i= 0; i < m; ++i) ++out_head[ea[i] + 1], ++in_head[eb[i] + 1];
  for(int i= 0; i < n; ++i) out_head[i + 1]+= out_head[i], in_head[i + 1]+= in_head[i];
  std::vector<int> out_list(m), in_list(m);
  {
   std::vector<int> op(out_head.begin(), out_head.end() - 1), ip(in_head.begin(), in_head.end() - 1);
-  for(int t= 0; t < m; ++t) {
-   const int i= ord2[t];
-   out_list[op[ea[i]]++]= eb[i];
-   in_list[ip[eb[i]]++]= ea[i];
-  }
+  for(int i= 0; i < m; ++i) in_list[ip[eb[i]]++]= ea[i];  // まず大きい方の端点でまとめる (中は入力の順)
+  for(int b= 0; b < n; ++b)                               // b の昇順に配ると、out の列は昇順になる
+   for(int j= in_head[b]; j < in_head[b + 1]; ++j) out_list[op[in_list[j]]++]= b;
+  std::copy(in_head.begin(), in_head.end() - 1, ip.begin());
+  for(int a= 0; a < n; ++a)  // a の昇順に配り直すと、in の列も昇順になる
+   for(int j= out_head[a]; j < out_head[a + 1]; ++j) in_list[ip[out_list[j]]++]= a;
  }
  // 行き先の多い頂点だけ bitset を持つ。1 回の AND (words 語) に見合うかで決める。
  const int words= (n + 63) >> 6;
