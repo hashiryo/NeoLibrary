@@ -3,7 +3,7 @@ title: 入力 (Scanner)
 documentation_of: ../../neo/base/core/io/Scanner.hpp
 ---
 
-`fd` から来ている分だけを `read(2)` で読み足す、速い入力の道具です。入力を最初に全部読む形ではないので、対話の問題でも、届いた分だけで読めます。
+`fd` から来ている分だけを `read(2)` で読み足す、速い入力の道具です。入力を最初に全部読む形ではないので、対話の問題でも、届いた分だけで読めます。整数が何十万個も並んだ入力では、使い方が同じで、整数の `vector` をまとめて読む [ScannerSimd](./ScannerSimd.md) のほうが速いです。
 
 ```cpp
 Scanner in;               // 標準入力 (fd 0)

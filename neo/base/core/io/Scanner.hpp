@@ -105,7 +105,7 @@ class Scanner {
    read_into(x);
    return *this;
   }
- private:
+ protected:  // ScannerSimd が、読んだ分の領域と 1 個ずつの読み方を使う
   template <class T> void read_into(T& x) {
    if constexpr (scanner_internal::is_vector_v<T>) {
     for (auto& e : x) read_into(e);
