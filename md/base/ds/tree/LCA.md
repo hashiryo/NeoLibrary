@@ -7,10 +7,11 @@ documentation_of: ../../neo/base/ds/tree/LCA.hpp
 
 ```cpp
 explicit LCA(const Tree& t);
-int operator()(int u, int v) const;  // u と v の最小共通祖先
+explicit LCA(const std::vector<int>& par);  // 親の列から。根は par[v] < 0
+int operator()(int u, int v) const;         // u と v の最小共通祖先
 ```
 
-木は [Tree](Tree.md) で渡します。中身は写すので、作ったあとに捨ててかまいません。同じ木の 2 頂点で使います。別の木の 2 頂点を渡したときのために、木ごとの根の位置を持ち、`operator()` の先頭で `assert` で確かめます。作るのは $O(N)$ です。
+木は [Tree](Tree.md) か親の列で渡します。`Tree` の中身は写すので、作ったあとに捨ててかまいません。親の列が「根は 0 だけで、i ≥ 1 は par[i] < i」のときは、重軽分解を作らずに行きがけ順を配るので、`Tree` を作ってから渡すより速くなります。そうでない親の列は、中で `Tree` を作ります。同じ木の 2 頂点で使います。別の木の 2 頂点を渡したときのために、木ごとの根の位置を持ち、`operator()` の先頭で `assert` で確かめます。作るのは $O(N)$ です。
 
 ## 中身
 
