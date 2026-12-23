@@ -18,6 +18,8 @@ std::vector<int, alloc_internal::Alloc<int>> a(n);
 
 `AllocNoInit<T, OFF>` は `Alloc<T, OFF>` の `construct` を、値を 0 で埋めない形に差し替えたものです。どの要素も使う前に必ず書く配列 (表を組む段で全部書くなど) に使います。
 
+`ZMod` のように既定の構築が 0 を入れる型は、`no_init` という型の別名を持たせておくと、`AllocNoInit` が構築を省きます。無いと、`resize` のたびに全体へ 0 を書きます。長さ $2^{17}$ の合成では作業の配列が 40 MB ほどあり、この 0 埋めが、L2 から外れる書き込みの 4 分の 1 を占めていました。
+
 `AllocPopulate<T, OFF>` は `AllocNoInit<T, OFF>` に、1 MB 以上の確保で Linux の `MADV_HUGEPAGE` のあとに `MADV_POPULATE_WRITE` (23) を呼ぶ道を足したものです。触らない枠が残る配列 (頂点ごとの枠のうち使わない所が残る記録など) を、計測の前にページへ用意させたいときに使います。触った所だけでは、残った枠の 2 MB のまとまりを huge page に畳めないためです。用意させる分だけ構築の時間とメモリが増えるので、穴の無い配列や、構築の重さが問題になる所には使いません。
 
 `mmap` を 1 本取って切り分けて使う生の領域と、`mmap` に置く vector の allocator は [mmap_alloc](mmap_alloc.md) にあります。

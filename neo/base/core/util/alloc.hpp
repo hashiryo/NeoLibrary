@@ -35,6 +35,7 @@ struct Alloc {
  template <class U> bool operator==(const Alloc<U, OFF>&) const { return true; }
 };
 // vector の resize で新しい要素を 0 で埋めない確保 (どの要素も使う前に必ず書く配列用)。
+// ZMod のように既定の構築が値を入れる型でも、型が no_init を持っていれば構築を省く。
 template <class T, std::size_t OFF= 0>
 struct AllocNoInit: Alloc<T, OFF> {
  using value_type= T;
@@ -43,7 +44,9 @@ struct AllocNoInit: Alloc<T, OFF> {
  };
  AllocNoInit()= default;
  template <class U> AllocNoInit(const AllocNoInit<U>&) {}
- template <class U> void construct(U* p) noexcept { ::new(static_cast<void*>(p)) U; }
+ template <class U> void construct(U* p) noexcept {
+  if constexpr (!requires { typename U::no_init; }) ::new(static_cast<void*>(p)) U;
+ }
  template <class U, class... A> void construct(U* p, A&&... a) { ::new(static_cast<void*>(p)) U(std::forward<A>(a)...); }
  template <class U> bool operator==(const AllocNoInit<U, OFF>&) const { return true; }
 };

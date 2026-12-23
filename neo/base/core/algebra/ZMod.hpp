@@ -143,6 +143,7 @@ public:
   Dyn::m= m, Dyn::x= u64(-1) / m, Dyn::k= 2ull * m - (u64(-1) % m + 1) % m;
   Dyn::rho= m & 1 ? zmod_internal::inv64(m) : 0, Dyn::r4= m & 1 ? u64(-u128(m) % m) : 0;
  }
+ using no_init= void;  // 作業の配列を取るときは、既定の 0 を入れなくてよい (alloc.hpp の AllocNoInit)
  constexpr ZMod(): v(0) {}
  template <class T, std::enable_if_t<std::is_integral_v<T>, int> = 0> constexpr ZMod(T n): v(conv(n)) {}
  // 2M 未満の x をそのまま値にする (還元しない)。

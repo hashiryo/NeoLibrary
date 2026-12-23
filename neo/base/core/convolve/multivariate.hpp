@@ -37,6 +37,7 @@
 namespace multivariate_internal {
 using u32= unsigned;
 using u64= unsigned long long;
+template <class T> using Buf= std::vector<T, alloc_internal::AllocNoInit<T>>;
 
 // grade の法。変数の数 k 以上で最小の、P - 1 を割るもの。P - 1 は 2^20 で割れるので、大きさ 2 以上の変数しかなければ必ず見つかる。
 template <unsigned P> constexpr int grade_modulus(std::size_t k) {
@@ -251,7 +252,7 @@ template <class Ntt, class K> std::vector<K> graded(const std::vector<int>& dim,
  std::vector<K> c(n);
  if (dim.size() == 1) return Ntt::template convolve_range<K>(f.data(), n, g.data(), n, 0, n, c.data()), c;
  Grades<P> grade(dim, n);
- std::vector<K, alloc_internal::AllocNoInit<K>> work(3 * std::size_t(n));
+ Buf<K> work(3 * std::size_t(n));
  K *a= work.data(), *b= a + n, *h= b + n;
  for (int s= 0; s < grade.m; ++s) {
   grade.set(s, K(1));
@@ -271,7 +272,6 @@ template <class Ntt, class K>
 std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>& f, const std::vector<K>& g, const std::vector<char>& outer) {
  constexpr unsigned P= ntt_internal::static_ntt_mod<K>::mod;
  using Row= Rows<P>;
- using Buf= std::vector<K, alloc_internal::AllocNoInit<K>>;
  const int k= int(dim.size());
  std::vector<int> outer_sizes, inner_sizes, step(k);  // step は、その変数の位置が 1 進むときの、並べ替えた先での進み
  int q= 1, inner= 1;
@@ -312,7 +312,7 @@ std::vector<K> split_convolve(const std::vector<int>& dim, const std::vector<K>&
    for (std::size_t j= 0; j < digit.size() && ++digit[j] == outer_sizes[j]; ++j) digit[j]= 0;
   }
  }
- Buf in(2 * std::size_t(size)), sum(size), work(std::size_t(3 * q) * gap);
+ Buf<K> in(2 * std::size_t(size)), sum(size), work(std::size_t(3 * q) * gap);
  std::vector<K> c(size);
  Grades<P> grade(inner_sizes, inner);
  for (int s= 0; s < size; ++s) in[place[s]]= f[s], in[size + place[s]]= g[s];
@@ -351,7 +351,6 @@ template <unsigned P> class Ranked {
  using V= __m256i;
  using Z= ZMod<P>;
  using Row= const u32*;
- using Buf= std::vector<u32, alloc_internal::AllocNoInit<u32>>;
  static constexpr int RANKS= 28;  // t の次数は 23 まで。残りは、掛け算が 0 を置いたり、余分に書いたりする場所
  // 桁の列か点の、桁の和、次数の上限、0 でない変数の数。
  struct Point {
@@ -405,7 +404,7 @@ template <unsigned P> class Ranked {
  int k, threes, inner, bottom, m, count, groups;   // 変数の数、大きさ 3 の数、内の数、内とレーンの数。内の位置の数、レーンの点の数、内の位置を 8 個ずつにした組の数
  bool sorted= true;                                // 並べ替えが要らないか
  Point group[4];                                   // 8 点の組ごとの、次数の上限の最大と、0 でない変数の数の最小
- Buf blocks;                                       // finish の作業場
+ Buf<u32> blocks;                                    // finish の作業場
 
  static V plus(V a, V b, V mod) {
   const V t= _mm256_add_epi32(a, b);
@@ -659,7 +658,7 @@ public:
   std::size_t need= sorted ? 0 : 3 * n;
   for (int l= k, cap= 0; l-- > bottom; cap+= size[l] - 1) need+= std::size_t(length[l]) * (size[l] == 2 ? 1 + 2 * cap : 8 + 4 * cap);
   std::vector<Z> c(n);
-  Buf buf(need);
+  Buf<u32> buf(need);
   Row a= Rows<P>::words(f.data()), b= Rows<P>::words(g.data());
   u32 *work= buf.data(), *to= Rows<P>::words(c.data()), *h= to;
   if (!sorted) {
