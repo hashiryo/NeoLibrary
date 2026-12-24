@@ -30,4 +30,4 @@ int xor_max(int x) const;  // y xor x が最大になる要素 y。空なら -1
 
 ## 測った値
 
-procon-judge の yosupo-set-xor-min ($Q = 5 \times 10^5$、値は $2^{30}$ 未満) の手元 (Apple M2) の最大は 11〜12 ms、メモリは 21 MB でした。[FastSet](FastSet.md) の提出は 21〜27 ms、143 MB です。
+procon-judge の yosupo-set-xor-min ($Q = 5 \times 10^5$、値は $2^{30}$ 未満) の CI の x64 (EPYC 9V45) の最大は、gcc で 10 ms、clang で 8 ms、メモリは 21 MB でした。[FastSet](FastSet.md) の提出は 39、38 ms と 144 MB です。同じ作りを自前で書いた提出 (bit64) は 18、12 ms でした。手元 (Apple M2) では 11〜12 ms で、FastSet は 21〜27 ms です。
