@@ -14,7 +14,8 @@
 //   大きさ 2: 掛け算 1 回 (集合冪級数への合成と同じ)。
 //   大きさが小さい: Horner 法。
 //   大きい: compose.hpp の compose_range と同じ段を、係数を R の要素 (連続した区画) にして回す Kinoshita–Li。
-// 掛け算は multivariate_convolve なので、K は法がコンパイル時に決まった ntt_friendly な ZMod だけ。
+// 掛け算は multivariate_convolve と、その graded の道と同じ作りの mul_range なので、K は法がコンパイル時に決まった
+// ntt_friendly な ZMod だけ。変換の長さは 8 N 以下なので、法が 998244353 なら N は 2^20 までが目安。
 // 核 Conv を省くと K の既定の核を使う。核は使う側が include する (neo/base/core/convolve/ntt.hpp など)。
 #include <algorithm>
 #include <cassert>
@@ -28,12 +29,27 @@
 
 namespace multivariate_compose_internal {
 // これ以下の大きさの変数は Horner 法で回す (大きい所では Kinoshita–Li が速い)。
-inline constexpr int kHorner= 32;
-// R = F_p[y] / (y_j^{rd[j]}) (要素は S 個) の要素を係数にした x の多項式 (区画が x の次数の順に並ぶ) の積の、先頭 len 区画。
-template <class Ntt, class K> std::vector<K> mul(std::vector<int> rd, std::size_t S, std::vector<K> a, std::vector<K> b, std::size_t len) {
- a.resize(S * len), b.resize(S * len);
- rd.push_back(int(len));
- return multivariate_convolve<Ntt>(rd, a, b);
+inline constexpr int kHorner= 40;
+// R = F_p[y] / (y_j^{rd[j]}) (要素は S 個) の要素を係数にした x の多項式 (区画が x の次数の順に並ぶ) の積の、x の次数が
+// [lo, hi) の区画。multivariate_convolve の graded の道と同じく、次数 chi ごとの重みを掛けた 1 変数の畳み込みを m 回足す。
+// 1 変数の畳み込みは必要な範囲だけを取るので、全体の積を切り詰めるより変換の長さが半分で済む。
+template <class Ntt, class K>
+std::vector<K> mul_range(std::vector<int> rd, std::size_t S, const std::vector<K>& a, const std::vector<K>& b, std::size_t lo, std::size_t hi) {
+ constexpr unsigned P= ntt_internal::static_ntt_mod<K>::mod;
+ using Row= multivariate_internal::Rows<P>;
+ const std::size_t na= std::min(a.size(), S * hi), nb= std::min(b.size(), S * hi), n= S * (hi - lo);
+ rd.push_back(int(hi));
+ multivariate_internal::Grades<P> grade(rd, int(S * hi));
+ std::vector<K> c(n);
+ multivariate_internal::Buf<K> work(na + nb + n);
+ K *wa= work.data(), *wb= wa + na, *h= wb + nb;
+ for (int s= 0; s < grade.m; ++s) {
+  grade.set(s, K(1));
+  if (s) Row::template mul<false>(wa, a.data(), grade.weight.data(), int(na)), Row::template mul<false>(wb, b.data(), grade.weight.data(), int(nb));
+  Ntt::template convolve_range<K>(s ? wa : a.data(), int(na), s ? wb : b.data(), int(nb), int(S * lo), int(S * hi), h);
+  Row::template mul<true>(c.data(), h, grade.inverse.data() + S * lo, int(n));
+ }
+ return c;
 }
 // 区画の番号 (x の次数と同じ偶奇) が奇数の区画の符号を反転する。a(-x, y)。
 template <class K> std::vector<K> flip(std::vector<K> a, std::size_t S) {
@@ -55,7 +71,7 @@ template <class Ntt, class K> std::vector<K> kinoshita_li(const std::vector<int>
   const std::vector<K>& r= rs[s];
   const std::size_t h= hs[s], w= hs[s + 1], rows= std::size_t(2) << s;
   const std::size_t len= (rows - 2) * 2 * h + 2 * w - 1;
-  const std::vector<K> c= mul<Ntt>(rd, S, r, flip(r, S), len);
+  const std::vector<K> c= mul_range<Ntt>(rd, S, r, flip(r, S), 0, len);
   std::vector<K> next(S * (2 * rows - 1) * w);
   for (std::size_t y= 0; y < rows; ++y)
    for (std::size_t x= 0; x < w; ++x) {
@@ -77,13 +93,23 @@ template <class Ntt, class K> std::vector<K> kinoshita_li(const std::vector<int>
   for (std::size_t y= 0; y < 2 * rows; ++y)
    for (std::size_t x= 0; x < w; ++x) std::copy_n(u.begin() + S * (y * 2 * w + x), S, e.begin() + S * (y * 2 * h + 2 * x));
   const std::size_t lo= up - 2 * h, len= (2 * rows - 1) * h;
-  const std::vector<K> c= mul<Ntt>(rd, S, e, flip(std::move(rs[s]), S), lo + len);
+  const std::vector<K> c= mul_range<Ntt>(rd, S, e, flip(std::move(rs[s]), S), lo, lo + len);
   u.assign(S * len, K());
   for (std::size_t i= 0; i < len; ++i)
    if (!(i / h & 1))
-    for (std::size_t j= 0; j < S; ++j) u[S * i + j]= c[S * (lo + i) + j] + e[S * (up + i) + j];
+    for (std::size_t j= 0; j < S; ++j) u[S * i + j]= c[S * i + j] + e[S * (up + i) + j];
  }
  return u;
+}
+// f(g) の x の n 次未満を Horner 法で。並びは kinoshita_li と同じ。g は x で割り切れるので、a_m を足した所の値は、このあと
+// g を m 回掛けるので x の n - m 次未満だけ持てば足りる。掛け算の大きさは平均で半分になる。
+template <class Ntt, class K> std::vector<K> horner(const std::vector<int>& rd, std::size_t S, const std::vector<K>& f, const std::vector<K>& g, int n) {
+ std::vector<K> res(f.begin() + S * (n - 1), f.end());
+ for (int m= n - 1; m--;) {
+  res= mul_range<Ntt>(rd, S, res, g, 0, n - m);
+  for (std::size_t h= 0; h < S; ++h) res[h]+= f[S * m + h];
+ }
+ return res;
 }
 // a_m (m < n、それぞれ R の要素) を係数にして Σ_m a_m g^m の x の n 次未満を返す。g と返り値は x が下の桁の並び (添字 x + n h)。
 // g の x^0 の部分は 0。
@@ -103,22 +129,12 @@ template <class Conv, class K> std::vector<K> compose_one(const std::vector<int>
   for (std::size_t h= 0; h < S; ++h) res[2 * h]= (*a[0])[h], res[1 + 2 * h]= c[h];
   return res;
  }
- if (n <= kHorner) {
-  std::vector<int> d{n};
-  d.insert(d.end(), rd.begin(), rd.end());
-  for (std::size_t h= 0; h < S; ++h) res[n * h]= (*a[n - 1])[h];
-  for (int m= n - 1; m--;) {
-   res= multivariate_convolve<Ntt>(d, res, g);
-   for (std::size_t h= 0; h < S; ++h) res[n * h]+= (*a[m])[h];
-  }
-  return res;
- }
- // x を上の桁にした並びに直して Kinoshita–Li に掛け、戻す
+ // x を上の桁にした並び (添字 h + S x) に直して回し、戻す
  std::vector<K> f(S * n), gr(S * n);
  for (int m= 0; m < n; ++m) std::copy(a[m]->begin(), a[m]->end(), f.begin() + S * m);
  for (std::size_t h= 0; h < S; ++h)
   for (int x= 0; x < n; ++x) gr[h + S * x]= g[x + n * h];
- const std::vector<K> u= kinoshita_li<Ntt>(rd, S, f, gr, n);
+ const std::vector<K> u= n <= kHorner ? horner<Ntt>(rd, S, f, gr, n) : kinoshita_li<Ntt>(rd, S, f, gr, n);
  for (std::size_t h= 0; h < S; ++h)
   for (int x= 0; x < n; ++x) res[x + n * h]= u[h + S * x];
  return res;
