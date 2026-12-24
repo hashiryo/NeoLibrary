@@ -10,6 +10,10 @@ template <class Conv, class K>
 std::vector<K> poly_product(std::vector<std::vector<K>> fs);
 template <class Conv, class K>
 std::vector<K> poly_product(std::vector<std::vector<K>> fs, int n);
+template <class Conv, class K>
+std::vector<K> poly_product(std::vector<std::span<const K>> fs);
+template <class Conv, class K>
+std::vector<K> poly_product(std::vector<std::span<const K>> fs, int n);
 ```
 
 `fs` は係数の vector の vector で、値で受けて中で動かします。戻り値は全部の積です。多項式は末尾の 0 を取り除いて扱い、0 は空の vector とします (1 本でも 0 があれば、積は空を返します)。次数 0 の多項式が混ざってもかまいません。
@@ -23,6 +27,18 @@ std::vector<K> poly_product(std::vector<std::vector<K>> fs, int n);
 - 次数 0 の多項式は、1 つ目の形と同じく最後にまとめて掛けます。
 
 核はテンプレート引数 `Conv` で受けます。省くと、include した核のうち `K` を受け持つ既定の核になります。
+
+## 係数を 1 本の配列に持つとき
+
+係数を 1 本の配列に並べて持っているときは、多項式ごとの部分列 `std::span<const K>` の並びを渡せます。結果は vector の形と同じで、部分列の中身は書き換えません。多項式の数が多いとき (1 次式が数十万本など) は、多項式ごとの `std::vector` を作らない分だけ速くなります。
+
+```cpp
+std::vector<Z> pool;      // 全部の係数
+std::vector<int> start;   // 多項式 i の係数は pool の [start[i], start[i + 1])
+std::vector<std::span<const Z>> fs;
+for (std::size_t i = 0; i + 1 < start.size(); ++i) fs.emplace_back(pool.data() + start[i], start[i + 1] - start[i]);
+const std::vector<Z> f = poly_product(fs);
+```
 
 ## 掛ける順
 

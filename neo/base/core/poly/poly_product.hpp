@@ -1,6 +1,7 @@
 #pragma once
 // 多項式の列の積。f_1, ..., f_N の積を、次数の和を D として O(M(D) log N) で作る。M は畳み込みの手間。
 // 列は vector<vector<K>> で値で受けて中で動かす。空の列は 1 を返し、次数 0 の多項式が混ざってもよい。
+// 係数を 1 本の配列に並べて持っているときは、部分列の並び vector<span<const K>> を渡せる (多項式ごとの vector を作らずに済む)。
 // 多項式は末尾の 0 を取り除いて扱い、0 は空の vector にする (1 本でも 0 があれば積は空)。戻り値も末尾の 0 を取り除く。
 // 積の先頭 n 項 (0 次から n - 1 次まで、n は項の数) を作る形も持つ。掛ける前と後で n 次以上を切り、戻り値はいつも n 項。
 // 核はテンプレート引数 Conv で受ける。
@@ -11,6 +12,7 @@
 // 変換の口を持たない核と、次数の和や n が小さいとき (和が大きすぎるときも) は、次数の小さい 2 本を組にして掛けていく (組の作り方は Huffman と同じ)。
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <utility>
 #include <vector>
 #include "neo/base/core/convolve/convolve.hpp"
@@ -162,8 +164,10 @@ template <class Conv, class K> std::vector<K> pair_product(std::vector<std::vect
  }
  return std::move(q.empty() ? p[0] : q.back());
 }
-// 次数 1 以上の多項式の列 (空でない) の積。n が 0 以上なら先頭 n 項まで。
-template <class Conv, class K> std::vector<K> product(std::vector<std::vector<K>> p, int n) {
+// 次数 1 以上の多項式の列 p (各要素は data() と size() を持つ) を、次数の大きい順に並べた変換の木で掛けた係数の列。
+// 木 1 本に収めるか、n で切りながら掛けるために数本に分ける。変換の口の無い核や、小さい入力では空を返す。
+template <class Conv, class K, class Polys> std::vector<std::vector<K>> tree_parts(const Polys& p, int n) {
+ std::vector<std::vector<K>> parts;
  using Kern= kernel_t<Conv, K>;
  if constexpr (convolve_internal::has_transform<Kern, K>) {
   long long total= 0;
@@ -178,16 +182,45 @@ template <class Conv, class K> std::vector<K> product(std::vector<std::vector<K>
    for (int d= 1; d <= top + 1; ++d) at[d]+= at[d - 1];
    std::vector<Item<K>> it(p.size());
    for (const auto& f : p) it[at[top - int(f.size()) + 1]++]= {f.data(), int(f.size()) - 1};
-   std::vector<std::vector<K>> parts;
    for (int l= 0, r= 0, m= int(it.size()); l < m; l= r) {
     for (long long sum= 0; r < m && sum < unit; ++r) sum+= it[r].d;
     parts.push_back(tree_product<Kern, K>(it.data() + l, r - l));
     if (n >= 0 && int(parts.back().size()) > n) parts.back().resize(n);
    }
-   p= std::move(parts);
   }
  }
+ return parts;
+}
+// 次数 1 以上の多項式の列 (空でない) の積。n が 0 以上なら先頭 n 項まで。
+template <class Conv, class K> std::vector<K> product(std::vector<std::vector<K>> p, int n) {
+ if (std::vector<std::vector<K>> parts= tree_parts<Conv, K>(p, n); !parts.empty()) p= std::move(parts);
  return pair_product<Conv, K>(std::move(p), n);
+}
+template <class Conv, class K> std::vector<K> product(const std::vector<std::span<const K>>& s, int n) {
+ std::vector<std::vector<K>> p= tree_parts<Conv, K>(s, n);
+ if (p.empty())
+  for (const auto& f : s) p.emplace_back(f.begin(), f.end());
+ return pair_product<Conv, K>(std::move(p), n);
+}
+// 定数の積を掛けて、末尾の 0 を落とす。
+template <class K> std::vector<K> finish(std::vector<K> res, K c) {
+ if (c != K(1))
+  for (auto& x: res) x*= c;
+ while (!res.empty() && res.back() == K()) res.pop_back();  // 零因子のある環では、積の先頭が 0 になりうる
+ return res;
+}
+// 末尾の 0 を落とし、定数を c に掛け、次数 1 以上の部分列だけを残す。0 が混ざっていれば false。
+template <class K> bool take_spans(std::vector<std::span<const K>>& fs, K& c, int n) {
+ std::size_t m= 0;
+ for (std::span<const K> f: fs) {
+  while (!f.empty() && f.back() == K()) f= f.first(f.size() - 1);
+  if (f.empty()) return false;
+  if (n > 0 && f.size() > std::size_t(n)) f= f.first(n);  // 掛ける前に n 次以上を切る
+  if (f.size() == 1) c*= f[0];
+  else fs[m++]= f;
+ }
+ fs.resize(m);
+ return true;
 }
 }  // namespace poly_product_internal
 
@@ -208,11 +241,15 @@ std::vector<K> poly_product(std::vector<std::vector<K>> fs) {
  }
  if (m == 0) return {c};
  fs.resize(m);
- std::vector<K> res= poly_product_internal::product<Conv, K>(std::move(fs), -1);
- if (c != K(1))
-  for (auto& x: res) x*= c;
- while (!res.empty() && res.back() == K()) res.pop_back();  // 零因子のある環では、積の先頭が 0 になりうる
- return res;
+ return poly_product_internal::finish(poly_product_internal::product<Conv, K>(std::move(fs), -1), c);
+}
+// 部分列の並びを受ける形。結果は vector<vector<K>> の形と同じ。部分列の中身は書き換えない。
+template <class Conv= convolve_internal::Auto, class K>
+std::vector<K> poly_product(std::vector<std::span<const K>> fs) {
+ K c(1);
+ if (!poly_product_internal::take_spans(fs, c, -1)) return {};  // 0 を含むので、積は 0
+ if (fs.empty()) return {c};
+ return poly_product_internal::finish(poly_product_internal::product<Conv, K>(fs, -1), c);
 }
 
 // fs の積の先頭 n 項 (0 次から n - 1 次まで、n は項の数)。n が 0 以下なら空を返す。
@@ -239,5 +276,17 @@ std::vector<K> poly_product(std::vector<std::vector<K>> fs, int n) {
  if (c != K(1))
   for (auto& x: res) x*= c;
  res.resize(n);  // 積の次数が n - 1 より小さければ、残りは 0 で埋める
+ return res;
+}
+template <class Conv= convolve_internal::Auto, class K>
+std::vector<K> poly_product(std::vector<std::span<const K>> fs, int n) {
+ if (n <= 0) return {};
+ K c(1);
+ if (!poly_product_internal::take_spans(fs, c, n)) return std::vector<K>(n);  // 0 を含むので、積は 0
+ std::vector<K> res{K(1)};
+ if (!fs.empty()) res= poly_product_internal::product<Conv, K>(fs, n);
+ if (c != K(1))
+  for (auto& x: res) x*= c;
+ res.resize(n);
  return res;
 }
