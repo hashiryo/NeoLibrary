@@ -3,7 +3,7 @@ title: 商の列の上の Dirichlet 級数
 documentation_of: ../../neo/base/core/nt/DirichletSeriesQuotient.hpp
 ---
 
-Dirichlet 級数を、商の列 $Q_N = \{\lfloor N/x \rfloor\}$ の上の累積和だけで持つ型です。$f$ の値は $i \le K = \lfloor\sqrt N\rfloor$ だけ差分で戻せるので、[CumSumQuotient](quotient.md) と同じ並び ($F(n)$ を $n \le K$ は `X[n]`、$n > K$ は `X[K + N/n]`) に置きます。
+Dirichlet 級数を、商の列 $Q_N = \{\lfloor N/x \rfloor\}$ の上の累積和だけで持つ型です。同じ計算をもっと速く (x64 で 2〜3 割) 行い、割り算も持つ [DirichletPrefixSums](DirichletPrefixSums.md) もあります。$f$ の値は $i \le K = \lfloor\sqrt N\rfloor$ だけ差分で戻せるので、[CumSumQuotient](quotient.md) と同じ並び ($F(n)$ を $n \le K$ は `X[n]`、$n > K$ は `X[K + N/n]`) に置きます。
 
 ```cpp
 template <class T> struct DirichletSeriesQuotient {
