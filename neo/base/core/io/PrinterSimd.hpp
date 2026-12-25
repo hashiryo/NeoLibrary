@@ -131,6 +131,11 @@ class PrinterSimd: public Printer {
    put(x);
    return *this;
   }
+  // Printer と同じく、文字列は呼ぶ側に展開させる。
+  [[gnu::always_inline]] PrinterSimd& operator<<(const char* s) {
+   append(s, std::strlen(s));
+   return *this;
+  }
   template <class T, class... Rest> void print(const T& a, const Rest&... rest) {
    put(a);
    ((put(' '), put(rest)), ...);

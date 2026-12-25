@@ -163,6 +163,11 @@ class Printer {
    put(x);
    return *this;
   }
+  // 文字列の定数と const char* は呼ぶ側に展開させる。定数は長さがコンパイル時に決まり、strlen の呼び出しが消える。
+  [[gnu::always_inline]] Printer& operator<<(const char* s) {
+   append(s, std::strlen(s));
+   return *this;
+  }
   // 空白で区切って並べ、最後に改行する。
   template <class T, class... Rest> void print(const T& a, const Rest&... rest) {
    put(a);
