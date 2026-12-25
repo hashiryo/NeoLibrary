@@ -9,7 +9,7 @@ documentation_of: ../../neo/algo/count/sequence/range_inversions.hpp
 template <class T> std::vector<long long> range_inversions(const std::vector<T>& a, const std::vector<std::pair<int, int>>& qs);
 ```
 
-`qs[i]` が `(l, r)` なら、戻り値の `i` 番目は、$l \le i < j < r$ かつ $a_i > a_j$ の組の数です。等しい値の組は数えません。`T` は `<` で比べられる型なら何でもよく、整数なら基数ソートで順位を付けます。
+`qs[i]` が `(l, r)` なら、戻り値の `i` 番目は、$l \le i < j < r$ かつ $a_i > a_j$ の組の数です。等しい値の組は数えません。`l` と `r` は $0 \le l \le r \le n$ を満たします。`T` は `<` で比べられる型なら何でもよく、8 バイトまでの整数なら基数ソートで、それ以外は比較で順位を付けます。
 
 ```cpp
 std::vector<int> a = {3, 1, 2, 1};

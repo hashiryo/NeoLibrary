@@ -11,7 +11,7 @@ $$c_k = \sum_{i j \equiv k \pmod p} a_i b_j \qquad (0 \le k < p)$$
 template <class K, class Conv> std::vector<K> mul_modp_convolution(int p, const std::vector<K>& a, const std::vector<K>& b);
 ```
 
-`a`, `b` は長さ p の配列です。K は畳み込みの核で積が取れて、足し算と引き算ができる型です。`Conv` は畳み込みの核で、省くと K の既定の核になります。`ZMod<998244353>` なら `neo/base/core/convolve/ntt.hpp` を include します。NTT に向かない法では `neo/base/core/convolve/crt.hpp` を include します。
+`a`, `b` は長さ p の配列です。`K` は、既定の構築ができて、積と足し算と引き算ができる型です。`Conv` は畳み込みの核で、省くと `K` の既定の核になります。`ZMod<998244353>` なら `neo/base/core/convolve/ntt.hpp` を include します。NTT に向かない法では `neo/base/core/convolve/crt.hpp` を include します。
 
 ```cpp
 #include "neo/algo/compute/nt/mul_modp_convolution.hpp"

@@ -210,7 +210,7 @@ public:
  friend constexpr ZMod operator*(Fixed f, ZMod a) { return a * f; }
  friend constexpr ZMod& operator*=(ZMod& a, Fixed f) { return a= a * f; }
  // 10 進のトークンを読み、符号と桁を桁ごとに法で畳む。10 万桁の数もそのまま読める。
- // ZMod<0> は読んだときの法を使う。文字の形は stream の入出力と同じ 10 進で、Scanner と Printer もこれを呼ぶ。
+ // ZMod<0> は読んだときの法を使う。文字の形は stream の入出力と同じ 10 進で、Scanner は 18 桁を超えるトークンにこれを呼ぶ。
  static ZMod read(std::string_view s) {
   std::size_t i= 0;
   bool neg= false;
@@ -231,7 +231,7 @@ public:
  }
  // stream の << と >> は、中の整数の stream の入出力をそのまま使う。
  // 基数の指定 (std::hex など) と、読めないときの失敗の印が、整数と同じになるようにするため。
- // read と write は Scanner と Printer のための口で、10 進だけを扱う。
+ // read と write は 10 進だけを扱う口。Scanner は長いトークンに read を呼び、Printer は write を使わず val() を整数として書く。
  friend std::ostream& operator<<(std::ostream& os, ZMod r) { return os << r.val(); }
  friend std::istream& operator>>(std::istream& is, ZMod& r) {
   i64 n;

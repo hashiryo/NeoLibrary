@@ -16,7 +16,7 @@ template <class K> void factorials(K* fact, K* ifact, int n);
 }
 ```
 
-`K` は `*=` と `K(1)` を持つ型で、積の順を入れ替えるので可換である必要があります。`term(i)` は i 番目の項を返します。
+`K` は `*=` と `K(1)` を持つ型で、積の順を入れ替えるので可換である必要があります。`factorials` では `K` が `inv()` も持つ必要があります。`term(i)` は i 番目の項を返します。
 
 | 関数 | 結果 |
 | --- | --- |
@@ -27,7 +27,7 @@ template <class K> void factorials(K* fact, K* ifact, int n);
 
 ## 使う場所
 
-`Factorial`、`sample_shift.hpp`、`taylor_shift` が、階乗と逆階乗の表や冪の列にこれを使います。
+`Factorial`、`sample_shift.hpp`、`taylor_shift`、`multivariate_compose` が、階乗と逆階乗の表や冪の列にこれを使います。
 
 ## 測った値
 
