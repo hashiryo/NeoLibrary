@@ -74,8 +74,16 @@ template <bool EXACT, class F> [[gnu::always_inline]] inline void for_each_quoti
   const u64 small= N >> 31;
   for(; d > stop + 31; d-= 32) {
    const int top= (int)d;
-   if(d - 31 > small) for(int k= 0; k < 32; ++k) f((u64)(int)(nd / (double)(top - k)));
-   else for(int k= 0; k < 32; ++k) f((u64)(nd / (double)(top - k)));
+   // 32 個の商を先にまとめて計算してから f に渡す。割り算と f の書き込みを混ぜるより速い。
+   if(d - 31 > small) {
+    int q[32];
+    for(int k= 0; k < 32; ++k) q[k]= (int)(nd / (double)(top - k));
+    for(int k= 0; k < 32; ++k) f((u64)q[k]);
+   } else {
+    u64 q[32];
+    for(int k= 0; k < 32; ++k) q[k]= (u64)(nd / (double)(top - k));
+    for(int k= 0; k < 32; ++k) f(q[k]);
+   }
   }
   for(; d > stop; --d) {
    if(d > small) f((u64)(int)(nd / (double)(int)d));
