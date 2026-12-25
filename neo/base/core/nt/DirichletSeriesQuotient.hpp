@@ -8,6 +8,7 @@
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/nt/isqrt.hpp"
 #include "neo/base/core/nt/quotient.hpp"
+#include "neo/base/core/util/simd.hpp"
 // Dirichlet 級数を、商の列 Q_N = { ⌊N/x⌋ } の上の累積和だけで持つ型。f の値は i ≤ K = ⌊√N⌋ だけ
 // 差分で持てるので、CumSumQuotient と同じ並び (F(n) を n ≤ K は X[n]、n > K は X[K + N/n]) に置く。
 //   DirichletSeriesQuotient<T> f(CumSumQuotient<T>(N));  // f の累積和を Q_N の上で埋めてから包む
@@ -31,6 +32,8 @@
 // Dirichlet_Prefix_Sums (CC0、https://github.com/reinsirk/sirkit-cpp-library) の考え方による。
 // T が ZMod (法 < 2^30) のときは、値を u32 に写し、積の和を u64 に溜めて 2^63 を越えたら法の倍数を引く。
 // ⌊d / b⌋ は、N < 2^49 なら逆数の表と double の積で求める (誤差は 1 / (2b) 未満で、切り捨てが狂わない)。
+// ZMod では、組を配るループを AVX2 で 4 組ずつ回す。(F(t), G(t)) と t に配る和を 16 byte の 1 つの組に置き、4 つの組を
+// 128 bit ずつ読んで並べ替える。b ≤ √d なら連続する b の t はどれも違うので、4 組の書き込みはぶつからない。
 namespace dsq_internal {
 using u32= unsigned;
 using u64= unsigned long long;
@@ -89,29 +92,70 @@ template <class T> class Solver {
  u64 n;
  std::size_t K, L;
  std::vector<double> rec;  // rec[b] = 1 / b
- std::vector<P2> pt, pf;    // (f(i), g(i)) と (F(t), G(t)) (i, t ≤ K)
- std::vector<A> part, ex;   // part[z]: x = N/z の和の残り。ex[t]: I から引く組の積
+ struct alignas(16) Cell {
+  P2 pf;  // (F(t), G(t))
+  A ex;   // I から t で引く組の積
+ };
+ std::vector<P2> pt;      // (f(i), g(i)) (i ≤ K)
+ std::vector<Cell> cl;    // t ≤ K
+ std::vector<A> part;     // part[z]: x = N/z の和の残り
  std::size_t quo(u64 d, std::size_t b) const { return b < rec.size() ? std::size_t((double(d) + 0.5) * rec[b]) : std::size_t(d / b); }
  // 行 a の b ∈ [lo, hi) の組を配る。d = N/a。配列は __restrict のポインタで、還元の定数はローカルの写しで持つ
  // (メンバのままだと、配列へ書くたびにコンパイラが定数を読み直し、同じ所へ 2 回書く)。
  void row(std::size_t a, std::size_t lo, std::size_t hi, u64 d) {
   const P2* __restrict ptp= pt.data();
-  const P2* __restrict pfp= pf.data();
+  Cell* __restrict cp= cl.data();
   A* __restrict pp= part.data();
-  A* __restrict ep= ex.data();
   const R rr= r;
   const V fa= ptp[a][0], ga= ptp[a][1];
   A s= pp[a];
   const auto step= [&](std::size_t b, std::size_t t) __attribute__((always_inline)) {
-   const V fb= ptp[b][0], gb= ptp[b][1], Ft= pfp[t][0], Gt= pfp[t][1];
+   const V fb= ptp[b][0], gb= ptp[b][1], Ft= cp[t].pf[0], Gt= cp[t].pf[1];
    rr.add2(s, rr.dot(fb, Gt, gb, Ft));
    rr.add(pp[b], rr.dot(fa, Gt, ga, Ft));
-   rr.add(ep[t], rr.dot(ga, fb, fa, gb));
+   rr.add(cp[t].ex, rr.dot(ga, fb, fa, gb));
   };
-  // 行の和 s は前の周の結果を待つので、2 周分を足してから 1 回だけ縮める。逆数の表がある b とない b で分ける。
   const std::size_t mid= std::clamp(rec.size(), lo, hi);
   const double dd= double(d) + 0.5, *rp= rec.data();
   std::size_t b= lo;
+#if defined(NEO_SIMD)
+  if constexpr(is_zmod_v<T>) {
+   if(b + 4 <= mid) {
+    const __m256i cut= _mm256_set1_epi64x((long long)rr.cut);
+    const __m256i av= _mm256_set1_epi64x((long long)(u64(fa) | u64(ga) << 32)), avs= _mm256_set1_epi64x((long long)(u64(ga) | u64(fa) << 32));
+    const __m256d dv= _mm256_set1_pd(dd);
+    // 下の 32 bit の積の和。cut は下の 32 bit が 0 なので、x と x - cut の小さいほうを 32 bit ずつ選べば 64 bit の比較になる。
+    const auto dot4= [](__m256i x, __m256i y) __attribute__((always_inline)) {
+     return _mm256_add_epi64(_mm256_mul_epu32(x, y), _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(y, 32)));
+    };
+    const auto fold4= [&](__m256i x) __attribute__((always_inline)) { return _mm256_min_epu32(x, _mm256_sub_epi64(x, cut)); };
+    __m256i sv= _mm256_setzero_si256();
+    for(; b + 4 <= mid; b+= 4) {
+     const __m128i ti= _mm256_cvttpd_epi32(_mm256_mul_pd(dv, _mm256_loadu_pd(rp + b)));
+     __m128i* const c0= reinterpret_cast<__m128i*>(cp + _mm_cvtsi128_si32(ti));
+     __m128i* const c1= reinterpret_cast<__m128i*>(cp + _mm_extract_epi32(ti, 1));
+     __m128i* const c2= reinterpret_cast<__m128i*>(cp + _mm_extract_epi32(ti, 2));
+     __m128i* const c3= reinterpret_cast<__m128i*>(cp + _mm_extract_epi32(ti, 3));
+     const __m256i even= _mm256_inserti128_si256(_mm256_castsi128_si256(_mm_load_si128(c0)), _mm_load_si128(c2), 1);
+     const __m256i odd= _mm256_inserti128_si256(_mm256_castsi128_si256(_mm_load_si128(c1)), _mm_load_si128(c3), 1);
+     const __m256i pr= _mm256_unpacklo_epi64(even, odd), ex= _mm256_unpackhi_epi64(even, odd);  // (F, G) と t の和
+     const __m256i prs= _mm256_shuffle_epi32(pr, 0xB1);                                         // (G, F)
+     const __m256i x= _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptp + b));           // (f(b), g(b))
+     sv= fold4(_mm256_add_epi64(sv, dot4(x, prs)));
+     __m256i* const pq= reinterpret_cast<__m256i*>(pp + b);
+     _mm256_storeu_si256(pq, fold4(_mm256_add_epi64(_mm256_loadu_si256(pq), dot4(av, prs))));
+     const __m256i en= fold4(_mm256_add_epi64(ex, dot4(avs, x)));
+     const __m256i e2= _mm256_unpacklo_epi64(pr, en), o2= _mm256_unpackhi_epi64(pr, en);
+     _mm_store_si128(c0, _mm256_castsi256_si128(e2)), _mm_store_si128(c2, _mm256_extracti128_si256(e2, 1));
+     _mm_store_si128(c1, _mm256_castsi256_si128(o2)), _mm_store_si128(c3, _mm256_extracti128_si256(o2, 1));
+    }
+    alignas(32) u64 lane[4];
+    _mm256_store_si256(reinterpret_cast<__m256i*>(lane), sv);
+    for(u64 x: lane) rr.add(s, rr.lift(rr.get(x)));
+   }
+  }
+#endif
+  // 行の和 s は前の周の結果を待つので、2 周分を足してから 1 回だけ縮める。逆数の表がある b とない b で分ける。
   for(; b + 2 <= mid; b+= 2) step(b, std::size_t(dd * rp[b])), step(b + 1, std::size_t(dd * rp[b + 1])), rr.fold(s);
   for(; b < mid; ++b) step(b, std::size_t(dd * rp[b])), rr.fold(s);
   for(; b < hi; ++b) step(b, std::size_t(d / b)), rr.fold(s);
@@ -119,7 +163,7 @@ template <class T> class Solver {
  }
  void triples() {
   const std::size_t c= std::size_t(icbrt(n));
-  part.assign(K + 1, A()), ex.assign(K + 1, A());
+  part.assign(K + 1, A());
   if(n < (u64(1) << 49)) {
    rec.resize(std::min<std::size_t>(K, std::size_t(1) << 18) + 1);
    for(std::size_t b= 1; b < rec.size(); ++b) rec[b]= 1.0 / double(b);
@@ -130,10 +174,10 @@ template <class T> class Solver {
    const std::size_t s= std::size_t(isqrt(d));
    if(u64(a) * a > L) {
     const std::size_t t= quo(d, a);
-    r.add(part[a], r.dot(pt[a][0], pf[t][1], pt[a][1], pf[t][0]));
-    r.add(ex[t], r.mul(pt[a][0], pt[a][1]));
+    r.add(part[a], r.dot(pt[a][0], cl[t].pf[1], pt[a][1], cl[t].pf[0]));
+    r.add(cl[t].ex, r.mul(pt[a][0], pt[a][1]));
    }
-   r.sub(part[a], r.mul(pf[s][0], pf[s][1]));
+   r.sub(part[a], r.mul(cl[s].pf[0], cl[s].pf[1]));
    first[a]= std::max<std::size_t>(a, L / a) + 1, last[a]= s + 1;
   }
   // t ∈ [lo, hi) の帯ごとに、どの行でも t = ⌊d/b⌋ が帯に入る b だけを回す。帯の幅は c 以上にして、行の区切りの数を
@@ -149,13 +193,13 @@ template <class T> class Solver {
   }
   // z > c: I(z) を保ちながら足す。
   if(c >= L) return;
-  A in= r.mul(pf[c][0], pf[c][1]);
+  A in= r.mul(cl[c].pf[0], cl[c].pf[1]);
   for(std::size_t z= c + 1; z <= L; ++z) {
    const std::size_t v= std::size_t(n / (u64(z) * z));
-   r.sub(in, r.lift(r.get(ex[z - 1])));
-   r.add(in, r.dot(pt[z][0], pf[v][1], pt[z][1], pf[v][0]));
+   r.sub(in, r.lift(r.get(cl[z - 1].ex)));
+   r.add(in, r.dot(pt[z][0], cl[v].pf[1], pt[z][1], cl[v].pf[0]));
    r.add(part[z], r.lift(r.get(in)));
-   r.sub(part[z], r.dot(pf[z][1], pf[v][0], pf[z][0], pf[v][1]));
+   r.sub(part[z], r.dot(cl[z].pf[1], cl[v].pf[0], cl[z].pf[0], cl[v].pf[1]));
   }
  }
 public:
@@ -163,22 +207,22 @@ public:
  // FX と GX は CumSumQuotient の並び (大きさ 2K + 1)。INV なら GX は使わず、f の逆元の累積和を HX に書く。
  template <bool INV> void run(const std::vector<T>& FX, const std::vector<T>* GX, std::vector<T>& HX) {
   if(!K) return;  // N = 0
-  pt.assign(K + 1, P2{}), pf.assign(K + 1, P2{});
+  pt.assign(K + 1, P2{}), cl.assign(K + 1, Cell{});
   V F0= r.in(FX[0]);
-  pf[0][0]= F0;
+  cl[0].pf[0]= F0;
   for(std::size_t i= 1; i <= K; ++i) {
    const V Fi= r.in(FX[i]);
-   pt[i][0]= r.vsub(Fi, pf[i - 1][0]), pf[i][0]= Fi;
+   pt[i][0]= r.vsub(Fi, cl[i - 1].pf[0]), cl[i].pf[0]= Fi;
   }
   const V f1= pt[1][0];
   V f1inv{};
   {
    std::vector<A> h(K + 1, A());
    if constexpr(!INV) {
-    pf[0][1]= r.in((*GX)[0]);
+    cl[0].pf[1]= r.in((*GX)[0]);
     for(std::size_t i= 1; i <= K; ++i) {
      const V Gi= r.in((*GX)[i]);
-     pt[i][1]= r.vsub(Gi, pf[i - 1][1]), pf[i][1]= Gi;
+     pt[i][1]= r.vsub(Gi, cl[i - 1].pf[1]), cl[i].pf[1]= Gi;
     }
     for(std::size_t a= 1; a <= K; ++a) {
      const V fa= pt[a][0];
@@ -194,7 +238,7 @@ public:
     V s{};
     for(std::size_t i= 1; i <= K; ++i) {
      const V gi= i == 1 ? f1inv : r.vmul(r.vsub(V{}, r.get(h[i])), f1inv);
-     pt[i][1]= gi, s= r.vadd(s, gi), pf[i][1]= s, HX[i]= r.out(s);
+     pt[i][1]= gi, s= r.vadd(s, gi), cl[i].pf[1]= s, HX[i]= r.out(s);
      if(r.zero(gi)) continue;
      for(std::size_t j= 2, m= 2 * i; m <= K; ++j, m+= i) r.add(h[m], r.mul(gi, pt[j][0]));
     }

@@ -28,8 +28,8 @@ template <class T> struct DirichletSeriesQuotient {
 
 **逆元も同じ形です。** $g(i) = -\frac{1}{f(1)}\sum_{j \ge 2} f(j) g(i/j)$ を $i \le K$ の昇順に (約数を倍数へ配って) 求めると、組を配る段は畳み込みと同じになります。最後の段で、$H(x) = 1$ から $G(x)$ を解きます。
 
-**積の和は 64 bit に溜めます。** $T$ が `ZMod` (法 $M < 2^{30}$) のときは、値を `unsigned` に写して、2 つの積の和 ($2^{61}$ 未満) を `unsigned long long` に足し、$2^{63}$ を越えたら $2^{62}$ 以上の $M$ の倍数を引きます。$\lfloor d/b \rfloor$ は、$N < 2^{49}$ なら逆数の表と `double` の積で求めます (誤差が $1/(2b)$ 未満なので、切り捨てが狂いません)。$T$ が `long long` などのときは $T$ のまま和を取り、口は変わりません。
+**積の和は 64 bit に溜めます。** $T$ が `ZMod` (法 $M < 2^{30}$) のときは、値を `unsigned` に写して、2 つの積の和 ($2^{61}$ 未満) を `unsigned long long` に足し、$2^{63}$ を越えたら $2^{62}$ 以上の $M$ の倍数を引きます。$\lfloor d/b \rfloor$ は、$N < 2^{49}$ なら逆数の表と `double` の積で求めます (誤差が $1/(2b)$ 未満なので、切り捨てが狂いません)。組を配るループは AVX2 で 4 組ずつ回します。$(F(t), G(t))$ と $t$ に配る和を 16 byte の 1 つの組に置き、4 つの組を 128 bit ずつ読んで並べ替えます。$b \le \sqrt d$ なら連続する $b$ の $t$ はどれも違うので、4 組の書き込みはぶつかりません。$T$ が `long long` などのときは $T$ のまま和を取り、口は変わりません。
 
-手元 (Apple M2) で $N = 10^{12}$ の畳み込みが、前の形 (商ごとに双曲線の方法で数え、残りの組を桶に配る形) の 776 ms から 502 ms になりました (スレッドの CPU 時間)。
+手元 (Apple M2、AVX2 は SIMDe) で $N = 10^{12}$ の畳み込みが、前の形 (商ごとに双曲線の方法で数え、残りの組を桶に配る形) の 797 ms から 405 ms になりました (スレッドの CPU 時間)。AVX2 を使わない形は 520 ms です。
 
 procon-judge の yosupo-dirichlet-convolution-and-prefix-sums と yosupo-dirichlet-inverse-and-prefix-sums ($T \le 10^4$、$N \le 10^{12}$) の提出が使っています。この形の型はほかにも `DirichletCumSum`、`CumSumDirichletSeries`、`DirichletQuotient` の名前が考えられます。
