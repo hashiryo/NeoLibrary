@@ -283,7 +283,8 @@ class Scanner {
    if (first == s.size() || s[first] < '0' || s[first] > '9') scanner_internal::fail_token("整数のトークンが読めなかった。問題の入力の形を確かめる", s);
    const unsigned long long m= (unsigned long long)T::mod();
    unsigned long long r= 0;
-   for (std::size_t i= first; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) r= (r * 10 + (unsigned long long)(s[i] - '0')) % m;
+   for (std::size_t i= first; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i)
+    r= (unsigned long long)((scanner_internal::wide_unsigned(r) * 10 + (unsigned long long)(s[i] - '0')) % m);
    return neg && r ? T(-(long long)r) : T((long long)r);
   }
 };

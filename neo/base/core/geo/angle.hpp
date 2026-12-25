@@ -46,7 +46,10 @@ template <class K> void sort_by_angle(std::vector<Point<K>>& ps) {
   constexpr long long LIM= 1ll << 51;
   bool fits= ps.size() >= 256;
   if(fits)
-   for(const auto& p: ps) fits&= -LIM <= (long long)p.x && (long long)p.x <= LIM && -LIM <= (long long)p.y && (long long)p.y <= LIM;
+   for(const auto& p: ps) {
+    if constexpr(std::is_signed_v<K>) fits&= -LIM <= (long long)p.x && (long long)p.x <= LIM && -LIM <= (long long)p.y && (long long)p.y <= LIM;
+    else fits&= (unsigned long long)p.x <= (unsigned long long)LIM && (unsigned long long)p.y <= (unsigned long long)LIM;
+   }
   if(fits) {
    struct E {
     unsigned key;

@@ -30,7 +30,7 @@ template <class T> std::vector<long long> range_inversions(const std::vector<T>&
  if(!n) return ans;
  std::vector<std::pair<T, int>> o(n);
  for(int i= 0; i < n; ++i) o[i]= {a[i], i};
- if constexpr(std::is_integral_v<T>) radix_sort(o, [](const auto& e) { return e.first; });
+ if constexpr(std::is_integral_v<T> && sizeof(T) <= 8) radix_sort(o, [](const auto& e) { return e.first; });
  else std::stable_sort(o.begin(), o.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
  const int lb= std::max(4, int(std::bit_width(unsigned(n))) / 2), lc= lb;  // B = 2^lb、C = 2^lc
  const int kb= ((n >> lb) + 8) & ~7, kc= (n >> lc) + 1;  // 塊の数。kb は 8 の倍数にする
@@ -42,14 +42,27 @@ template <class T> std::vector<long long> range_inversions(const std::vector<T>&
   std::copy(x - kb, x, x);
   for(int i= (c - 1) << lc; i < c << lc; ++i) ++x[id[i]];
  }
- // cnt の行と tag の積の和。1 つの積は n B 以下なので、桁あふれしない回数ごとに 64 bit の和に移す。
- const long long once= std::max(1ll, 0xFFFFFFFFll / ((long long)n << lb));
+ // cnt の行と tag の積の和。1 つの積は n B 以下なので、n B が 32 bit に収まるときは、桁あふれしない回数ごとに 64 bit の和に移す。
+ // 収まらないときは、積を 64 bit で求める。
  const auto dot= [&](const std::uint16_t* x) {
   long long s= 0;
-  for(int i= 0; i < kb;) {
+  if(((long long)n << lb) <= 0xFFFFFFFFll) {
+   const long long once= 0xFFFFFFFFll / ((long long)n << lb);
+   for(int i= 0; i < kb;) {
+    __m256i v= _mm256_setzero_si256();
+    for(long long e= std::min<long long>(kb, i + 8 * once); i < e; i+= 8) v= _mm256_add_epi32(v, _mm256_mullo_epi32(_mm256_loadu_si256((const __m256i*)(tag.data() + i)), _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i*)(x + i)))));
+    s+= sum8(v);
+   }
+  } else {
    __m256i v= _mm256_setzero_si256();
-   for(long long e= std::min<long long>(kb, i + 8 * once); i < e; i+= 8) v= _mm256_add_epi32(v, _mm256_mullo_epi32(_mm256_loadu_si256((const __m256i*)(tag.data() + i)), _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i*)(x + i)))));
-   s+= sum8(v);
+   for(int i= 0; i < kb; i+= 8) {
+    const __m256i t= _mm256_loadu_si256((const __m256i*)(tag.data() + i)), u= _mm256_cvtepu16_epi32(_mm_loadu_si128((const __m128i*)(x + i)));
+    v= _mm256_add_epi64(v, _mm256_mul_epu32(t, u));
+    v= _mm256_add_epi64(v, _mm256_mul_epu32(_mm256_srli_epi64(t, 32), _mm256_srli_epi64(u, 32)));
+   }
+   alignas(32) long long w[4];
+   _mm256_store_si256((__m256i*)w, v);
+   for(long long y: w) s+= y;
   }
   return s;
  };
