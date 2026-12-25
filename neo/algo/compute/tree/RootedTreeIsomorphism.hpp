@@ -8,7 +8,7 @@
 #include "neo/base/core/util/splitmix64.hpp"
 // 根付き木 (森は受けない) の各部分木の同型の分類。骨格 Tree の根を根として、頂点 v の部分木に、同型なら同じ番号を振る。
 //   RootedSubtreeClasses rooted_subtree_classes(const Tree& t);
-//   RootedSubtreeClasses rooted_subtree_classes(std::span<const int> parent);   // 親の列から (根は parent[v] < 0、森も受ける)
+//   RootedSubtreeClasses rooted_subtree_classes(std::span<const int> parent);   // 親の列から (根は parent[v] == -1、森も受ける)
 // 返すもの:
 //   cls   頂点 → 部分木の類の番号。0 から詰める。番号は呼び出しごとに決まるもので、別の呼び出しの番号とは比べられない
 //   count 類の数

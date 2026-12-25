@@ -28,7 +28,7 @@ inline bool is_substring(const std::string& text, const std::string& pattern, co
  }
  return false;
 }
-// text の接尾辞で pattern の接頭辞にもなる最長の長さ。pattern が text に含まれるときは |pattern| を返す。
+// text を先頭から読み、pattern が text の途中に現れた時点で |pattern| を返す。最後まで現れなければ、text の接尾辞で pattern の接頭辞にもなる最長の長さを返す。
 inline int suffix_prefix_overlap(const std::string& text, const std::string& pattern, const std::vector<int>& pi) {
  const int n= int(text.size()), m= int(pattern.size());
  int k= 0;
