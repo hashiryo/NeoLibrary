@@ -14,7 +14,7 @@
 //   DirichletSeriesQuotient<T> f(CumSumQuotient<T>(N));  // f の累積和を Q_N の上で埋めてから包む
 //   f.sum(n)       // F(n) (n は Q_N の要素)
 //   f * g          // Dirichlet 畳み込み h = f * g の累積和 (Q_N の上だけ)
-//   f.inv()        // Dirichlet 逆元 (f(1) が 0 でないこと)
+//   f.inv()        // Dirichlet 逆元 (T が inv() を持ち、f(1) が逆元を持つこと)
 //
 // DirichletSeries との違いは、√N より下の値をすべて持たず、Q_N の上だけで計算すること。DirichletSeries の
 // 関数のコンストラクタは 1..K (K は √N より大きい) の全部で f を呼ぶので、Q_N の上の累積和だけを与える Library

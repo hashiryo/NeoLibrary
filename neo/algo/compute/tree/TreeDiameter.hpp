@@ -52,9 +52,11 @@ template <class W, class Weight> TreeDiameter<W> run(const Tree& t, const Weight
  TreeDiameter<W> res;
  const int n= int(t.size());
  if(n == 0) return res;
+#ifndef NDEBUG
  int roots= 0;
  for(int v= 0; v < n; ++v) roots+= t.parent(v) < 0;
  assert(roots == 1);  // 森は受けない
+#endif
  std::vector<W> du(n), dv(n);
  std::vector<int> q(n), par(n);
  // 骨格の位置は親が子より先なので、根からの距離は位置の順に 1 回走査すれば出る。

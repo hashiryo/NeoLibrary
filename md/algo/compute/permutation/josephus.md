@@ -14,6 +14,6 @@ std::vector<int> josephus_order(int n, std::uint64_t step);           // 除く�
 
 ## 出典と測った値
 
-reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Algorithm/Josephus.cpp` (CC0-1.0) の写しです。同梱の Fenwick 木が別の二重読み込みの防ぎを持つので、名前空間 `sirkit` を `josephus_internal` に改名し、外には上の 2 つを `using` で出しました。防ぎのマクロは `NEO_JOSEPHUS_` を頭に付けた名前にし (`SIRKIT_JOSEPHUS` のマクロが 1 本残っています)、入力の検査は `NDEBUG` のときに省きます。中のコメントと書式は元のままです。
+reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Algorithm/Josephus.cpp` (CC0-1.0) の写しです。同梱の Fenwick 木が別の二重読み込みの防ぎを持つので、名前空間 `sirkit` を `josephus_internal` に改名し、外には上の 2 つを `using` で出しました。防ぎのマクロは `NEO_JOSEPHUS_` を頭に付けた名前にし、入力の検査は `NDEBUG` のときに省きます。中のコメントと書式は元のままです。
 
 AOJ 0085 で、手元 (M2) では、この関数を使う提出が 4 ms、写しが 5 ms でした (テストデータは 1 ケース)。

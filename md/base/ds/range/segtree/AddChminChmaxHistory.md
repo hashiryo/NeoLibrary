@@ -17,7 +17,7 @@ long long s= seg.prod(l, r).sum;             // .max、.min、.history_max も�
 long long h= seg.prod(l, r).history_max;     // 区間の歴史最大
 ```
 
-口は `size`、`get`、`operator[]`、`prod`、`all_prod`、`apply` です。`SegmentTree(n)` と同じく 0 で埋める形と、値の列からの構築、`init(i)` を渡す構築があります。`apply` に渡す作用は 1 回に 1 つ (add、chmin、chmax のどれか) にしてください。`mul`、`unsafe_set`、`build()`、`max_right`、`min_left` はまだありません。
+口は `size`、`get`、`operator[]`、`prod`、`all_prod`、`apply` です。`SegmentTree(n)` と同じく 0 で埋める形と、値の列からの構築、`init(i)` を渡す構築があります。`apply` に渡す作用は 1 回に 1 つ (add、chmin、chmax のどれか) にしてください。`mul`、`set`、`unsafe_set`、`build()`、`max_right`、`min_left` はまだありません。
 
 ## 中身
 

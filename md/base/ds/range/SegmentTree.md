@@ -26,6 +26,8 @@ template <class C> int max_right(int l, const C& check);
 template <class C> int min_left(int r, const C& check);
 ```
 
+木によって口が違います。`monoid::Affine<Z>` の双対木 (`AffineDualTree<Z>`) では `prod`、`all_prod`、`mul`、`max_right`、`min_left` が使えず、`size`、`get`、`operator[]`、`set`、`apply` とコンストラクタだけです。`monoid::ChminChmaxAddSum` の速い木には `mul` がなく、`monoid::AddChminChmaxHistory` の速い木には `mul`、`set`、`max_right`、`min_left`、`unsafe_set`、`build()` がありません。
+
 `M` の決まりは次のとおりです。
 
 | 持つもの | 意味 |

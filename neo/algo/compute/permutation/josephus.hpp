@@ -297,7 +297,7 @@ namespace detail
     }
     return result;
 }
-} // namespace reinsirk::detail
+} // namespace josephus_internal::detail
 
 [[nodiscard]] inline std::uint64_t josephus_survivor(std::uint64_t count, std::uint64_t step)
 {
