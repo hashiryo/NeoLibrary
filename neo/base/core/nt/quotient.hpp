@@ -56,6 +56,33 @@ template <bool EXACT, class F> [[gnu::always_inline]] inline void for_each_quoti
   if(l == 1) break;
  }
 }
+// 相異なる商の値 (floor(N/i) がとる値) を、添字 first から last の手前まで昇順に f へ渡す。
+// 添字は 0 から size - 1 までで、size = s + N / (s + 1)。添字 r < s の値は r + 1 で、
+// r >= s の値は floor(N / (size - r))。N < 2^53 では割り算を double で取り、32 個まとめて f を呼ぶ。
+template <bool EXACT, class F> [[gnu::always_inline]] inline void for_each_quotient_value_range(u64 N, u64 s, u64 size, u64 first, u64 last, F& f) {
+ if(first >= last) return;
+ const u64 prefix_end= std::min(last, s);
+ for(u64 r= first; r < prefix_end; ++r) f(r + 1);
+ if(last <= s) return;
+ u64 d= size - std::max(first, s);
+ const u64 stop= size - last;
+ if constexpr(EXACT) {
+  for(; d > stop; --d) f(N / d);
+ } else {
+  const double nd= (double)N;
+  // small より大きい d では floor(N / d) < 2^31 なので、int に直してから渡す。
+  const u64 small= N >> 31;
+  for(; d > stop + 31; d-= 32) {
+   const int top= (int)d;
+   if(d - 31 > small) for(int k= 0; k < 32; ++k) f((u64)(int)(nd / (double)(top - k)));
+   else for(int k= 0; k < 32; ++k) f((u64)(nd / (double)(top - k)));
+  }
+  for(; d > stop; --d) {
+   if(d > small) f((u64)(int)(nd / (double)(int)d));
+   else f((u64)(nd / (double)(int)d));
+  }
+ }
+}
 }  // namespace quotient_internal
 // floor(N/i) が同じになる i の区間 (q, l, r) を、q の昇順で f に渡す。vector を作らない。
 template <class F> inline void for_each_quotient(unsigned long long N, F f) {
@@ -70,6 +97,25 @@ template <class F> inline void for_each_quotient(unsigned long long X, unsigned 
  const unsigned long long s= quotient_internal::isqrt(X < Y ? X : Y);
  if(X < (1ull << 53) && Y < (1ull << 53)) quotient_internal::for_each_quotient_pair<false>(X, Y, s, f);
  else quotient_internal::for_each_quotient_pair<true>(X, Y, s, f);
+}
+// 相異なる商の値 (floor(N/i) がとる値) を昇順で f に渡す。区間の端は渡さない。
+// 添字の数は size() = floor(sqrt N) + N / (floor(sqrt N) + 1) で、添字 r の値は、
+// r < floor(sqrt N) なら r + 1、そうでなければ floor(N / (size() - r))。
+template <class F> inline void for_each_quotient_value(unsigned long long N, F f) {
+ if(!N) return;
+ const unsigned long long s= quotient_internal::isqrt(N);
+ const unsigned long long size= s + N / (s + 1);
+ if(N < (1ull << 53)) quotient_internal::for_each_quotient_value_range<false>(N, s, size, 0, size, f);
+ else quotient_internal::for_each_quotient_value_range<true>(N, s, size, 0, size, f);
+}
+// 相異なる商の値のうち、昇順の添字 [first, last) の分だけを f に渡す。last は size() 以下。
+template <class F> inline void for_each_quotient_value(unsigned long long N, unsigned long long first, unsigned long long last, F f) {
+ if(!N || first >= last) return;
+ const unsigned long long s= quotient_internal::isqrt(N);
+ const unsigned long long size= s + N / (s + 1);
+ assert(last <= size);
+ if(N < (1ull << 53)) quotient_internal::for_each_quotient_value_range<false>(N, s, size, first, last, f);
+ else quotient_internal::for_each_quotient_value_range<true>(N, s, size, first, last, f);
 }
 inline std::vector<std::tuple<unsigned long long, unsigned long long, unsigned long long>>
 enumerate_quotients(unsigned long long N) {
