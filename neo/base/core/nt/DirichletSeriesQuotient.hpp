@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstddef>
 #include <utility>
@@ -18,35 +19,206 @@
 // 関数のコンストラクタは 1..K (K は √N より大きい) の全部で f を呼ぶので、Q_N の上の累積和だけを与える Library
 // Checker の dirichlet_convolution_and_prefix_sums のような問題には使えない。
 //
-// 畳み込みは O(N^{2/3})。F, G から f, g の i ≤ K の値を差分で戻し、ij ≤ K の組は約数の上で畳む。ij > K の組は
-//  d = ⌊N/(ij)⌋ ごとの桶に配り (x = ⌊N/d⌋ の答えは下から d までの桶の和)、i ≤ N^{1/3} で j ≤ √(N/i) の組は
-// 桶に入れずに残し、商の列を大きいほうから双曲線の方法 (i ≤ √x の和と j ≤ √x の和から √x の重なりを引く) で
-// 数える。桶に入れた組と双曲線の重なりは、端の補正で引く。
-// 逆元も同じ形で、g(i) = -1/f(1) Σ_{j≥2} f(j) g(i/j) を i ≤ K で昇順に求め、x > K では
-// G(x) = (1 - Σ_{i≥2} f(i) G(⌊x/i⌋)) / f(1) を、同じ双曲線の方法と桶の補正で解く。
+// 畳み込みも逆元も O(N^{2/3})。H(x) = Σ_{ab ≤ x} f(a) g(b) を、x ≤ K は約数の上の和で、x = N/z (z ≤ L = ⌊N/(K+1)⌋) は
+// 次のように求める。c = ⌊N^{1/3}⌋ とする。
+// - z ≤ c は双曲線の方法 H(x) = Σ_{a ≤ s} (f(a) G(x/a) + g(a) F(x/a)) - F(s) G(s) (s = ⌊√x⌋)。
+// - z > c は v = ⌊N/z²⌋ < z で分けた H(x) = Σ_{a ≤ v} (f(a) G(x/a) + g(a) F(x/a)) + I(z) - F(v) G(z) - G(v) F(z)。
+//   I(z) は a, b ≤ z で abz ≤ N の組の f(a) g(b) の和で、z を 1 つ進めるごとに、新しく入る組を足し、ab が N/z を
+//   超えた組を引いて保つ。
+// どちらの和も、x/a が K より大きい項 (a ≤ L/z) は大きい側の累積和で最後に足す。残りの項は、a < b ≤ √(N/a) の組
+// (a, b) ごとに t = ⌊N/(ab)⌋ を 1 回だけ求め、z = a の和、z = b の和、I から組を引く位置 t の 3 か所に配る。
+// 組の数は O(N^{2/3}) で、t は帯に分けて回すので、読み書きする場所は帯の中に収まる。方法は reinsirk の
+// Dirichlet_Prefix_Sums (CC0、https://github.com/reinsirk/sirkit-cpp-library) の考え方による。
+// T が ZMod (法 < 2^30) のときは、値を u32 に写し、積の和を u64 に溜めて 2^63 を越えたら法の倍数を引く。
+// ⌊d / b⌋ は、N < 2^49 なら逆数の表と double の積で求める (誤差は 1 / (2b) 未満で、切り捨てが狂わない)。
 namespace dsq_internal {
+using u32= unsigned;
 using u64= unsigned long long;
+using isqrt_internal::icbrt;
 using isqrt_internal::isqrt;
-// 積の和を溜める入れ物。T が ZMod (法つきの整数) のときは、あらかじめ val() を u32 に取り出した
-// 配列の値を受けて、unsigned __int128 に足し込み、get() で 1 回だけ還元する (法 M < 2^30 なので
-// 2 つの積の和は 2^61 未満で、N が u64 なら項数は 2^43 ほどなので桁あふれしない)。項ごとに val() を
-// 呼ぶと和のループの重みが増えるので、写してから回す。ZMod 以外の T は T のまま和を取る。
-// どちらでも口 (DirichletSeriesQuotient<T>) は同じ。
-template <class T, bool = is_zmod_v<T>> struct Acc {
- T s= T();
- [[gnu::always_inline]] void add(T a, T b) { s+= a * b; }
- [[gnu::always_inline]] void add(T a, T b, T c, T d) { s+= a * b + c * d; }
- [[gnu::always_inline]] T get() const { return s; }
+// 値 V と積の和 A の扱い。ZMod 以外は T のまま計算する。
+template <class T, bool = is_zmod_v<T>> struct Ring {
+ using V= T;
+ using A= T;
+ V in(const T& x) const { return x; }
+ T out(const V& x) const { return x; }
+ A lift(const V& x) const { return x; }
+ V get(const A& s) const { return s; }
+ A dot(const V& a, const V& b, const V& c, const V& d) const { return a * b + c * d; }
+ A mul(const V& a, const V& b) const { return a * b; }
+ void add(A& s, const A& t) const { s+= t; }
+ void add2(A& s, const A& t) const { s+= t; }  // 縮めずに足す。fold まで 2 回まで
+ void fold(A&) const {}
+ void sub(A& s, const A& t) const { s-= t; }  // t は dot か mul か lift の値
+ V vadd(const V& a, const V& b) const { return a + b; }
+ V vsub(const V& a, const V& b) const { return a - b; }
+ V vmul(const V& a, const V& b) const { return a * b; }
+ V vinv(const V& a) const { return a.inv(); }
+ bool zero(const V& a) const { return a == V(); }
 };
-template <class T> struct Acc<T, true> {
- unsigned __int128 s= 0;  // 128 bit に溜めると、項ごとの還元とチェックが要らない
- [[gnu::always_inline]] void add(unsigned a, unsigned b) { s+= (unsigned __int128)a * b; }
- [[gnu::always_inline]] void add(unsigned a, unsigned b, unsigned c, unsigned d) {
-  s+= (unsigned __int128)a * b + (unsigned __int128)c * d;
+template <class T> struct Ring<T, true> {
+ using V= u32;
+ using A= u64;
+ u32 m= T::mod();
+ u64 cut= ((u64(1) << 31) / m * m) << 32;  // 2^62 以上 2^63 以下の m の倍数
+ u64 mm2= 2 * u64(m) * m;
+ Ring() { assert(m < (1u << 30)); }
+ V in(const T& x) const { return x.val(); }
+ T out(V x) const { return T::raw(x); }
+ A lift(V x) const { return x; }
+ V get(A s) const { return u32(s % m); }
+ A dot(V a, V b, V c, V d) const { return u64(a) * b + u64(c) * d; }
+ A mul(V a, V b) const { return u64(a) * b; }
+ // s < 2^63 と t < 2m^2 < 2^61 なら、足して cut を引いた値も 2^63 未満。add2 で 2 回足してから fold しても同じ。
+ void add(A& s, A t) const { s+= t, s= std::min(s, s - cut); }
+ void add2(A& s, A t) const { s+= t; }
+ void fold(A& s) const { s= std::min(s, s - cut); }
+ void sub(A& s, A t) const { add(s, mm2 - t); }
+ V vadd(V a, V b) const { return a + b >= m ? a + b - m : a + b; }
+ V vsub(V a, V b) const { return a >= b ? a - b : a + m - b; }
+ V vmul(V a, V b) const { return u32(u64(a) * b % m); }
+ V vinv(V a) const { return out(a).inv().val(); }
+ bool zero(V a) const { return a == 0; }
+};
+template <class T> class Solver {
+ using R= Ring<T>;
+ using V= typename R::V;
+ using A= typename R::A;
+ using P2= std::array<V, 2>;
+ R r;
+ u64 n;
+ std::size_t K, L;
+ std::vector<double> rec;  // rec[b] = 1 / b
+ std::vector<P2> pt, pf;    // (f(i), g(i)) と (F(t), G(t)) (i, t ≤ K)
+ std::vector<A> part, ex;   // part[z]: x = N/z の和の残り。ex[t]: I から引く組の積
+ std::size_t quo(u64 d, std::size_t b) const { return b < rec.size() ? std::size_t((double(d) + 0.5) * rec[b]) : std::size_t(d / b); }
+ // 行 a の b ∈ [lo, hi) の組を配る。d = N/a。配列は __restrict のポインタで、還元の定数はローカルの写しで持つ
+ // (メンバのままだと、配列へ書くたびにコンパイラが定数を読み直し、同じ所へ 2 回書く)。
+ void row(std::size_t a, std::size_t lo, std::size_t hi, u64 d) {
+  const P2* __restrict ptp= pt.data();
+  const P2* __restrict pfp= pf.data();
+  A* __restrict pp= part.data();
+  A* __restrict ep= ex.data();
+  const R rr= r;
+  const V fa= ptp[a][0], ga= ptp[a][1];
+  A s= pp[a];
+  const auto step= [&](std::size_t b, std::size_t t) __attribute__((always_inline)) {
+   const V fb= ptp[b][0], gb= ptp[b][1], Ft= pfp[t][0], Gt= pfp[t][1];
+   rr.add2(s, rr.dot(fb, Gt, gb, Ft));
+   rr.add(pp[b], rr.dot(fa, Gt, ga, Ft));
+   rr.add(ep[t], rr.dot(ga, fb, fa, gb));
+  };
+  // 行の和 s は前の周の結果を待つので、2 周分を足してから 1 回だけ縮める。逆数の表がある b とない b で分ける。
+  const std::size_t mid= std::clamp(rec.size(), lo, hi);
+  const double dd= double(d) + 0.5, *rp= rec.data();
+  std::size_t b= lo;
+  for(; b + 2 <= mid; b+= 2) step(b, std::size_t(dd * rp[b])), step(b + 1, std::size_t(dd * rp[b + 1])), rr.fold(s);
+  for(; b < mid; ++b) step(b, std::size_t(dd * rp[b])), rr.fold(s);
+  for(; b < hi; ++b) step(b, std::size_t(d / b)), rr.fold(s);
+  pp[a]= s;
  }
- [[gnu::always_inline]] T get() const { return T((u64)(s % T::mod())); }
+ void triples() {
+  const std::size_t c= std::size_t(icbrt(n));
+  part.assign(K + 1, A()), ex.assign(K + 1, A());
+  if(n < (u64(1) << 49)) {
+   rec.resize(std::min<std::size_t>(K, std::size_t(1) << 18) + 1);
+   for(std::size_t b= 1; b < rec.size(); ++b) rec[b]= 1.0 / double(b);
+  }
+  std::vector<std::size_t> first(c + 1), last(c + 1);
+  for(std::size_t a= 1; a <= c; ++a) {
+   const u64 d= n / a;
+   const std::size_t s= std::size_t(isqrt(d));
+   if(u64(a) * a > L) {
+    const std::size_t t= quo(d, a);
+    r.add(part[a], r.dot(pt[a][0], pf[t][1], pt[a][1], pf[t][0]));
+    r.add(ex[t], r.mul(pt[a][0], pt[a][1]));
+   }
+   r.sub(part[a], r.mul(pf[s][0], pf[s][1]));
+   first[a]= std::max<std::size_t>(a, L / a) + 1, last[a]= s + 1;
+  }
+  // t ∈ [lo, hi) の帯ごとに、どの行でも t = ⌊d/b⌋ が帯に入る b だけを回す。帯の幅は c 以上にして、行の区切りの数を
+  // 全体で O(√N) に抑える。
+  const std::size_t width= std::max<std::size_t>(32768, c);
+  for(std::size_t lo= 1; lo <= K; lo+= width) {
+   const std::size_t hi= std::min(K + 1, lo + width);
+   for(std::size_t a= 1; a <= c; ++a) {
+    const u64 d= n / a;
+    const std::size_t from= std::max<u64>(first[a], d / hi + 1), to= std::min<u64>(last[a], d / lo + 1);
+    if(from < to) row(a, from, to, d);
+   }
+  }
+  // z > c: I(z) を保ちながら足す。
+  if(c >= L) return;
+  A in= r.mul(pf[c][0], pf[c][1]);
+  for(std::size_t z= c + 1; z <= L; ++z) {
+   const std::size_t v= std::size_t(n / (u64(z) * z));
+   r.sub(in, r.lift(r.get(ex[z - 1])));
+   r.add(in, r.dot(pt[z][0], pf[v][1], pt[z][1], pf[v][0]));
+   r.add(part[z], r.lift(r.get(in)));
+   r.sub(part[z], r.dot(pf[z][1], pf[v][0], pf[z][0], pf[v][1]));
+  }
+ }
+public:
+ explicit Solver(u64 n_): n(n_), K(std::size_t(isqrt(n_))), L(std::size_t(n_ / (isqrt(n_) + 1))) {}
+ // FX と GX は CumSumQuotient の並び (大きさ 2K + 1)。INV なら GX は使わず、f の逆元の累積和を HX に書く。
+ template <bool INV> void run(const std::vector<T>& FX, const std::vector<T>* GX, std::vector<T>& HX) {
+  if(!K) return;  // N = 0
+  pt.assign(K + 1, P2{}), pf.assign(K + 1, P2{});
+  V F0= r.in(FX[0]);
+  pf[0][0]= F0;
+  for(std::size_t i= 1; i <= K; ++i) {
+   const V Fi= r.in(FX[i]);
+   pt[i][0]= r.vsub(Fi, pf[i - 1][0]), pf[i][0]= Fi;
+  }
+  const V f1= pt[1][0];
+  V f1inv{};
+  {
+   std::vector<A> h(K + 1, A());
+   if constexpr(!INV) {
+    pf[0][1]= r.in((*GX)[0]);
+    for(std::size_t i= 1; i <= K; ++i) {
+     const V Gi= r.in((*GX)[i]);
+     pt[i][1]= r.vsub(Gi, pf[i - 1][1]), pf[i][1]= Gi;
+    }
+    for(std::size_t a= 1; a <= K; ++a) {
+     const V fa= pt[a][0];
+     if(r.zero(fa)) continue;
+     for(std::size_t b= 1, m= a; m <= K; ++b, m+= a) r.add(h[m], r.mul(fa, pt[b][1]));
+    }
+    V s{};
+    for(std::size_t v= 1; v <= K; ++v) s= r.vadd(s, r.get(h[v])), HX[v]= r.out(s);
+   } else {
+    assert(!r.zero(f1));
+    f1inv= r.vinv(f1);
+    // g(i) = -1/f(1) Σ_{j≥2} f(j) g(i/j)。i の小さい順に、g(i) を i の倍数へ配る。
+    V s{};
+    for(std::size_t i= 1; i <= K; ++i) {
+     const V gi= i == 1 ? f1inv : r.vmul(r.vsub(V{}, r.get(h[i])), f1inv);
+     pt[i][1]= gi, s= r.vadd(s, gi), pf[i][1]= s, HX[i]= r.out(s);
+     if(r.zero(gi)) continue;
+     for(std::size_t j= 2, m= 2 * i; m <= K; ++j, m+= i) r.add(h[m], r.mul(gi, pt[j][0]));
+    }
+   }
+  }
+  if(!L) return;
+  triples();
+  // x/a が K より大きい項 (a ≤ L/z) を大きい側の累積和で足して、z の大きいほう (x の小さいほう) から決める。
+  std::vector<V> FL(L + 1), GL(L + 1);
+  for(std::size_t z= 1; z <= L; ++z) FL[z]= r.in(FX[K + z]);
+  if constexpr(!INV)
+   for(std::size_t z= 1; z <= L; ++z) GL[z]= r.in((*GX)[K + z]);
+  const V g1= pt[1][1];
+  for(std::size_t z= L; z >= 1; --z) {
+   A s= part[z];
+   if constexpr(!INV) r.add(s, r.dot(f1, GL[z], g1, FL[z]));
+   else r.add(s, r.mul(g1, FL[z]));
+   for(std::size_t a= 2, w= 2 * z; w <= L; ++a, w+= z) r.add(s, r.dot(pt[a][0], GL[w], pt[a][1], FL[w]));
+   if constexpr(!INV) HX[K + z]= r.out(r.get(s));
+   else GL[z]= r.vmul(r.vsub(r.in(T(1)), r.get(s)), f1inv), HX[K + z]= r.out(GL[z]);
+  }
+ }
 };
-}
+}  // namespace dsq_internal
 template <class T> struct DirichletSeriesQuotient {
  using u64= unsigned long long;
  CumSumQuotient<T> c;  // F on Q_N
@@ -61,144 +233,14 @@ template <class T> struct DirichletSeriesQuotient {
  // h = f * g の累積和を Q_N の上で求める。O(N^{2/3})。
  DirichletSeriesQuotient operator*(const DirichletSeriesQuotient& r) const {
   assert(c.N == r.c.N), assert(c.K == r.c.K);
-  const u64 n= c.N;
-  const std::size_t K= c.K, L= (std::size_t)(n / (K + 1));
-  DirichletSeriesQuotient ret(n);
-  auto& X= ret.c.X;
-  const auto& F= c.X;
-  const auto& G= r.c.X;
-  // f(i)、g(i) (i ≤ K) と、ij ≤ K の組を約数の上で畳んだ H(1..K)
-  std::vector<T> fv(K + 1), gv(K + 1);
-  for(std::size_t i= 1; i <= K; ++i) fv[i]= F[i] - F[i - 1], gv[i]= G[i] - G[i - 1];
-  // 和のループで val() を項ごとに呼ばないよう、ZMod のときは値を u32 に写しておく。
-  std::vector<unsigned> fvu, gvu, Fu, Gu;
-  if constexpr(is_zmod_v<T>) {
-   fvu.resize(K + 1), gvu.resize(K + 1);
-   for(std::size_t i= 1; i <= K; ++i) fvu[i]= fv[i].val(), gvu[i]= gv[i].val();
-   Fu.resize(F.size()), Gu.resize(G.size());
-   for(std::size_t i= 0; i < F.size(); ++i) Fu[i]= F[i].val();
-   for(std::size_t i= 0; i < G.size(); ++i) Gu[i]= G[i].val();
-  }
-  std::vector<T> hv(K + 1);
-  for(std::size_t d= 1; d <= K; ++d) {
-   if(fv[d] == T()) continue;
-   for(std::size_t m= 1; d * m <= K; ++m) hv[d * m]+= fv[d] * gv[m];
-  }
-  T s= T();
-  for(std::size_t v= 1; v <= K; ++v) s+= hv[v], X[v]= s;
-  if(!L) return ret;
-  const T f1= fv[1], g1= gv[1];
-  std::vector<T> chg(L + 1);  // chg[d]: d = ⌊N/(ij)⌋ になる組の寄与
-  // 桶に配る組 (i ≤ j、K < ij、j ≤ √(N/i)) と、端の補正
-  for(std::size_t i= 2; i <= K; ++i) {
-   const u64 m= n / i, split= dsq_internal::isqrt(m);
-   if(i > split) break;
-   const T fi= fv[i], gi= gv[i];
-   if(i > K / i) {
-    const u64 d= m / i;
-    if(1 <= d && d <= L) chg[d]+= fi * gi;
-   }
-   const u64 start= std::max<std::size_t>(i, K / i) + 1;
-   for(u64 j= start; j <= split; ++j) {
-    const u64 d= m / j;
-    if(1 <= d && d <= L) chg[d]+= fi * gv[j] + fv[j] * gi;
-   }
-   const u64 row= m / (split + 1);
-   if(1 <= row && row <= L) X[K + row]-= fi * (G[split] - G[i - 1]) + (F[split] - F[i]) * gi;
-  }
-  // 商の列を大きいほうから。running は x = ⌊N/d⌋ 以下の桶の寄与の累積
-  T running= X[K] - (f1 * G[K] + F[K] * g1) + f1 * g1;
-  for(std::size_t d= L; d; --d) {
-   const u64 q= n / d, end= std::min(dsq_internal::isqrt(q), q / (d + 1)), upper= std::min<std::size_t>(L / d, end);
-   running+= chg[d];
-   running+= X[K + d];
-   dsq_internal::Acc<T> sum;
-   for(u64 i= 2; i <= upper; ++i) {
-    const std::size_t j= K + d * i;
-    if constexpr(is_zmod_v<T>) sum.add(fvu[i], Gu[j], Fu[j], gvu[i]);
-    else sum.add(fv[i], G[j], F[j], gv[i]);
-   }
-   for(u64 i= upper + 1; i <= end; ++i) {
-    const std::size_t j= q / i;
-    if constexpr(is_zmod_v<T>) sum.add(fvu[i], Gu[j], Fu[j], gvu[i]);
-    else sum.add(fv[i], G[j], F[j], gv[i]);
-   }
-   T value= running - F[end] * G[end] + sum.get() + F[K + d] * g1;
-   X[K + d]= value + f1 * G[K + d];
-  }
+  DirichletSeriesQuotient ret(c.N);
+  dsq_internal::Solver<T>(c.N).template run<false>(c.X, &r.c.X, ret.c.X);
   return ret;
  }
  // f の Dirichlet 逆元 g (f * g = δ) の累積和を Q_N の上で求める。f(1) ≠ 0 が前提。O(N^{2/3})。
  DirichletSeriesQuotient inv() const {
-  const u64 n= c.N;
-  const std::size_t K= c.K, L= (std::size_t)(n / (K + 1));
-  DirichletSeriesQuotient ret(n);
-  auto& X= ret.c.X;
-  const auto& F= c.X;
-  std::vector<T> fv(K + 1), gv(K + 1);
-  for(std::size_t i= 1; i <= K; ++i) fv[i]= F[i] - F[i - 1];
-  const T f1= fv[1];
-  assert(f1 != T());
-  const T f1inv= f1.inv();
-  // g(i) = -1/f(1) Σ_{j≥2} f(j) g(i/j)。i の小さい順に、約数を i の倍数へ配って求める。
-  gv[1]= f1inv;
-  for(std::size_t i= 1; i <= K; ++i) {
-   if(i > 1) gv[i]= -gv[i] * f1inv;
-   const T w= gv[i];
-   if(w == T()) continue;
-   for(std::size_t j= 2, m= i + i; m <= K; ++j, m+= i) gv[m]+= w * fv[j];
-  }
-  T s= T();
-  for(std::size_t v= 1; v <= K; ++v) s+= gv[v], X[v]= s;
-  if(!L) return ret;
-  const T g1= gv[1];
-  // 和のループで val() を項ごとに呼ばないよう、ZMod のときは値を u32 に写しておく。
-  // X[K + d] は段ごとに 1 つずつ書くので、写しも同じ所で書き換える。
-  std::vector<unsigned> fvu, gvu, Fu, Xu;
-  if constexpr(is_zmod_v<T>) {
-   fvu.resize(K + 1), gvu.resize(K + 1);
-   for(std::size_t i= 1; i <= K; ++i) fvu[i]= fv[i].val(), gvu[i]= gv[i].val();
-   Fu.resize(F.size()), Xu.resize(X.size());
-   for(std::size_t i= 0; i < F.size(); ++i) Fu[i]= F[i].val();
-   for(std::size_t i= 0; i < X.size(); ++i) Xu[i]= X[i].val();
-  }
-  std::vector<T> chg(L + 1);
-  for(std::size_t i= 2; i <= K; ++i) {
-   const u64 m= n / i, split= dsq_internal::isqrt(m);
-   if(i > split) break;
-   const T fi= fv[i], gi= gv[i];
-   if(i > K / i) {
-    const u64 d= m / i;
-    if(1 <= d && d <= L) chg[d]+= fi * gi;
-   }
-   const u64 start= std::max<std::size_t>(i, K / i) + 1;
-   for(u64 j= start; j <= split; ++j) {
-    const u64 d= m / j;
-    if(1 <= d && d <= L) chg[d]+= fi * gv[j] + fv[j] * gi;
-   }
-   const u64 row= m / (split + 1);
-   if(1 <= row && row <= L) X[K + row]-= fi * (X[split] - X[i - 1]) + (F[split] - F[i]) * gi;
-  }
-  T running= -(f1 * X[K] + F[K] * g1) + f1 * g1;
-  for(std::size_t d= L; d; --d) {
-   const u64 q= n / d, end= std::min(dsq_internal::isqrt(q), q / (d + 1)), upper= std::min<std::size_t>(L / d, end);
-   running+= chg[d];
-   running+= X[K + d];
-   dsq_internal::Acc<T> sum;
-   for(u64 i= 2; i <= upper; ++i) {
-    const std::size_t j= K + d * i;
-    if constexpr(is_zmod_v<T>) sum.add(fvu[i], Xu[j], Fu[j], gvu[i]);
-    else sum.add(fv[i], X[j], F[j], gv[i]);
-   }
-   for(u64 i= upper + 1; i <= end; ++i) {
-    const std::size_t j= q / i;
-    if constexpr(is_zmod_v<T>) sum.add(fvu[i], Xu[j], Fu[j], gvu[i]);
-    else sum.add(fv[i], X[j], F[j], gv[i]);
-   }
-   T value= running - F[end] * X[end] + sum.get() + F[K + d] * g1;
-   X[K + d]= f1inv * -value;
-   if constexpr(is_zmod_v<T>) Xu[K + d]= X[K + d].val();
-  }
+  DirichletSeriesQuotient ret(c.N);
+  dsq_internal::Solver<T>(c.N).template run<true>(c.X, nullptr, ret.c.X);
   return ret;
  }
 };

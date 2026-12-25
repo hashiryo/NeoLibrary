@@ -19,10 +19,17 @@ template <class T> struct DirichletSeriesQuotient {
 
 [DirichletSeries](DirichletSeries.md) との違いは、$\sqrt N$ より下の値をすべて持たず、$Q_N$ の上だけで計算することです。`DirichletSeries` の関数のコンストラクタは $1 \le i \le K$ ($K$ は $\sqrt N$ より大きい) の全部で $f$ を呼ぶので、$Q_N$ の上の累積和だけを与える Library Checker の `dirichlet_convolution_and_prefix_sums` のような問題には使えません。ここでは $K = \lfloor\sqrt N\rfloor$ として、$Q_N$ の要素だけを持ちます。
 
-**畳み込みは $O(N^{2/3})$。** $F$、$G$ から $f$、$g$ の $i \le K$ の値を差分で戻し、$ij \le K$ の組は約数の上で畳みます。$ij > K$ の組は $d = \lfloor N/(ij)\rfloor$ ごとの桶に配ります ($x = \lfloor N/d\rfloor$ の答えは下から $d$ までの桶の和になります)。$i \le \sqrt[3]{N}$ で $j \le \sqrt{N/i}$ の組は桶に入れずに残し、商の列を大きいほうから双曲線の方法 ($i \le \sqrt x$ の和と $j \le \sqrt x$ の和から $\sqrt x$ の重なりを引く) で数えます。桶に入れた組と双曲線の重なりは、端の補正で引きます。
+**畳み込みも逆元も $O(N^{2/3})$。** $H(x) = \sum_{ab \le x} f(a) g(b)$ を、$x \le K$ は約数の上の和で求めます。$x = \lfloor N/z \rfloor$ ($z \le L = \lfloor N/(K+1) \rfloor$) は、$c = \lfloor N^{1/3} \rfloor$ として次の式で求めます。
 
-**積の和は `unsigned __int128` に溜めて、最後に 1 回だけ還元します。** $T$ が `ZMod` のときは、$X$ の値をあらかじめ `val()` で `unsigned` に写しておき、積を `unsigned __int128` に足し込みます。法 $M < 2^{30}$ なので 2 つの積の和は $2^{61}$ 未満で、項ごとの還元も桁あふれの判定も要りません。$T$ が `long long` などのときは $T$ のまま和を取り、口は変わりません。
+- $z \le c$ は双曲線の方法で、$s = \lfloor\sqrt x\rfloor$ として $H(x) = \sum_{a \le s} (f(a) G(x/a) + g(a) F(x/a)) - F(s) G(s)$ です。
+- $z > c$ は $v = \lfloor N/z^2 \rfloor$ ($v < z$) で分けて、$H(x) = \sum_{a \le v} (f(a) G(x/a) + g(a) F(x/a)) + I(z) - F(v) G(z) - G(v) F(z)$ です。$I(z)$ は $a, b \le z$ かつ $abz \le N$ の組の $f(a) g(b)$ の和で、$z$ を 1 つ進めるごとに、新しく入る組を足し、$ab$ が $N/z$ を超えた組を引いて保ちます。
 
-**逆元も同じ形。** $g(i) = -\frac{1}{f(1)}\sum_{j \ge 2} f(j) g(i/j)$ を $i \le K$ の昇順に (約数を倍数へ配って) 求め、$x = \lfloor N/d\rfloor$ では $g(x) = -\frac{1}{f(1)}(\sum_{ij \le x} f(i)g(j) + f(1)g(x))$ を同じ双曲線の方法で解きます。
+どちらの和も、$x/a$ が $K$ より大きい項 ($a \le L/z$) は、大きい側の累積和を使って最後に $z$ の大きい順に足します。残りの項は、$a < b \le \sqrt{N/a}$ の組 $(a, b)$ ごとに $t = \lfloor N/(ab) \rfloor$ を 1 回だけ求め、$z = a$ の和、$z = b$ の和、$I$ から組を引く位置 $t$ の 3 か所に配ります。組の数は $O(N^{2/3})$ です。$t$ を幅 32768 の帯に分けて回すので、1 つの帯で読み書きする場所は帯の中に収まり、キャッシュに載ります。方法は reinsirk さんの [Dirichlet_Prefix_Sums](https://github.com/reinsirk/sirkit-cpp-library) (CC0) の考え方によります。
+
+**逆元も同じ形です。** $g(i) = -\frac{1}{f(1)}\sum_{j \ge 2} f(j) g(i/j)$ を $i \le K$ の昇順に (約数を倍数へ配って) 求めると、組を配る段は畳み込みと同じになります。最後の段で、$H(x) = 1$ から $G(x)$ を解きます。
+
+**積の和は 64 bit に溜めます。** $T$ が `ZMod` (法 $M < 2^{30}$) のときは、値を `unsigned` に写して、2 つの積の和 ($2^{61}$ 未満) を `unsigned long long` に足し、$2^{63}$ を越えたら $2^{62}$ 以上の $M$ の倍数を引きます。$\lfloor d/b \rfloor$ は、$N < 2^{49}$ なら逆数の表と `double` の積で求めます (誤差が $1/(2b)$ 未満なので、切り捨てが狂いません)。$T$ が `long long` などのときは $T$ のまま和を取り、口は変わりません。
+
+手元 (Apple M2) で $N = 10^{12}$ の畳み込みが、前の形 (商ごとに双曲線の方法で数え、残りの組を桶に配る形) の 776 ms から 502 ms になりました (スレッドの CPU 時間)。
 
 procon-judge の yosupo-dirichlet-convolution-and-prefix-sums と yosupo-dirichlet-inverse-and-prefix-sums ($T \le 10^4$、$N \le 10^{12}$) の提出が使っています。この形の型はほかにも `DirichletCumSum`、`CumSumDirichletSeries`、`DirichletQuotient` の名前が考えられます。
