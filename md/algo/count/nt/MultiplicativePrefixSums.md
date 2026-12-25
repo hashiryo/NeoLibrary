@@ -17,11 +17,12 @@ class MultiplicativePrefixSums {
  template <class T, class F> std::vector<T> prefix_sums(const std::vector<T>& prime_sums, F prime_power) const;  // 各 x で Σ_{i ≤ x} f(i)
  template <class T, class F> T prefix_sum(const std::vector<T>& prime_sums, F prime_power) const;              // Σ_{i ≤ n} f(i)
 };
+template <class T> struct PrimeCountSum;  // (個数, 和) の組。成分ごとの演算で、重み (1, p) の掛け算を省く
 ```
 
 - `prime_prefix_sums` の `weight` は完全乗法的な関数 ($p^k$ など) で、`prefix(x)` は $\sum_{i \le x} \mathrm{weight}(i)$ を返します。
 - `prefix_sums` と `prefix_sum` の `prime_sums` は、各 $x \in Q_n$ 以下の素数での $f$ の和の表 (昇順) です。`prime_power(p, e)` は $f(p^e)$ を返します。$f(1) = 1$ であることが要ります。
-- 値の型 `T` は `+`、`-`、`*` と `T{1}` を持つことが要ります。素数の個数と和のように 2 本の表をまとめて扱うときは、成分ごとに演算する組の型を渡すと、1 回の篩で両方が求まります。
+- 値の型 `T` は `+`、`-`、`*` と `T{1}` を持つことが要ります。素数の個数と和のように 2 本の表をまとめて扱うときは、成分ごとに演算する組の型 (下の例の `PrimeCountSum`) を渡すと、1 回の篩で両方が求まります。
 - 集計はどれも $O(n^{3/4} / \log n)$、作業領域は $O(\sqrt n)$ です。
 
 ## 例
@@ -30,24 +31,16 @@ $f(p^e) = a e + b p$ の $n$ までの和 (Library Checker の sum_of_multiplica
 
 ```cpp
 using Z = ZMod<469762049>;
-struct Pair {  // (素数の個数, 素数の和) を成分ごとに計算する組
-  Z c, s;
-  Pair() = default;
-  Pair(Z a, Z b) : c(a), s(b) {}
-  explicit Pair(std::uint64_t v) : c(v), s(v) {}
-  Pair& operator+=(const Pair& o) { c += o.c, s += o.s; return *this; }
-  Pair& operator-=(const Pair& o) { c -= o.c, s -= o.s; return *this; }
-  friend Pair operator+(Pair x, const Pair& y) { return x += y; }
-  friend Pair operator-(Pair x, const Pair& y) { return x -= y; }
-  friend Pair operator*(const Pair& x, const Pair& y) { return {x.c * y.c, x.s * y.s}; }
-};
+using P = PrimeCountSum<Z>;  // (素数の個数, 素数の和) を 1 回の篩で求める組
 const MultiplicativePrefixSums s(n);
-const auto ps = s.prime_prefix_sums([](std::uint64_t p) { return Pair{Z(1), Z(p)}; },
-                                    [](std::uint64_t x) { const Z v(x); return Pair{v, v * (v + Z(1)) / Z(2)}; });
+const auto ps = s.prime_prefix_sums([](std::uint64_t p) { return P{Z(1), Z(p)}; },
+                                    [](std::uint64_t x) { const Z v(x); return P{v, v * (v + Z(1)) / Z(2)}; });
 std::vector<Z> g;
-for (const auto& e : ps) g.push_back(a * e.c + b * e.s);
+for (const auto& e : ps) g.push_back(a * e.count + b * e.sum);
 const Z answer = s.prefix_sum(g, [&](std::uint64_t p, unsigned e) { return a * Z(e) + b * Z(p); });
 ```
+
+`PrimeCountSum<T>` は NeoLibrary で足した組の型です。重み $(1, p)$ を掛けるときに個数の成分の掛け算を省くので、成分ごとに素直に掛ける組より、CI の x64 で $n = 10^{13}$ が 2 割ほど速くなります (EPYC 9V74 の gcc で 2191 → 1723 ms、元の提出は 1667 ms)。
 
 ## 中身と出典
 

@@ -9,7 +9,7 @@
 //   s.prefix_sums(prime_sums, prime_power)  // f(1) = 1 の乗法的な f の、各 x ∈ Q_n での Σ_{i ≤ x} f(i)
 //   s.prefix_sum(prime_sums, prime_power)   // 同じ f の Σ_{i ≤ n} f(i) を 1 つだけ返す
 // prime_sums は各 x ∈ Q_n 以下の素数での f の和 (昇順)、prime_power(p, e) は f(p^e)。値の型 T は +、-、* と T{1} を持つこと
-// (2 本の表をまとめて扱うときは、成分ごとの演算の組の型を渡す)。集計はどれも O(n^{3/4} / log n)、作業領域は O(√n)。
+// (素数の個数と和の 2 本は、下の PrimeCountSum<T> で 1 回の篩にまとめられる)。集計はどれも O(n^{3/4} / log n)、作業領域は O(√n)。
 // reinsirk の sirkit-cpp-library の Math/Multiplicative_Prefix_Sums.cpp (CC0-1.0、
 // https://github.com/reinsirk/sirkit-cpp-library) の写し。Library Checker の sum_of_multiplicative_function_large の
 // 426913 (2026-12-24、1355 ms) が使う。方式は Lucy の篩と簡略化した min_25 の篩 (https://atcoder.jp/contests/abc370/editorial/10906)
@@ -1117,6 +1117,24 @@ public:
         std::copy_n(low.begin() + 1, small_, prime_sums.begin());
         return prime_sums;
     }
+};
+
+// 素数の個数と和を 1 回の篩でまとめて求めるときの値の型 (NeoLibrary で足した)。prime_prefix_sums の weight に
+// {T(1), T(p)}、prefix に {T(x), x(x+1)/2} を渡す。重み (1, p) を掛けるときは個数の成分の掛け算を省く (元の提出の
+// PrimeSums と同じ工夫で、CI の x64 で n = 10^13 が 2 割ほど速くなった)。クラスと同じ最適化の設定で定義して、gcc でも
+// インライン展開されるようにする。
+template <class T> struct PrimeCountSum {
+ T count, sum;
+ PrimeCountSum()= default;
+ PrimeCountSum(T c, T s): count(c), sum(s) {}
+ explicit PrimeCountSum(std::uint64_t v): count(v), sum(v) {}
+ PrimeCountSum& operator+=(const PrimeCountSum& o) { return count+= o.count, sum+= o.sum, *this; }
+ PrimeCountSum& operator-=(const PrimeCountSum& o) { return count-= o.count, sum-= o.sum, *this; }
+ friend PrimeCountSum operator+(PrimeCountSum x, const PrimeCountSum& y) { return x+= y; }
+ friend PrimeCountSum operator-(PrimeCountSum x, const PrimeCountSum& y) { return x-= y; }
+ friend PrimeCountSum operator*(const PrimeCountSum& x, const PrimeCountSum& y) {
+  return x.count == T(1) ? PrimeCountSum{y.count, x.sum * y.sum} : PrimeCountSum{x.count * y.count, x.sum * y.sum};
+ }
 };
 
 #if defined(__GNUC__) && !defined(__clang__)
