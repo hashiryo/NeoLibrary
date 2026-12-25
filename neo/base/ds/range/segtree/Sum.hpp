@@ -78,7 +78,7 @@ template <class V> class Wide {
  }
  const u64* L(int h) const { return mem.data() + loff[h]; }
  u64* L(int h) { return mem.data() + loff[h]; }
- [[gnu::always_inline]] u64 prefix(int r) const {
+ [[gnu::always_inline]] u64 prefix_raw(int r) const {
   u64 s= 0;
   for(int h= 0; h < H; ++h) s+= L(h)[std::size_t(r) >> (h * LB)];
   return s;
@@ -118,12 +118,14 @@ public:
   for(int h= 0; h < H; ++h) s+= L(h)[std::size_t(r) >> (h * LB)] - L(h)[std::size_t(l) >> (h * LB)];
   return V(s);
  }
- V all_prod() const { return V(prefix(n)); }
+ // [0, r) の和。段ごとに表を 1 つずつ読む。prod(0, r) は左端の側も読むので、接頭辞だけ要るならこちらが速い。
+ [[gnu::always_inline]] V prefix(int r) const { return V(prefix_raw(r)); }
+ V all_prod() const { return V(prefix_raw(n)); }
  // check(prod(l, r)) が真になる最大の r。境目 x の真偽 g(x) を「x <= l なら真、x > n なら偽、ほかは
  // check(prefix(x) - prefix(l))」とすると、真の並びのあとに偽の並びが来るので、各段で塊の中の最後の真の子へ下りる。
  template <class C> int max_right(int l, const C& check) const {
   assert(0 <= l && l <= n && check(V()));
-  const u64 base= prefix(l);
+  const u64 base= prefix_raw(l);
   u64 acc= 0;
   std::size_t b= 0;
   for(int h= H - 1;; --h) {
@@ -144,7 +146,7 @@ public:
  // 偽の並びのあとに真の並びが来るので、各段で塊の中の最後の偽の子へ下りる。
  template <class C> int min_left(int r, const C& check) const {
   assert(0 <= r && r <= n && check(V()));
-  const u64 top= prefix(r);
+  const u64 top= prefix_raw(r);
   if(check(V(top))) return 0;
   u64 acc= 0;
   std::size_t b= 0;

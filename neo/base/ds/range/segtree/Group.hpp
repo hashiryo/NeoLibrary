@@ -66,12 +66,13 @@ template <class M> class Wide {
  }
  const T* L(int h) const { return mem.data() + loff[h]; }
  T* L(int h) { return mem.data() + loff[h]; }
+public:
+ // [0, r) の積。段ごとに表を 1 つずつ読む。prod(0, r) は左端の側も読んで逆元を掛けるので、接頭辞だけ要るならこちらが速い。
  [[gnu::always_inline]] T prefix(int r) const {
   T s= M::ti();
   for(int h= 0; h < H; ++h) s= M::op(s, L(h)[std::size_t(r) >> (h * LB)]);
   return s;
  }
-public:
  Wide()= default;
  explicit Wide(int n): n(n) {
   build([](int) { return M::ti(); });

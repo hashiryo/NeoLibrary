@@ -18,6 +18,7 @@ void mul(int i, T x);           // a[i] = op(a[i], x)
 void unsafe_set(int i, T x);    // 葉に書くだけで上を作り直さない
 void build();                   // unsafe_set で書いた葉から上を一度に作る
 T prod(int l, int r);           // op(a[l], ..., a[r - 1])
+T prefix(int r);                // op(a[0], ..., a[r - 1])。8 分の接頭辞積の木では prod(0, r) より速い
 template <class X> X prod_eval(int l, int r, X x);  // eval(prod(l, r), x) を合成せずに求める
 T all_prod();
 void apply(int l, int r, E x);  // 作用があるときだけ

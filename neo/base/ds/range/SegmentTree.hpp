@@ -182,6 +182,8 @@ public:
   while(nr) x= M::eval(d[R[--nr]], x);
   return x;
  }
+ // [0, r) の積。8 分の接頭辞積の木 (segtree/Group.hpp、segtree/Sum.hpp) の prefix と口をそろえるためのもので、prod(0, r) と同じ。
+ T prefix(int r) { return prod(0, r); }
  T all_prod() const {
   static_assert(MO, "all_prod はモノイドがあるときだけ");
   return d[1];
