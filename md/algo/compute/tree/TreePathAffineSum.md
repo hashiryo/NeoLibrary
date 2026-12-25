@@ -30,3 +30,5 @@ template <class T> class TreePathAffineSum {
 reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Graph/Tree_Path_Affine_Sum.cpp` (CC0-1.0) の写しです。写すときに、名前空間を外し (内部は `tree_path_affine_sum_internal`)、入力の検査は `NDEBUG` のときに省くようにしました。中のコメントと書式は元のままです。
 
 Library Checker の point_set_tree_path_composite_sum で、元の提出 (425805) はケースの最大 214 ms です。前に procon-judge で [StaticTopTreeReroot](../../../base/engine/tree/StaticTopTreeReroot.md) を使って書いた提出は、CI の x64 で 742 ms でした。
+
+この型を使う NeoLibrary の提出は、CI (run 51745017346) の gcc で、point_set_tree_path_composite_sum が 288 ms (EPYC 7763、同じ回の写しは 296 ms)、根を固定した point_set_tree_path_composite_sum_fixed_root が 71.5 ms (EPYC 9V45) でした。根を固定した版の同じ回の、前の NeoLibrary の提出は 122.4 ms です。

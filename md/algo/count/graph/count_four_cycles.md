@@ -16,3 +16,5 @@ std::vector<std::uint64_t> count_four_cycles_per_edge(int n, std::span<const std
 reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Graph/Count_Four_Cycles.cpp` (CC0-1.0) の写しです。写すときに、名前空間を外し (内部は `count_four_cycles_internal`)、入力の検査は `NDEBUG` のときに省くようにしました。中のコメントと書式は元のままです。
 
 procon-judge の CI (run 51742078958) で、同じ中身の写し (Library Checker の counting_c4 の 422037) は、x64 (Xeon Platinum 8573C) の gcc でケースの最大 81.9 ms、[four_cycles](four_cycles.md) を使う提出は 252.5 ms でした。
+
+この型を使う NeoLibrary の提出 (lib-neo-count) は、次の回 (run 51747124932、EPYC 7763) の gcc で 74.5 ms でした。同じ回の four_cycles を使う提出は 211.8 ms で、2.8 倍速くなっています。

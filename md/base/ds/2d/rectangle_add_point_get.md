@@ -20,3 +20,5 @@ std::vector<std::int64_t> offline_rectangle_add_point_get(std::span<const Rectan
 reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `DataStructure/Offline_Rectangle_Add_Point_Get.cpp` (CC0-1.0) の写しです。写すときに、名前空間を外し (内部は `rectangle_add_point_get_internal`)、入力の検査は `NDEBUG` のときに省くようにしました。中のコメントと書式は元のままです。
 
 procon-judge の CI (run 51742078958) で、同じ中身の写し (Library Checker の rectangle_add_point_get の 425314) は、x64 (EPYC 7763) の gcc でケースの最大 37.8 ms、[OfflineRectangleAddPointGet](OfflineRectangleAddPointGet.md) を使う提出は 140.3 ms でした。
+
+この型を使う NeoLibrary の提出 (lib-neo-ops) は、次の回 (run 51747124932、EPYC 9V45) の gcc で 25.0 ms でした。同じ回の OfflineRectangleAddPointGet を使う提出は 128.4 ms で、5.1 倍速くなっています。

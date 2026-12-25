@@ -22,3 +22,5 @@ std::optional<WidthTwoTreeDecomposition> tree_decomposition_width_two(int n, std
 reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Graph/Tree_Decomposition_Width_Two.cpp` (CC0-1.0) の写しです。写すときに、名前空間を外し (内部は `tree_decomposition_width_two_internal`)、入力の検査は `NDEBUG` のときに省くようにしました。中のコメントと書式は元のままです。参考文献は元のコメントにあります。
 
 procon-judge の CI (run 51742078958) で、同じ中身の写し (Library Checker の tree_decomposition_width_2 の 425827、入出力も元のまま) は、x64 (Xeon Platinum 8370C) の gcc でケースの最大 96 ms、[tree_decomposition_width2](tree_decomposition_width2.md) を使う提出は 160 ms でした。
+
+この型を使う NeoLibrary の提出 (lib-neo-two) は、次の回 (run 51747124932、Xeon Platinum 8573C) の gcc で 145 ms で、同じ回の写しの 158 ms と並びました (前の tree_decomposition_width2 の提出は、この回では測られていません)。

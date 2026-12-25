@@ -22,3 +22,5 @@ std::vector<std::size_t> static_range_lis_lengths(const Sequence& values,
 reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Algorithm/Static_Range_LIS.cpp` (CC0-1.0) の写しです。写すときに、名前空間を外し (内部は `static_range_lis_internal`)、入力の検査は `NDEBUG` のときに省くようにしました。中のコメントと書式は元のままです。参考文献は元のコメントにあります。
 
 procon-judge の CI (run 51742078958) で、同じ中身の写し (Library Checker の static_range_lis_query の 424985 の部品を、クエリを 1 つずつ渡すハーネスで `length` を呼ぶ形にしたもの) は、x64 (Xeon Platinum 8370C) の gcc でケースの最大 77.5 ms、[RangeLIS](RangeLIS.md) を使う提出は 208.2 ms でした。
+
+この型を使う NeoLibrary の提出 (lib-neo-static) は、次の回 (run 51747124932、EPYC 9V45) の gcc で 51.6 ms でした。同じ回の RangeLIS を使う提出は 130.1 ms で、2.5 倍速くなっています。

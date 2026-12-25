@@ -23,3 +23,5 @@ template <std::uint32_t Mod = 998244353> class PointRectangleAffineKDTree {
 reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `DataStructure/Point_Rectangle_Affine_KD_Tree.cpp` (CC0-1.0) の写しです。写すときに、名前空間を外し (内部は `point_rectangle_affine_kd_tree_internal`)、入力の検査は `NDEBUG` のときに省くようにしました。中のコメントと書式は元のままです。
 
 procon-judge の CI (run 51742078958) で、同じ中身の写し (Library Checker の dynamic_point_set_rectangle_affine_rectangle_sum の 422756) は、x64 (EPYC 7763) の gcc でケースの最大 640.9 ms、[KdLazy](KdLazy.md) を使う提出は 2355.4 ms でした。
+
+この型を使う NeoLibrary の提出 (lib-neo-kdaffine) は、次の回 (run 51747124932、EPYC 7763) の gcc で 644.5 ms でした。同じ回の KdLazy を使う提出は 2326.0 ms で、3.6 倍速くなっています。
