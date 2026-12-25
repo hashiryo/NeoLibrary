@@ -31,9 +31,10 @@
 // 組の数は O(N^{2/3}) で、t は帯に分けて回すので、読み書きする場所は帯の中に収まる。方法は reinsirk の
 // Dirichlet_Prefix_Sums (CC0、https://github.com/reinsirk/sirkit-cpp-library) の考え方による。
 // T が ZMod (法 < 2^30) のときは、値を u32 に写し、積の和を u64 に溜めて 2^63 を越えたら法の倍数を引く。
-// ⌊d / b⌋ は、N < 2^49 なら逆数の表と double の積で求める (誤差は 1 / (2b) 未満で、切り捨てが狂わない)。
-// ZMod では、組を配るループを AVX2 で 4 組ずつ回す。(F(t), G(t)) と t に配る和を 16 byte の 1 つの組に置き、4 つの組を
-// 128 bit ずつ読んで並べ替える。b ≤ √d なら連続する b の t はどれも違うので、4 組の書き込みはぶつからない。
+// ⌊d / b⌋ は、N < 2^49 かつ b ≤ min(K, 2^18) なら逆数の表 (min(K, 2^18) + 1 個) と double の積で求める (誤差は 1 / (2b) 未満で、
+// 切り捨てが狂わない)。それより大きい b と N ≥ 2^49 では整数の割り算。
+// ZMod では、逆数の表を使う b の範囲で組を配るループを AVX2 で 4 組ずつ回す。(F(t), G(t)) と t に配る和を 16 byte の 1 つの組に
+// 置き、4 つの組を 128 bit ずつ読んで並べ替える。b ≤ √d なら連続する b の t はどれも違うので、4 組の書き込みはぶつからない。
 namespace dsq_internal {
 using u32= unsigned;
 using u64= unsigned long long;
@@ -91,7 +92,7 @@ template <class T> class Solver {
  R r;
  u64 n;
  std::size_t K, L;
- std::vector<double> rec;  // rec[b] = 1 / b
+ std::vector<double> rec;  // rec[b] = 1 / b (N < 2^49 のとき min(K, 2^18) + 1 個)
  struct alignas(16) Cell {
   P2 pf;  // (F(t), G(t))
   A ex;   // I から t で引く組の積

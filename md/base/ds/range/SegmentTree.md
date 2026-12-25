@@ -48,7 +48,7 @@ seg.build();
 
 2 つは二分木の形 (`BinarySegmentTree` と、1. と 2. の条件の外の `M`) にだけあります。`segtree/` の標準の構造体と 8 分の接頭辞積の木にはありません。作用つきの木では作用を押し下ろさず、葉の値にも当てないので、作った直後の書き込みにだけ使えます。木の大きさは 2 の冪に丸めるので、`mp` が bool を返す Beats では、詰め物の葉の分だけ余計に子へ下りることがあります (答えは変わりません)。
 
-中身は、次を順に見て選びます。口はどれも同じです (上の `unsafe_set` と `build()` だけは 3. の二分木にだけあります)。
+中身は、次を順に見て選びます。口は木によって違い、`unsafe_set`、`build()`、`prod_eval` は 3. の二分木にだけあり、`prefix` は 3. の二分木と 2. の `WideGroupTree`、`monoid::Sum` の `WideSumTree` にだけあります (ほかの `segtree/` の速い木にはありません)。
 
 1. segtree/ の標準の構造体 (`monoid::Sum`、`monoid::AddMin`、`monoid::AffineSum` など) は、そのヘッダが中身を子を 8〜16 個持つ AVX2 の木に替えます。そのヘッダを読んでいないと、1. の構造体は 3. の二分木ではなく static_assert で止まります (速い木があるのに黙って二分木にしないため)。二分木でよいときは `BinarySegmentTree<M>` と書いてください。
 2. `inv` (逆元) と `commute` (可換の印) を持ち、作用を持たないモノイドは、[segtree/Group](segtree/Group.md) の 8 個ずつの接頭辞積の木で受けます。

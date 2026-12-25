@@ -27,7 +27,7 @@ int xor_max(int x) const;  // y xor x が最大になる要素 y。空なら -1
 | 型 | 入れられる値 | メモリ | 引けるもの |
 | --- | --- | --- | --- |
 | FastSet | 0 以上 n 未満 (n は作るときに決める) | 値の範囲 n に比例 (n = $10^7$ で 1.25 MB) | 入っているか、前後の要素、xor の最小と最大 |
-| [SparseFastSet](SparseFastSet.md) | 0 以上 n 未満 ($n \le 2^{31}$) | 範囲の $n / 128$ byte と、要素の数に比例する分 | FastSet と同じ |
+| [SparseFastSet](SparseFastSet.md) | 0 以上 n 未満 ($n \le 2^{31} - 1$) | 範囲の $n / 128$ byte と、要素の数に比例する分 | FastSet と同じ |
 | [OrderedSet](OrderedSet.md)`<false>` | int の全域 | 要素の数に比例 | 入っているか、前後の要素 |
 | [OrderedSet](OrderedSet.md)`<true>` | int の全域 | 要素の数に比例 | 上に加えて、k 番目と x 以下の個数 |
 | [HashMap](../hash/HashMap.md) | u64 の全域 | 要素の数に比例 | 入っているか (順序は無い) |

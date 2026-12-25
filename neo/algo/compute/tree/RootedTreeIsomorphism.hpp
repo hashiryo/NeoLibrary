@@ -31,9 +31,11 @@ inline RootedSubtreeClasses rooted_subtree_classes(const Tree& t) {
  const int n= int(t.size());
  res.cls.assign(std::size_t(n), -1);
  if(n == 0) return res;
+#ifndef NDEBUG
  int roots= 0;
  for(int v= 0; v < n; ++v) roots+= t.parent(v) < 0;
  assert(roots == 1);  // 森は受けない
+#endif
  // 表は類の番号を持ち、空きは -1。負荷が 1/2 以下になる大きさにする。
  std::size_t cap= 1;
  while(cap < std::size_t(n) * 2) cap<<= 1;

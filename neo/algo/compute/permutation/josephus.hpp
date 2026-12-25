@@ -280,8 +280,8 @@ public:
 };
 #endif
 
-#ifndef SIRKIT_JOSEPHUS
-#define SIRKIT_JOSEPHUS
+#ifndef NEO_JOSEPHUS_JOSEPHUS_DEFINED
+#define NEO_JOSEPHUS_JOSEPHUS_DEFINED
 
 namespace detail
 {

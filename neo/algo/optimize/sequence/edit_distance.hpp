@@ -2,7 +2,7 @@
 // 2 つの列の編集距離 (1 文字の挿入、削除、置き換えを 1 回と数えた最小の回数、Levenshtein 距離) と、編集の操作列を求める。
 //   edit_distance(a, b)               // O(nm) 時間、O(min(n, m)) の領域
 //   edit_distance_at_most(a, b, k)    // 距離が k 以下ならその値、超えるなら std::nullopt。帯の中だけを見るので O(max(n, m) k)
-//   edit_alignment(source, target[, equal])   // 最小の回数と操作の列 (std::string_view か std::span、一致の判定を渡せる)
+//   edit_alignment(source, target[, equal])   // 最小の回数と操作の列 (std::string_view か std::span か std::vector。equal は std::span と std::vector のときだけ)
 // reinsirk の sirkit-cpp-library の String/Edit_Distance.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library) の写し。
 // AOJ DPL_1_E の提出が使う。
 // 変えた所: 同梱の編集操作の復元が別の二重読み込みの防ぎを持つので、名前空間 sirkit を edit_distance_internal に改名し、外には上の 3 つを
@@ -20,8 +20,8 @@
 //
 // [同梱の編集操作の復元]
 // edit_alignment: std::vectorをそのまま渡せる。spanへの変換時に要素はコピーしない。
-// edit_alignment(source,target,equal={}): spanまたはstring_viewを受け取り、最小編集回数と操作列を返す。
-// spanではequal(a,b)で元の値aと先の値bの一致を判定する。既定比較は==。
+// edit_alignment(source,target[,equal]): spanまたはvector (equalを渡せる) かstring_view (2引数だけ) を受け取り、最小編集回数と操作列を返す。
+// spanとvectorではequal(a,b)で元の値aと先の値bの一致を判定する。既定比較は==。
 // EditAlignment{distance,steps}: distanceは挿入・削除・置換の合計、stepsは先頭から処理する操作列。
 // EditAction::kMatch/kReplaceは両列、kEraseは元の列、kInsertは先の列を1要素進める。
 // n,mを長さとしてO(n*m+n+m+1)時間、結果を除きO(1+min(n,m)+log(max(n,m)+1))領域。
