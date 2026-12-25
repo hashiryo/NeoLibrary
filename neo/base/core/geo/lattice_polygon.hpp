@@ -2,11 +2,11 @@
 // 整数の頂点からなる多角形の内部と境界の格子点の数を、Pick の定理で求める。
 //   LatticePolygonPoints lattice_polygon_points(std::span<const std::pair<int64_t, int64_t>> vertices);
 // 頂点は境界順 (時計回り・反時計回り、閉路の先頭の再掲も可) で渡す。返り値の interior (内部)、boundary (境界)、total() (合計)。
-// 最大の座標差が 2^32 - 1 を超えるときは std::overflow_error。空、点、一直線上の入力にも対応する。
+// 最大の座標差が 2^32 - 1 を超えるときと、interior と boundary の和が uint64_t を超えるときは std::overflow_error。空、点、一直線上の入力にも対応する。
 // 頂点数 n、最大の座標差 w として O(n log(w + 2)) 時間、O(1) 追加領域。整数だけで正確に計算する。
 // reinsirk の sirkit-cpp-library の Geometry/Lattice_Polygon.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library) の写し。
 // 競プロ典型 90 問の 041 の提出が使う。凸包は NeoLibrary の Convex (base/core/geo/Convex.hpp) で作り、この関数に渡す。
-// 変えた所: 名前空間 sirkit と detail を外し (内部は lattice_polygon_internal)、入力の検査は NDEBUG のときに省く。同梱の geo の型と convex_hull は、
+// 変えた所: 名前空間 sirkit と detail を外し (内部は lattice_polygon_internal)。同梱の geo の型と convex_hull は、
 // NeoLibrary に同じ役割の Point と Convex があるので写していない。中のコメントは元のまま、書式も元のまま (整えるのは後に回す)。
 // Library: Geometry/Lattice_Polygon.cpp
 // SPDX-License-Identifier: CC0-1.0

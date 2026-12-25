@@ -26,7 +26,7 @@ std::vector<std::size_t> minimum_spanning_forest(
 
 `exchange[i]` は、辺 `i` が森に含まれるときは、`i` を除いて代わりに入れる最小の重みの非木辺です (代わりが無ければ `std::nullopt`)。辺 `i` が森に含まれないときは、`i` を強制するとき除く木辺です (自己辺は `std::nullopt`)。同じ重みの候補は入力の番号が小さいものを選びます。時間は $O(n \log(n + 1) + m(\log(m + 1) + \log(n + 1)))$、領域は $O(n \log(n + 1) + m)$ です。
 
-`minimum_spanning_forest` は、重みの順に辺を Kruskal で選んだ森の辺の番号を返します。重みは基数ソートで並べます。
+`minimum_spanning_forest` は、重みの順に辺を Kruskal で選んだ森の辺の番号を返します。辺が 1024 本以上のときは重みを基数ソートで並べ、それより少ないときは比較の並べ替えで並べます。
 
 ## 出典と測った値
 

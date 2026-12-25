@@ -35,7 +35,7 @@ class KruskalReconstructionTree {
 
 頂点は `0` から `n - 1` の番号です。`edges` は `SpanningTreeEdge{from, to, weight}` の並びで、非連結のグラフや多重辺も受けます。
 
-葉は `0` から `n - 1` で、辺を 1 本併合するたびに `n` から新しい番号の節を作ります。根の親と葉の子は `-1`、葉の `weight` は `std::nullopt` です。`merge_node(u, v)` は 2 頂点が初めて同じ成分に入る節で、`u == v` なら `u`、非連結なら `-1` を返します。`merge_weight(u, v)` はそのときの辺の重みです。`component_at(v, threshold)` は、しきい値の重みまで辺を加えたときの、`v` を含む成分を表す節を返します。
+葉は `0` から `n - 1` で、辺を 1 本併合するたびに `n` から新しい番号の節を作ります。根の親と葉の子は `-1`、葉の `weight` は `std::nullopt` です。`merge_node(u, v)` は 2 頂点が初めて同じ成分に入る節で、`u == v` なら `u`、非連結なら `-1` を返します。`merge_weight(u, v)` はそのときの辺の重みです (`u == v` か非連結なら `std::nullopt`)。`component_at(v, threshold)` は、しきい値の重みまで辺を加えたときの、`v` を含む成分を表す節を返します (`increasing` なら重みが `threshold` 以下の辺、`decreasing` なら `threshold` 以上の辺を加えます)。
 
 `order` は `KruskalOrder::increasing` (軽い辺から。既定) か `KruskalOrder::decreasing` (重い辺から) で、同じ重みの辺は入力の順に処理します。`increasing` なら `merge_weight` は 2 頂点を繋ぐ経路の辺の最大値の最小 (最大ボトルネック)、`decreasing` なら辺の最小値の最大です。
 

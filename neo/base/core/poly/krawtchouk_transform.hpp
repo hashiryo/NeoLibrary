@@ -4,7 +4,7 @@
 //   krawtchouk_transform<Conv>(f)           // 変換した係数列 (f と同じ長さ)。空列なら空を返す
 //   inverse_krawtchouk_transform<Conv>(f)   // 変換を元に戻す (2^N で割ったもの)
 // 手間はテイラーシフトを 2 回呼ぶ O(M(d)) で、M は畳み込みの手間。
-// K は体で、|f| は法 (標数) より小さいこと。
+// K は体で、|f| は法 (標数) より小さいこと。逆変換は 2 が逆元を持つこと (法が 2 でないこと) も要る。
 // 核はテンプレート引数 Conv で受け、省くと include した核のうち K を受け持つ既定の核になる。
 #include <algorithm>
 #include <cstddef>

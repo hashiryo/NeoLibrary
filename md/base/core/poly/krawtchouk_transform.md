@@ -12,7 +12,7 @@ template <class Conv, class K>
 std::vector<K> inverse_krawtchouk_transform(const std::vector<K>& f);
 ```
 
-`f` の長さを $d$ とすると、どちらも長さ $d$ の列を返します。空列なら空を返します。手間は $O(M(d))$ で、$M$ は畳み込みの手間です。`K` は体で、$|f|$ は法 (標数) より小さいことが要ります。
+`f` の長さを $d$ とすると、どちらも長さ $d$ の列を返します。空列なら空を返します。手間は $O(M(d))$ で、$M$ は畳み込みの手間です。`K` は体で、$|f|$ は法 (標数) より小さいことが要ります。`inverse_krawtchouk_transform` は、これに加えて `K(2)` が逆元を持つこと (法が 2 でないこと) が要ります。
 
 核はテンプレート引数 `Conv` で受け、省くと include した核のうち `K` を受け持つ既定の核になります。
 

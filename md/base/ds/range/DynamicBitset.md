@@ -34,7 +34,7 @@ class DynamicBitset {
 
 `n` bit を 0 で初期化するか、`value` を渡して全部同じ値にします。`DynamicBitset("1011")` のように 01 文字列からも作れます。このとき文字列の先頭が一番上の bit (位置 `n - 1`) です。
 
-`intersection_count(other)` は 2 つの AND の 1 の数で、`intersection_parity(other)` はその偶奇です。1 bit の操作と `size()` は $O(1)$ で、全 bit の操作、2 項の演算、シフト、探索は $O(\lceil n / 64 \rceil)$ です。`NDEBUG` でないときは、範囲外の位置と、長さの合わない 2 項の演算が例外で止まります。
+`intersection_count(other)` は 2 つの AND の 1 の数で、`intersection_parity(other)` はその偶奇です。1 bit の操作と `size()` は $O(1)$ で、全 bit の操作、2 項の演算、シフト、探索は $O(\lceil n / 64 \rceil)$ です。`NDEBUG` でないときは、範囲外の位置、長さの合わない 2 項の演算、`count(l, r)` の範囲の誤り、01 以外の文字を含む文字列が例外で止まります。
 
 x86_64 の gcc と clang では、対応する CPU のとき POPCNT と AVX2 の経路を使います。clang で AVX2 が既定の対象なら、標準のループを自動でベクトル化する経路にします。arm では `__ARM_NEON` のときに Neon の経路を使います。
 
