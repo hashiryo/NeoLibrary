@@ -52,8 +52,8 @@ template <class T> struct DivConst {
  [[gnu::always_inline]] T operator()(const T& x) const { return use_mul ? x * inv : x / c; }
 };
 // ⌊M/n⌋ (1 ≤ n ≤ K) を、1/n の表との積で求める。M + 1/2 は正確に表せて、積の誤差は 1/(2n) 未満なので
-// (M < 2^51)、切り捨てが狂わない。表を引く n は篩の 1 段の中で連続するので、double の割り算 (x64 では掛け算の
-// 数倍かかる) より速い。表は K + 1 個の double。
+// (M < 2^51)、切り捨てが狂わない。表を引く n は篩の 1 段の中で連続する。手元 (M2) の N = 10^13 で表を作る段が 14 %
+// 縮んだが、CI の x64 では差が出なかった (割り算の時間が、飛び飛びの読み込みの待ちに隠れる)。表は K + 1 個の double。
 struct Recip {
  std::vector<double> r;
  explicit Recip(std::size_t K): r(K + 1) {
