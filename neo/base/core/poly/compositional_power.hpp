@@ -607,10 +607,10 @@ class CompositionalPower {
     for (int r= 0; r < g; ++r) {
      const int delta= (r - int(k % g) + g) % g;
      const int m= (n_ - 1 - delta) / g + 1;
-     const unsigned long long t0= k + delta;
+     const K t0= K(k) + K(delta);
      std::vector<K> q(Lmax);
      for (int j= 0; j < Lmax; ++j) q[j]= cd.Q[r][j] * gp[j];
-     q= taylor_shift<Conv>(q, K(t0) * inv_g);
+     q= taylor_shift<Conv>(q, t0 * inv_g);
      int len= Lmax;
      while (len > 0 && q[len - 1] == K()) --len;
      std::vector<K> vals;
