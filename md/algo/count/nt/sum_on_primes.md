@@ -5,6 +5,8 @@ documentation_of: ../../neo/algo/count/nt/sum_on_primes.hpp
 
 $n$ 以下の素数の $k$ 乗和を、$n \in S = \{\lfloor N/i \rfloor\}$ の所だけに持つ表で作り、それを使って加法的関数と乗法的関数の $N$ までの和を求めます。
 
+乗法的関数の和を速く求めたいときや、すべての商の点での和が要るときは、[MultiplicativePrefixSums](MultiplicativePrefixSums.md) を使ってください (手元で 2〜3 倍速い)。
+
 ```cpp
 template <class T> CumSumQuotient<T> power_sum_on_primes(unsigned long long N, std::size_t k);
 template <class T> std::vector<CumSumQuotient<T>> sums_of_powers_on_primes(unsigned long long N, std::size_t D);
