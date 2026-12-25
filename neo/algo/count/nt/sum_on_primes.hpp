@@ -201,6 +201,42 @@ template <std::size_t ND, class T> void sieve_power_sums(const std::array<T*, ND
   }
  }
 }
+// 次数 0 と 1 の 2 本 (素数の個数と和) の表を、1 本の配列に交互に並べて篩う。大きい側の表から小さい側の表を引くとき
+// (⌊M/n⌋ の位置は飛び飛び)、2 本の値が同じキャッシュラインに載る。手順は sieve_power_sums<2> と同じ。
+template <class T> void sieve_pair(T* x0, T* x1, std::size_t K, u64 N, const Recip& rc) {
+ using P2= std::array<T, 2>;
+ const std::size_t size= 2 * K + 1;
+ std::vector<P2> Y(size);
+ for(std::size_t i= 0; i < size; ++i) Y[i]= {x0[i], x1[i]};
+ for(std::size_t p= 2; p <= K; ++p) {
+  if(Y[p][0] == Y[p - 1][0]) continue;
+  const u64 q= (u64)p * p, M= N / p;
+  const std::size_t t= K / p, u= std::min<u64>(K, N / q);
+  const P2 tk= Y[p - 1];
+  const T pw= T(p);
+  const auto drop= [&](const P2& s) __attribute__((always_inline)) { return P2{s[0] - tk[0], (s[1] - tk[1]) * pw}; };
+  for(std::size_t n= 1; n <= t; ++n) {
+   const P2 d= drop(Y[n * p + K]);
+   Y[n + K][0]-= d[0], Y[n + K][1]-= d[1];
+  }
+  const u64 th= std::clamp<u64>(3 * isqrt(M), (u64)t, (u64)u);
+  const double Mh= double(M) + 0.5;
+  for(u64 n= t + 1; n <= th; ++n) {
+   const P2 d= drop(Y[rc(Mh, n)]);
+   Y[n + K][0]-= d[0], Y[n + K][1]-= d[1];
+  }
+  for_each_quotient_block(M, th + 1, u, [&](std::size_t j, u64 n0, u64 n1) {
+   const P2 d= drop(Y[j]);
+   for(std::size_t i= (std::size_t)n0 + K, ie= (std::size_t)n1 + K; i <= ie; ++i) Y[i][0]-= d[0], Y[i][1]-= d[1];
+  });
+  for(std::size_t j= t; j >= p; --j) {
+   const u64 vlo= (u64)j * p, vhi= std::min<u64>(K, vlo + p - 1);
+   const P2 d= drop(Y[j]);
+   for(u64 v= vlo; v <= vhi; ++v) Y[v][0]-= d[0], Y[v][1]-= d[1];
+  }
+ }
+ for(std::size_t i= 0; i < size; ++i) x0[i]= Y[i][0], x1[i]= Y[i][1];
+}
 // 次数 D + 1 本 (D >= 4) の表を、同じ素数の間は 1 本のループで篩う (次数の数がコンパイル時に決まらないとき)。
 template <class T> void sieve_power_sums_any(std::vector<CumSumQuotient<T>>& ret, std::size_t K, u64 N, const Recip& rc) {
  const std::size_t D= ret.size() - 1;
@@ -311,7 +347,7 @@ template <class T> std::vector<CumSumQuotient<T>> sums_of_powers_on_primes(unsig
   for(T& x: ret[d].X) x-= T(1);
  const sum_on_primes_internal::Recip rc(K);
  if(D == 0) sum_on_primes_internal::sieve_counts(ret[0].X, K, N, rc);
- else if(D == 1) sum_on_primes_internal::sieve_power_sums(std::array<T*, 2>{ret[0].X.data(), ret[1].X.data()}, K, N, rc);
+ else if(D == 1) sum_on_primes_internal::sieve_pair(ret[0].X.data(), ret[1].X.data(), K, N, rc);
  else if(D == 2)
   sum_on_primes_internal::sieve_power_sums(std::array<T*, 3>{ret[0].X.data(), ret[1].X.data(), ret[2].X.data()}, K, N, rc);
  else if(D == 3)
