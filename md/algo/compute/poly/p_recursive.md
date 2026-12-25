@@ -30,3 +30,5 @@ $$a_N = \frac{e_{d-1}^\top B(N-d) \cdots B(0)\, v_0}{\prod_{n=0}^{N-d} p_d(n)}$$
 法を周期にする道は、$B(n + M) = B(n)$ から $\prod_{i<qM+r} B(i) = \left(\prod_{i<r} B(i)\right)\left(\prod_{i<M} B(i)\right)^q$ を使います。1 周期分の積は同じ BSGS で行列として作り、行列の冪で $q$ 乗します。
 
 procon-judge の self-poly-p-recursive (d 1〜4、e 0〜3、N は 1e10 まで) で測りました。AMD EPYC 9V74 の x64-gcc (run 46106034973) で、合計 2465 ms (最大 969 ms、29 MB) です。多点評価で係数を作る版は 4949 ms、AVX2 の核では 1270 ms でした。
+
+初めの項から漸化式の $p_i$ を当てはめるには [p_recursive_guess](p_recursive_guess.md) を使います。
