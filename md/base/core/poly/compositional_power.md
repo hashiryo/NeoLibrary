@@ -3,21 +3,26 @@ title: 合成羃
 documentation_of: ../../neo/base/core/poly/compositional_power.hpp
 ---
 
-$f(0) = 0$、$f'(0) \ne 0$ の $f$ について、$f$ を $k$ 回合成した $f^{\langle k \rangle} \bmod x^n$ を求めます。手間は $O(n \log^2 n + \log k)$ です。
+$f(0) = 0$、$f'(0) \ne 0$ の $f$ について、$f$ を $k$ 回合成した $f^{\langle k \rangle} \bmod x^n$ と、指数をずらした $[x^{n-1}] f^{\langle k+i \rangle}$ ($i = 0, \dots, n-1$) を求めます。手間は $O(n \log^2 n + \log k)$ です。
 
 ```cpp
 template <class Conv, class K>
 std::vector<K> compositional_power(const std::vector<K>& f, unsigned long long k, int n);
+template <class Conv, class K>
+std::vector<K> compositional_power_column(const std::vector<K>& f, unsigned long long k, int n);
 ```
 
 - `compositional_power<Conv>(f, k, n)`: $f^{\langle k \rangle} \bmod x^n$ の先頭 $n$ 項。$k = 0$ のときは $x$ を返します。
+- `compositional_power_column<Conv>(f, k, n)`: $[x^{n-1}] f^{\langle k+i \rangle}$ ($i = 0, \dots, n-1$) の $n$ 項。
 - $K$ は法 $p$ が素数の `ZMod` で、$n < p$ であることが要ります。法は `mod()` で読みます。
 - 核はテンプレート引数 `Conv` で受けます。省くと、include した核のうち `K` を受け持つ既定の核になります。
 - 指数 $k$ は `unsigned long long` で受けます。$a^k$ の指数には $k$ をそのまま使い、流れ $R_k$ には $k \bmod p$ を渡します。
 
 ## 中身
 
-noya2 の解説 [形式的冪級数の合成羃](https://noya2ruler.github.io/cp-editorials/yukicoder-3885/) の第 4〜7 章の方法です。元の問題は yukicoder No.3885 General Compositional Power で、ここではその row (係数列) だけを求めます。col (指数をずらした係数列) はまだ入っていません。
+noya2 の解説 [形式的冪級数の合成羃](https://noya2ruler.github.io/cp-editorials/yukicoder-3885/) の第 4〜7 章と応用 1 の方法です。元の問題は yukicoder No.3885 General Compositional Power で、`compositional_power` が row (指数を固定した係数列)、`compositional_power_column` が col (指数をずらした係数列) に当たります。
+
+### row
 
 $f$ と合成可換な標準形 $S$ を座標 $J$ ($f \circ J = J \circ S$) で作ると、$f^{\langle k \rangle} = J \circ S^{\langle k \rangle} \circ J^{-1}$ になります。次の順に計算します。
 
@@ -29,4 +34,17 @@ $f$ と合成可換な標準形 $S$ を座標 $J$ ($f \circ J = J \circ S$) で�
 
 $F(D)(b) = \sum_i F_i D^i(b)$ は、$D(w) = \eta w'$ の係数行列の列 $Z_d$ が満たす漸化式 $Z_{d+g} = (cdy - c\rho)Z_d + b_{d+g} + c\rho b_d$ を使い、$F$ との内積 $\langle F, Z_d \rangle$ を、同じ余り $s$ の列をまとめて分割統治で求めます。右半分に渡す内積は [middle_product](../convolve/convolve.md) で作ります。
 
-合成には [compose](compose.md) と [compose_inv](compose_inv.md) を、FPS の演算には [fps](fps.md) を使います。LinearStep、Seed、Flow、Lift と $F(D)(b)$ の分割統治は内部の名前空間に閉じています。
+### col
+
+`compositional_power_column` は同じ座標 $J$ と標準形 $S$ を作り直します。$d = n - 1$、$\lambda_v = [x^d](J^{-1})^v$ とおき、$\Lambda(P) = [x^d](P \circ J^{-1}) = \sum_v \lambda_v [x^v] P$ とすると、求めたい値は $\mathrm{ans}_t = \Lambda(J \circ S^{\langle t \rangle})$ ($t = k, \dots, k+n-1$) です。
+
+- **重み**: $\lambda_0 = 0$ で、$1 \le v \le d$ では Lagrange の反転公式から $\lambda_v = (v/d)[x^{d-v}](x/J)^d$ です。$\exp(d \log(x/J))$ を求めれば $O(d \log d)$ で得られます。
+- **線形化できたとき**: $S = ax$ なので、$J \circ S^{\langle t \rangle}$ の $v$ 次係数は $a^{vt}[x^v]J$ です。そこで $P(z) = \sum_v \lambda_v [x^v]J\, z^v$ とおくと $\mathrm{ans}_t = P(a^t)$ になります。これを [geometric](geometric.md) の等比点評価で $a^k, a^{k+1}, \dots, a^{k+n-1}$ 上でまとめて求めます。点が重なっても使えます。
+- **線形化が止まったとき**: $S = aR_1$ で、$R_t$ と $a^t x$ は合成可換です。$J$ を次数の余り $s$ ($0 \le s < g$) ごとに $J = \sum_s J_s$ と分けると、流れの補題から $J_s \circ S^{\langle t \rangle} = a^{st} \sum_i \frac{t^i}{i!} D^i(J_s)$ です。
+- **$W_s$ の計算**: $\Lambda$ の線形性を使うと $\mathrm{ans}_t = \sum_s a^{st} P_s(t)$ と書けます。ここで $P_s(T) = \sum_i [y^i] W_s\, T^i / i!$、$W_s = \sum_j \lambda_{s+gj} Z_{s+gj}$ です。$Z_v = \sum_i ([x^v] D^i(J)) y^i$ は導分 $D(w) = \eta w'$ の係数行列の列です。同じ余り $s$ の列 $C_j = Z_{s+gj}$ は $C_{j+1} = (c(s+gj)y - c\rho) C_j + \gamma_{j+1} + c\rho \gamma_j$ ($\gamma_j = [x^{s+gj}]J$) を満たします (最終列では $A = 1$、$e = 0$)。列の重み付き和 $W_s$ は、row の $F(D)(b)$ の分割統治を転置した形で求めます。
+- **列の分割統治**: 区間 $l \le j < r$ の列を $C_r = A C_l + B$、重み付き和を $\sum_{j=l}^{r-1} \lambda_{s+gj} C_j = U C_l + V$ にまとめます。左右の子からは $A = A_R A_L$ と $B = A_R B_L + B_R$ を作ります。同じく $U = U_L + U_R A_L$ と $V = V_L + U_R B_L + V_R$ です。短い区間 (幅 16 以下) は再帰を打ち切って直接進めます。
+- **評価**: $Q_r(T) = \sum_s a^{sr} P_s(T)$ ($0 \le r < g$) とおくと $\mathrm{ans}_t = Q_{t \bmod g}(t)$ です。$Q_r$ は次数ごとに $P_s$ の係数を等比点評価して作ります ($g \le 64$ のときは直接足します)。$t$ のうち $t \bmod g = r$ のものは $t_0 + gx$ の形なので、$Q_r(t_0 + gx)$ に直して ([taylor_shift](taylor_shift.md))、[sample_shift](sample_shift.md) の `sample_points_eval` で $0, 1, \dots$ 上の値を求めます。$Q_r$ の次数が 32 以下のときは Horner 法で各点を直接評価します。
+
+行と列で座標 $J$ を共有する型は公開していません。座標を作る部分は内部の `build_coordinate` にまとめていますが、`compositional_power` と `compositional_power_column` はそれぞれで呼んでいます。
+
+合成には [compose](compose.md) と [compose_inv](compose_inv.md) を、FPS の演算には [fps](fps.md) を使います。LinearStep、Seed、Flow、Lift、$F(D)(b)$ の分割統治、列の重み付き和の分割統治は内部の名前空間に閉じています。
