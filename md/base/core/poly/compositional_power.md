@@ -51,7 +51,7 @@ $F(D)(b) = \sum_i F_i D^i(b)$ は、$D(w) = \eta w'$ の係数行列の列 $Z_d$
 
 ### col
 
-`column` は型が持つ座標 $J$ と標準形 $S$ を使います。$d = n - 1$、$\lambda_v = [x^d](J^{-1})^v$ とおき、$\Lambda(P) = [x^d](P \circ J^{-1}) = \sum_v \lambda_v [x^v] P$ とすると、求めたい値は $\mathrm{ans}_t = \Lambda(J \circ S^{\langle t \rangle})$ ($t = k, \dots, k+n-1$) です。
+`column` は型が持つ座標 $J$ と標準形 $S$ の係数 ($a, g, c, \rho$) を使います。$d = n - 1$、$\lambda_v = [x^d](J^{-1})^v$ とおき、$\Lambda(P) = [x^d](P \circ J^{-1}) = \sum_v \lambda_v [x^v] P$ とすると、求めたい値は $\mathrm{ans}_t = \Lambda(J \circ S^{\langle t \rangle})$ ($t = k, \dots, k+n-1$) です。
 
 - **重み**: $\lambda_0 = 0$ で、$1 \le v \le d$ では Lagrange の反転公式から $\lambda_v = (v/d)[x^{d-v}](x/J)^d$ です。$\exp(d \log(x/J))$ を求めれば $O(d \log d)$ で得られます。
 - **線形化できたとき**: $S = ax$ なので、$J \circ S^{\langle t \rangle}$ の $v$ 次係数は $a^{vt}[x^v]J$ です。そこで $P(z) = \sum_v \lambda_v [x^v]J\, z^v$ とおくと $\mathrm{ans}_t = P(a^t)$ になります。これを [geometric](geometric.md) の等比点評価で $a^k, a^{k+1}, \dots, a^{k+n-1}$ 上でまとめて求めます。点が重なっても使えます。
@@ -60,6 +60,6 @@ $F(D)(b) = \sum_i F_i D^i(b)$ は、$D(w) = \eta w'$ の係数行列の列 $Z_d$
 - **列の分割統治**: 区間 $l \le j < r$ の列を $C_r = A C_l + B$、重み付き和を $\sum_{j=l}^{r-1} \lambda_{s+gj} C_j = U C_l + V$ にまとめます。左右の子からは $A = A_R A_L$ と $B = A_R B_L + B_R$ を作ります。同じく $U = U_L + U_R A_L$ と $V = V_L + U_R B_L + V_R$ です。短い区間 (幅 16 以下) は再帰を打ち切って直接進めます。
 - **評価**: $Q_r(T) = \sum_s a^{sr} P_s(T)$ ($0 \le r < g$) とおくと $\mathrm{ans}_t = Q_{t \bmod g}(t)$ です。$Q_r$ は次数ごとに $P_s$ の係数を等比点評価して作ります ($g \le 64$ のときは直接足します)。$t$ のうち $t \bmod g = r$ のものは $t_0 + gx$ の形なので、$Q_r(t_0 + gx)$ に直して ([taylor_shift](taylor_shift.md))、[sample_shift](sample_shift.md) の `sample_points_eval` で $0, 1, \dots$ 上の値を求めます。$Q_r$ の次数が 32 以下のときは Horner 法で各点を直接評価します。
 
-`CompositionalPower` は座標 $J$、$J^{-1}$、col の重み $\lambda$ と $Q_r$ (線形化できたときは $P$) を保持し、同じ型に $k$ を変えて問い合わせると前処理をやり直しません。$J^{-1}$ は `power` を初めて呼んだときに、$\lambda$ と $P$ または $Q_r$ は `column` を初めて呼んだときに作ります。
+`CompositionalPower` は座標 $J$ を持ち、$J^{-1}$ は `power` を初めて呼んだときに作って保持します。col の重み $\lambda$ から作る $P$ (線形化できたとき) または $Q_r$ は、`column` を初めて呼んだときに作って保持します。同じ型に $k$ を変えて問い合わせると、前処理をやり直しません。
 
 合成には [compose](compose.md) と [compose_inv](compose_inv.md) を、FPS の演算には [fps](fps.md) を使います。LinearStep、Seed、Flow、Lift、$F(D)(b)$ の分割統治、列の重み付き和の分割統治は内部の名前空間に閉じています。
