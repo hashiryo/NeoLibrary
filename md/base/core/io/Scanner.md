@@ -28,9 +28,14 @@ in >> std::span(b1).subspan(1);  // b1[1] から b1[n] を読む
 int x = in.read();             // 型を省く形。int として読む
 auto [u, v] = in.read<int, long long>();  // tuple を返し、u、v の順に読む
 auto b = in.read_vec<long long>(n);       // n 個読んで vector で返す
+
+for (int n; in >> n && n;) { /* ... */ }   // 終わりの印 (0 など) まで読む。std::cin と同じ書き方
+while (!in.eof()) { in >> x; /* ... */ }    // 入力の終わりまで読む
 ```
 
 `in.read()` は「読み込み待ちの値」を返し、`int x = in.read();` のように受けた型として読みます。変換は `&&` 付きの `operator T()` なので、`auto x = in.read();` と受けた `x` は lvalue になり、そのあと使おうとすると組めません。読む時点を書き手に見せるための決まりです。
+
+`in >> n && n` のような `std::cin` と同じ書き方のために、`Scanner` は真偽に変換できます。`Scanner` は読めないときに exit するので、真偽を見る時点では常に真です。入力の終わりまで読む問題は、`eof()` (空白を読み飛ばし、入力が残っていなければ true) で回してください。
 
 `std::vector` を `>>` に渡すと、大きさを決めた分だけ要素を順に読みます。`std::vector<std::vector<int>>` のような入れ子は、内側の大きさを先に決めておく必要があります。
 

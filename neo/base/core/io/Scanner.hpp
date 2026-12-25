@@ -9,6 +9,7 @@
 // 型の側の read を先に見て、無いときだけ整数の決まりに落ちる。
 // 法を持つ整数の型は、18 桁までのトークンなら整数で読んでから剰余にし、それより長ければ read があれば read で、無ければ桁ごとに法で畳んで読む (値は同じ)。
 // 入力の終わりを過ぎて読もうとしたときと、整数か浮動小数点数のトークンが読めないときは、stderr に 1 行出して exit(1) する。
+// 入力の終わりまで読む問題は while (!in.eof()) で回す。in >> n && n のような std::cin と同じ書き方もできる (真偽は常に真)。
 // scanf や std::cin と混ぜてはいけない (Scanner は fd 0 から直接読むので、stdio のバッファと食い違う)。同じ fd に 2 つ以上の Scanner を作ってもいけない。
 // read(2) の所だけ #ifdef で切り替える (Windows は _read)。Windows では確かめていない。
 #include <array>
@@ -120,6 +121,11 @@ class Scanner {
    read_into(x);
    return *this;
   }
+  // std::cin と同じ書き方 (for (int n; in >> n && n;) など) のための真偽。Scanner は読めないときに exit するので、
+  // 真偽を見る時点では常に真になる。入力の終わりで止める読み方には eof() を使う。
+  explicit operator bool() const noexcept { return true; }
+  // 空白を読み飛ばし、入力が残っていなければ true を返す。ファイルの終わりまで読む問題で while (!in.eof()) と使う。
+  bool eof() { return !skip_white(); }
  protected:  // ScannerSimd が、読んだ分の領域と 1 個ずつの読み方を使う
   template <class T> void read_into(T& x) {
    if constexpr (scanner_internal::is_sequence_v<T>) {
