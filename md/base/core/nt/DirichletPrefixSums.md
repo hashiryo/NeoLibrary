@@ -13,12 +13,12 @@ explicit DirichletPrefixSums(std::uint64_t n);            // n >= 1
 std::uint64_t n() const, size() const, quotient(std::uint64_t j) const;
 std::optional<std::uint64_t> index_of(std::uint64_t x) const;
 std::vector<T> convolution(std::span<const T> f, std::span<const T> g) const;  // f * g の累積和
-std::vector<T> divide(std::span<const T> h, std::span<const T> g, const T& inv_g1) const;  // h = f * g の f
-std::vector<T> inverse(std::span<const T> g, const T& inv_g1) const;           // g の逆元
+std::vector<T> divide(std::span<const T> h, std::span<const T> g, T inv_g1) const;  // h = f * g の f
+std::vector<T> inverse(std::span<const T> g, T inv_g1) const;           // g の逆元
 // Mod 版は inv_g1 (g(1) の逆元) を省ける。逆元が無ければ domain_error
 ```
 
-入出力は、$Q_n$ を昇順に並べた累積和の表 (長さ `size()`) です。積、商、逆元はどれも $O(n^{2/3})$ 回の環の演算と $O(\sqrt n)$ の作業領域です。Mod 版は x86-64 の gcc と clang で AVX2 を使います。
+入出力は、$Q_n$ を昇順に並べた累積和の表 (長さ `size()`) です。積、商、逆元はどれも $O(n^{2/3})$ 回の環の演算と $O(\sqrt n)$ の作業領域です。Mod 版は x86-64 の gcc と clang で、CPU が AVX2 に対応していれば AVX2 を使います。
 
 ## 出典と測った値
 

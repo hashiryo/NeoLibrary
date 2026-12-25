@@ -19,7 +19,7 @@ template <class T> class TreePathAffineSum {
 };
 ```
 
-`T` は可換環の演算 (`+`、`*`) を持つ型 (`ZMod` など) で、`T{0}` が 0、`T{1}` が 1 です。辺の番号は `edges` の順です。構築は $O(n \log n)$、更新と `sum_from` は $O(\log n)$、`all_prod` は $O(1)$ です。
+`T` は可換環の演算 (`+`、`*`) を持つ型 (`ZMod` など) で、`T{0}` が 0、`T{1}` が 1 です。頂点の数からの変換 (`T(count)`) も要ります。辺の番号は `edges` の順です。構築は $O(n \log n)$、更新と `sum_from` は $O(\log n)$、`all_prod` は $O(1)$ です。
 
 ## 方式
 

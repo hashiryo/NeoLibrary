@@ -13,8 +13,8 @@ class MultiplicativePrefixSums {
  std::uint64_t quotient(std::uint64_t j) const;       // Q_n を昇順に並べた j 番目 (0 始まり)
  std::optional<std::uint64_t> index_of(std::uint64_t x) const;
  std::vector<std::uint64_t> prime_counts() const;     // 各 x ∈ Q_n 以下の素数の個数
- template <class W, class P> auto prime_prefix_sums(W weight, P prefix) const;     // 各 x で Σ_{p ≤ x} weight(p)
- template <class T, class F> std::vector<T> prefix_sums(const std::vector<T>& prime_sums, F prime_power) const;  // 各 x で Σ_{i ≤ x} f(i)
+ template <class W, class P> auto prime_prefix_sums(const W& weight, const P& prefix) const;     // 各 x で Σ_{p ≤ x} weight(p)
+ template <class T, class F> std::vector<T> prefix_sums(std::vector<T> prime_sums, F prime_power) const;  // 各 x で Σ_{i ≤ x} f(i)
  template <class T, class F> T prefix_sum(const std::vector<T>& prime_sums, F prime_power) const;              // Σ_{i ≤ n} f(i)
 };
 template <class T> struct PrimeCountSum;  // (個数, 和) の組。成分ごとの演算で、重み (1, p) の掛け算を省く
@@ -22,7 +22,7 @@ template <class T> struct PrimeCountSum;  // (個数, 和) の組。成分ごと
 
 - `prime_prefix_sums` の `weight` は完全乗法的な関数 ($p^k$ など) で、`prefix(x)` は $\sum_{i \le x} \mathrm{weight}(i)$ を返します。
 - `prefix_sums` と `prefix_sum` の `prime_sums` は、各 $x \in Q_n$ 以下の素数での $f$ の和の表 (昇順) です。`prime_power(p, e)` は $f(p^e)$ を返します。$f(1) = 1$ であることが要ります。
-- 値の型 `T` は `+`、`-`、`*` と `T{1}` を持つことが要ります。素数の個数と和のように 2 本の表をまとめて扱うときは、成分ごとに演算する組の型 (下の例の `PrimeCountSum`) を渡すと、1 回の篩で両方が求まります。
+- 値の型 `T` は `T{}` が 0、`T{1}` が 1 で、`+`、`-`、`*` ができ、`+=` か `-=` の一方を持ちます。素数の個数と和のように 2 本の表をまとめて扱うときは、成分ごとに演算する組の型 (下の例の `PrimeCountSum`) を渡すと、1 回の篩で両方が求まります。`PrimeCountSum<U>` を値の型にするときは、成分の `U` にも `==` が要ります。
 - 集計はどれも $O(n^{3/4} / \log n)$、作業領域は $O(\sqrt n)$ です。
 
 ## 例

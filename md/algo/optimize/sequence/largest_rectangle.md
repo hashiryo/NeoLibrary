@@ -13,7 +13,7 @@ template <class Accepted>
 GridRectangle largest_grid_rectangle(std::size_t rows, std::size_t cols, Accepted&& accepted);  // accepted(row, col) が真のマスだけ
 ```
 
-座標は 0 始まりの半開区間です。`largest_grid_rectangle` は `accepted(row, col)` を行優先で各マス 1 回ずつ呼ぶので、マスを読みながら渡せます。面積が 0 なら全部の項目が 0 です。ヒストグラムは $O(n)$ 時間と $O(n)$ の領域、格子は $O(HW)$ 時間と $O(W)$ の領域です。
+座標は 0 始まりの半開区間です。`largest_grid_rectangle` は `accepted(row, col)` を行優先で各マス 1 回ずつ呼ぶので、マスを読みながら渡せます。面積が 0 なら全部の項目が 0 です。最大の面積が `std::uint64_t` を超えるときは `std::overflow_error` を投げます。ヒストグラムは $O(n)$ 時間と $O(n)$ の領域、格子は $O(HW)$ 時間と $O(W)$ の領域です。
 
 ## 出典と測った値
 

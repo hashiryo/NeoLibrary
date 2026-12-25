@@ -14,9 +14,9 @@ std::uint64_t star_weight(int v) const;                 // 辺 (v, n) の重み
 std::size_t size() const;                               // 元の頂点の数 n
 ```
 
-頂点は 0 から n-1 で、n は 1 以上です。平行辺は重みを足し合わせ、自己辺は無視します。`star` が空なら星の辺はすべて重み 0 から始めます。元の辺と星の辺の重みの合計は `std::uint64_t` に収まる必要があります。
+頂点は 0 から n-1 で、n は 1 以上です。平行辺は重みを足し合わせ、自己辺は無視します。`star` が空なら星の辺はすべて重み 0 から始めます。元の辺と星の辺の重みの合計は `std::uint64_t` に収まる必要があります。n が 1 未満なら `std::length_error`、重みの合計が `std::uint64_t` を超えるなら `std::overflow_error` を投げます。
 
-更新は $O(\log n)$、`minimum_cut`、`star_weight`、`size` は $O(1)$ です。構築は、自己辺と重み 0 を除いて平行辺をまとめた辺の数を $r$、$k = \min(n, 2r)$、$D = \max(2, r/k)$ として $O(m + n \log n + k r (1 + \log_D k))$ で、森なら $O(m + n \log n)$ です。
+更新は $O(\log n)$、`minimum_cut`、`star_weight`、`size` は $O(1)$ です。構築は、自己辺と重み 0 を除いて平行辺をまとめた辺の数を $r$、$k = \min(n, 2r)$、$D = \max(2, r/\max(1, k))$ として $O(m + n \log n + k r (1 + \log_D k))$ で、森なら $O(m + n \log n)$ です。
 
 ## 方式
 

@@ -8,10 +8,10 @@ documentation_of: ../../neo/algo/optimize/sequence/edit_distance.hpp
 ```cpp
 std::size_t edit_distance(std::string_view a, std::string_view b);                                   // O(nm) 時間、O(min(n, m)) の領域
 std::optional<std::size_t> edit_distance_at_most(std::string_view a, std::string_view b, std::size_t k);  // k 以下ならその値
-auto edit_alignment(source, target[, equal]);   // 最小の回数と操作の列。std::string_view か std::span (一致の判定を渡せる)
+auto edit_alignment(source, target[, equal]);   // 最小の回数と操作の列。std::string_view、std::span、std::vector (span と vector では一致の判定 equal を渡せる)
 ```
 
-`edit_distance_at_most` は、距離が $k$ を超えるなら `std::nullopt` を返し、帯の中だけを見るので $O(\max(n, m) \cdot \min(2k+1, \min(n, m)+1))$ 時間です。戻り値の型の細部は、ヘッダの冒頭の元のコメントを見てください。
+`edit_distance_at_most` は、距離が $k$ を超えるなら `std::nullopt` を返し、帯の中だけを見るので $O(\max(n, m) \cdot \min(2k+1, \min(n, m)+1))$ 時間です。戻り値の型の細部は、ヘッダの冒頭の元のコメントを見てください。`EditAlignment` と `EditAction` は `edit_distance_internal` にあります。
 
 ## 出典と測った値
 
