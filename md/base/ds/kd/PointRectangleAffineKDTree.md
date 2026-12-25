@@ -16,7 +16,7 @@ template <std::uint32_t Mod = 998244353> class PointRectangleAffineKDTree {
 };
 ```
 
-点の番号は登録の順 (0 始まり) です。同じ座標の点も別々に扱います。あとから有効にした点は、それまでの変換を受け継ぎません。登録できる点の数を $M$ として、`set` は $O(\log M)$、`range_affine` と `range_sum` は $O(\sqrt M)$ です。ほかに `size()`、`active_count()`、`is_active(id)`、`all_sum()` があります。
+点の番号は登録の順 (0 始まり) です。`Mod` は正の `std::uint32_t` です。同じ座標の点も別々に扱います。あとから有効にした点は、それまでの変換を受け継ぎません。登録できる点の数を $M$ として、`set` は $O(\log M)$、`range_affine` と `range_sum` は $O(\sqrt M)$ です。ほかに `size()`、`active_count()`、`is_active(id)`、`all_sum()` があります。
 
 ## 出典と測った値
 

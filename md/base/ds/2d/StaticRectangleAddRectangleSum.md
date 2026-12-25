@@ -13,7 +13,7 @@ std::vector<std::uint32_t> static_rectangle_add_rectangle_sum(std::span<const St
                                                               std::span<const StaticRectangleSumQuery> queries);
 ```
 
-長方形は半開区間の積 $[\mathit{left}, \mathit{right}) \times [\mathit{bottom}, \mathit{top})$ です。幅か高さが 0 の加算は無視し、幅か高さが 0 の照会は 0 です。答えは照会の順に、`Mod` (素数でなくてよい) での 0 以上の剰余で返します。加算 $n$ 件、照会 $q$ 件で $O((n + q) \log (n + q))$ です。
+長方形は、x について $\mathit{left} \le x < \mathit{right}$、y について $\mathit{bottom} \le y < \mathit{top}$ の範囲です。幅か高さが 0 の加算は無視し、幅か高さが 0 の照会は 0 です。`Mod` は正の `std::uint32_t` です。答えは照会の順に、`Mod` (素数でなくてよい) での 0 以上の剰余で返します。加算 $n$ 件、照会 $q$ 件で $O((n + q) \log (n + q))$ です。
 
 ## 出典と測った値
 

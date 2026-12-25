@@ -12,7 +12,7 @@ class PermutationGroup {
   int degree() const;                                                    // n
   bool contains(std::span<const int> p) const;                           // p が群に入るか。O(n^2)
   std::vector<int> stabilizer_indices() const;                           // i 未満の点を止める置換で i を移せる点の数
-  std::uint32_t order_mod(std::uint32_t mod) const;                      // 位数を mod で割った余り。O(n)
+  std::uint32_t order_mod(std::uint32_t mod) const;                      // 位数を正の mod で割った余り。O(n)
 };
 ```
 
