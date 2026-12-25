@@ -1,8 +1,11 @@
 #pragma once
 // 合成羃。f(0) = 0、f'(0) != 0 の f に対して、f を k 回合成した f^{<k>} mod x^n と、
 // 指数をずらした [x^{n-1}] f^{<k+i>} (i = 0, ..., n-1) を返す。
-//   compositional_power(f, k, n): f^{<k>} mod x^n。k は unsigned long long。
-//   compositional_power_column(f, k, n): [x^{n-1}] f^{<k+i>} (i = 0, ..., n-1) の n 項。
+//   CompositionalPower<K, Conv> cp(f, n): 座標 J などの前処理を 1 回だけ行う。k は unsigned long long。
+//     cp.power(k): f^{<k>} mod x^n。
+//     cp.column(k): [x^{n-1}] f^{<k+i>} (i = 0, ..., n-1) の n 項。
+//   compositional_power(f, k, n): f^{<k>} mod x^n。CompositionalPower を作って power(k) を呼ぶ。
+//   compositional_power_column(f, k, n): [x^{n-1}] f^{<k+i>} の n 項。CompositionalPower を作って column(k) を呼ぶ。
 // K は法が素数の ZMod で、n は法より小さいこと (fps::pow と compose_inv が K::mod() を読む)。
 // 方法は noya2 の解説 https://noya2ruler.github.io/cp-editorials/yukicoder-3885/ の第 4〜7 章と応用 1。
 // f と合成可換な標準形 S を座標 J で作って (f ∘ J = J ∘ S)、f^{<k>} = J ∘ S^{<k>} ∘ J^{-1} で求める。
@@ -13,6 +16,7 @@
 // 手間は O(n log^2 n + log k)。核はテンプレート引数 Conv で受け、省くと既定の核になる。
 #include <algorithm>
 #include <cassert>
+#include <optional>
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
@@ -527,122 +531,168 @@ std::vector<K> apply_derivation_weighted_sum(const std::vector<K>& J, const std:
 }
 }  // namespace compositional_power_internal
 
+// 合成羃の型。f と n を受け取り、k に依らない前処理 (座標 J、J の逆関数、column の重みと Q_r) を
+// 持ち回して、k を変えた power と column の問い合わせに答える。
+// コンストラクタで座標 J を作る。J の逆関数は power を初めて呼んだときに、
+// column の重みと Q_r は column を初めて呼んだときに作る (power だけ使う人には column の前処理を掛けない)。
+// f[0] = 0、f[1] != 0、n < K::mod()。n = 1 のときは f を読まず、power も column も 0 を 1 つ返す。
+template <class K, class Conv= convolve_internal::Auto>
+class CompositionalPower {
+ public:
+  CompositionalPower(const std::vector<K>& f, int n) : n_(n) {
+   assert(n >= 1);
+   if (n == 1) return;
+   assert(f.size() >= 2 && f[0] == K() && f[1] != K());
+   auto coord= compositional_power_internal::build_coordinate<Conv>(f, n);
+   linear_= coord.linear;
+   a_= coord.a;
+   J_= std::move(coord.J);
+   g_= coord.g;
+   c_= coord.c;
+   rho_= coord.rho;
+  }
+  // f^{<k>} mod x^n の n 項。
+  std::vector<K> power(unsigned long long k) const {
+   std::vector<K> res(n_);
+   if (n_ == 1) return res;
+   if (!Jinv_) Jinv_= compose_inv<Conv>(J_, n_);
+   const K ak= a_.pow(k);
+   std::vector<K> inner;
+   if (linear_) {
+    // f^{<k>} = J ∘ (a^k x) ∘ J^{-1} mod x^n。
+    inner= compositional_power_internal::substitute_linear(J_, ak, n_);
+   } else {
+    // J ∘ S^{<k>} = exp(kD)(J ∘ (a^k x)) (流れの補題)。S^{<k>} を陽に作ると flow がもう 1 回要る。
+    inner= compositional_power_internal::apply_flow_derivation<Conv>(J_, ak, K(k), g_, c_, rho_, n_);
+   }
+   return compose<Conv>(inner, *Jinv_, n_);
+  }
+  // [x^{n-1}] f^{<k+i>} (i = 0, ..., n-1) の n 項。
+  // f^{<t>} = J ∘ S^{<t>} ∘ J^{-1} で、Lambda(P) = [x^{n-1}](P ∘ J^{-1}) = Σ_v lambda_v [x^v] P とおく。
+  // lambda_v = [x^{n-1}] (J^{-1})^v (1 <= v <= n-1)。
+  // 線形化できたときは S = ax、J ∘ S^{<t>} の v 次係数は a^{vt} [x^v] J なので、ans_t = P(a^t) (P(z) = Σ_v lambda_v [x^v] J z^v)。
+  // a^k, a^{k+1}, ..., a^{k+n-1} での等比点評価で求める。
+  // g+1 次で止まったときは S = a R_1、J = Σ_s J_s (J_s は次数の余りが s の項) とし、流れの補題から
+  // ans_t = Σ_s a^{st} P_s(t)。P_s(T) = Σ_i [y^i] W_s T^i / i!、
+  // W_s = Σ_j lambda_{s+gj} Z_{s+gj} (Z_v = Σ_i ([x^v] D^i(J)) y^i、D(w) = eta w')。
+  // W_s は F(D)(b) の転置の分割統治 (FdWeightedSum) で求め、Q_r(T) = Σ_s a^{sr} P_s(T) を g 本作って
+  // ans_t = Q_{t mod g}(t) を t = k, ..., k+n-1 で評価する (間隔 g の等間隔評価)。
+  // lambda、P、Q_r は k に依らないので、初めて column を呼んだときに作って保持する。
+  std::vector<K> column(unsigned long long k) const {
+   std::vector<K> ans(n_);
+   if (n_ == 1) return ans;
+   if (!col_) col_.emplace(build_column());
+   const ColumnData& cd= *col_;
+   if (linear_) return multipoint_eval_geometric<Conv>(cd.P, a_.pow(k), a_, n_);
+   const int g= g_, Lmax= cd.Lmax;
+   // ans_i = Q_{t mod g}(t) (t = k + i)。余り r の t は k + delta, k + delta + g, ... (delta = (r - k mod g) mod g)。
+   if (Lmax <= 32) {
+    // 次数が小さいので Horner 法で各点を直接評価する。
+    const K step= K(g);
+    for (int r= 0; r < g; ++r) {
+     const int delta= (r - int(k % g) + g) % g;
+     K t= K(k) + K(delta);
+     for (int i= delta; i < n_; i+= g, t+= step) {
+      K val= K();
+      for (int j= Lmax - 1; j >= 0; --j) val= val * t + cd.Q[r][j];
+      ans[i]= val;
+     }
+    }
+   } else {
+    // R(x) = Q_r(t0 + g x) に直し、0, 1, ..., m-1 での値を sample_points_eval で求める。
+    const K step= K(g), inv_g= step.inv();
+    std::vector<K> gp(Lmax);
+    gp[0]= K(1);
+    for (int j= 1; j < Lmax; ++j) gp[j]= gp[j - 1] * step;
+    for (int r= 0; r < g; ++r) {
+     const int delta= (r - int(k % g) + g) % g;
+     const int m= (n_ - 1 - delta) / g + 1;
+     const unsigned long long t0= k + delta;
+     std::vector<K> q(Lmax);
+     for (int j= 0; j < Lmax; ++j) q[j]= cd.Q[r][j] * gp[j];
+     q= taylor_shift<Conv>(q, K(t0) * inv_g);
+     int len= Lmax;
+     while (len > 0 && q[len - 1] == K()) --len;
+     std::vector<K> vals;
+     if (len == 0) {
+      vals.assign(m, K());
+     } else if (m >= len) {
+      q.resize(len);
+      vals= sample_points_eval<Conv>(q, m);
+     } else {
+      vals= sample_points_eval<Conv>(q, len);
+      vals.resize(m);
+     }
+     for (int i= 0; i < m; ++i) ans[delta + g * i]= vals[i];
+    }
+   }
+   return ans;
+  }
+ private:
+  struct ColumnData {
+   std::vector<K> P;  // 線形化できたとき: P(z) = Σ_v lambda_v [x^v] J z^v の係数
+   int Lmax= 0;  // 線形化が止まったとき: Q_r の次数の上限
+   std::vector<std::vector<K>> Q;  // 線形化が止まったとき: Q_r (0 <= r < g)
+  };
+  // column だけの前処理 (重み lambda と P、または Q_r) を作る。
+  ColumnData build_column() const {
+   const int d= n_ - 1;
+   const std::vector<K> lam= compositional_power_internal::compose_inv_weights<Conv>(J_, d);
+   ColumnData cd;
+   if (linear_) {
+    cd.P.assign(d + 1, K());
+    for (int v= 1; v <= d; ++v) cd.P[v]= lam[v] * (v < int(J_.size()) ? J_[v] : K());
+    return cd;
+   }
+   const int g= g_, Lmax= d / g + 1;
+   cd.Lmax= Lmax;
+   cd.Q.assign(g, std::vector<K>(Lmax, K()));
+   Factorial<K> fact(Lmax);
+   // Q_r = Σ_s a^{sr} P_s を g 本作る。Q_r は T の単項式の係数列 (長さ Lmax)。
+   if (g <= 64) {
+    // 本数が少ないので直接足す。Σ_s L_s = d + 1 なので O(g * d)。
+    K as= K(1);
+    for (int s= 0; s < g; ++s, as*= a_) {
+     std::vector<K> W= compositional_power_internal::apply_derivation_weighted_sum<Conv>(J_, lam, s, g, c_, rho_, d);
+     for (int i= 0; i < int(W.size()); ++i) W[i]*= fact.finv(i);
+     K f_= K(1);
+     for (int r= 0; r < g; ++r, f_*= as)
+      for (int i= 0; i < int(W.size()); ++i) cd.Q[r][i]+= f_ * W[i];
+    }
+   } else {
+    // 次数ごとに、P_s の係数を 1, a, ..., a^{g-1} 上で等比点評価して Q_r を作る。
+    std::vector<std::vector<K>> P(g);
+    for (int s= 0; s < g; ++s) {
+     P[s]= compositional_power_internal::apply_derivation_weighted_sum<Conv>(J_, lam, s, g, c_, rho_, d);
+     for (int i= 0; i < int(P[s].size()); ++i) P[s][i]*= fact.finv(i);
+    }
+    std::vector<K> cv(g);
+    for (int l= 0; l < Lmax; ++l) {
+     for (int s= 0; s < g; ++s) cv[s]= l < int(P[s].size()) ? P[s][l] : K();
+     const std::vector<K> vals= multipoint_eval_geometric<Conv>(cv, K(1), a_, g);
+     for (int r= 0; r < g; ++r) cd.Q[r][l]= vals[r];
+    }
+   }
+   return cd;
+  }
+  int n_;
+  bool linear_= false;
+  K a_;
+  int g_= 0;
+  K c_, rho_;
+  std::vector<K> J_;
+  mutable std::optional<std::vector<K>> Jinv_;
+  mutable std::optional<ColumnData> col_;
+};
+
 // f の k 回合成 f^{<k>} mod x^n の n 項。f[0] = 0、f[1] != 0、n < K::mod()。
 template <class Conv= convolve_internal::Auto, class K>
 std::vector<K> compositional_power(const std::vector<K>& f, unsigned long long k, int n) {
- assert(n >= 1);
- std::vector<K> res(n);
- if (n == 1) return res;
- assert(f.size() >= 2 && f[0] == K() && f[1] != K());
- const K ak= f[1].pow(k);
- auto coord= compositional_power_internal::build_coordinate<Conv>(f, n);
- if (coord.linear) {
-  // f^{<k>} = J ∘ (a^k x) ∘ J^{-1} mod x^n。
-  const std::vector<K> inner= compositional_power_internal::substitute_linear(coord.J, ak, n);
-  const std::vector<K> Jinv= compose_inv<Conv>(coord.J, n);
-  return compose<Conv>(inner, Jinv, n);
- }
- // J ∘ S^{<k>} = exp(kD)(J ∘ (a^k x)) (流れの補題)。S^{<k>} を陽に作ると flow がもう 1 回要る。
- const std::vector<K> inner= compositional_power_internal::apply_flow_derivation<Conv>(coord.J, ak, K(k), coord.g, coord.c, coord.rho, n);
- const std::vector<K> Jinv= compose_inv<Conv>(coord.J, n);
- return compose<Conv>(inner, Jinv, n);
+ return CompositionalPower<K, Conv>(f, n).power(k);
 }
 
 // [x^{n-1}] f^{<k+i>} (i = 0, ..., n-1) の n 項。f[0] = 0、f[1] != 0、n < K::mod()。
-// f^{<t>} = J ∘ S^{<t>} ∘ J^{-1} で、Lambda(P) = [x^{n-1}](P ∘ J^{-1}) = Σ_v lambda_v [x^v] P とおく。
-// lambda_v = [x^{n-1}] (J^{-1})^v (1 <= v <= n-1)。
-// 線形化できたときは S = ax、J ∘ S^{<t>} の v 次係数は a^{vt} [x^v] J なので、ans_t = P(a^t) (P(z) = Σ_v lambda_v [x^v] J z^v)。
-// a^k, a^{k+1}, ..., a^{k+n-1} での等比点評価で求める。
-// g+1 次で止まったときは S = a R_1、J = Σ_s J_s (J_s は次数の余りが s の項) とし、流れの補題から
-// ans_t = Σ_s a^{st} P_s(t)。P_s(T) = Σ_i [y^i] W_s T^i / i!、
-// W_s = Σ_j lambda_{s+gj} Z_{s+gj} (Z_v = Σ_i ([x^v] D^i(J)) y^i、D(w) = eta w')。
-// W_s は F(D)(b) の転置の分割統治 (FdWeightedSum) で求め、Q_r(T) = Σ_s a^{sr} P_s(T) を g 本作って
-// ans_t = Q_{t mod g}(t) を t = k, ..., k+n-1 で評価する (間隔 g の等間隔評価)。
 template <class Conv= convolve_internal::Auto, class K>
 std::vector<K> compositional_power_column(const std::vector<K>& f, unsigned long long k, int n) {
- assert(n >= 1);
- std::vector<K> ans(n);
- if (n == 1) return ans;
- assert(f.size() >= 2 && f[0] == K() && f[1] != K());
- const int d= n - 1;
- auto coord= compositional_power_internal::build_coordinate<Conv>(f, n);
- const std::vector<K> lam= compositional_power_internal::compose_inv_weights<Conv>(coord.J, d);
- const K a= coord.a;
- if (coord.linear) {
-  // ans_t = P(a^t)。a^k, a^{k+1}, ..., a^{k+n-1} での等比点評価。
-  std::vector<K> P(d + 1);
-  for (int v= 1; v <= d; ++v) P[v]= lam[v] * (v < int(coord.J.size()) ? coord.J[v] : K());
-  return multipoint_eval_geometric<Conv>(P, a.pow(k), a, n);
- }
- const int g= coord.g, Lmax= d / g + 1;
- const K c= coord.c, rho= coord.rho;
- Factorial<K> fact(Lmax);
- // Q_r = Σ_s a^{sr} P_s を g 本作る。Q_r は T の単項式の係数列 (長さ Lmax)。
- std::vector<std::vector<K>> Q(g, std::vector<K>(Lmax, K()));
- if (g <= 64) {
-  // 本数が少ないので直接足す。Σ_s L_s = d + 1 なので O(g * d)。
-  K as= K(1);
-  for (int s= 0; s < g; ++s, as*= a) {
-   std::vector<K> W= compositional_power_internal::apply_derivation_weighted_sum<Conv>(coord.J, lam, s, g, c, rho, d);
-   for (int i= 0; i < int(W.size()); ++i) W[i]*= fact.finv(i);
-   K f_= K(1);
-   for (int r= 0; r < g; ++r, f_*= as)
-    for (int i= 0; i < int(W.size()); ++i) Q[r][i]+= f_ * W[i];
-  }
- } else {
-  // 次数ごとに、P_s の係数を 1, a, ..., a^{g-1} 上で等比点評価して Q_r を作る。
-  std::vector<std::vector<K>> P(g);
-  for (int s= 0; s < g; ++s) {
-   P[s]= compositional_power_internal::apply_derivation_weighted_sum<Conv>(coord.J, lam, s, g, c, rho, d);
-   for (int i= 0; i < int(P[s].size()); ++i) P[s][i]*= fact.finv(i);
-  }
-  std::vector<K> cv(g);
-  for (int l= 0; l < Lmax; ++l) {
-   for (int s= 0; s < g; ++s) cv[s]= l < int(P[s].size()) ? P[s][l] : K();
-   const std::vector<K> vals= multipoint_eval_geometric<Conv>(cv, K(1), a, g);
-   for (int r= 0; r < g; ++r) Q[r][l]= vals[r];
-  }
- }
- // ans_i = Q_{t mod g}(t) (t = k + i)。余り r の t は k + delta, k + delta + g, ... (delta = (r - k mod g) mod g)。
- if (Lmax <= 32) {
-  // 次数が小さいので Horner 法で各点を直接評価する。
-  const K step= K(g);
-  for (int r= 0; r < g; ++r) {
-   const int delta= (r - int(k % g) + g) % g;
-   K t= K(k) + K(delta);
-   for (int i= delta; i < n; i+= g, t+= step) {
-    K val= K();
-    for (int j= Lmax - 1; j >= 0; --j) val= val * t + Q[r][j];
-    ans[i]= val;
-   }
-  }
- } else {
-  // R(x) = Q_r(t0 + g x) に直し、0, 1, ..., m-1 での値を sample_points_eval で求める。
-  const K step= K(g), inv_g= step.inv();
-  std::vector<K> gp(Lmax);
-  gp[0]= K(1);
-  for (int j= 1; j < Lmax; ++j) gp[j]= gp[j - 1] * step;
-  for (int r= 0; r < g; ++r) {
-   const int delta= (r - int(k % g) + g) % g;
-   const int m= (n - 1 - delta) / g + 1;
-   const unsigned long long t0= k + delta;
-   std::vector<K> q(Lmax);
-   for (int j= 0; j < Lmax; ++j) q[j]= Q[r][j] * gp[j];
-   q= taylor_shift<Conv>(q, K(t0) * inv_g);
-   int len= Lmax;
-   while (len > 0 && q[len - 1] == K()) --len;
-   std::vector<K> vals;
-   if (len == 0) {
-    vals.assign(m, K());
-   } else if (m >= len) {
-    q.resize(len);
-    vals= sample_points_eval<Conv>(q, m);
-   } else {
-    vals= sample_points_eval<Conv>(q, len);
-    vals.resize(m);
-   }
-   for (int i= 0; i < m; ++i) ans[delta + g * i]= vals[i];
-  }
- }
- return ans;
+ return CompositionalPower<K, Conv>(f, n).column(k);
 }
