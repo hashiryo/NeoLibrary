@@ -4,6 +4,7 @@
 // a と 1/(c-n+1+k) の 1 回の畳み込みと、P(c+j) の窓の積で作る。手間は O(M(n + m)) で、M は畳み込みの手間。
 // c+j が標本点 (0 <= i < n) に重なるところは P(c+j) = 0 で割り算が壊れるので、f(c+j) = y_i をそのまま返す。
 // v_k = c-(n-1)+k (k < n+m-1) の 0 を 1 に置き換え、逆数は列ごとの割り算 (elementwise.hpp の div_each、AVX2 の核では 8 レーン) でまとめて作る。
+// n+m-1 が法を超えると 0 は複数になるので、convolution から落とすのも y に差し替えるのもその全部について行う。
 // P の窓の積は、次の窓で v_{j+n} を掛けて v_j で割る漸化式で作る。
 // 核はテンプレート引数 Conv で受け、畳み込みの共通の口 (convolve.hpp) の convolve_range に渡す。
 // K は体で、ZMod なら法は素数。1/i を使うので、i < n は法より小さいこと。
@@ -43,24 +44,25 @@ std::vector<K> sample_points_shift(const std::vector<K>& y, K c, int m) {
  // v_k = c - (n - 1) + k (0 になる所は 1 に置き換える) と、その逆数。
  const int sz= n + m - 1;
  std::vector<K> v(sz);
- int z= -1;
+ std::vector<int> zeros;
  for (int k= 0; k < sz; ++k) {
   v[k]= c + K(k - (n - 1));
-  if (v[k] == K()) z= k, v[k]= K(1);
+  if (v[k] == K()) zeros.push_back(k), v[k]= K(1);
  }
  std::vector<K> b(sz, K(1));
  div_each<fps::fps_internal::lanes<Conv, K>>(b.data(), v.data(), sz);
  // 1 回の畳み込みで Σ_i a_i/(c+j-i) を作る。0 に当たる項は落とす (その j は、下で y に差し替える)。
+ // n + m - 1 が法を超えると v_k の 0 が複数あるので、すべて落として直す。
  std::vector<K> sum(m);
- if (z >= 0) b[z]= K();
+ for (int z: zeros) b[z]= K();
  convolve_range<Conv>(a.data(), n, b.data(), sz, n - 1, n - 1 + m, sum.data());
- if (z >= 0) b[z]= K(1);
+ for (int z: zeros) b[z]= K(1);
  // P(c+j) は v の窓 [j, j+n-1] の積。0 の所を 1 にした v で作るので、次の窓は v_{j+n} を掛けて v_j で割ればよい。
  out[0]= running_product_internal::product<K>(n, [&](int k) { return v[k]; });
  running_product_internal::prefix(out.data() + 1, m - 1, out[0], [&](int j) { return v[j + n] * b[j]; });
  for (int j= 0; j < m; ++j) out[j]*= sum[j];
  // 標本点に重なった所は y をそのまま返す。
- if (z >= 0)
+ for (int z: zeros)
   for (int j= std::max(0, z - n + 1); j <= std::min(m - 1, z); ++j) out[j]= y[n - 1 - z + j];
  return out;
 }
