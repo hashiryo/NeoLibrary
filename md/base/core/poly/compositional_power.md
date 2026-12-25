@@ -28,11 +28,13 @@ $f$ と合成可換な標準形 $S$ を座標 $J$ ($f \circ J = J \circ S$) で�
 
 1. **線形化の Newton 法 (LinearStep)**: $f \circ P \equiv P \circ (ax) \pmod{x^m}$ を満たす $P$ から、$u = O(x^m)$ で $P \leftarrow P \circ (x + u)$ を更新して $\bmod x^{2m-1}$ まで進めます。$a^{i-1} = 1$ で残差が消せない次数 $i$ が現れたら、そこで止まって $g = i - 1$ とします。$n$ まで進めば $S = ax$、$J = P$ として $f^{\langle k \rangle} = P \circ (a^k x) \circ P^{-1}$ で答えが出ます。
 2. **初期座標 (Seed)**: $g+1$ 次で止まったとき、$c$ と $\beta$ を求め、$f \circ J_0 \equiv J_0 \circ (aB) \pmod{x^{\min(n, 2g+2)}}$ ($B = x + cx^{g+1} + \beta x^{2g+1}$) を満たす $J_0$ を作ります。$2g+1 \ge n$ のときは $\beta = 0$ とします。
-3. **流れ (Flow)**: $\rho = (g+1)/2 - \beta/c^2$、$\eta = cx^{g+1}/(1 + c\rho x^g)$ とし、$R_k = xQ(x^g)$、$W = Q^{-g}$ が $W + c\rho z \log W = 1 - gckz$ ($z = x^g$) を満たすことを使って $R_k$ を Newton 法で求めます。標準形は $S = aR_1$ です。
-4. **共役の Newton 法 (Lift)**: $f \circ J \equiv J \circ S \pmod{x^m}$ の $J$ を $N = 2m - g - 1$ まで上げます。補正は $u = \eta v$、$v \circ S - v = b = h/\eta$ の形で、次数を $g$ で割った余りごとに分けます。$a^s \ne 1$ なら $v_s = (a^s e^y - 1)^{-1}(D)(\pi_s b)$、$a^s = 1$ なら $v_s = \int (y/(e^y - 1))(D)(\pi_s b)/\eta\, dx$ です。
-5. **復元**: $f^{\langle k \rangle} = J \circ (a^k R_k) \circ J^{-1} \bmod x^n$ で戻します。
+3. **流れ (Flow)**: $\rho = (g+1)/2 - \beta/c^2$、$\eta = cx^{g+1}/(1 + c\rho x^g)$ とし、標準形を $S = aR_1$ とします。$R_k$ は流れで、$R_k = xQ(x^g)$、$W = Q^{-g}$ が $W + c\rho z \log W = 1 - gckz$ ($z = x^g$) を満たすことを使って Newton 法で求められます。実装では $S$ を陽に作らず、流れの補題 $J \circ S^{\langle t \rangle} = \exp(tD)(J \circ (a^t x))$ を使います。
+4. **共役の Newton 法 (Lift)**: $f \circ J \equiv J \circ S \pmod{x^m}$ の $J$ を $N = 2m - g - 1$ まで上げます。$J \circ S = \exp(D)(J \circ (ax))$ は $F(D)(b)$ の分割統治で求めます (補遺 A1)。補正は $u = \eta v$、$v \circ S - v = b = h/\eta$ の形で、次数を $g$ で割った余りごとに分けます。$a^s \ne 1$ なら $v_s = (a^s e^y - 1)^{-1}(D)(\pi_s b)$、$a^s = 1$ なら $v_s = \int (y/(e^y - 1))(D)(\pi_s b)/\eta\, dx$ です。余りごとの列の長さが 16 以下のときは、逆数と $F(D)(b)$ の内積を配列で直接計算します。
+5. **復元**: $J \circ S^{\langle k \rangle}$ も $J \circ S^{\langle k \rangle} = \exp(kD)(J \circ (a^k x))$ として求め、$f^{\langle k \rangle} = (J \circ S^{\langle k \rangle}) \circ J^{-1} \bmod x^n$ で戻します。
 
-$F(D)(b) = \sum_i F_i D^i(b)$ は、$D(w) = \eta w'$ の係数行列の列 $Z_d$ が満たす漸化式 $Z_{d+g} = (cdy - c\rho)Z_d + b_{d+g} + c\rho b_d$ を使い、$F$ との内積 $\langle F, Z_d \rangle$ を、同じ余り $s$ の列をまとめて分割統治で求めます。右半分に渡す内積は [middle_product](../convolve/convolve.md) で作ります。
+Newton 法の精度は $n$ から逆算します。$m$ から mod $x^N$ まで進めるのに LinearStep は $m \ge \lceil (N + 1)/2 \rceil$、Lift は $m \ge \lceil (N + g + 1)/2 \rceil$ で足りるので、$N$ を $n$、$\lceil (n + 1)/2 \rceil$ と半分にしていきます。こうすると $N$ が 2 の冪をわずかに超える所がなくなり、畳み込みの長さの切り上げが抑えられます。LinearStep で目標 $T$ が $2m - 2$ の段は $M$ を 1 つ手前で打ち切ることになるので、そこで止まったときは $M = \min(2m - 1, n)$ で同じ段をやり直してから Seed に渡します。
+
+$F(D)(b) = \sum_i F_i D^i(b)$ は、$D(w) = \eta w'$ の係数行列の列 $Z_d$ が満たす漸化式 $Z_{d+g} = (cdy - c\rho)Z_d + b_{d+g} + c\rho b_d$ を使い、$F$ との内積 $\langle F, Z_d \rangle$ を、同じ余り $s$ の列をまとめて分割統治で求めます。右半分に渡す内積は [middle_product](../convolve/convolve.md) で作ります。幅が 16 以下の区間は再帰を打ち切って直接進めます。
 
 ### col
 

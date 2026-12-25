@@ -199,13 +199,30 @@ struct FdResidue {
   const int d= deg_of(j);
   return b[d + g] + crho * b[d];
  }
+ // 幅が 16 以下の区間は再帰を打ち切って直接進める (p_i = <F, y^i C_l> を使い、C_{l+t} の内積を順に取る)。
+ std::pair<std::vector<K>, std::vector<K>> direct(int l, int r, const std::vector<K>& p) {
+  const int w= r - l;
+  std::vector<K> A{ K(1) }, B{ K() };
+  for (int t= 0; t < w; ++t) {
+   K val= K();
+   for (int i= 0; i < int(A.size()); ++i) val+= A[i] * p[i];
+   for (int i= 0; i < int(B.size()); ++i) val+= B[i] * F[i];
+   ans[l + t]= val;
+   if (l + t + 1 == L) break;
+   const int j= l + t, d= deg_of(j);
+   const K a1= c * K(d);
+   std::vector<K> nA(A.size() + 1, K()), nB(B.size() + 1, K());
+   for (int i= 0; i < int(A.size()); ++i) nA[i]-= crho * A[i], nA[i + 1]+= a1 * A[i];
+   for (int i= 0; i < int(B.size()); ++i) nB[i]-= crho * B[i], nB[i + 1]+= a1 * B[i];
+   nB[0]+= e_of(j);
+   A.swap(nA), B.swap(nB);
+  }
+  A.resize(w + 1, K()), B.resize(w, K());
+  return { std::move(A), std::move(B) };
+ }
  std::pair<std::vector<K>, std::vector<K>> rec(int l, int r, const std::vector<K>& p) {
   const int w= r - l;
-  if (w == 1) {
-   ans[l]= p[0];
-   if (l + 1 == L) return { std::vector<K>{ K(1) }, std::vector<K>{ K() } };
-   return { std::vector<K>{ -crho, c * K(deg_of(l)) }, std::vector<K>{ e_of(l) } };
-  }
+  if (w <= 16) return direct(l, r, p);
   const int m= (l + r) / 2, wl= m - l, wr= r - m;
   const std::vector<K> pl(p.begin(), p.begin() + wl);
   auto [P, Q]= rec(l, m, pl);
@@ -235,14 +252,64 @@ std::vector<K> apply_derivation_residue(const std::vector<K>& F, const std::vect
  return d.run();
 }
 
+// L <= 16 の余り s について、FdResidue と同じ <F, Z_{s+gj}> (0 <= j < L) を配列で直接求める。
+// F は逆数を取ったあとの係数、z は長さ L の出力。
+template <class K>
+void derivation_residue_small(const K* F, const std::vector<K>& b, int s, int g, K c, K crho, int L, K* z) {
+ K p[16], A[17], B[17], nA[17], nB[17];
+ const K c0= b[s];
+ for (int i= 0; i < L; ++i) p[i]= F[i] * c0;
+ int as= 1, bs= 1;
+ A[0]= K(1), B[0]= K();
+ for (int t= 0; t < L; ++t) {
+  K val= K();
+  for (int i= 0; i < as; ++i) val+= A[i] * p[i];
+  for (int i= 0; i < bs; ++i) val+= B[i] * F[i];
+  z[t]= val;
+  if (t + 1 == L) break;
+  const int d= s + g * t;
+  const K a1= c * K(d);
+  for (int i= 0; i <= as; ++i) nA[i]= K();
+  for (int i= 0; i < as; ++i) nA[i]-= crho * A[i], nA[i + 1]+= a1 * A[i];
+  for (int i= 0; i <= bs; ++i) nB[i]= K();
+  for (int i= 0; i < bs; ++i) nB[i]-= crho * B[i], nB[i + 1]+= a1 * B[i];
+  nB[0]+= b[d + g] + crho * b[d];
+  ++as, ++bs;
+  for (int i= 0; i < as; ++i) A[i]= nA[i];
+  for (int i= 0; i < bs; ++i) B[i]= nB[i];
+ }
+}
+
+// 流れの補題 (第 3 章)。S = a R_1 のとき J ∘ S^{<t>} = exp(tD)(J ∘ (a^t x))。
+// F = e^{t y}、b = J ∘ (a^t x)、D(w) = eta w' として F(D)(b) の先頭 n 項を返す。
+// 第 6 章からは、S を陽に作らずに J ∘ S を求めるのに使う (補遺 A1)。k は体の元 (k mod p) を渡す。
+template <class Conv, class K>
+std::vector<K> apply_flow_derivation(const std::vector<K>& J, K at, K t, int g, K c, K rho, int n) {
+ std::vector<K> b= substitute_linear(J, at, n);
+ const int Lmax= n <= 0 ? 0 : (n - 1) / g + 1;
+ Factorial<K> fact(Lmax);
+ std::vector<K> F(Lmax);
+ K tp= K(1);
+ for (int j= 0; j < Lmax; ++j) F[j]= tp * fact.finv(j), tp*= t;
+ std::vector<K> res(n, K());
+ for (int s= 0; s < g; ++s) {
+  const int L= n <= s ? 0 : (n - 1 - s) / g + 1;
+  if (L == 0) continue;
+  const std::vector<K> z= apply_derivation_residue<Conv>(F, b, s, g, c, rho, n);
+  for (int j= 0; j < L; ++j) res[s + g * j]= z[j];
+ }
+ return res;
+}
+
 // 座標の Newton 法の 1 段 (第 6 章の Lift)。f ∘ J ≡ J ∘ S mod x^m の J を、N = min(2m - g - 1, n) まで上げる。
+// S = a R_1 で、J ∘ S = apply_flow_derivation(J, a, 1, ...) (補遺 A1) を使って求める。
 // 補正 u を u = eta v、v ∘ S - v = b (b = h / eta) とし、次数を g で割った余り s ごとに
 // v_s = (a^s e^y - 1)^{-1}(D)(pi_s b) (a^s != 1)、または int (y/(e^y - 1))(D)(pi_s b) / eta dx (a^s = 1) を足す。
 template <class Conv, class K>
-std::vector<K> lift(const std::vector<K>& f, const std::vector<K>& J_in, const std::vector<K>& S, K c, K rho, K a, int g, int m, int n) {
+std::vector<K> lift(const std::vector<K>& f, const std::vector<K>& J_in, K c, K rho, K a, int g, int m, int n) {
  const int N= std::min(2 * m - g - 1, n);
  const int M= N - g - 1;
- const std::vector<K> fJ= compose<Conv>(f, J_in, N), JS= compose<Conv>(J_in, S, N);
+ const std::vector<K> fJ= compose<Conv>(f, J_in, N), JS= apply_flow_derivation<Conv>(J_in, a, K(1), g, c, rho, N);
  const std::vector<K> E= subtract(fJ, JS, N);
  const std::vector<K> h= fps::div<Conv>(E, derivative(JS, N), N);
  // b = h / eta = (h / x^{g+1}) (1 + c rho x^g) / c mod x^M。
@@ -255,6 +322,28 @@ std::vector<K> lift(const std::vector<K>& f, const std::vector<K>& J_in, const s
  for (int s= 0; s < g; ++s, lam*= a) {
   const int L= M <= s ? 0 : (M - 1 - s) / g + 1;
   if (L == 0) continue;
+  if (L <= 16) {
+   // g が大きくて余りごとの列が短いときは、fps::inv と FdResidue の用意を省いて直接求める。
+   K raw[16], ginv[16], z[16];
+   for (int j= 0; j < L; ++j) raw[j]= lam != K(1) ? (j == 0 ? lam - K(1) : lam * fact.finv(j)) : fact.finv(j + 1);
+   ginv[0]= raw[0].inv();
+   for (int i= 1; i < L; ++i) {
+    K sm= K();
+    for (int j= 1; j <= i; ++j) sm+= raw[j] * ginv[i - j];
+    ginv[i]= -sm * ginv[0];
+   }
+   derivation_residue_small(ginv, b, s, g, c, crho, L, z);
+   for (int j= 0; j < L; ++j) {
+    const int i= s + g * j;
+    if (lam != K(1)) {
+     v[i]+= z[j];
+    } else if (i > 0) {
+     const K numer= (j + 1 < L ? z[j + 1] : K()) + crho * z[j];
+     v[i]+= numer * inv_c * fact.inv(i);
+    }
+   }
+   continue;
+  }
   std::vector<K> F(L);
   if (lam != K(1)) {
    F[0]= lam - K(1);
@@ -294,6 +383,7 @@ std::vector<K> lift(const std::vector<K>& f, const std::vector<K>& J_in, const s
 
 // 座標 J と標準形の係数。線形化できたときは linear = true で J = P、S = ax (g, c, rho は使わない)。
 // 線形化が g+1 次で止まったときは J を精度 n まで求め、S = a R_1、eta = c x^{g+1}/(1 + c rho x^g)。
+// S は陽に作らない (J ∘ S は流れの補題で exp(D)(J ∘ (a x)) として求める)。
 template <class K>
 struct Coordinate {
  bool linear;
@@ -305,28 +395,41 @@ template <class Conv, class K>
 Coordinate<K> build_coordinate(const std::vector<K>& f, int n) {
  const K a= f[1];
  std::vector<K> P{ K(), K(1) };
- int m= 2, t= 0;
+ int t= 0;
  bool stopped= false;
- while (m < n) {
-  auto st= linear_step<Conv>(f, P, a, m, n);
+ // 精度を n から逆算する (LinearStep で mod x^M まで進めるには m >= ceil((M + 1) / 2) で足りる)。
+ // 目標 T が 2m - 2 の段は M を 1 つ手前で打ち切ることになる。そこで止まったときは、Seed に渡す
+ // P の高次の係数が変わらないよう、同じ段を元の M = min(2m - 1, n) でやり直す。
+ std::vector<int> targets;
+ for (int tt= n; tt > 2; tt= (tt + 2) / 2) targets.push_back(tt);
+ int m= 2;
+ for (auto it= targets.rbegin(); it != targets.rend(); ++it) {
+  const int T= *it;
+  auto st= linear_step<Conv>(f, P, a, m, std::min(T, n));
+  if (st.stopped && T < std::min(2 * m - 1, n)) st= linear_step<Conv>(f, P, a, m, n);
   P= std::move(st.P), t= st.t;
   if (st.stopped) {
    stopped= true;
    break;
   }
-  m= t;
+  m= T;
  }
  if (!stopped) return { true, std::move(P), a, K(), K(), 0 };
  const int g= t;
  auto sd= seed<Conv>(f, a, P, g, n);
  const K c= sd.c, beta= sd.beta;
  const K rho= K(g + 1) * K(2).inv() - beta / (c * c);
- std::vector<K> J= std::move(sd.J0), S= flow<Conv>(K(1), g, c, rho, n);
- for (K& x: S) x*= a;
- int m2= std::min(n, 2 * g + 2);
- while (m2 < n) {
-  J= lift<Conv>(f, J, S, c, rho, a, g, m2, n);
-  m2= std::min(2 * m2 - g - 1, n);
+ std::vector<K> J= std::move(sd.J0);
+ // Lift の精度も n から逆算する。mod x^N まで進めるには m >= ceil((N + g + 1) / 2) で足りるので、
+ // N を n, ceil((n + g + 1) / 2), ... と半分にして m0 = min(n, 2g + 2) 以下になったら止める。
+ // こうすると N が 2 の冪をわずかに超えることがなくなり、畳み込みの長さの切り上げが抑えられる。
+ const int m0= std::min(n, 2 * g + 2);
+ targets.clear();
+ for (int tt= n; tt > m0; tt= (tt + g + 2) / 2) targets.push_back(tt);
+ int m2= m0;
+ for (auto it= targets.rbegin(); it != targets.rend(); ++it) {
+  J= lift<Conv>(f, J, c, rho, a, g, m2, *it);
+  m2= *it;
  }
  return { false, std::move(J), a, c, rho, g };
 }
@@ -439,10 +542,8 @@ std::vector<K> compositional_power(const std::vector<K>& f, unsigned long long k
   const std::vector<K> Jinv= compose_inv<Conv>(coord.J, n);
   return compose<Conv>(inner, Jinv, n);
  }
- // S^{<k>} = a^k R_k。
- std::vector<K> Sk= compositional_power_internal::flow<Conv>(K(k), coord.g, coord.c, coord.rho, n);
- for (K& x: Sk) x*= ak;
- const std::vector<K> inner= compose<Conv>(coord.J, Sk, n);
+ // J ∘ S^{<k>} = exp(kD)(J ∘ (a^k x)) (流れの補題)。S^{<k>} を陽に作ると flow がもう 1 回要る。
+ const std::vector<K> inner= compositional_power_internal::apply_flow_derivation<Conv>(coord.J, ak, K(k), coord.g, coord.c, coord.rho, n);
  const std::vector<K> Jinv= compose_inv<Conv>(coord.J, n);
  return compose<Conv>(inner, Jinv, n);
 }
