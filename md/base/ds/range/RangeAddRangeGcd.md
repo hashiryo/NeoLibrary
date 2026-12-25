@@ -1,0 +1,29 @@
+---
+title: 区間加算と区間の最大公約数
+documentation_of: ../../neo/base/ds/range/RangeAddRangeGcd.hpp
+---
+
+整数の列について、半開区間 `[l, r)` の各値に `delta` を足すことと、区間の最大公約数を求めることができます。
+
+```cpp
+template <std::signed_integral T = std::int64_t>
+class RangeAddRangeGcd {
+ public:
+  RangeAddRangeGcd();
+  explicit RangeAddRangeGcd(std::span<const T> values);
+  int size() const;                                  // O(1)
+  T get(int index);                                  // O(log n)
+  void add(int first, int last, T delta);            // [first, last) に delta を足す。O(log n)
+  std::make_unsigned_t<T> gcd(int first, int last);  // [first, last) の最大公約数。空区間は 0。O(log n)
+};
+```
+
+`T` は符号付き整数型です。構築は $O(n)$ です。加算のあとの値が `T` に収まるようにしてください。`NDEBUG` でないときは、範囲外の添字と区間が例外 (`std::out_of_range`) で止まります。
+
+階差の列 `d_i = a_i - a_{i-1}` を持ちます。区間 `[l, r)` への加算は `d_l` に `delta` を足し、`r < n` なら `d_r` から `delta` を引くだけで済みます。区間の最大公約数は $\gcd(a_l, |d_{l+1}|, \ldots, |d_{r-1}|)$ なので、`a_l` は階差の和の木 (Fenwick 木)、差の絶対値の区間の最大公約数はセグメント木で求めます。`gcd` は $O(\log n \cdot \log M)$ ($M$ は値の上限) です。
+
+## 出典と測った値
+
+reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `DataStructure/Range_Add_Range_Gcd.cpp` (CC0-1.0) の写しです。同梱の Fenwick 木とセグメント木も含めて名前空間 `range_add_range_gcd_internal` に閉じ、外には `RangeAddRangeGcd` だけを `using` で出しました。二重読み込みの防ぎのマクロに `NEO_RANGE_ADD_RANGE_GCD_` を付け直し、入力の検査は `NDEBUG` のときに省きます。中のコメントと書式は元のままです。
+
+AtCoder ARC017 D で、このクラスを使う提出が手元 (M2、22 ケースの最大) で 52 ms、写しが 49 ms でした。
