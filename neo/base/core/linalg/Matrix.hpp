@@ -317,6 +317,15 @@ template <class Z> void small_mul(const Z* A, const Z* B, Z* C, int n, int m, in
   for(int j= 0; j < p; ++j) C[std::size_t(i) * p + j]= Z(s[j]);
  }
 }
+// 列が 4 本以下の小さい行列の積 (m は 16 以下)。値は 2^30 未満なので、16 個の積の和は u64 に収まる。作業の配列に写さず、要素ごとに内積を取る。
+template <class Z> void tiny_mul(const Z* A, const Z* B, Z* C, int n, int m, int p) {
+ for(int i= 0; i < n; ++i, A+= m)
+  for(int j= 0; j < p; ++j) {
+   u64 s= 0;
+   for(int k= 0; k < m; ++k) s+= u64(A[k].val()) * B[k * p + j].val();
+   *C++= Z(s);
+  }
+}
 // Strassen の再帰。1 辺 SB のブロックを Morton 順に並べ、ブロックの積 c = a b 2^{-32} を 4 行 × 8 列のタイル (tile と同じく、
 // 奇数番目の列は 4 byte ずらして読む。b の後ろは同じ領域の続きなので、はみ出しても読める) で求める。
 // 再帰の中は足し算と引き算だけなので、どのブロックも同じ 2^{-32} 倍を持ち、最後に 2^64 mod M を掛けて戻す。値は M 未満。
@@ -448,6 +457,7 @@ template <int SB, class Z> void strassen_mul(const Z* a, const Z* b, Z* c, int n
 // C = A B (A は n × m、B は m × p、C は n × p)。
 template <class Z> void mul(const Z* A, const Z* B, Z* C, int n, int m, int p) {
  if(n == 0 || p == 0) return;
+ if(p <= 4 && m <= 16 && n <= 16) return tiny_mul(A, B, C, n, m, p);
  // タイルの核は行を 4 の倍数に、列と k を 8 の倍数に広げるので、広げた分が 2.5 倍を超えるならスカラーで掛ける。
  const double vol= double(n) * m * p, padded= double((n + 3) & ~3) * ((m + 7) & ~7) * ((p + 7) & ~7);
  if(vol < 128 || padded > 2.5 * vol) return small_mul(A, B, C, n, m, p);
