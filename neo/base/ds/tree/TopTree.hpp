@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <deque>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
@@ -320,6 +321,20 @@ class TopTree {
  }
 
  public:
+ // 節どうしをポインタで結んでいるので、写したあとは自分の節を指すように張り直す。
+ TopTree(const TopTree &o): buf(o.buf), fre(o.fre), n(o.n) {
+  std::unordered_map<const Node *, Node *> to;
+  to.reserve(buf.size());
+  for (std::size_t i = 0; i < buf.size(); ++i) to[&o.buf[i]] = &buf[i];
+  const auto fix = [&](Node *&p) {
+   if (p) p = to.at(p);
+  };
+  for (Node &x : buf) fix(x.l), fix(x.r), fix(x.h), fix(x.p);
+  for (Node *&x : fre) fix(x);
+ }
+ TopTree(TopTree &&) = default;
+ TopTree &operator=(const TopTree &o) { return *this = TopTree(o); }
+ TopTree &operator=(TopTree &&) = default;
  explicit TopTree(const std::vector<T> &a): n((int)a.size()) {
   buf.resize(n);
   for (int i = 0; i < n; ++i) buf[i] = Node(a[i]);
