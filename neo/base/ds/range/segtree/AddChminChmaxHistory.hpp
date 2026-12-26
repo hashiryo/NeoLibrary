@@ -1,7 +1,6 @@
 #pragma once
 #include <algorithm>
 #include <bit>
-#include <cstdio>
 #include <cassert>
 #include <limits>
 #include <type_traits>
@@ -181,38 +180,6 @@ public:
  T operator[](int i) { return get(i); }
  T prod(int l, int r) { return l < r ? prod_rec(1, 0, sz, l, r) : M::ti(); }
  T all_prod() const { return n ? val(1) : M::ti(); }
- void debug_dump(int k, int nl, int nr, int d) const {
-  const Node& X= t[k];
-  for(int i=0;i<d;++i) printf("  ");
-  printf("[%d,%d) sum %lld mx %lld mx2 %lld mxc %d mn %lld mn2 %lld mnc %d hmax %lld", nl, nr, X.sum, X.mx, X.mx2, X.mxc, X.mn, X.mn2, X.mnc, X.hmax);
-  if(X.tg) printf(" tag vM0 %lld hM %lld vm0 %lld hm %lld add %lld hadd %lld tg", X.vM0, X.hM, X.vm0, X.hm, X.add, X.hadd);
-  printf("\n");
-  if(nr - nl == 1) return;
-  const int m= (nl + nr) >> 1;
-  debug_dump(k << 1, nl, m, d + 1), debug_dump(k << 1 | 1, m, nr, d + 1);
- }
- void debug_dump() const { debug_dump(1, 0, sz, 0); }
- bool debug_valid(int k, int nl, int nr) const {
-  const Node& X= t[k];
-  if(nr - nl == 1) {
-   if(nl >= n) return !X.mxc;
-   return X.mxc == 1 && X.mnc == 1 && X.mx == X.mn && X.sum == X.mx && X.mx2 == NEG && X.mn2 == POS && X.hmax >= X.mx;
-  }
-  if(X.tg) return true;  // 作用を配っていない間は子が古い
-  const Node &L= t[k << 1], &R= t[k << 1 | 1];
-  i64 mx= std::max(L.mx, R.mx), mn= std::min(L.mn, R.mn);
-  int mxc= (L.mx == mx ? L.mxc : 0) + (R.mx == mx ? R.mxc : 0);
-  int mnc= (L.mn == mn ? L.mnc : 0) + (R.mn == mn ? R.mnc : 0);
-  i64 mx2= std::max(L.mx == mx ? L.mx2 : L.mx, R.mx == mx ? R.mx2 : R.mx);
-  i64 mn2= std::min(L.mn == mn ? L.mn2 : L.mn, R.mn == mn ? R.mn2 : R.mn);
-  if(X.mx != mx || X.mxc != mxc || X.mx2 != mx2 || X.mn != mn || X.mnc != mnc || X.mn2 != mn2 || X.sum != L.sum + R.sum || X.hmax != std::max(L.hmax, R.hmax)) {
-   printf("invalid node [%d,%d): mx %lld/%lld mx2 %lld/%lld mxc %d/%d mn %lld/%lld mn2 %lld/%lld mnc %d/%d sum %lld/%lld hmax %lld/%lld\n",
-          nl, nr, X.mx, mx, X.mx2, mx2, X.mxc, mxc, X.mn, mn, X.mn2, mn2, X.mnc, mnc, X.sum, L.sum + R.sum, X.hmax, std::max(L.hmax, R.hmax));
-   return false;
-  }
-  return debug_valid(k << 1, nl, (nl + nr) >> 1) && debug_valid(k << 1 | 1, (nl + nr) >> 1, nr);
- }
- bool debug_valid() const { return debug_valid(1, 0, sz); }
  // a[l..r) に作用 f (add、chmin、chmax のどれか 1 つ) を当てる。
  void apply(int l, int r, const E& f) {
   if(l >= r) return;
