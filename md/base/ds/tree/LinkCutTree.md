@@ -78,4 +78,4 @@ procon-judge の提出 (`problems/_shared/dyntree/lct.hpp` と同じ実装) の�
 | dynamic-tree-vertex-add-path-sum | `lct` | Xeon 6975P-C | 211 ms | 926 ms | 174 ms |
 | dynamic-tree-vertex-set-path-composite | `lct` | Xeon 6975P-C | 262 ms | 1176 ms | 141 ms |
 
-部分木の和 (dynamic-tree-vertex-add-subtree-sum) は、手元の Linux (gcc 15) の 18 ケースで、節が 40 byte で根を付け替えていた前の版の 0.57〜0.61 倍の時間になりました。オフラインでよいなら、[OfflineDynamicForest](OfflineDynamicForest.md) (期限付きの最大全域森) の方が速いです。記録は algo-notes の notes/dynamic-tree.md にあります。
+部分木の和 (dynamic-tree-vertex-add-subtree-sum) は、Xeon 6975P-C の x64-gcc で最大 184 ms、合計 1196 ms です。節が 40 byte で根を付け替えていた前の版は 223 ms と 2022 ms でした。オフラインでよいなら、[OfflineDynamicForest](OfflineDynamicForest.md) (期限付きの最大全域森) の方が速いです。記録は algo-notes の notes/dynamic-tree.md にあります。

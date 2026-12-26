@@ -36,6 +36,17 @@ fw.sum(3, 4);        // 12
 - 和でなく最大値のように逆元の無い演算なら、密な格子は [SegmentTree2D](SegmentTree2D.md)、点を先に渡せるなら [SegTree2D](SegTree2D.md)
 - 加算が無いなら、累積和か [RectangleSum](RectangleSum.md)
 
+## 速さ
+
+procon-judge の aoj-2842 (最大 2000 行 2000 列の格子で、1 点の更新と長方形の数え上げ) の、x64-gcc (Xeon 8573C) の計測区間の値です。
+
+| 部品 | 最大 | 合計 |
+| --- | --- | --- |
+| `Fenwick2D` | 48.9 ms | 684 ms |
+| 今の Library の BinaryIndexedTree_2D (4 つの隅の接頭辞の和) | 138.4 ms | 1752 ms |
+| [PointAddRectangleSum](PointAddRectangleSum.md) | 218.5 ms | 1705 ms |
+| [SegTree2D](SegTree2D.md) | 355.8 ms | 3002 ms |
+
 ## 中身
 
 行の方向と列の方向の両方を Fenwick 木にします。区間 `[l, r)` の和は、$r$ から下の bit を落としながら足し、$l$ から落としながら引きます。2 つの番号がそろった所から先は打ち消し合うので見ません。4 つの隅の接頭辞の和から求めるより触る節が少なく、1 マスの値なら数か所で済みます。
