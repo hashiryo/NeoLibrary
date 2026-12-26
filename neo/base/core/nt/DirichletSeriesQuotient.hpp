@@ -3,6 +3,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
@@ -14,14 +15,19 @@
 //   DirichletSeriesQuotient<T> f(CumSumQuotient<T>(N));  // f の累積和を Q_N の上で埋めてから包む
 //   f.sum(n)       // F(n) (n は Q_N の要素)
 //   f * g          // Dirichlet 畳み込み h = f * g の累積和 (Q_N の上だけ)
-//   f.inv()        // Dirichlet 逆元 (T が inv() を持ち、f(1) が逆元を持つこと)
+//   h / g          // h = f * g となる f の累積和 (g(1) が逆元を持つこと)
+//   f.inv()        // Dirichlet 逆元 (f(1) が逆元を持つこと)
+// 逆元は、T が inv() を持てばそれで、浮動小数なら割り算で求める。整数の型では、先頭が 1 か -1 のときだけ割れる。
 //
 // DirichletSeries との違いは、√N より下の値をすべて持たず、Q_N の上だけで計算すること。DirichletSeries の
 // 関数のコンストラクタは 1..K (K は √N より大きい) の全部で f を呼ぶので、Q_N の上の累積和だけを与える Library
 // Checker の dirichlet_convolution_and_prefix_sums のような問題には使えない。
 //
-// 畳み込みも逆元も O(N^{2/3})。H(x) = Σ_{ab ≤ x} f(a) g(b) を、x ≤ K は約数の上の和で、x = N/z (z ≤ L = ⌊N/(K+1)⌋) は
-// 次のように求める。c = ⌊N^{1/3}⌋ とする。
+// 畳み込みも割り算も逆元も O(N^{2/3})。H(x) = Σ_{ab ≤ x} f(a) g(b) を、x ≤ K は約数の上の和で、x = N/z
+// (z ≤ L = ⌊N/(K+1)⌋) は次のように求める。
+// x ≤ K の和は、区間 [lo, hi) (hi ≤ 2 lo) ごとに、a < b の組を 1 回だけ見て f(a) g(b) + g(a) f(b) を足す。a, b ≥ 2 なら
+// どちらも lo より小さいので、割り算と逆元でも昇順に決まる。
+// 以下では c = ⌊N^{1/3}⌋ とする。
 // - z ≤ c は双曲線の方法 H(x) = Σ_{a ≤ s} (f(a) G(x/a) + g(a) F(x/a)) - F(s) G(s) (s = ⌊√x⌋)。
 // - z > c は v = ⌊N/z²⌋ < z で分けた H(x) = Σ_{a ≤ v} (f(a) G(x/a) + g(a) F(x/a)) + I(z) - F(v) G(z) - G(v) F(z)。
 //   I(z) は a, b ≤ z で abz ≤ N の組の f(a) g(b) の和で、z を 1 つ進めるごとに、新しく入る組を足し、ab が N/z を
@@ -57,7 +63,14 @@ template <class T, bool = is_zmod_v<T>> struct Ring {
  V vadd(const V& a, const V& b) const { return a + b; }
  V vsub(const V& a, const V& b) const { return a - b; }
  V vmul(const V& a, const V& b) const { return a * b; }
- V vinv(const V& a) const { return a.inv(); }
+ V vinv(const V& a) const {
+  if constexpr(requires { a.inv(); }) return a.inv();
+  else if constexpr(std::is_floating_point_v<V>) return V(1) / a;
+  else {
+   assert(a == V(1) || a == V(-1));
+   return a;
+  }
+ }
  bool zero(const V& a) const { return a == V(); }
 };
 template <class T> struct Ring<T, true> {
@@ -204,62 +217,78 @@ template <class T> class Solver {
   }
  }
 public:
+ // MUL は h = f * g、DIV は積 h と f から g、INV は h = δ の DIV。
+ enum Op { MUL, DIV, INV };
+private:
+ V f1, g1, f1inv;
+ // x ≤ K の範囲。MUL では Y が g の累積和で、答えは h の累積和。DIV では Y が h の累積和で、答えは g の累積和。
+ template <Op OP> void dense(const std::vector<T>& X, const std::vector<T>* Y, std::vector<T>& Z) {
+  const auto y= [&](std::size_t i) { return r.in((*Y)[i]); };
+  f1= r.vsub(r.in(X[1]), r.in(X[0]));
+  if constexpr(OP != MUL) assert(!r.zero(f1)), f1inv= r.vinv(f1);
+  if constexpr(OP == INV) g1= f1inv;
+  else g1= r.vsub(y(1), y(0));
+  if constexpr(OP == DIV) g1= r.vmul(g1, f1inv);
+  V s= OP == MUL ? r.vmul(f1, g1) : g1;
+  pt[1]= {f1, g1}, Z[1]= r.out(s);
+  cl[1].pf[0]= r.in(X[1]), cl[1].pf[1]= s;
+  if constexpr(OP == MUL) cl[1].pf[1]= y(1);
+  // 区間ごとに小さい因子を走査し直すので、幅を √K 以上にして、その手間を全体で O(K) に抑える。
+  const std::size_t block= std::max<std::size_t>(32768, isqrt(K) + 1);
+  std::vector<A> acc(std::min(K, block));
+  for(std::size_t lo= 2; lo <= K;) {
+   const std::size_t hi= lo + std::min({lo, K + 1 - lo, block});
+   std::fill_n(acc.begin(), hi - lo, A());
+   for(std::size_t a= 2; a * a < hi; ++a) {
+    const V fa= pt[a][0], ga= pt[a][1];
+    if(a * a >= lo) r.add(acc[a * a - lo], r.mul(fa, ga));
+    std::size_t b= std::max(a + 1, (lo + a - 1) / a);
+    for(std::size_t p= a * b; p < hi; p+= a, ++b) r.add(acc[p - lo], r.dot(fa, pt[b][1], ga, pt[b][0]));
+   }
+   for(std::size_t i= lo; i < hi; ++i) {
+    const V Fi= r.in(X[i]), fi= r.vsub(Fi, cl[i - 1].pf[0]);
+    A t= acc[i - lo];
+    V gi;
+    cl[i].pf[0]= Fi;
+    if constexpr(OP == MUL) {
+     const V Gi= y(i);
+     gi= r.vsub(Gi, cl[i - 1].pf[1]), cl[i].pf[1]= Gi;
+     r.add(t, r.dot(f1, gi, g1, fi)), s= r.vadd(s, r.get(t));
+    } else {
+     r.add(t, r.mul(g1, fi));
+     const V h= OP == DIV ? r.vsub(y(i), y(i - 1)) : V{};
+     gi= r.vmul(r.vsub(h, r.get(t)), f1inv), s= r.vadd(s, gi), cl[i].pf[1]= s;
+    }
+    pt[i]= {fi, gi}, Z[i]= r.out(s);
+   }
+   lo= hi;
+  }
+ }
+public:
  explicit Solver(u64 n_): n(n_), K(std::size_t(isqrt(n_))), L(std::size_t(n_ / (isqrt(n_) + 1))) {}
- // FX と GX は CumSumQuotient の並び (大きさ 2K + 1)。INV なら GX は使わず、f の逆元の累積和を HX に書く。
- template <bool INV> void run(const std::vector<T>& FX, const std::vector<T>* GX, std::vector<T>& HX) {
+ // どの表も CumSumQuotient の並び (大きさ 2K + 1)。Y は INV では使わない。
+ template <Op OP> void run(const std::vector<T>& X, const std::vector<T>* Y, std::vector<T>& Z) {
   if(!K) return;  // N = 0
   pt.assign(K + 1, P2{}), cl.assign(K + 1, Cell{});
-  V F0= r.in(FX[0]);
-  cl[0].pf[0]= F0;
-  for(std::size_t i= 1; i <= K; ++i) {
-   const V Fi= r.in(FX[i]);
-   pt[i][0]= r.vsub(Fi, cl[i - 1].pf[0]), cl[i].pf[0]= Fi;
-  }
-  const V f1= pt[1][0];
-  V f1inv{};
-  {
-   std::vector<A> h(K + 1, A());
-   if constexpr(!INV) {
-    cl[0].pf[1]= r.in((*GX)[0]);
-    for(std::size_t i= 1; i <= K; ++i) {
-     const V Gi= r.in((*GX)[i]);
-     pt[i][1]= r.vsub(Gi, cl[i - 1].pf[1]), cl[i].pf[1]= Gi;
-    }
-    for(std::size_t a= 1; a <= K; ++a) {
-     const V fa= pt[a][0];
-     if(r.zero(fa)) continue;
-     for(std::size_t b= 1, m= a; m <= K; ++b, m+= a) r.add(h[m], r.mul(fa, pt[b][1]));
-    }
-    V s{};
-    for(std::size_t v= 1; v <= K; ++v) s= r.vadd(s, r.get(h[v])), HX[v]= r.out(s);
-   } else {
-    assert(!r.zero(f1));
-    f1inv= r.vinv(f1);
-    // g(i) = -1/f(1) Σ_{j≥2} f(j) g(i/j)。i の小さい順に、g(i) を i の倍数へ配る。
-    V s{};
-    for(std::size_t i= 1; i <= K; ++i) {
-     const V gi= i == 1 ? f1inv : r.vmul(r.vsub(V{}, r.get(h[i])), f1inv);
-     pt[i][1]= gi, s= r.vadd(s, gi), cl[i].pf[1]= s, HX[i]= r.out(s);
-     if(r.zero(gi)) continue;
-     for(std::size_t j= 2, m= 2 * i; m <= K; ++j, m+= i) r.add(h[m], r.mul(gi, pt[j][0]));
-    }
-   }
-  }
+  dense<OP>(X, Y, Z);
   if(!L) return;
   triples();
   // x/a が K より大きい項 (a ≤ L/z) を大きい側の累積和で足して、z の大きいほう (x の小さいほう) から決める。
-  std::vector<V> FL(L + 1), GL(L + 1);
-  for(std::size_t z= 1; z <= L; ++z) FL[z]= r.in(FX[K + z]);
-  if constexpr(!INV)
-   for(std::size_t z= 1; z <= L; ++z) GL[z]= r.in((*GX)[K + z]);
-  const V g1= pt[1][1];
+  std::vector<P2> up(L + 1);  // (G, F) の x = N/z での値
   for(std::size_t z= L; z >= 1; --z) {
+   const V Fz= r.in(X[K + z]);
    A s= part[z];
-   if constexpr(!INV) r.add(s, r.dot(f1, GL[z], g1, FL[z]));
-   else r.add(s, r.mul(g1, FL[z]));
-   for(std::size_t a= 2, w= 2 * z; w <= L; ++a, w+= z) r.add(s, r.dot(pt[a][0], GL[w], pt[a][1], FL[w]));
-   if constexpr(!INV) HX[K + z]= r.out(r.get(s));
-   else GL[z]= r.vmul(r.vsub(r.in(T(1)), r.get(s)), f1inv), HX[K + z]= r.out(GL[z]);
+   for(std::size_t a= 2, w= 2 * z; w <= L; ++a, w+= z) r.add(s, r.dot(pt[a][0], up[w][0], pt[a][1], up[w][1]));
+   V Gz;
+   if constexpr(OP == MUL) {
+    Gz= r.in((*Y)[K + z]);
+    r.add(s, r.dot(f1, Gz, g1, Fz)), Z[K + z]= r.out(r.get(s));
+   } else {
+    r.add(s, r.mul(g1, Fz));
+    const V h= OP == DIV ? r.in((*Y)[K + z]) : r.in(T(1));
+    Gz= r.vmul(r.vsub(h, r.get(s)), f1inv), Z[K + z]= r.out(Gz);
+   }
+   up[z]= {Gz, Fz};
   }
  }
 };
@@ -279,13 +308,23 @@ template <class T> struct DirichletSeriesQuotient {
  DirichletSeriesQuotient operator*(const DirichletSeriesQuotient& r) const {
   assert(c.N == r.c.N), assert(c.K == r.c.K);
   DirichletSeriesQuotient ret(c.N);
-  dsq_internal::Solver<T>(c.N).template run<false>(c.X, &r.c.X, ret.c.X);
+  using S= dsq_internal::Solver<T>;
+  S(c.N).template run<S::MUL>(c.X, &r.c.X, ret.c.X);
+  return ret;
+ }
+ // h / g。h = f * g となる f の累積和を Q_N の上で求める。g(1) が逆元を持つことが前提。O(N^{2/3})。
+ DirichletSeriesQuotient operator/(const DirichletSeriesQuotient& g) const {
+  assert(c.N == g.c.N), assert(c.K == g.c.K);
+  DirichletSeriesQuotient ret(c.N);
+  using S= dsq_internal::Solver<T>;
+  S(c.N).template run<S::DIV>(g.c.X, &c.X, ret.c.X);
   return ret;
  }
  // f の Dirichlet 逆元 g (f * g = δ) の累積和を Q_N の上で求める。f(1) ≠ 0 が前提。O(N^{2/3})。
  DirichletSeriesQuotient inv() const {
   DirichletSeriesQuotient ret(c.N);
-  dsq_internal::Solver<T>(c.N).template run<true>(c.X, nullptr, ret.c.X);
+  using S= dsq_internal::Solver<T>;
+  S(c.N).template run<S::INV>(c.X, nullptr, ret.c.X);
   return ret;
  }
 };
