@@ -13,14 +13,14 @@ class RangeAddRangeGcd {
   explicit RangeAddRangeGcd(std::span<const T> values);
   int size() const;                                  // O(1)
   T get(int index);                                  // O(log n)
-  void add(int first, int last, T delta);            // [first, last) に delta を足す。O(log n)
-  std::make_unsigned_t<T> gcd(int first, int last);  // [first, last) の最大公約数。空区間は 0。O(log n)
+  void add(int first, int last, T delta);            // [first, last) に delta を足す。O(log n log M)
+  std::make_unsigned_t<T> gcd(int first, int last);  // [first, last) の最大公約数。空区間は 0。O(log n log M)
 };
 ```
 
-`T` は符号付き整数型です。構築は $O(n)$ です。加算のあとの値が `T` に収まるようにしてください。`NDEBUG` でないときは、範囲外の添字と区間が例外 (`std::out_of_range`) で止まります。
+`T` は符号付き整数型です。$M$ を値の絶対値の上限とし、最大公約数 1 回を $O(\log M)$ と数えて、構築は $O(n \log M)$ です。加算のあとの値が `T` に収まるようにしてください。`NDEBUG` でないときは、範囲外の添字と区間が例外 (`std::out_of_range`) で止まります。
 
-階差の列 `d_i = a_i - a_{i-1}` を持ちます。区間 `[l, r)` への加算は `d_l` に `delta` を足し、`r < n` なら `d_r` から `delta` を引くだけで済みます。区間の最大公約数は $\gcd(a_l, |d_{l+1}|, \ldots, |d_{r-1}|)$ なので、`a_l` は階差の和の木 (Fenwick 木)、差の絶対値の区間の最大公約数はセグメント木で求めます。`gcd` は $O(\log n \cdot \log M)$ ($M$ は値の上限) です。
+階差の列 `d_i = a_i - a_{i-1}` を持ちます。区間 `[l, r)` への加算は `d_l` に `delta` を足し、`r < n` なら `d_r` から `delta` を引くだけで済みます。区間の最大公約数は $\gcd(a_l, |d_{l+1}|, \ldots, |d_{r-1}|)$ なので、`a_l` は階差の和の木 (Fenwick 木)、差の絶対値の区間の最大公約数はセグメント木で求めます。どちらも最大公約数を $O(\log n)$ 回計算します。
 
 ## 出典と測った値
 

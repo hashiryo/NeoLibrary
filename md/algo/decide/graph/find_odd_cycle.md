@@ -17,7 +17,7 @@ template <EdgeRange Es> std::optional<Cycle> find_odd_cycle(int n, const Es& es)
 
 ```cpp
 std::vector<std::pair<int, int>> es = {{0, 1}, {1, 2}, {2, 0}};
-auto c = find_odd_cycle(3, es);  // vertex = {0, 1, 2}, edge = {0, 1, 2}
+auto c = find_odd_cycle(3, es);  // vertex = {1, 0, 2}, edge = {0, 2, 1}
 ```
 
 二部グラフかどうかだけを知りたいときは [bipartite_coloring](bipartite_coloring.md) を使います。AtCoder ABC472 E (Odd Cycle) のように、奇数長の閉路そのものを出力させる問題で使います。

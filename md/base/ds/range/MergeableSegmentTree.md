@@ -17,9 +17,9 @@ T all_prod(int a);                              // 木 a の全体の値
 int kth(int a, long long k);                    // 値の順で k 番目 (0 始まり) の位置。無ければ -1
 int set(int a, int i, T x);                     // 位置 i の値を x にする。新しい根を返す
 int mul(int a, int i, T x);                     // 位置 i の値を op(今の値, x) にする。新しい根を返す
-int get(int a, int i);
-int size() const;
-static void reserve(std::size_t n);
+T get(int a, int i);                            // 位置 i の値。節が無ければ ti()
+int size() const;                               // 値の範囲の長さ n
+static void reserve(std::size_t n);             // 節 n 個ぶんの場所を先に取る
 ```
 
 `M` の決まりは [SegmentTree](SegmentTree.md) と同じです。`using T`、`static T ti()`、`static T op(T a, T b)` を渡します。併合は値の順に混ざった多重集合を 1 本にするので、`op` は可換であることが要ります (可換の印 `commute` を名乗ってください)。

@@ -4,7 +4,7 @@
 //   data.add(l, r, delta)              // 半開区間 [l, r) の各値に delta を足す
 //   data.gcd(l, r)                     // 半開区間 [l, r) の最大公約数 (T の符号なし型)。空区間は 0
 //   data.get(i)、data.size()
-// 構築は O(n)、add と gcd は O(log n)。加算のあとの値は T に収まること。
+// 値の絶対値の上限を M として、構築は O(n log M)、add と gcd は O(log n log M)。加算のあとの値は T に収まること。
 // NDEBUG でないときは、範囲外の添字と区間が例外で止まる。
 // reinsirk の sirkit-cpp-library の DataStructure/Range_Add_Range_Gcd.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library)
 // の写し。AtCoder ARC017 D の提出が使う。

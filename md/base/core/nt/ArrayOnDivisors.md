@@ -54,6 +54,6 @@ f.divisor_zeta();
 
 $N \ge 1$ で、$N$ は `Int` に収まる型で渡します。約数の個数は、`Int` が 4 byte なら 32767 個、8 byte なら $2^{31}$ 個まで使えます (64 bit の数でも約数は 10 万個ほどなので、実際には当たりません)。`T` は `+=` と `-=` (演算を渡す版と `set_multiplicative` では `*`) を持つ型です。
 
-作るのは素因数分解 (`Factors`) と約数の列挙の分です。変換と `set_` は $O(\text{約数の個数} \times \text{素因数の個数})$、`a[d]` は約数をハッシュのバケットに分けて引くので平均して定数時間です。作業の配列は、約数の個数の 4〜6 倍の要素数になります (`os` が 2〜4 倍、`id` と `dat` が 1 倍ずつ)。
+作るのは素因数分解 (`Factors`) と約数の列挙の分です。変換と `set_multiplicative`、`set_totient`、`set_mobius` は $O(\text{約数の個数} \times \text{素因数の個数})$、`a[d]` は約数をハッシュのバケットに分けて引くので平均して定数時間です。作業の配列は、約数の個数の 4〜6 倍の要素数になります (`os` が 2〜4 倍、`id` と `dat` が 1 倍ずつ)。
 
 今の Library の `number_theory/ArrayOnDivisors.hpp` と同じ口で、素因数は neo の `Factors` から受けます。演算を渡す版の `divisor_mobius` と `multiple_zeta` は、今の Library では引数なしの版と結果が違う (回す向きが揃っていない) ので、neo では引数なしの版と同じ向きに直しています。
