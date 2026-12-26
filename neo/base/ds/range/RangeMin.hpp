@@ -9,8 +9,8 @@
 #include <sys/mman.h>
 #endif
 // 静的な列の区間最小。列を 16 個ずつの塊に分け、塊の中で左から累積した最小 pre と右から累積した最小 suf を持ち、
-// 塊ごとの最小の列には sparse table を載せる。[l, r) の両端が別の塊なら suf[l]、pre[r - 1]、間の塊の sparse table の
-// min、同じ塊なら塊の 16 個 (キャッシュの 1 行) を AVX2 の 2 本で読んで [l, r) の外を最大値で埋めた min を返す。
+// 塊ごとの最小の列には sparse table を載せる。長さが 16 より大きければ両端は別の塊にあるので、suf[l]、pre[r - 1]、間の塊の
+// sparse table の min を返す。16 以下なら、a[l] から 16 個を AVX2 の 2 本で読んで、[l, r) の外を最大値で埋めた min を返す。
 // 表は列の写しと pre と suf が N 個ずつと、塊の sparse table が N / 16 * log(N / 16) 個で、N = 5 * 10^5 で 8 MB ほど。
 // 写し、pre、suf、塊の最小は塊ごとの 1 回の走査で作り、累積は AVX2 のレーンのずらしと min で求める。表は 2 MB 境界に
 // 置いて huge page を頼む (Linux のみ)。procon-judge の yosupo-staticrmq で書き比べた block16_fused を写したもの。
@@ -51,6 +51,14 @@ inline __m256i suffix8(__m256i x, __m256i ones) {
  x= _mm256_min_epu32(x, _mm256_alignr_epi8(ones, x, 8));
  return _mm256_min_epu32(x, _mm256_permute2x128_si256(_mm256_shuffle_epi32(x, 0x00), ones, 0x31));
 }
+// 前の 16 個が 0、後ろの 16 個が全部 1。v + 16 - len から 16 個を読むと、len 個目から後ろだけが 1 になる。
+struct Tail {
+ alignas(64) u32 v[32];
+ constexpr Tail(): v{} {
+  for(int i= 16; i < 32; ++i) v[i]= ~0u;
+ }
+};
+inline constexpr Tail TAIL{};
 }
 class RangeMin {
  using u32= unsigned;
@@ -76,17 +84,12 @@ class RangeMin {
   const u32* row= st + std::size_t(k) * nb;
   return std::min(row[x], row[y - (1 << k)]);
  }
- // 塊 b の lane [lo, hi] の最小。
- u32 inblock(int b, int lo, int hi) const {
-  const __m256i* p= (const __m256i*)(v + (std::size_t(b) << LB));
-  const __m256i vlo= _mm256_set1_epi32(lo), vhi= _mm256_set1_epi32(hi), eight= _mm256_set1_epi32(8);
-  __m256i idx= _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7), m= _mm256_set1_epi32(-1);
-  for(int t= 0; t < B / 8; ++t) {
-   const __m256i out= _mm256_or_si256(_mm256_cmpgt_epi32(vlo, idx), _mm256_cmpgt_epi32(idx, vhi));
-   m= _mm256_min_epu32(m, _mm256_or_si256(_mm256_load_si256(p + t), out));
-   idx= _mm256_add_epi32(idx, eight);
-  }
-  __m128i h= _mm_min_epu32(_mm256_castsi256_si128(m), _mm256_extracti128_si256(m, 1));
+ // a[l], ..., a[l + len - 1] の最小。1 <= len <= 16。列の後ろには pre が続くので、16 個読んでも領域の外へは出ない。
+ // 呼び出し元に展開すると、gcc では長い区間の道まで遅くなるので、展開を止める。
+ [[gnu::noinline]] u32 few(int l, int len) const {
+  const __m256i *p= (const __m256i*)(v + l), *m= (const __m256i*)(range_min_internal::TAIL.v + B - len);
+  const __m256i x= _mm256_min_epu32(_mm256_or_si256(_mm256_loadu_si256(p), _mm256_loadu_si256(m)), _mm256_or_si256(_mm256_loadu_si256(p + 1), _mm256_loadu_si256(m + 1)));
+  __m128i h= _mm_min_epu32(_mm256_castsi256_si128(x), _mm256_extracti128_si256(x, 1));
   h= _mm_min_epu32(h, _mm_shuffle_epi32(h, 0x4e));
   h= _mm_min_epu32(h, _mm_shuffle_epi32(h, 0xb1));
   return u32(_mm_cvtsi128_si32(h));
@@ -118,8 +121,8 @@ public:
  int size() const { return n; }
  // min(a[l], ..., a[r - 1])。0 <= l < r <= size()。
  u32 min(int l, int r) const {
+  if(r - l <= B) return few(l, r - l);
   const int j= r - 1, bl= l >> LB, bj= j >> LB;
-  if(bl == bj) return inblock(bl, l & (B - 1), j & (B - 1));
   u32 x= std::min(suf[l], pre[j]);
   if(bj - bl > 1) x= std::min(x, blocks(bl + 1, bj));
   return x;
