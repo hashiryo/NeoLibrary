@@ -47,9 +47,26 @@ std::vector<T> dump();
 
 ## 使い分け
 
-- op が軽く永続しないなら、この型が速いです。
 - 永続にするときは [WeightBalancedTree](WeightBalancedTree.md) を使います。
-- op が重く可換でない列 (行列の積など) を何度も反転するときも [WeightBalancedTree](WeightBalancedTree.md) の方が速くなります。反転で入れ替えた塊の、順と逆順の積を塊の長さだけ求め直すためです。
+- 可換でない列 (1 次関数の合成や行列の積など) を何度も反転するときも [WeightBalancedTree](WeightBalancedTree.md) の方が速いです。反転で入れ替えた塊の、順と逆順の積を塊の長さだけ求め直すためです。
+- ほかは、この型が速いです。
+
+手元 (M2) で、長さ 20 万の列に、挿入か削除、区間の積、(あれば) 区間への作用と反転を同じ割合で 20 万回行った時間は次のとおりです。3 × 3 の行列だけは、長さも回数も 10 万です。
+
+| 値と op | 反転 | Sequence | WeightBalancedTree |
+| --- | --- | ---: | ---: |
+| 64 bit の和 | なし | 76 ms | 172 ms |
+| 64 bit の和 | あり | 290 ms | 386 ms |
+| 区間に足す、区間の最小 | なし | 190 ms | 401 ms |
+| 区間に足す、区間の最小 | あり | 363 ms | 495 ms |
+| 1 次関数の合成 | なし | 212 ms | 253 ms |
+| 1 次関数の合成 | あり | 556 ms | 412 ms |
+| 2 × 2 の行列の積 | なし | 357 ms | 371 ms |
+| 2 × 2 の行列の積 | あり | 1117 ms | 859 ms |
+| 3 × 3 の行列の積 | なし | 259 ms | 283 ms |
+| 3 × 3 の行列の積 | あり | 929 ms | 623 ms |
+
+CI の x64-gcc でも、行列の積の列を反転する self-seqtree-matrix-composite は、WeightBalancedTree が 445 ms、この型が 672 ms です (Xeon Platinum 8573C、ケースの最大)。
 
 ## 中身
 
