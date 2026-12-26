@@ -51,7 +51,8 @@ template <class K> constexpr int diameter_side(const Point<K>& a, const Point<K>
  using W= wide_t<K>;
  W ux= W(p.x) * 2 - a.x - b.x, uy= W(p.y) * 2 - a.y - b.y;
  W lhs= ux * ux + uy * uy, rhs= dist2(a, b);
- return lhs < rhs ? 1 : lhs == rhs ? 0 : -1;
+ if constexpr(std::is_floating_point_v<K>) return -sgn(lhs - rhs);
+ else return lhs < rhs ? 1 : lhs == rhs ? 0 : -1;
 }
 // a, b, c の外接円に対する p の、向きを直した incircle 行列式。
 template <class K> constexpr wide_t<K> incircle_det(const Point<K>& a, const Point<K>& b, const Point<K>& c, const Point<K>& p) {
@@ -73,7 +74,8 @@ template <class K> constexpr int circumcircle_side(const Point<K>& a, const Poin
  }
  auto det= incircle_det(a, b, c, p);
  if(s < 0) det= -det;
- return det > 0 ? 1 : det == 0 ? 0 : -1;
+ if constexpr(std::is_floating_point_v<K>) return sgn(det);
+ else return det > 0 ? 1 : det == 0 ? 0 : -1;
 }
 }
 // 円を決める 1〜3 点。m は点の数で、m = 1 なら a、m = 2 なら a と b を直径とする円、m = 3 なら a, b, c の外接円。

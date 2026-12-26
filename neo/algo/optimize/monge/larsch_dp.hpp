@@ -16,7 +16,7 @@ template <class T, class F> std::vector<T> larsch_dp(int n, const F& w) {
   const T v= dp[j] + w(i, j);
   if(v < dp[i]) dp[i]= v, best[i]= j;
  };
- relax(n, 0);
+ if(n > 0) relax(n, 0);  // n == 0 では w(0, 0) を呼ばない (w は j < i でだけ呼ぶ)
  auto rec= [&](auto& rec, int l, int r) -> void {
   if(r - l <= 1) return;
   const int m= (l + r) / 2;

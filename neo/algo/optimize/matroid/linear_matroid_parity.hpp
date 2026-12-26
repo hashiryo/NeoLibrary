@@ -17,6 +17,7 @@
 // 乱数は種から splitmix64 で作り、0 は避ける。
 // 種を渡さなければ固定の種を使うので、同じ入力には同じ答えを返す。
 // 作られた入力が来るかもしれない場面では、種を実行時に選ぶ (時刻など) と安全。
+// 前置きの答え (prefix_sizes) は、法が小さいと M[B,B] が特異になり assert で止まることがある (別の種を渡す)。
 // 組そのものは、組を 1 つずつ外して大きさが変わらないかを試す素朴な方法で返す (組の数だけ rank を回す)。
 // 交代行列の rank は neo/algo/compute/linalg/matrix_rank.hpp の matrix_rank で求める。
 namespace linear_matroid_parity_internal {

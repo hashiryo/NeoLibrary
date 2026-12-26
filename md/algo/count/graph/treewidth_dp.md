@@ -19,7 +19,9 @@ Z count_colorings_width2(const TreeDecompositionWidth2& td, const Es& es, int co
 
 ## 口を (td, es) の 2 つにした理由
 
-`TreeDecompositionWidth2` は辺を持たないので、分解だけからグラフは決まりません。たとえば K_{2,3} に辺 (3, 4) を足したグラフも、`tree_decomposition_width2` からまったく同じ分解が返ります。独立集合の数は前者が 11 で後者が 10 です。2 色の塗り分けの数は前者が 2 で後者が 0 です。`es` を受け取って、袋の中の頂点の組が辺かどうかを引くようになりました。
+<!-- textlint-disable ja-technical-writing/max-comma -- 頂点の集合の区切りを読点として数えるため -->
+`TreeDecompositionWidth2` は辺を持たないので、分解だけからグラフは決まりません。たとえば K_{2,3} (2 頂点側を {3, 4}、3 頂点側を {0, 1, 2} とする) に辺 (3, 4) を足したグラフも、`tree_decomposition_width2` からまったく同じ分解が返ります。独立集合の数は前者が 11 で後者が 10 です。2 色の塗り分けの数は前者が 2 で後者が 0 です。`es` を受け取って、袋の中の頂点の組が辺かどうかを引くようになりました。
+<!-- textlint-enable ja-technical-writing/max-comma -->
 
 ## 前提と境界
 

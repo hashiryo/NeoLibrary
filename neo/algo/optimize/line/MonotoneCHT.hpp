@@ -7,7 +7,7 @@
 // - query(x) は任意の x を二分探索で引く。query_monotone(x) は、前の問いより小さくない x を、包絡の先頭から進めて引く。
 // 包絡に出る直線を配列に持ち、足すたびに末尾の要らなくなった直線を除く。要るかどうかは交点の位置の比較で、切片の差と
 // 傾きの差の積を __int128 で比べる。T は 64 bit までの符号付き整数で、a x + b が T に収まること。直線を 1 本も足さないうちの
-// 問いは未定義。最大は、傾きと切片の符号を反転して最小で持つ。
+// 問いは未定義。最大は、傾きと切片の符号を反転して最小で持つ (ので、a と b は反転しても T に収まること)。
 // 傾きの順を問わないときや線分を足すときは LiChaoTree を使う。傾きが単調なら、こちらが 3〜6 倍速い。
 // procon-judge の atcoder-dp-z と yuki-409 で書き比べた核 (problems/_shared/lines/cht_deque.hpp) を写したもの。記録は
 // algo-notes の notes/dp-optimization.md にある。
@@ -18,8 +18,8 @@ template <class T= long long, bool MAX= false> class MonotoneCHT {
  std::vector<Line> h_;
  std::size_t head_= 0;  // query_monotone がこれより前を見ない
  // a1 > a2 > a3 のとき、l2 が包絡に出ないか。
- static bool hidden(const Line& l1, const Line& l2, const Line& l3) { return (__int128)(l3.b - l1.b) * (l1.a - l2.a) <= (__int128)(l2.b - l1.b) * (l1.a - l3.a); }
- static T eval(const Line& e, T x) { return e.a * x + e.b; }
+ static bool hidden(const Line& l1, const Line& l2, const Line& l3) { return ((__int128)l3.b - l1.b) * ((__int128)l1.a - l2.a) <= ((__int128)l2.b - l1.b) * ((__int128)l1.a - l3.a); }
+ static __int128 eval(const Line& e, T x) { return (__int128)e.a * x + e.b; }
 public:
  void reserve(std::size_t n) { h_.reserve(n); }
  [[gnu::always_inline]] void add_line(T a, T b) {
@@ -37,8 +37,8 @@ public:
  // 前の問いより小さくない x での最小 (MAX なら最大)。
  [[gnu::always_inline]] T query_monotone(T x) {
   while(head_ + 1 < h_.size() && eval(h_[head_ + 1], x) <= eval(h_[head_], x)) ++head_;
-  const T v= eval(h_[head_], x);
-  return MAX ? -v : v;
+  const __int128 v= eval(h_[head_], x);
+  return MAX ? T(-v) : T(v);
  }
  // 任意の x での最小 (MAX なら最大)。
  [[gnu::always_inline]] T query(T x) const {
@@ -48,7 +48,7 @@ public:
    if(eval(h_[mid], x) <= eval(h_[mid + 1], x)) hi= mid;
    else lo= mid + 1;
   }
-  const T v= eval(h_[lo], x);
-  return MAX ? -v : v;
+  const __int128 v= eval(h_[lo], x);
+  return MAX ? T(-v) : T(v);
  }
 };

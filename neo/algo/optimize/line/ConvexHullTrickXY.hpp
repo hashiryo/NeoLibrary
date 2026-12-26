@@ -13,14 +13,14 @@
 // b の差と y、a の差と x) が __int128 に収まること。交点の位置は整数の比で厳密に持ち、比較は __int128 の積で行う。
 // 点を 1 つも足さないうちの問いは未定義。最小は、点の符号を反転した最大で持つ。
 namespace convex_hull_trick_xy_internal {
-// 交点の位置。den > 0 で、den == 0 のときは num の符号の無限大。
+// 交点の位置。den > 0 で、den == 0 のときは num の符号の無限大。差が T を超えても正しく比べるため __int128 で持つ。
 template <class T> struct Ratio {
- T num, den;
+ __int128 num, den;
 };
 template <class T> bool ratio_lt(const Ratio<T>& u, const Ratio<T>& v) {
  if(u.den == 0) return u.num < 0 && !(v.den == 0 && v.num < 0);
  if(v.den == 0) return v.num > 0;
- return (__int128)u.num * v.den < (__int128)v.num * u.den;
+ return u.num * v.den < v.num * u.den;
 }
 // 直線 y = a x + b。p は傾きの次の直線との交点 (次の直線がないときは +無限大)。
 template <class T> struct Line {
@@ -46,7 +46,7 @@ template <class T> class UpperHull {
    return false;
   }
   if(x->a == y->a) x->p= x->b > y->b ? R{1, 0} : R{-1, 0};
-  else x->p= R{x->b - y->b, y->a - x->a};
+  else x->p= R{(__int128)x->b - y->b, (__int128)y->a - x->a};
   return !ratio_lt(x->p, y->p);
  }
 public:
@@ -94,10 +94,10 @@ public:
   if(y == 0) return x > 0 ? amax_ * x : amin_ * x;
   if(y > 0) {
    auto [a, b]= mx_.line_at(x, y);
-   return a * x + b * y;
+   return T((__int128)a * x + (__int128)b * y);
   }
   auto [a, b]= mn_.line_at(-x, -y);
-  return -(a * x) - b * y;
+  return T(-((__int128)a * x + (__int128)b * y));
  }
  // a x + b y の最小。y が負のときは、比 x / y で最大になる点を引く。
  [[gnu::always_inline]] T get_min(T x, T y) const {
@@ -105,9 +105,9 @@ public:
   if(y == 0) return x > 0 ? amin_ * x : amax_ * x;
   if(y > 0) {
    auto [a, b]= mn_.line_at(x, y);
-   return -(a * x) - b * y;
+   return T(-((__int128)a * x + (__int128)b * y));
   }
   auto [a, b]= mx_.line_at(-x, -y);
-  return a * x + b * y;
+  return T((__int128)a * x + (__int128)b * y);
  }
 };

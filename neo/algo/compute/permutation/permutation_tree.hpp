@@ -101,6 +101,7 @@ inline std::vector<PermutationTreeNode> permutation_tree(const std::vector<int>&
 // 親が子より前になるように振り直す (行きがけ DFS、子は左端の昇順)。戻り値の節 i は parent < i を満たす。
 inline std::vector<PermutationTreeNode> renumber_preorder(std::vector<PermutationTreeNode> nodes) {
  const int m= nodes.size();
+ if(m == 0) return nodes;  // 空の順列の木
  std::vector<std::vector<int>> ch(m);
  int root= -1;
  for(int i= 0; i < m; ++i)

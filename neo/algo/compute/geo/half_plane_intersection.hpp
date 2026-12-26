@@ -73,7 +73,9 @@ template <class K> Convex<K> solve(std::vector<Line<K>> ls) {
  if(q.size() < 3) return Convex<K>();
  std::vector<P> ps;
  for(int i= q.size(); i--;) ps.emplace_back(cross_point(q[i], q[(i + 1) % q.size()]));
- return Convex<K>(ps);
+ Convex<K> res(ps);
+ if(res.size() < 3 || res.area2() == 0) return Convex<K>();  // 面積が 0 なら空を返す (点や線分に潰れたとき)
+ return res;
 }
 }
 template <class K> Convex<K> half_plane_intersection(std::vector<Line<K>> ls) {

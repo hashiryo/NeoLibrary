@@ -1,9 +1,9 @@
 #pragma once
-// 多項式を成分に持つ行列の積 M(0) M(1) ... M(k - 1) を、値ベースの baby-step giant-step (Bostan–Gaudry–Schost) で求める。
+// 多項式を成分に持つ行列の積 M(k - 1) M(k - 2) ... M(0) を、値ベースの baby-step giant-step (Bostan–Gaudry–Schost) で求める。
 //   m[i][j] が M の (i, j) 成分の係数の列 (次数は自由)。戻り値は d x d の行列 (K の値)。
-// ブロック多項式 F_t(X) = M(X) M(X + 1) ... M(X + t - 1) を係数では作らず、等差数列 X = v j 上の値を持って倍々にする。
-//   F_{2t}(v j) = F_t(v (j + 1)) F_t(v j) と F_t の 2 か所のずらし (F_t(v j + t)) を、標本点のずらしで作る。
-// 最後に v 個ずつまとめた積を j の順に掛け、k を超える端数は M(i) を直接評価して掛ける。
+// ブロック多項式 F_t(X) = M(X + t - 1) M(X + t - 2) ... M(X) を係数では作らず、等差数列 X = v j 上の値を持って倍々にする。
+//   F_{2t}(X) = F_t(X + t) F_t(X) で倍々にし、F_{2t}(v j) の残りの半分 (deg が増える分) も標本点のずらしで作る。
+// 最後に v 個ずつまとめた積を j の昇順に G * ret の形で掛け、k を超える端数は M(i) を直接評価して左に掛ける。
 // 手間は v = Θ(sqrt(k / deg)) として O(d^2 M(deg v) + d^3 deg v) で、M は畳み込みの手間。
 // 核はテンプレート引数 Conv で受け、標本点のずらし (sample_shift.hpp) に渡す。K は体で、ZMod なら法は素数。
 // 標本点の数 deg v + 1 は法より小さいこと (1/j! を使う)。k < 法を想定する (k が法以上のときは v が法に近くなる)。
@@ -45,7 +45,7 @@ template <class K> Mat<K> mul(const Mat<K>& a, const Mat<K>& b) {
 }
 }  // namespace polynomial_matrix_internal
 
-// M(0) M(1) ... M(k - 1)。k = 0 なら単位行列。
+// M(k - 1) M(k - 2) ... M(0)。k = 0 なら単位行列。
 template <class Conv= convolve_internal::Auto, class K>
 std::vector<std::vector<K>> polynomial_matrix_prod(const std::vector<std::vector<std::vector<K>>>& m, unsigned long long k) {
  using namespace polynomial_matrix_internal;

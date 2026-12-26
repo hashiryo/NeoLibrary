@@ -28,7 +28,7 @@ std::optional<HamiltonianPath<std::ranges::range_value_t<std::ranges::range_valu
 hamiltonian_path_with_order(int n, const Dist& d);
 ```
 
-距離の行列 `d` (n 行 n 列、有向) を渡します。`d[i][j]` が頂点 i から頂点 j への辺の重みです。辺が無い所は `INF = std::numeric_limits<T>::max() / 4` 以上の値を入れます。重みは負でもかまいません。1 本の巡回 (ハミルトン路) の和が `T` に収まる必要があり、和が `INF` 以上になる入力は届かないものとして扱われます。
+距離の行列 `d` (n 行 n 列、有向) を渡します。`d[i][j]` が頂点 i から頂点 j への辺の重みです。辺が無い所は `INF = std::numeric_limits<T>::max() / 4` 以上の値を入れます。重みは負でもかまいません。道の途中の和も含めて `T` に収まり、途中の和も `INF` 未満である必要があります。負の重みがあると、途中までの和が最後の和より大きくなることがあります。和が `INF` 以上になった道は、そのあとに負の重みを足しても届かないものとして扱われます。
 
 返すのは最小のコストです。届かないときは `std::nullopt` を返します。`n = 0` と `n = 1` はコスト 0 で、`n = 1` の順は `{0}` です。
 
@@ -49,11 +49,11 @@ auto tour = traveling_salesman_with_order(4, d);
 // tour->cost = 16、tour->order = {0, 1, 3, 2}
 ```
 
-始点と終点を決めないハミルトン路の最小は 14 です (0 -> 1 -> 3 -> 2)。
+始点と終点を決めないハミルトン路の最小は 7 です (3 -> 2 -> 0 -> 1)。
 
 ```cpp
 auto path = hamiltonian_path_with_order(4, d);
-// path->cost = 14、path->order = {0, 1, 3, 2}
+// path->cost = 7、path->order = {3, 2, 0, 1}
 ```
 
 ## 中身

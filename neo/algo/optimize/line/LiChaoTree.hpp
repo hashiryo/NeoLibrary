@@ -22,7 +22,10 @@
 // 比べた核 (problems/_shared/lines/lichao_fn.hpp) を写したもの。記録は algo-notes の notes/dp-optimization.md にある。
 template <class T= long long, bool MAX= false> struct LiChaoLine {
  T a, b;
- [[gnu::always_inline]] T operator()(long long x) const { return a * x + b; }
+ [[gnu::always_inline]] T operator()(long long x) const {
+  if constexpr(std::is_integral_v<T> && sizeof(T) <= 8) return T((__int128)a * x + b);
+  else return a * x + b;
+ }
  static LiChaoLine none() { return {0, MAX ? std::numeric_limits<T>::lowest() : std::numeric_limits<T>::max()}; }
 };
 namespace li_chao_tree_internal {
