@@ -40,7 +40,7 @@ template <class T = int> std::vector<T> totient_table(int N);
 
 $N \ge 1$ で、どの表も $O(N)$ です。作業の配列は、`LeastPrimeFactorTable` が奇数の個数の int 3 本と unsigned char 1 本で、$N = 10^6$ なら 6.5 MB ほどです。`mobius_table` と `totient_table` は int 1 本ずつです。
 
-`T` は `+=` と `*` と整数からの構成を持つ型です。`totient_table` の値は $N$ 以下で、途中の積も $N$ 以下なので、$T$ が $N$ を表せる幅なら桁あふれしません。$N$ が int に収まる範囲で使ってください。
+`T` は `+=` と `*` と整数からの構成を持つ型です。`mobius_table` は $-1$ を入れるので、符号なしの整数では型の最大値になります。符号付きの整数か ZMod を渡してください。`totient_table` の値は $N$ 以下で、途中の積も $N$ 以下なので、$T$ が $N$ を表せる幅なら桁あふれしません。$N$ が int に収まる範囲で使ってください。
 
 ```cpp
 // 1 から N までの phi を long long で並べる
