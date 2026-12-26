@@ -1,194 +1,181 @@
 #pragma once
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
+#include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
-// 無向グラフ (頂点 n 個、多重辺も可、自己ループは無い前提) の各辺を含む C4 (4 辺の閉路) の個数。答えの ans[i] は、4 辺
-// i, x, y, z が C4 に同型な部分グラフを作る x, y, z の非順序組の数。同じ両端の辺は重み (本数) にまとめて単純な重みつき
-// グラフにしてから数え、圧縮した辺の答えを元の辺に配る。4 辺の組合せの数なので答えは long long が要る (多重辺が重なると
-// 4.2e14 ほどになる)。
-// 数え方は、頂点を (次数, 番号) の順に並べ、各 C4 を 4 頂点のうち順位が最大の頂点 v の回で 1 回だけ数える。v の下位の
-// 隣接 w と、w の下位の隣接 x を回り、2 歩の道 v→w→x ごとに、w 以外を通る v→x の 2 歩の道の重みを辺 (v,w) と (w,x) に配る。
-// 2 歩の道は 2 回走査し、1 回目で c[x] = Σ_w w(v,w) w(w,x) を足し、2 回目で w を通る分 w(v,w) w(w,x) を引いて配る (c は
-// 世代の印 tag で戻さずに使う)。隣接は順位の (小, 大) の out と in の CSR に置き、out の列は行き先の昇順に並べる (短い列は
-// 挿入ソート)。前処理 (圧縮、次数、順位、CSR、整列) も呼び出しの中で行う。全体で O(N + M log M + M√M)。
-// 単純 (同じ両端の辺が無い) で、2 歩の道を歩くより bitset の popcount が安いときは、1 回目の走査を
-// c[x] = |N(x) ∩ N(v) ∩ [0, v)| の popcount に置き換える。bitset の道に入るのは、次の 3 つをすべて満たすとき。
-//   1. 圧縮した辺の重みがすべて 1 (同じ両端の辺が無い)。
-//   2. n · ceil(n / 64) · 8 <= 2^26 (頂点ごとの bitset の表が 64 MiB 以下)。
-//   3. Σ_w (入次数(w) + 出次数(w)) · 出次数(w) > 4 · n^3 / 192 (2 回の走査の手間が、popcount を並べる手間の 4 倍を超える。
-//      右辺は Σ_v v · ceil(v / 64) ≈ n^3 / 192 語の AND と popcount)。
-// procon-judge の yosupo-counting-c4 (N, M <= 3e5) で書き比べた simple_bitset の提出を、前処理も含めて写したもの。
+// 無向グラフ (頂点 n 個、多重辺も自己ループも可) の各辺を含む C4 (4 辺の閉路) の個数。答えの ans[i] は、4 辺 i, x, y, z が
+// C4 に同型な部分グラフを作る x, y, z の非順序組の数。自己ループの答えは 0。4 辺の組合せの数なので答えは long long が要る
+// (多重辺が重なると 4.2e14 ほどになる)。
+// 頂点を (次数, 番号) の順位に付け替え、同じ両端の辺は重み (本数) にまとめて単純な重みつきグラフにしてから数え、答えを元の辺に
+// 配る。数え方は、手間の見積もりの小さいほうを選ぶ。
+//   走査: 各 C4 を、4 頂点のうち順位が最大の頂点 v の回で 1 回だけ数える。順位が v より低い頂点だけを通る 2 歩の道 v-w-x を
+//   2 回走査し、1 回目で x ごとの道の重みの和 c[x] を作り、2 回目で w を通る分を引いて 2 本の辺に配る。どの x にも道が 1 本しか
+//   無い v は、2 回目を省く。隣接の列は順位の低い隣、高い隣の順に置き、高い隣は昇順に並べるので、v より低い隣は列の先頭に
+//   固まる。道の数は O(M√M)。
+//   表: 全部の頂点の組の共通の隣の数 common を bitset の popcount で作り、辺 (u, v) の答えを、u の隣 x の common[x][v] の和から、
+//   x = v の項と、途中で u に戻る道を引いて出す。u の次数が半分を超えるときは、隣でない x の和を全体から引く。重みがすべて 1 で、
+//   表が 64 MiB に収まるとき (辺のある頂点が 5792 個以下) だけ使う。
+// 全体で O(N + M√M) 時間、O(N + M) の領域 (と、使うときは上の表)。
+// 表の方法は、reinsirk の sirkit-cpp-library の Graph/Count_Four_Cycles.cpp (CC0-1.0、
+// https://github.com/reinsirk/sirkit-cpp-library) の密なグラフの数え方による。
 namespace four_cycles_internal {
-struct Ent {
- int to, w, eid;
+using u32= std::uint32_t;
+using u64= std::uint64_t;
+// 順位に付け替えたグラフ。頂点 v の隣は to[start[v]] から。mid[v] の手前までが順位の低い隣、end[v] の手前までが高い隣 (昇順)。
+// eid は元の辺の番号 (同じ両端の辺は代表の番号)、mult はその辺の本数 (simple なら空)。
+struct Graph {
+ u32 n;
+ bool simple= true;
+ std::vector<u32> start, mid, end, to, eid, mult;
 };
+// 辺のある頂点は順位の大きい側の k 個。
+inline void count_by_table(const Graph& g, u32 k, long long* ans) {
+ constexpr u32 B= 16;
+ const u32 off= g.n - k, words= (k + 63) / 64, K= (k + B - 1) / B * B;
+ std::vector<u64> adj(std::size_t(k) * words);
+ for(u32 v= 0; v < k; ++v)
+  for(u32 j= g.start[v + off]; j < g.end[v + off]; ++j) adj[std::size_t(v) * words + (g.to[j] - off) / 64]|= u64(1) << (g.to[j] - off) % 64;
+ std::vector<std::uint16_t> common(std::size_t(k) * K);
+ std::vector<u32> total(K), sum(K);
+ auto deg= [&](u32 v) { return g.end[v + off] - g.start[v + off]; };
+ for(u32 u= 0; u < k; ++u) {
+  const u64* a= adj.data() + std::size_t(u) * words;
+  common[std::size_t(u) * K + u]= deg(u), total[u]+= deg(u);
+  for(u32 v= u + 1; v < k; ++v) {
+   const u64* b= adj.data() + std::size_t(v) * words;
+   u32 c= 0;
+   for(u32 w= 0; w < words; ++w) c+= std::popcount(a[w] & b[w]);
+   common[std::size_t(u) * K + v]= common[std::size_t(v) * K + u]= c, total[u]+= c, total[v]+= c;
+  }
+ }
+ // u を順位の低い側の端点にする。次数の大きい u ほど、足す列の範囲 (u, k) が短い。
+ for(u32 u= 0; u < k; ++u) {
+  if(g.mid[u + off] == g.end[u + off]) continue;
+  const bool complement= deg(u) > k / 2;
+  const u32 b0= u / B * B;
+  std::fill(sum.begin() + b0, sum.end(), 0);
+  for(u32 x= 0; x < k; ++x)
+   if(bool(adj[std::size_t(u) * words + x / 64] >> x % 64 & 1) != complement) {
+    const std::uint16_t* row= common.data() + std::size_t(x) * K;
+    for(u32 b= b0; b < K; b+= B)
+     for(u32 i= 0; i < B; ++i) sum[b + i]+= row[b + i];
+   }
+  for(u32 j= g.mid[u + off]; j < g.end[u + off]; ++j) {
+   const u32 v= g.to[j] - off;
+   ans[g.eid[j]]= (complement ? total[v] - sum[v] : sum[v]) - deg(v) - (deg(u) - 1);
+  }
+ }
+}
+template <bool Simple> void count_by_walk(const Graph& g, long long* ans) {
+ using C= std::conditional_t<Simple, u32, u64>;
+ std::vector<u32> cur= g.mid;  // cur[w] の手前までが、いまの v より順位の低い w の隣
+ std::vector<C> c(g.n);
+ std::vector<u64> acc(g.to.size());  // 隣接の列の位置ごとの答え。最後に辺ごとに足す
+ u32 base= 0;                        // Simple のとき、c[x] <= base を 0 本とみなす (c を 0 に戻さずに済ませる)
+ for(u32 v= 0; v < g.n; ++v) {
+  const u32 vb= g.start[v], ve= g.mid[v];
+  if(ve - vb >= 2) {
+   if constexpr(Simple) {
+    u32 mx= 0;
+    for(u32 i= vb; i < ve; ++i)
+     for(u32 w= g.to[i], j= g.start[w], je= cur[w]; j < je; ++j) {
+      u32& r= c[g.to[j]];
+      r= std::max(r, base) + 1, mx= std::max(mx, r);
+     }
+    if(mx > base + 1)
+     for(u32 i= vb; i < ve; ++i) {
+      u64 t= 0;
+      for(u32 w= g.to[i], j= g.start[w], je= cur[w]; j < je; ++j) {
+       const u32 o= c[g.to[j]] - base - 1;
+       acc[j]+= o, t+= o;
+      }
+      acc[i]+= t;
+     }
+    base= std::max(base, mx);
+   } else {
+    for(u32 i= vb; i < ve; ++i)
+     for(u32 w= g.to[i], j= g.start[w], je= cur[w]; j < je; ++j) c[g.to[j]]+= u64(g.mult[i]) * g.mult[j];
+    for(u32 i= vb; i < ve; ++i) {
+     u64 t= 0;
+     for(u32 w= g.to[i], j= g.start[w], je= cur[w]; j < je; ++j) {
+      const u64 o= c[g.to[j]] - u64(g.mult[i]) * g.mult[j];
+      acc[j]+= o * g.mult[i], t+= o * g.mult[j];
+     }
+     acc[i]+= t;
+    }
+    for(u32 i= vb; i < ve; ++i)
+     for(u32 w= g.to[i], j= g.start[w], je= cur[w]; j < je; ++j) c[g.to[j]]= 0;
+   }
+  }
+  for(u32 i= vb; i < ve; ++i) ++cur[g.to[i]];
+ }
+ for(u32 v= 0; v < g.n; ++v)
+  for(u32 j= g.start[v]; j < g.end[v]; ++j) ans[g.eid[j]]+= acc[j];
+}
 }  // namespace four_cycles_internal
 template <EdgeRange Es> std::vector<long long> four_cycles_per_edge(int n, const Es& es) {
- using Ent= four_cycles_internal::Ent;
- const int m= (int)es.size();
- // 同じ両端の辺をまとめて、重み (本数) つきの単純なグラフにする。
- std::vector<int> lo(m), hi(m), ord(m);
- for(int i= 0; i < m; ++i) {
-  const auto& [u, v]= es[i];
-  lo[i]= u < v ? u : v, hi[i]= u < v ? v : u, ord[i]= i;
- }
- std::sort(ord.begin(), ord.end(), [&](int x, int y) { return lo[x] != lo[y] ? lo[x] < lo[y] : hi[x] < hi[y]; });
- std::vector<int> ca, cb, cw, edge_class(m, 0);
- for(int i= 0; i < m; ++i) {
-  const int e= ord[i];
-  if(ca.empty() || ca.back() != lo[e] || cb.back() != hi[e]) ca.push_back(lo[e]), cb.push_back(hi[e]), cw.push_back(0);
-  ++cw.back(), edge_class[e]= (int)ca.size() - 1;
- }
- const int k= (int)ca.size();
- bool simple= true;
- for(int i= 0; i < k; ++i)
-  if(cw[i] != 1) simple= false;
- // 次数と (次数, 番号) の順位 (数え上げのソート)。
- std::vector<int> deg(n, 0);
- for(int i= 0; i < k; ++i) ++deg[ca[i]], ++deg[cb[i]];
- int mx= 0;
- for(int v= 0; v < n; ++v)
-  if(deg[v] > mx) mx= deg[v];
- std::vector<int> bkt(mx + 1, 0);
- for(int v= 0; v < n; ++v) ++bkt[deg[v]];
- for(int d= 0, s= 0; d <= mx; ++d) {
-  const int t= bkt[d];
-  bkt[d]= s, s+= t;
- }
- std::vector<int> rank(n);
- for(int v= 0; v < n; ++v) rank[v]= bkt[deg[v]]++;
- // 順位での両端 (小, 大) と、out と in の CSR。
- std::vector<int> ea(k), eb(k), oh(n + 1, 0), ih(n + 1, 0);
- for(int i= 0; i < k; ++i) {
-  int p= rank[ca[i]], q= rank[cb[i]];
-  if(p > q) std::swap(p, q);
-  ea[i]= p, eb[i]= q, ++oh[p + 1], ++ih[q + 1];
- }
- for(int v= 0; v < n; ++v) oh[v + 1]+= oh[v], ih[v + 1]+= ih[v];
- std::vector<Ent> outl(k), inl(k);
+ using namespace four_cycles_internal;
+ const u32 N= n, m= u32(es.size());
+ std::vector<long long> ans(m);
+ // (次数, 番号) の順位。次数は多重辺も数える。
+ std::vector<u32> deg(N), rank(N);
+ u32 mx= 0;
+ for(const auto& [u, v]: es)
+  if(u != v) mx= std::max({mx, ++deg[u], ++deg[v]});
+ Graph g;
+ g.n= N, g.start.assign(N + 1, 0);
  {
-  std::vector<int> op(oh.begin(), oh.end() - 1), ip(ih.begin(), ih.end() - 1);
-  for(int i= 0; i < k; ++i) {
-   outl[op[ea[i]]++]= Ent{eb[i], cw[i], i};
-   inl[ip[eb[i]]++]= Ent{ea[i], cw[i], i};
-  }
+  std::vector<u32> p(mx + 2);
+  for(u32 v= 0; v < N; ++v) ++p[deg[v] + 1];
+  for(u32 d= 0; d <= mx; ++d) p[d + 1]+= p[d];
+  for(u32 v= 0; v < N; ++v) g.start[(rank[v]= p[deg[v]]++) + 1]= deg[v];
  }
- // out の列を行き先の昇順に。短い列は挿入ソート。
- for(int v= 0; v < n; ++v) {
-  Ent* p= outl.data() + oh[v];
-  const int len= oh[v + 1] - oh[v];
-  if(len <= 8) {
-   for(int i= 1; i < len; ++i) {
-    const Ent t= p[i];
-    int j= i - 1;
-    while(j >= 0 && p[j].to > t.to) p[j + 1]= p[j], --j;
-    p[j + 1]= t;
-   }
-  } else
-   std::sort(p, p + len, [](const Ent& s, const Ent& t) { return s.to < t.to; });
+ for(u32 v= 0; v < N; ++v) g.start[v + 1]+= g.start[v];
+ const u32 k= u32(std::upper_bound(g.start.begin(), g.start.end(), 0u) - g.start.begin()), active= N + 1 - k;
+ // 順位の低い隣。同じ隣が 2 回目に出たら、1 回目の辺を代表にしてまとめる。
+ g.to.resize(g.start[N]), g.eid.resize(g.start[N]), g.mid.assign(g.start.begin(), g.start.end() - 1);
+ for(u32 i= 0; i < m; ++i) {
+  const auto& [u, v]= es[i];
+  if(u == v) continue;
+  const u32 a= rank[u], b= rank[v], j= g.mid[std::max(a, b)]++;
+  g.to[j]= std::min(a, b), g.eid[j]= i;
  }
- std::vector<int> ptr(n, 0), tag(n, 0);
- std::vector<long long> c(n, 0), res(k, 0);
- // bitset の道に入るかを見る。
- const int words= (n + 63) >> 6;
- std::vector<unsigned long long> nb;
- bool use_bits= simple;
- if(use_bits && (long long)n * words * 8 <= (1LL << 26)) {
-  long long walk= 0;  // 2 回の走査の手間
-  for(int w= 0; w < n; ++w) walk+= (long long)(ih[w + 1] - ih[w] + oh[w + 1] - oh[w]) * (oh[w + 1] - oh[w]);
-  const long long popcnt_cost= (long long)n * n * n / 192;
-  if(walk > 4 * popcnt_cost) {
-   nb.assign((std::size_t)n * words, 0ULL);
-   for(int v= 0; v < n; ++v) {
-    unsigned long long* dst= nb.data() + (std::size_t)v * words;
-    for(int j= ih[v]; j < ih[v + 1]; ++j) dst[inl[j].to >> 6]|= 1ULL << (inl[j].to & 63);
-    for(int j= oh[v]; j < oh[v + 1]; ++j) dst[outl[j].to >> 6]|= 1ULL << (outl[j].to & 63);
-   }
-  } else
-   use_bits= false;
- } else
-  use_bits= false;
- if(use_bits) {
-  // 1 回目を popcount で、2 回目を 2 歩の道の走査で。
-  const unsigned long long* bs= nb.data();
-  for(int v= 0; v < n; ++v) {
-   const int vb= ih[v], ve= ih[v + 1];
-   if(ve - vb >= 2) {
-    const int fullw= v >> 6, partb= v & 63;
-    const unsigned long long lastmask= (partb == 0) ? 0ULL : ((1ULL << partb) - 1);
-    const unsigned long long* bv= bs + (std::size_t)v * words;
-    for(int x= 0; x < v; ++x) {
-     const unsigned long long* bx= bs + (std::size_t)x * words;
-     long long s= 0;
-     for(int t= 0; t < fullw; ++t) s+= __builtin_popcountll(bx[t] & bv[t]);
-     if(partb) s+= __builtin_popcountll(bx[fullw] & bv[fullw] & lastmask);
-     c[x]= s;
-    }
-    for(int i= vb; i < ve; ++i) {
-     const int w= inl[i].to;
-     long long t= 0;
-     for(int j= ih[w], je= ih[w + 1]; j < je; ++j) {
-      const long long val= c[inl[j].to] - 1;
-      t+= val;
-      res[inl[j].eid]+= val;
-     }
-     for(int j= oh[w], je= oh[w] + ptr[w]; j < je; ++j) {
-      const long long val= c[outl[j].to] - 1;
-      t+= val;
-      res[outl[j].eid]+= val;
-     }
-     res[inl[i].eid]+= t;
-    }
-   }
-   for(int i= vb; i < ve; ++i) ++ptr[inl[i].to];
+ std::vector<std::pair<u32, u32>> same;  // (まとめた辺, 代表)
+ std::vector<u32> &pos= deg, out(N);     // pos[w]: いまの列で隣 w を置いた位置
+ std::fill(pos.begin(), pos.end(), ~u32(0));
+ for(u32 v= 0; v < N; ++v) {
+  const u32 b= g.start[v];
+  u32 e= b;
+  for(u32 j= b; j < g.mid[v]; ++j) {
+   const u32 w= g.to[j], p= pos[w];
+   if(p >= b && p < e) {
+    if(g.simple) g.simple= false, g.mult.assign(g.to.size(), 1);
+    ++g.mult[p], same.emplace_back(g.eid[j], g.eid[p]);
+   } else pos[w]= e, g.to[e]= w, g.eid[e]= g.eid[j], ++e, ++out[w];
   }
- } else {
-  // 1 回目: c[x] に道の重みの積を足す。2 回目: w を通る分を引いて辺に配る。
-  int st= 0;
-  for(int v= 0; v < n; ++v) {
-   const int vb= ih[v], ve= ih[v + 1];
-   if(ve - vb >= 2) {
-    ++st;
-    for(int i= vb; i < ve; ++i) {
-     const int w= inl[i].to;
-     const long long w1= inl[i].w;
-     for(int j= ih[w], je= ih[w + 1]; j < je; ++j) {
-      const int x= inl[j].to;
-      const long long p= w1 * inl[j].w;
-      if(tag[x] != st) tag[x]= st, c[x]= p;
-      else c[x]+= p;
-     }
-     for(int j= oh[w], je= oh[w] + ptr[w]; j < je; ++j) {
-      const int x= outl[j].to;
-      const long long p= w1 * outl[j].w;
-      if(tag[x] != st) tag[x]= st, c[x]= p;
-      else c[x]+= p;
-     }
-    }
-    for(int i= vb; i < ve; ++i) {
-     const int w= inl[i].to;
-     const long long w1= inl[i].w;
-     long long t= 0;
-     for(int j= ih[w], je= ih[w + 1]; j < je; ++j) {
-      const int x= inl[j].to;
-      const long long w2= inl[j].w, val= c[x] - w1 * w2;
-      t+= val * w2;
-      res[inl[j].eid]+= val * w1;
-     }
-     for(int j= oh[w], je= oh[w] + ptr[w]; j < je; ++j) {
-      const int x= outl[j].to;
-      const long long w2= outl[j].w, val= c[x] - w1 * w2;
-      t+= val * w2;
-      res[outl[j].eid]+= val * w1;
-     }
-     res[inl[i].eid]+= t;
-    }
-   }
-   for(int i= vb; i < ve; ++i) ++ptr[inl[i].to];
-  }
+  g.mid[v]= e;
  }
- std::vector<long long> ans(m, 0);
- for(int e= 0; e < m; ++e) ans[e]= res[edge_class[e]];
+ // 順位の高い隣。順位の昇順に回るので、昇順に並ぶ。
+ g.end= g.mid;
+ for(u32 v= 0; v < N; ++v)
+  for(u32 j= g.start[v]; j < g.mid[v]; ++j) {
+   const u32 w= g.to[j], p= g.end[w]++;
+   g.to[p]= v, g.eid[p]= g.eid[j];
+   if(!g.simple) g.mult[p]= g.mult[j];
+  }
+ // 手間の見積もり。走査は 2 歩の道の数の 2 倍、表は popcount の語の数と、足す表の要素の数。
+ double walk= 0, table= double(active) * active * active / 128;
+ for(u32 v= 0; v < N; ++v) {
+  const double o= out[v], d= g.end[v] - g.start[v];
+  walk+= o * (d - o) + o * (o - 1) / 2;
+  if(o) table+= std::min(d, active - d) * (N - v) / 8;
+ }
+ if(g.simple && active <= 5792 && table < walk * 2.5) count_by_table(g, active, ans.data());
+ else if(g.simple) count_by_walk<true>(g, ans.data());
+ else count_by_walk<false>(g, ans.data());
+ for(auto [i, j]: same) ans[i]= ans[j];
  return ans;
 }
