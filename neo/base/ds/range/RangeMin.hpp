@@ -4,6 +4,7 @@
 #include <bit>
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include <vector>
 #ifdef __linux__
 #include <sys/mman.h>
@@ -12,7 +13,7 @@
 // 塊ごとの最小の列には sparse table を載せる。長さが 16 より大きければ両端は別の塊にあるので、suf[l]、pre[r - 1]、間の塊の
 // sparse table の min を返す。16 以下なら、a[l] から 16 個を AVX2 の 2 本で読んで、[l, r) の外を最大値で埋めた min を返す。
 // 表は列の写しと pre と suf が N 個ずつと、塊の sparse table が N / 16 * log(N / 16) 個で、N = 5 * 10^5 で 8 MB ほど。
-// 写し、pre、suf、塊の最小は塊ごとの 1 回の走査で作り、累積は AVX2 のレーンのずらしと min で求める。表は 2 MB 境界に
+// pre、suf、塊の最小は塊ごとの 1 回の走査で作り、累積は AVX2 のレーンのずらしと min で求める。表は 2 MB 境界に
 // 置いて huge page を頼む (Linux のみ)。procon-judge の yosupo-staticrmq で書き比べた block16_fused を写したもの。
 namespace range_min_internal {
 using u32= unsigned;
@@ -67,12 +68,12 @@ class RangeMin {
  int n= 0, nb= 0, lg= 0;  // nb は塊の数で、塊に分けないなら 0
  range_min_internal::Buffer buf;
  u32 *v= nullptr, *pre= nullptr, *suf= nullptr, *st= nullptr;
- // 塊 b の 16 個 (x0, x1) から、写し、pre、suf、塊の最小を書く。
- void block(int b, __m256i x0, __m256i x1) {
+ // 塊 b の 16 個から、pre、suf、塊の最小を書く。
+ void block(int b) {
   using namespace range_min_internal;
   const __m256i ones= _mm256_set1_epi32(-1), seven= _mm256_set1_epi32(7), zero= _mm256_setzero_si256();
   const std::size_t o= std::size_t(b) << LB;
-  _mm256_store_si256((__m256i*)(v + o), x0), _mm256_store_si256((__m256i*)(v + o + 8), x1);
+  const __m256i x0= _mm256_load_si256((const __m256i*)(v + o)), x1= _mm256_load_si256((const __m256i*)(v + o + 8));
   const __m256i p0= prefix8(x0, ones), p1= _mm256_min_epu32(prefix8(x1, ones), _mm256_permutevar8x32_epi32(p0, seven));
   const __m256i s1= suffix8(x1, ones), s0= _mm256_min_epu32(suffix8(x0, ones), _mm256_permutevar8x32_epi32(s1, zero));
   _mm256_store_si256((__m256i*)(pre + o), p0), _mm256_store_si256((__m256i*)(pre + o + 8), p1);
@@ -108,27 +109,21 @@ class RangeMin {
  }
 public:
  RangeMin()= default;
- explicit RangeMin(const std::vector<u32>& a): RangeMin(a.data(), int(a.size())) {}
- // src から n 個の列。
- RangeMin(const u32* src, int n): n(n) {
+ explicit RangeMin(const std::vector<u32>& a): RangeMin(int(a.size()), [&](u32* p) { std::copy(a.begin(), a.end(), p); }) {}
+ // 長さ n の列を、write(p) が p[0], ..., p[n - 1] に書く。列を作る側に置き場が無いとき、作ってから写す手間を省く。
+ template <class F, std::enable_if_t<std::is_invocable_v<F&, u32*>, int> = 0> RangeMin(int n, F&& write): n(n) {
   if(!n) return;
   if(n <= FLAT) {
    lg= std::bit_width(unsigned(n)) - 1, buf= range_min_internal::Buffer(std::size_t(lg + 1) * n), st= buf.get();
-   std::copy(src, src + n, st), table(n);
+   write(st), table(n);
    return;
   }
   nb= (n + B - 1) >> LB, lg= std::bit_width(unsigned(nb)) - 1;
   const std::size_t m= std::size_t(nb) << LB;
   buf= range_min_internal::Buffer(m * 3 + std::size_t(lg + 1) * nb);
   v= buf.get(), pre= v + m, suf= pre + m, st= suf + m;
-  const int full= n >> LB;
-  for(int b= 0; b < full; ++b) block(b, _mm256_loadu_si256((const __m256i*)(src + (std::size_t(b) << LB))), _mm256_loadu_si256((const __m256i*)(src + (std::size_t(b) << LB) + 8)));
-  if(full < nb) {
-   alignas(32) u32 t[B];
-   std::fill(t, t + B, ~0u);
-   std::copy(src + (std::size_t(full) << LB), src + n, t);
-   block(full, _mm256_load_si256((const __m256i*)t), _mm256_load_si256((const __m256i*)(t + 8)));
-  }
+  write(v), std::fill(v + n, v + m, ~0u);
+  for(int b= 0; b < nb; ++b) block(b);
   table(nb);
  }
  int size() const { return n; }

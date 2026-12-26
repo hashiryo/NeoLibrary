@@ -20,7 +20,7 @@ public:
  explicit SuffixLCP(const std::string& str): n(str.size()), s(str + std::string(32, '\0')), rnk(str.size()) {
   const std::vector<int> sa= ::suffix_array(str), lcp= lcp_array(str, sa);
   for(int i= 0; i < n; ++i) rnk[sa[i]]= i;
-  rm= RangeMin(std::vector<unsigned>(lcp.begin(), lcp.end()));
+  rm= RangeMin(int(lcp.size()), [&](unsigned* p) { std::copy(lcp.begin(), lcp.end(), p); });
  }
  int size() const { return n; }
  // 辞書順で k 番目の接尾辞の開始位置 (接尾辞配列)。順位の表から作るので O(n)。

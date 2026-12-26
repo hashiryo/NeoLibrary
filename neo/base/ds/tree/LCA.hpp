@@ -25,20 +25,19 @@ class LCA {
  RangeMin rm_;
  // 位置 i の頂点の親の位置。Tree の位置では、鎖の先頭でない頂点の親はすぐ前の位置、鎖の先頭の親は鎖の組の上位 32 bit にある。
  // 位置の順に鎖の組を読むだけで作れる。根は自分の位置 (使われない)。
- static Vec<unsigned> parents(const Tree& h) {
-  const int n= h.n;
-  Vec<unsigned> a(n);
-  for(int i= 0; i < n; ++i) {
-   const auto c= h.ch_[i];
-   const int hd= hld_internal::head_of(c), up= hld_internal::up_of(c);
-   a[i]= unsigned(hd != i ? i - 1 : up < 0 ? i : up);
-  }
-  return a;
+ static RangeMin parents(const Tree& h) {
+  return RangeMin(h.n, [&](unsigned* a) {
+   for(int i= 0; i < h.n; ++i) {
+    const auto c= h.ch_[i];
+    const int hd= hld_internal::head_of(c), up= hld_internal::up_of(c);
+    a[i]= unsigned(hd != i ? i - 1 : up < 0 ? i : up);
+   }
+  });
  }
 public:
  LCA()= default;
  // t は作ったあとに捨ててよい。
- explicit LCA(const Tree& t): pr_(t.n), vert_(t.vert_, t.vert_ + t.n), rm_(parents(t).data(), t.n) {
+ explicit LCA(const Tree& t): pr_(t.n), vert_(t.vert_, t.vert_ + t.n), rm_(parents(t)) {
   // 位置 i が鎖の先頭なら、鎖の親の位置 (無ければ自分) の根を写す。そうでなければ前の位置と同じ木。
   Vec<int> rt(t.n);
   for(int i= 0; i < t.n; ++i) {
@@ -59,17 +58,17 @@ public:
    return;
   }
   pr_.resize(n), vert_.resize(n);
-  Vec<unsigned> a(n);
   Vec<int> nxt(n);  // まず部分木の大きさ。頂点を置いたあとは、次の子を置く位置に書き換える
   std::fill(nxt.begin(), nxt.end(), 1);
   for(int i= n - 1; i > 0; --i) nxt[par[i]]+= nxt[i];
-  pr_[0]= {0, 0}, vert_[0]= 0, a[0]= 0, nxt[0]= 1;
-  for(int i= 1; i < n; ++i) {
-   const int p= par[i], x= nxt[p];
-   nxt[p]+= nxt[i], nxt[i]= x + 1;
-   pr_[i]= {x, 0}, vert_[x]= i, a[x]= unsigned(pr_[p][0]);
-  }
-  rm_= RangeMin(a.data(), n);
+  rm_= RangeMin(n, [&](unsigned* a) {
+   pr_[0]= {0, 0}, vert_[0]= 0, a[0]= 0, nxt[0]= 1;
+   for(int i= 1; i < n; ++i) {
+    const int p= par[i], x= nxt[p];
+    nxt[p]+= nxt[i], nxt[i]= x + 1;
+    pr_[i]= {x, 0}, vert_[x]= i, a[x]= unsigned(pr_[p][0]);
+   }
+  });
  }
  // 同じ木の 2 頂点の lca。
  int operator()(int u, int v) const {
