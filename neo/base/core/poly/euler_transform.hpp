@@ -76,13 +76,20 @@ template <class K, class Conv= convolve_internal::Auto> struct RelaxedEulerTrans
    if (v == K()) continue;
    for (int k= (i + d - 1) / d, ed= (2 * i + d - 1) / d; k < ed; ++k) cache[d * k]+= v;
   }
-  // inv[i..2i) を 1 回の逆元で作る。
+  // inv[i..2i) を 1 回の逆元で作る。法 p のとき区間が p をまたぐと K(p) = 0 になるので、
+  // 0 になる手前 (l + len = p) で止める。next を p 回より少なく呼ぶ前提では、使う i は p - 2 以下なので足りる。
   const int l= i;
   inv.resize(2 * l, K());
   std::vector<K> pre(l, K(1));
-  for (int t= 0; t < l; ++t) pre[t]= (t ? pre[t - 1] : K(1)) * K(l + t);
-  K t= pre[l - 1].inv();
-  for (int s= 2 * l - 1; s >= l; --s) inv[s]= t * (s == l ? K(1) : pre[s - l - 1]), t*= K(s);
+  int len= 0;
+  while (len < l && K(l + len) != K()) {
+   pre[len]= (len ? pre[len - 1] : K(1)) * K(l + len);
+   ++len;
+  }
+  if (len) {
+   K t= pre[len - 1].inv();
+   for (int s= l + len - 1; s >= l; --s) inv[s]= t * (s == l ? K(1) : pre[s - l - 1]), t*= K(s);
+  }
  }
  std::vector<K> f;      // 受け取った f の係数
  std::vector<K> cache;  // Σ_{d | j, d < j} d f_d を j ごとに (2 の冪の区間で作る)

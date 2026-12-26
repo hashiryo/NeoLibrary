@@ -89,7 +89,7 @@ template <class R> std::vector<Point<R>> cross_points(const Segment<R>& s, const
 // 三角形 ABC の外接円。
 template <class R> Circle<R> circumscribed_circle(const Point<R>& A, const Point<R>& B, const Point<R>& C) {
  Point<R> u= !(B - A), v= C - A, o= (A + B + dot(C - B, v) / dot(u, v) * u) / 2;
- return {o, std::sqrt((long double)dist2(A, o))};
+ return {o, R(std::sqrt((long double)dist2(A, o)))};
 }
 // 三角形 ABC の内接円。半径は 2 * 面積 / 周長で作る。細い三角形で (s - a)(s - b)(s - c) を計算すると桁落ちするため。
 template <class R> Circle<R> inscribed_circle(const Point<R>& A, const Point<R>& B, const Point<R>& C) {

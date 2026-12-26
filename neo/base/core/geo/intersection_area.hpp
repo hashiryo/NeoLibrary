@@ -26,13 +26,13 @@ template <class R> R intersection_area(const Circle<R>& c, const Circle<R>& d) {
 }
 template <class R> R intersection_area(const Circle<R>& c, const Polygon<R>& g) {
  using P= Point<R>;
- auto sub= [&](const P& p, const P& q) {
+ auto sub= [&](const P& p, const P& q) -> R {
   P u= q - p;
   R a= norm2(u), b= dot(u, p) / a, e= c.r * c.r, d= b * b - (norm2(p) - e) / a;
   if(sgn(d) <= 0) return e * intersection_area_internal::angle(p, q);
   d= std::sqrt(d);
   P x= p + std::clamp(-b - d, R(0), R(1)) * u, y= p + std::clamp(-b + d, R(0), R(1)) * u;
-  return cross(x, y) + e * (intersection_area_internal::angle(p, x) + intersection_area_internal::angle(y, q));
+  return R(cross(x, y) + e * (intersection_area_internal::angle(p, x) + intersection_area_internal::angle(y, q)));
  };
  std::vector<P> ps;
  for(const auto& p: g) ps.emplace_back(p - c.o);

@@ -6,7 +6,7 @@
 #include <type_traits>
 #include "neo/base/core/nt/gcd.hpp"
 // 分数 num / den の型。Int は整数型で、作るときに den > 0 へそろえる。den = 0 は ±∞ として扱う。
-// reduction = true なら、作るときと + - * / のたびに約分し、比較は約分済みの num と den で行う。
+// reduction = true なら、作るときと + - * / のたびに約分し、比較は約分済みの値で行う (den が負のままの値も同じ値として扱う)。
 // reduction = false なら約分しないので、式の途中の値の大きさを自分で見積もって使う (128 bit の Int で、途中の積が 128 bit に収まる形など)。
 // 今の Library の Rational と同じ口。約分の gcd は neo/base/core/nt/gcd.hpp のものを使う。
 namespace rational_internal {
@@ -140,15 +140,22 @@ template <class Int, bool reduction= true> struct Rational {
  [[gnu::always_inline]] Rational& operator*=(const Rational& r) { return *this= *this * r; }
  [[gnu::always_inline]] Rational& operator/=(const Rational& r) { return *this= *this / r; }
  [[gnu::always_inline]] constexpr bool operator==(const Rational& r) const {
-  if constexpr(reduction) return num == r.num && den == r.den;
-  else return den == 0 && r.den == 0 ? num * r.num > 0 : num * r.den == den * r.num;
+  if constexpr(reduction) {
+   using U= std::make_unsigned_t<Int>;
+   auto absu= [](Int x) { return x < 0 ? U(0) - U(x) : U(x); };
+   if(den == 0 || r.den == 0) return den == 0 && r.den == 0 && ((num < 0) == (r.num < 0));
+   if(num == 0 || r.num == 0) return num == 0 && r.num == 0 && absu(den) == absu(r.den);
+   if(((num < 0) != (den < 0)) != ((r.num < 0) != (r.den < 0))) return false;
+   return absu(num) == absu(r.num) && absu(den) == absu(r.den);
+  } else return den == 0 && r.den == 0 ? num * r.num > 0 : num * r.den == den * r.num;
  }
  [[gnu::always_inline]] constexpr bool operator!=(const Rational& r) const { return !(*this == r); }
  // den = 0 の ±∞ も含めて大小を比べる。∞ どうしは num の符号で比べる。
  [[gnu::always_inline]] constexpr bool operator<(const Rational& r) const {
-  if(den == 0 && r.den == 0) return num < r.num;
+  if(den == 0 && r.den == 0) return num < 0 && r.num >= 0;
   else if(den == 0) return num < 0;
   else if(r.den == 0) return r.num > 0;
+  else if((den < 0) != (r.den < 0)) return num * r.den > den * r.num;
   else return num * r.den < den * r.num;
  }
  [[gnu::always_inline]] constexpr bool operator>(const Rational& r) const { return r < *this; }
@@ -159,18 +166,27 @@ template <class Int, bool reduction= true> struct Rational {
  constexpr explicit operator long double() const { return to_fp(); }
  constexpr explicit operator double() const { return to_fp(); }
  constexpr explicit operator float() const { return to_fp(); }
- [[gnu::always_inline]] constexpr Int floor() const { return num < 0 ? -((-num + den - 1) / den) : num / den; }
- [[gnu::always_inline]] constexpr Int ceil() const { return num < 0 ? -(-num / den) : (num + den - 1) / den; }
- [[gnu::always_inline]] constexpr Rational abs() const { return raw(num < 0 ? -num : num, den); }
+ [[gnu::always_inline]] constexpr Int floor() const {
+  const Int q= num / den, r= num % den;
+  return r != 0 && ((r < 0) != (den < 0)) ? q - 1 : q;
+ }
+ [[gnu::always_inline]] constexpr Int ceil() const {
+  const Int q= num / den, r= num % den;
+  return r != 0 && ((r < 0) == (den < 0)) ? q + 1 : q;
+ }
+ [[gnu::always_inline]] constexpr Rational abs() const {
+  Int n= num, d= den;
+  if(d < 0) n= -n, d= -d;
+  if(n < 0) n= -n;
+  return raw(n, d);
+ }
  constexpr friend Int floor(const Rational& r) { return r.floor(); }
  constexpr friend Int ceil(const Rational& r) { return r.ceil(); }
  constexpr friend Rational abs(const Rational& r) { return r.abs(); }
  std::string to_string() const {
-  if(!num) return "0";
-  std::stringstream ss;
-  ss << num;
-  if(den != 1) ss << "/" << den;
-  return ss.str();
+  std::string s;
+  write(s);
+  return s;
  }
  friend std::istream& operator>>(std::istream& is, Rational& r) {
   std::string s;

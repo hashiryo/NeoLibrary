@@ -99,13 +99,14 @@ class RuntimeMod64 {
   bool neg= false;
   for(; i < s.size() && (s[i] == '-' || s[i] == '+'); ++i) neg^= s[i] == '-';
   const u64 m= m_;
-  u64 acc= 0, r;
+  u128 acc= 0;  // 18 桁ごとに畳むと、畳んだ直後の acc は m < 2^63 で、次の 18 桁で 10^37 < 2^128 まで育つ
+  u64 r;
   int cnt= 0;
   for(; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) {
-   acc= acc * 10 + u64(s[i] - '0');  // 18 桁ずつなので acc * 10 は 2^64 に収まる
+   acc= acc * 10 + u64(s[i] - '0');
    if(++cnt == 18) acc%= m, cnt= 0;
   }
-  r= acc % m;
+  r= u64(acc % m);
   return RuntimeMod64(neg && r ? m - r : r);
  }
  // val() を 10 進で out の後ろに書き足す。
