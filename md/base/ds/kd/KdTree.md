@@ -16,7 +16,7 @@ T prod_ball(const std::array<pos_t, K>& c, long long r2) const;  // 中心 c、�
 std::vector<T> enum_cuboid(const std::array<pos_t, K>& lo, const std::array<pos_t, K>& hi) const;  // [lo[k], hi[k]) に入る点の値の列
 ```
 
-モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op(T a, T b)`)。`op` は可換とします。可換でない `M` を渡したときの積の順は決めません。範囲は半開で受け、空なら `ti()` を返します。球は中心と半径の 2 乗で受け、距離は各軸の差の 2 乗の和です。球が空なら (r2 < 0 でも) `ti()` を返します。同じ座標の点が複数あってもかまいません。計算量は、構築が $O(N \log N)$、1 点の更新が $O(\log N)$、直方体と球の積が $O(\sqrt N)$ です。`enum_cuboid` の列の順序は問わず、走査は $O(\sqrt N + k)$ (k は出る点の数) です。
+モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op(T a, T b)`)。`op` は可換とします。可換でない `M` を渡したときの積の順は決めません。範囲は半開で受け、空なら `ti()` を返します。球は中心と半径の 2 乗で受け、距離は各軸の差の 2 乗の和です。球が空なら (r2 < 0 でも) `ti()` を返します。同じ座標の点が複数あってもかまいません。座標は `pos_t` の最大値より小さいことを前提とします (外接直方体の上端を座標に 1 を足して持つためです)。球の問いは、各軸の差の 2 乗の和が 64 bit に収まることを前提とします。計算量は、構築が $O(N \log N)$、1 点の更新が $O(\log N)$、直方体と球の積が $O(\sqrt N)$ です。`enum_cuboid` の列の順序は問わず、走査は $O(\sqrt N + k)$ (k は出る点の数) です。
 
 今の Library の `KDTree` から移すときは、直方体が半開 `[lo, hi)` なのに注意します。今の Library の `prod_cuboid` と `apply_cuboid` と `enum_cuboid` は閉区間を受けるので、`hi` を 1 足します。
 

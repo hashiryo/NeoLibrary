@@ -99,13 +99,13 @@ template <class T = int, class W = long long> class RectangleAddPointGet {
       t.clear();
       if (v.empty()) return;
       lo = (unsigned)v[0];
-      const unsigned d = (unsigned)(v.back() - v[0]);
+      const unsigned d = (unsigned)v.back() - lo;
       sh = 0;
       while ((d >> sh) >= (1u << 16)) ++sh;
       const int K = (int)(d >> sh) + 1, m = (int)v.size();
       t.resize(K + 1);
       for (int i = 0, k = 0; k <= K; ++k) {
-        while (i < m && (int)(((unsigned)(v[i] - (int)lo)) >> sh) < k) ++i;
+        while (i < m && (int)(((unsigned)v[i] - lo) >> sh) < k) ++i;
         t[k] = i;
       }
     }
@@ -114,7 +114,7 @@ template <class T = int, class W = long long> class RectangleAddPointGet {
       const int m = (int)v.size();
       if (m == 0 || x <= v[0]) return 0;
       if (v.back() < x) return m;
-      int a = t[(unsigned)(x - (int)lo) >> sh];
+      int a = t[((unsigned)x - lo) >> sh];
       while (v[a] < x) ++a;
       return a;
     }
@@ -123,7 +123,7 @@ template <class T = int, class W = long long> class RectangleAddPointGet {
       const int m = (int)v.size();
       if (m == 0 || x < v[0]) return 0;
       if (v.back() <= x) return m;
-      int a = t[(unsigned)(x - (int)lo) >> sh];
+      int a = t[((unsigned)x - lo) >> sh];
       while (v[a] <= x) ++a;
       return a;
     }

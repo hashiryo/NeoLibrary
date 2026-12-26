@@ -14,7 +14,7 @@ void apply_ball(const std::array<int, K>& c, long long r2, T a, T b);  // 中心
 T get(int i);  // 点 i の値
 ```
 
-環は構造体 `M` で渡します (`using T`、`static T mul`、`static T add`、`static T one`、`static T zero`)。64 bit の整数なら `KdRingI64`、mod 998244353 なら `KdRingMod998` を使います。足すだけのときは `a = 1` を渡します。球の距離は各軸の差の 2 乗の和です。作用は順序を持つので、`get` は根からその節まで作用を配ってから読みます。
+環は構造体 `M` で渡します (`using T`、`static T mul`、`static T add`、`static T one`、`static T zero`)。64 bit の整数なら `KdRingI64`、mod 998244353 なら `KdRingMod998` を使います。足すだけのときは `a = 1` を渡します。球の距離は各軸の差の 2 乗の和です。座標は `pos_t` の最大値より小さいことを前提とします (外接直方体の上端を座標に 1 を足して持つためです)。球の問いは、各軸の差の 2 乗の和が 64 bit に収まることを前提とします。作用は順序を持つので、`get` は根からその節まで作用を配ってから読みます。
 
 ```cpp
 // 円に入る点に 2 倍して 1 を足す (yuki 2342 の球の作用の形)

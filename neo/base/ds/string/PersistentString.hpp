@@ -789,7 +789,7 @@ class PersistentString {
  // 位置 pos から len 文字 (len を省くか、pos + len が末尾を超えるときは末尾まで)。
  PersistentString substr(int pos, int len= -1) const {
   const int n= size();
-  if(len < 0 || pos + len > n) len= n - pos;
+  if(len < 0 || len > n - pos) len= n - pos;
   if(len <= 0) return PersistentString();
   if(pos == 0 && len == n) return *this;
   const int p= Tree::take(root, unsigned(pos + len));
@@ -817,7 +817,7 @@ class PersistentString {
  // 位置 pos から len 文字を消す (len が末尾を超えるときは末尾まで)。
  PersistentString& erase(int pos, int len) {
   const int n= size();
-  if(len < 0 || pos + len > n) len= n - pos;
+  if(len < 0 || len > n - pos) len= n - pos;
   if(len <= 0) return *this;
   auto [l, rest]= Tree::split(root, unsigned(pos));
   auto [mid, r]= Tree::split(rest, unsigned(len));
@@ -884,7 +884,7 @@ class PersistentString {
  // [pos, pos + len) のハッシュ。len の丸めは substr と同じ (負か末尾を超えるときは末尾まで)。
  std::uint64_t hash(int pos, int len) const {
   const int n= size();
-  if(len < 0 || pos + len > n) len= n - pos;
+  if(len < 0 || len > n - pos) len= n - pos;
   if(len <= 0) return 0;
   return Tree::prod_of(root, unsigned(pos), unsigned(pos + len)).h;
  }
