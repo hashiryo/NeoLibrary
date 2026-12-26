@@ -73,18 +73,25 @@ template <class M> class PersistentSegmentTree {
   }
   return q;
  }
+ // [ql, qr) は空でなく、[nl, nr) と交わる。片方の子とだけ交わる間は、そちらへ下りるだけで済ませる。
  T prod_rec(int p, int nl, int nr, int ql, int qr) const {
-  if(qr <= nl || nr <= ql || p == 0) return M::ti();
-  if(ql <= nl && nr <= qr) return pool_[p].v;
-  const int m= (nl + nr) >> 1;
-  return M::op(prod_rec(pool_[p].l, nl, m, ql, qr), prod_rec(pool_[p].r, m, nr, ql, qr));
+  while(p && (nl < ql || qr < nr)) {
+   const int m= (nl + nr) >> 1;
+   if(qr <= m) p= pool_[p].l, nr= m;
+   else if(m <= ql) p= pool_[p].r, nl= m;
+   else return M::op(prod_rec(pool_[p].l, nl, m, ql, qr), prod_rec(pool_[p].r, m, nr, ql, qr));
+  }
+  return pool_[p].v;  // p が 0 なら ti()
  }
  // 版 b と版 a の差。覆う節ごとに sub(b の値, a の値) を求め、op でまとめる。
  template <class Sub> static T prod_diff_rec(int pa, int pb, int nl, int nr, int ql, int qr, const Sub& sub) {
-  if(qr <= nl || nr <= ql) return M::ti();
-  if(ql <= nl && nr <= qr) return sub(pool_[pb].v, pool_[pa].v);
-  const int m= (nl + nr) >> 1;
-  return M::op(prod_diff_rec(pool_[pa].l, pool_[pb].l, nl, m, ql, qr, sub), prod_diff_rec(pool_[pa].r, pool_[pb].r, m, nr, ql, qr, sub));
+  while(nl < ql || qr < nr) {
+   const int m= (nl + nr) >> 1;
+   if(qr <= m) pa= pool_[pa].l, pb= pool_[pb].l, nr= m;
+   else if(m <= ql) pa= pool_[pa].r, pb= pool_[pb].r, nl= m;
+   else return M::op(prod_diff_rec(pool_[pa].l, pool_[pb].l, nl, m, ql, qr, sub), prod_diff_rec(pool_[pa].r, pool_[pb].r, m, nr, ql, qr, sub));
+  }
+  return sub(pool_[pb].v, pool_[pa].v);
  }
  // 節 [nl, nr) のうち l から先で、check(prod(l, r)) が真になる最大の r。s は prod(l, nl) を保つ。
  // 節がまるごと l より先なら、s に節の値を足したものが check を通るかで決め、通らなければ子へ降りる。
@@ -209,13 +216,13 @@ public:
   }
   return pool_[p].v;
  }
- T prod(int l, int r) const { return prod_rec(root_, 0, sz_, l, r); }
+ T prod(int l, int r) const { return l < r ? prod_rec(root_, 0, sz_, l, r) : M::ti(); }
  T all_prod() const { return pool_[root_].v; }
  // 版 b と版 a の [l, r) の差。sub(版 b の節の値, 版 a の節の値) を覆う節ごとに求め、op でまとめる。
  // sub は T の引き算 (和や数え上げ)。a と b は同じ sz_ を持つこと。
  template <class Sub> static T prod_diff(const PersistentSegmentTree& a, const PersistentSegmentTree& b, int l, int r, const Sub& sub) {
   assert(a.sz_ == b.sz_);
-  return prod_diff_rec(a.root_, b.root_, 0, b.sz_, l, r, sub);
+  return l < r ? prod_diff_rec(a.root_, b.root_, 0, b.sz_, l, r, sub) : M::ti();
  }
  // T が整数 (数え上げ) のとき、版 b と版 a の差の値のうち、x との xor が最大になる値の xor を返す。
  // a と b は同じ sz_ を持ち、x は [0, sz_) にあること。差が空なら 0 を返す。

@@ -72,11 +72,15 @@ template <class M> class MergeableSegmentTree {
   pool_[a].v= M::op(pool_[pool_[a].l].v, pool_[pool_[a].r].v);
   return a;
  }
+ // [l, r) は空でなく、[nl, nr) と交わる。片方の子とだけ交わる間は、そちらへ下りるだけで済ませる。
  T prod_rec(int a, int nl, int nr, int l, int r) const {
-  if(!a || r <= nl || nr <= l) return M::ti();
-  if(l <= nl && nr <= r) return pool_[a].v;
-  const int m= (nl + nr) >> 1;
-  return M::op(prod_rec(pool_[a].l, nl, m, l, r), prod_rec(pool_[a].r, m, nr, l, r));
+  while(a && (nl < l || r < nr)) {
+   const int m= (nl + nr) >> 1;
+   if(r <= m) a= pool_[a].l, nr= m;
+   else if(m <= l) a= pool_[a].r, nl= m;
+   else return M::op(prod_rec(pool_[a].l, nl, m, l, r), prod_rec(pool_[a].r, m, nr, l, r));
+  }
+  return pool_[a].v;  // a が 0 なら ti()
  }
  // 2 本を同じ位置どうしで重ねる。葉は merge_leaf で混ぜ、節は子から op で作り直す。
  static int merge_rec(int a, int b, int nl, int nr) {
