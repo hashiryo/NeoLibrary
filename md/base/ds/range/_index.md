@@ -30,6 +30,7 @@ order: 10
 | [WaveletMatrixSum](WaveletMatrixSum.md) | 上の問いに加えて、値の範囲に入る重みの和 | 静的 | 構築 $O(N \log \sigma)$、1 回 $O(\log \sigma)$ |
 | [DynamicWaveletMatrix](DynamicWaveletMatrix.md) | 挿入・削除・変更と、区間の $k$ 番目、個数、前後の値 | 更新あり | $O(L \log N)$ |
 | [DynamicWaveletMatrixSum](DynamicWaveletMatrixSum.md) | 挿入・削除・変更と、区間の重みの和 | 更新あり | $O(L \log N)$ |
+| [RangeFrequency](RangeFrequency.md) | 区間に値 $x$ が出てくる回数。$x$ が出てくる位置の一覧 | 静的 | 構築 $O(N \log N)$、`freq` $O(\log N)$ |
 | [RangeCountDistinct](RangeCountDistinct.md) | 区間の相異なる値の数 | 静的 | 構築 $O(N \log N)$、`query` $O(\log N)$ |
 | [RangeMode](RangeMode.md) | 区間の最頻値とその回数 | 静的 | $O(1)$ から $O(\sqrt{N})$ |
 | [range_mex](range_mex.md) | 区間の mex (含まれない最小の非負整数)。区間はまとめて渡す | 静的 (オフライン) | 全部で $O((N + Q) \log K)$ ($K$ は区間の長さの最大) |
