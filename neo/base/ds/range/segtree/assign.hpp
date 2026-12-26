@@ -7,8 +7,8 @@
 #include "neo/base/core/util/simd.hpp"
 // 区間代入と区間和 monoid::AssignSum<T>、区間代入と区間最小 monoid::AssignMin<T>、区間代入と区間最大 monoid::AssignMax<T>。
 // SegmentTree に渡すと、T が 64 bit 以下の符号付き整数なら、子を 16 個持つ遅延セグ木になる。段 0 は要素を 16 個ずつの
-// 塊に並べ、段 h >= 1 の塊は子 16 個ぶんの値 s (和か最小か最大) と、まだ配っていない代入 t を並べて持つ (t が持つ型の
-// 最小なら代入なし。代入する値に持つ型の最小は使えない)。最小と最大で T が 32 bit 以下なら i32 で持ち、16 個の塊が
+// 塊に並べ、段 h >= 1 の塊は子 16 個ぶんの値 s (和か最小か最大) と、まだ配っていない代入 t を並べて持つ (t が NONE
+// なら代入なし。NONE は、和と最小では持つ型の最小、最大では持つ型の最大で、この値は代入できない。単位元は代入できる)。最小と最大で T が 32 bit 以下なら i32 で持ち、16 個の塊が
 // 64 byte に収まる。和と 64 bit の T は i64 で持つ。区間の代入は、根から両端の道を配り、下から全部掛かるレーンの
 // s と t を AVX2 でまとめて書き、両端の道の s を子の 16 個から取り直す。代入は上の段ほど新しく、子の部分木全体を同じ
 // 値にするので、区間の取得と 1 点の取得は、道の途中で代入の残った子に当たればその値 (和なら値と個数の積) を返して
@@ -175,7 +175,8 @@ template <class V, Kind K> class Wide {
  using W= std::conditional_t<K != SUM && sizeof(V) <= 4, i32, i64>;
  using Ln= Lanes<W, K>;
  using B_= Blk<W>;
- static constexpr W NONE= std::numeric_limits<W>::min();
+ // 「代入なし」の印。この値は代入できないので、最大の木では単位元 (最小) を避けて最大にする。
+ static constexpr W NONE= K == MAX ? std::numeric_limits<W>::max() : std::numeric_limits<W>::min();
  static constexpr W PAD= Ln::PAD;
  static constexpr V TI= K == SUM ? V() : K == MIN ? std::numeric_limits<V>::max() : std::numeric_limits<V>::lowest();
  int n= 0, H= 0;
