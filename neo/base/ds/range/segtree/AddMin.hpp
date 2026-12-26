@@ -129,6 +129,13 @@ template <class V, bool MAX> class Wide {
  }
  const i64* row(int h, int b) const { return h == 0 ? V0() + (std::size_t(b) << 4) : LV(h)[b].s; }
  i64 tag(int h, int c) const { return LV(h)[c >> 4].t[c & 15]; }
+ // 位置 i の値を、V に直す前の i64 で返す。単位元のままの要素に加算が当たると V の範囲を出るので、V に直した値から差を
+ // 取ると、中の値が 2^32 などの倍数だけずれて残る。
+ i64 raw(int i) const {
+  unsigned long long v= V0()[i];
+  for(int h= 1; h < H; ++h) v+= tag(h, i >> (4 * h));
+  return i64(v);
+ }
  void add_lanes(int h, int b, int lo, int hi, i64 x) {
   __m256i k0, k1, k2, k3;
   masks(lo, hi, k0, k1, k2, k3);
@@ -335,14 +342,10 @@ public:
  }
  template <class F, std::enable_if_t<std::is_invocable_r_v<V, const F&, int>, int> = 0> Wide(int n, const F& init): n(n) { build(init); }
  int size() const { return n; }
- V get(int i) const {
-  i64 v= V0()[i];
-  for(int h= 1; h < H; ++h) v+= tag(h, i >> (4 * h));
-  return V(v);
- }
+ V get(int i) const { return V(raw(i)); }
  V operator[](int i) const { return get(i); }
- void set(int i, V x) { range_add(i, i + 1, i64(x) - i64(get(i))); }
- void mul(int i, V x) { set(i, V(best(i64(get(i)), i64(x)))); }
+ void set(int i, V x) { range_add(i, i + 1, i64((unsigned long long)x - (unsigned long long)raw(i))); }
+ void mul(int i, V x) { set(i, V(best(raw(i), i64(x)))); }
  [[gnu::always_inline]] V prod(int l, int r) const { return l < r ? V(range_best(l, r)) : TI; }
  V all_prod() const { return n ? V(block_best(H - 1, 0)) : TI; }
  [[gnu::always_inline]] void apply(int l, int r, V x) {
