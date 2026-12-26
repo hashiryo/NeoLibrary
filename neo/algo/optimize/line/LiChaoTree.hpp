@@ -7,7 +7,7 @@
 #include <vector>
 #include "neo/base/core/util/sort_unique.hpp"
 // 関数の集合に関数を足しながら、点 x での最小 (MAX が true なら最大) を引く Li Chao 木。2 つの型を置く。
-// - LiChaoTree<T, MAX, F>(lo, hi): x の範囲 [lo, hi) を渡す。節は使う所だけ作る。
+// - LiChaoTree<T, MAX, F>(lo, hi): x の範囲 [lo, hi) を渡す。節は使う所だけ作る。関数はこの範囲の x でだけ呼ぶ。
 // - LiChaoTreePoints<T, MAX, F>(xs): 問いの x を全部先に渡す。座標を詰めた完全二分木を配列に置き、問いは葉から根へ上る。
 //   線分が多いときはこちらが速い。
 // 載せる関数の型 F は、x (long long) を受けて T を返す operator() を持ち、どの 2 つも高々 1 回しか交わらない族 (擬直線) で
@@ -79,8 +79,9 @@ template <class T= long long, bool MAX= false, class F= LiChaoLine<T, MAX>> clas
     if(bl) nd.f= f;
     return;
    }
-   const long long m= l + (1LL << (d - 1));
-   const bool bm= wins(f(lo_ + m), nd.f(lo_ + m));
+   // 中点が範囲の外なら右端で比べる。このときは負けた関数が必ず左端で勝つので、左へ下りる。
+   const long long m= l + (1LL << (d - 1)), xm= std::min(lo_ + m, hi_ - 1);
+   const bool bm= wins(f(xm), nd.f(xm));
    if(bm) std::swap(nd.f, f);
    const int dir= bl == bm;  // 負けた関数が左端で勝つなら左 (0)、そうでなければ右 (1)
    if(dir) l= m;
@@ -119,10 +120,11 @@ public:
  }
  // 関数 f を x in [l, r) にだけ足す。
  void add(const F& f, long long l, long long r) {
-  l= std::max(l - lo_, 0LL), r= std::min(r - lo_, 1LL << depth_);
+  l= std::max(l, lo_), r= std::min(r, hi_);
   if(l >= r) return;
   if(root_ < 0) root_= make(f, false);
-  cover(root_, 0, depth_, l, r, f);
+  // 範囲の右端まで届くなら、2 の冪に丸めた幅の端まで覆う (覆う節が減る)。
+  cover(root_, 0, depth_, l - lo_, r == hi_ ? 1LL << depth_ : r - lo_, f);
  }
  // 直線 y = a x + b を足す (F が LiChaoLine のとき)。
  void add_line(T a, T b) { add(F{a, b}); }
@@ -197,6 +199,7 @@ public:
  // 関数 f を、点の添字の区間 [l, r) にだけ足す。
  void add_index(const F& f, int l, int r) {
   if(l >= r) return;
+  if(r == m_) r= n_;  // 最後の点まで届くなら、2 の冪に丸めた葉の端まで覆う (覆う節が減る)
   const int n= n_;
   int lk= l + n, rk= r + n, w= 1;
   for(; lk < rk; lk>>= 1, rk>>= 1, w<<= 1) {
