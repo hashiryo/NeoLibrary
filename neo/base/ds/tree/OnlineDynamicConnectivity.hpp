@@ -304,7 +304,8 @@ class EulerTourTree {
  const T& operator[](vertex_id x) { return get(x); }
  const T& get(vertex_id x) {
   static_assert(mono || dual, "\"get\" is not available");
-  return nd[x + n_st].val;
+  splay(x+= n_st);
+  return nd[x].val;
  }
  void set(vertex_id x, T val) {
   static_assert(mono || dual, "\"set\" is not available");

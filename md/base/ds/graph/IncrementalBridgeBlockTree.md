@@ -67,10 +67,10 @@ for (int i = q - 1; i >= 0; --i) {
 std::reverse(ans.begin(), ans.end());
 ```
 
-`M` が `monoid::Sum<long long>` のような群のときは、頂点の値を持つブロックの値を作れます。
+`M` が可換群 (`monoid::Additive<PlusTimes<long long>>` のように `inv` を持つもの) のときは、頂点の値を持つブロックの値を作れます。`monoid::Sum<long long>` は `inv` を持たないので、`add_vertex` と `set_vertex` には使えません (積と代入だけの `prod`、`get_block`、`set_block` には使えます)。
 
 ```cpp
-IncrementalBridgeBlockTree<monoid::Sum<long long>> st(n);
+IncrementalBridgeBlockTree<monoid::Additive<PlusTimes<long long>>> st(n);
 for (int v = 0; v < n; ++v) st.set_vertex(v, a[v]);
 st.add_edge(u, v);
 long long s = st.prod(x, y);  // x-y の道の上のブロックの値の和

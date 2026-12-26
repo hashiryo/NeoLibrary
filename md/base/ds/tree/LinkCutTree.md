@@ -55,7 +55,7 @@ lct.mul(p, x);
 long long s = lct.prod(u, v);
 ```
 
-`prod` の u と v は同じ木にあることが前提です。`lca` は今の根から見た lca で、`root` と `parent` も今の根に依存します。`evert` で根を変えられます。
+`prod` の u と v は同じ木にあることが前提です。`lca` は今の根から見た lca で、`root` と `parent` も今の根に依存します。`evert` で根を変えられます。`prod(u, v)` と `apply(u, v, e)` は中で `evert(u)` するので、呼んだあとの根は `u` になります。`SubtreeLinkCutTree` の `cut(u, v)` は 2 つの側の根をそれぞれ `u` と `v` にし、`prod_subtree(v, p)` のあとの根は `v` になります。
 
 ## 中身
 
