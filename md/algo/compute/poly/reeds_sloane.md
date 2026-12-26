@@ -11,7 +11,7 @@ template <class T> std::vector<T> reeds_sloane(const std::vector<T>& a, T m);
 
 `T` は 64 bit 以下の整数型で、$1 \le m < 2^{64}$、$0 \le a_i < m$ が前提です。Berlekamp–Massey は 0 でない元で割るので体の上でしか使えませんが、この関数は法が合成数のときにも使えます。返す列は `berlekamp_massey` と同じ並び (`c[0]` が $c_1$) で、第 k 項は `linear_recurrence(c, a, k)` で求まります。
 
-時間は $O(n^2 E + n E \log m)$、記憶は $O(nE)$ です。$E$ は $m = \prod_j p_j^{e_j}$ の指数の和 $E = \sum_j e_j$ で、$m$ が素数なら $E = 1$、$m = 2^{10}$ なら $E = 10$ です。法が素数なら Berlekamp–Massey と同じ答えになります。素因数分解には `Factors` (64 bit の数の分解) を使います。
+時間は $O(n^2 E + n E \log m)$、記憶は $O(nE)$ です。$E$ は $m = \prod_j p_j^{e_j}$ の指数の和 $E = \sum_j e_j$ で、$m$ が素数なら $E = 1$、$m = 2^{10}$ なら $E = 10$ です。法が素数なら [berlekamp_massey](berlekamp_massey.md) と同じ答えになり、そちらのほうが 3 倍ほど速いです。素因数分解には `Factors` (64 bit の数の分解) を使います。
 
 合成数の法では、最短の解が複数あることがあります。例えば $m = 4$、列 $(2, 2, \dots, 2)$ は $1 - x$ とも $1 - 3x$ とも書けます。この関数が返すのはアルゴリズムの定めた 1 つ (擬似コードの $j = 0$ の列) で、同じ入力なら同じ値を返します。
 
