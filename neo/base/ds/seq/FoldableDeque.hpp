@@ -61,13 +61,20 @@ public:
  int size() const { return tl - hd; }
  bool empty() const { return hd == tl; }
  void clear() { hd= md= tl= int(a.size()) / 2; }
+ // x は front() や back() や operator[] が返す、中の要素への参照でもよい。
  void push_front(const T& x) {
-  if(hd == 0) recenter();
+  if(hd == 0) {
+   const T y= x;  // recenter で要素が動くので、先に写す
+   return recenter(), push_front(y);
+  }
   --hd;
   a[hd].x= x, a[hd].s= hd + 1 == md ? x : M::op(x, a[hd + 1].s);
  }
  void push_back(const T& x) {
-  if(tl == int(a.size())) recenter();
+  if(tl == int(a.size())) {
+   const T y= x;
+   return recenter(), push_back(y);
+  }
   a[tl].x= x, a[tl].s= tl == md ? x : M::op(a[tl - 1].s, x);
   ++tl;
  }
