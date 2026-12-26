@@ -28,3 +28,5 @@ template <class K> long double dist(const Segment<K>& s, const Segment<K>& t);
 文字の形は、`p` と `q` の 2 点を `px py qx qy` の順に並べた形です。`read` と `write` は `In` と `Out` をテンプレートに取るので、`istream` と `ostream` にも `Scanner` と `Printer` にも使えます。`operator>>` と `operator<<` はこの 2 つを呼ぶ包みです。前の `p---q` の見やすい形はやめました。
 
 `intersection` は 2 つの線分の位置関係を `crossing`、`touching`、`disjoint`、`overlap` の 4 つに分けます。`dist2` と `dist` は、点・直線・線分との距離です。
+
+`K` が整数のとき、`on`、`intersection` と、`cross_points` が空かどうかは正確です。`closest_point` と `cross_points` が返す点、`dist2`、`dist` の扱いと座標の前提は、[Line](Line.md) の「整数の座標」と同じです。両端が同じ 1 点の線分も渡せます。

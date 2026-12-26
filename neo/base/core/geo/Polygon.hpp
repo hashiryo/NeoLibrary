@@ -90,11 +90,19 @@ template <class K> wide_t<K> dist2(const Polygon<K>& g, const Segment<K>& s) {
 }
 template <class K> wide_t<K> dist2(const Segment<K>& s, const Polygon<K>& g) { return dist2(g, s); }
 template <class K> wide_t<K> dist2(const Polygon<K>& g, const Polygon<K>& h) {
+ if(g.where(h[0]) != -1 || h.where(g[0]) != -1) return 0;  // 片方がもう片方を含むときは、辺どうしが離れていても 0
  auto ret= std::numeric_limits<wide_t<K>>::max();
  for(const auto& e: g.edges()) ret= std::min(ret, dist2(h, e));
  return ret;
 }
-template <class K> long double dist(const Polygon<K>& g, const Point<K>& p) { return std::sqrt((long double)dist2(g, p)); }
+template <class K> long double dist(const Polygon<K>& g, const Point<K>& p) {
+ if constexpr(std::is_integral_v<K>) {  // 整数の dist2 は切り捨てなので、使わずに求める
+  if(g.where(p) != -1) return 0;
+  long double ret= std::numeric_limits<long double>::max();
+  for(const auto& e: g.edges()) ret= std::min(ret, dist(e, p));
+  return ret;
+ } else return std::sqrt((long double)dist2(g, p));
+}
 template <class K> long double dist(const Point<K>& p, const Polygon<K>& g) { return dist(g, p); }
 template <class K> Polygon<K> Affine<K>::operator()(const Polygon<K>& g) const {
  std::vector<Point<K>> ps;
