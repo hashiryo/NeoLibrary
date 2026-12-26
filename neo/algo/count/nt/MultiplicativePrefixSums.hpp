@@ -9,12 +9,13 @@
 //   s.prefix_sums(prime_sums, prime_power)  // f(1) = 1 の乗法的な f の、各 x ∈ Q_n での Σ_{i ≤ x} f(i)
 //   s.prefix_sum(prime_sums, prime_power)   // 同じ f の Σ_{i ≤ n} f(i) を 1 つだけ返す
 // prime_sums は各 x ∈ Q_n 以下の素数での f の和 (昇順)、prime_power(p, e) は f(p^e)。値の型 T は +、-、* と T{1} を持つこと
-// (素数の個数と和の 2 本は、下の PrimeCountSum<T> で 1 回の篩にまとめられる)。集計はどれも O(n^{3/4} / log n)、作業領域は O(√n)。
+// (素数の個数と和の 2 本は、下の PrimePowerSums<T, 2> で 1 回の篩にまとめられる)。集計はどれも O(n^{3/4} / log n)、作業領域は O(√n)。
 // reinsirk の sirkit-cpp-library の Math/Multiplicative_Prefix_Sums.cpp (CC0-1.0、
 // https://github.com/reinsirk/sirkit-cpp-library) の写し。Library Checker の sum_of_multiplicative_function_large の
 // 426913 (2026-12-24、1355 ms) が使う。方式は Lucy の篩と簡略化した min_25 の篩 (https://atcoder.jp/contests/abc370/editorial/10906)
 // で、小さい素因数を切り離して総和を求める (https://judge.yosupo.jp/submission/420132)。
-// 変えた所: 名前空間 sirkit を外し、入力の検査を例外から assert にした。元の提出のとおり、gcc ではこのヘッダの中だけ -O3 にする。
+// 変えた所: 名前空間 sirkit を外し、入力の検査を例外から assert にした。√n 以下の素数は enumerate_primes で求め、大きい表には huge page を頼む。
+// 元の提出のとおり、gcc ではこのヘッダの中だけ -O3 にする。
 // 中のコメントは元のまま英語で、書式も元のまま (整えるのは後に回す)。
 #include <algorithm>
 #include <array>
@@ -22,6 +23,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <span>
@@ -29,6 +31,9 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/nt/enumerate_primes.hpp"
+#include "neo/base/core/util/populate.hpp"
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC push_options
 #pragma GCC optimize("O3")
@@ -56,6 +61,17 @@ class MultiplicativePrefixSums
     [[nodiscard]] u64 coordinate(u64 index) const noexcept
     {
         return index < small_ ? index + 1 : n_ / (size() - index);
+    }
+
+    // Tables of about sqrt(n) values. Ask for huge pages before touching them.
+    template <class T>
+    static std::vector<T> table(std::size_t length)
+    {
+        std::vector<T> values;
+        values.reserve(length);
+        populate_internal::advise_huge(values.data(), length * sizeof(T));
+        values.resize(length);
+        return values;
     }
 
     void check_prime_table_size(std::size_t length) const
@@ -315,7 +331,7 @@ class MultiplicativePrefixSums
         T sum{};
 
         explicit Endpoints(u64 length)
-            : cells(length + 1), blocks(length / kWidth + 1), groups(length / (kWidth * kWidth) + 1)
+            : cells(table<T>(length + 1)), blocks(length / kWidth + 1), groups(length / (kWidth * kWidth) + 1)
         {
         }
 
@@ -896,19 +912,7 @@ public:
                 throw std::length_error("MultiplicativePrefixSums: table size");
             }
         }
-        std::vector<bool> composite(static_cast<std::size_t>(small_) + 1);
-        for (u64 p = 2; p <= small_; ++p)
-        {
-            if (composite[p])
-            {
-                continue;
-            }
-            primes_.push_back(static_cast<u32>(p));
-            for (u64 multiple = p * p; multiple <= small_; multiple += p)
-            {
-                composite[multiple] = true;
-            }
-        }
+        primes_ = enumerate_primes(static_cast<u32>(small_));
     }
 
     [[nodiscard]] u64 n() const noexcept
@@ -950,7 +954,7 @@ public:
     {
         using T = std::remove_cvref_t<decltype(prefix(u64{1}))>;
         const auto total = size();
-        std::vector<T> values(static_cast<std::size_t>(total));
+        auto values = table<T>(static_cast<std::size_t>(total));
         if (small_ <= kDenseLimit)
         {
             for (u64 index = 0; index < total; ++index)
@@ -1033,12 +1037,19 @@ public:
         {
             return direct_sum(prime_sums, prime_power);
         }
-        const u64 leave = std::min(u64{29}, square_root(square_root(small_)));
-        const auto begin = static_cast<std::size_t>(std::upper_bound(primes_.begin(), primes_.end(), leave) - primes_.begin());
         const auto source = std::span<const T>(prime_sums);
         const auto suffix = source.subspan(small_);
-        std::vector<T> high(suffix.begin(), suffix.end());
-        const auto low = restore<T>(source.first(small_), high, begin, prime_power);
+        return split_sum<T>(source.first(small_), std::vector<T>(suffix.begin(), suffix.end()), prime_power);
+    }
+
+    // The same sum when the table is already split: low[j] is at j+1, and
+    // high[j] is at floor(n/(large-j)). Requires sqrt(n) > 4096.
+    template <class T, class PrimePower>
+    [[nodiscard]] T split_sum(std::span<const T> prime_low, std::vector<T> high, const PrimePower &prime_power) const
+    {
+        const u64 leave = std::min(u64{29}, square_root(square_root(small_)));
+        const auto begin = static_cast<std::size_t>(std::upper_bound(primes_.begin(), primes_.end(), leave) - primes_.begin());
+        const auto low = restore<T>(prime_low, high, begin, prime_power);
 
         // Split each integer uniquely into powers of primes <=leave
         // and a cofactor whose prime factors are all larger.
@@ -1119,40 +1130,36 @@ public:
     }
 };
 
-// 素数の個数と和を 1 回の篩でまとめて求めるときの値の型 (NeoLibrary で足した)。prime_prefix_sums の weight に
-// {T(1), T(p)}、prefix に {T(x), x(x+1)/2} を渡す。重み (1, p) を掛けるときは個数の成分の掛け算を省く (元の提出の
-// PrimeSums と同じ工夫で、CI の x64 で n = 10^13 が 2 割ほど速くなった)。クラスと同じ最適化の設定で定義して、gcc でも
-// インライン展開されるようにする。
-template <class T> struct PrimeCountSum {
- T count, sum;
- PrimeCountSum()= default;
- PrimeCountSum(T c, T s): count(c), sum(s) {}
- explicit PrimeCountSum(std::uint64_t v): count(v), sum(v) {}
- PrimeCountSum& operator+=(const PrimeCountSum& o) { return count+= o.count, sum+= o.sum, *this; }
- PrimeCountSum& operator-=(const PrimeCountSum& o) { return count-= o.count, sum-= o.sum, *this; }
- friend PrimeCountSum operator+(PrimeCountSum x, const PrimeCountSum& y) { return x+= y; }
- friend PrimeCountSum operator-(PrimeCountSum x, const PrimeCountSum& y) { return x-= y; }
- friend PrimeCountSum operator*(const PrimeCountSum& x, const PrimeCountSum& y) {
-  return x.count == T(1) ? PrimeCountSum{y.count, x.sum * y.sum} : PrimeCountSum{x.count * y.count, x.sum * y.sum};
- }
-};
-
-// 続いた ND 個の次数の素数の累乗和をまとめて求めるときの値の型。重みは (p^a, p^{a+1}, …)。先頭が 1 なら、その成分の掛け算を省く。
+// 続いた ND 個の次数の素数の累乗和をまとめて求めるときの値の型 (NeoLibrary で足した)。
+// prime_prefix_sums の weight に (p^a, p^{a+1}, …)、prefix にその和を渡す。a = 0、ND = 2 なら素数の個数と和。
+// 重みの先頭が 1 なら、その成分の掛け算を省く (元の提出の PrimeSums と同じ工夫で、CI の x64 で n = 10^13 が 2 割ほど速くなった)。
+// ZMod で ND が 2 か 4 なら、足し引きを 1 つのベクタでまとめて計算する。
+// クラスと同じ最適化の設定で定義して、gcc でもインライン展開されるようにする。
 template <class T, std::size_t ND> struct PrimePowerSums {
  std::array<T, ND> v;
  PrimePowerSums()= default;
- explicit PrimePowerSums(const std::array<T, ND>& a): v(a) {}
+ PrimePowerSums(const std::array<T, ND>& a): v(a) {}
  explicit PrimePowerSums(std::uint64_t x) { v.fill(T(x)); }
- PrimePowerSums& operator+=(const PrimePowerSums& o) {
-  for(std::size_t i= 0; i < ND; ++i) v[i]+= o.v[i];
-  return *this;
+private:
+ static constexpr bool VEC= is_zmod_v<T> && (ND == 2 || ND == 4);
+ using Lanes [[gnu::vector_size(ND == 4 ? 16 : 8)]]= std::uint32_t;
+ // ZMod の値は法の 2 倍未満なので、足してはみ出した分と、引いて負になった分は、小さいほうを選べば直る。
+ template <bool ADD> void merge(const PrimePowerSums& o) {
+  if constexpr(VEC) {
+   Lanes x, y;
+   std::memcpy(&x, v.data(), sizeof x), std::memcpy(&y, o.v.data(), sizeof y);
+   const std::uint32_t m= 2 * T::mod();
+   x= ADD ? x + y : x - y, y= ADD ? x - m : x + m;
+   x= x < y ? x : y;
+   std::memcpy(static_cast<void*>(v.data()), &x, sizeof x);
+  } else
+   for(std::size_t i= 0; i < ND; ++i) ADD ? v[i]+= o.v[i] : v[i]-= o.v[i];
  }
- PrimePowerSums& operator-=(const PrimePowerSums& o) {
-  for(std::size_t i= 0; i < ND; ++i) v[i]-= o.v[i];
-  return *this;
- }
- friend PrimePowerSums operator+(PrimePowerSums x, const PrimePowerSums& y) { return x+= y; }
- friend PrimePowerSums operator-(PrimePowerSums x, const PrimePowerSums& y) { return x-= y; }
+public:
+ PrimePowerSums& operator+=(const PrimePowerSums& o) { return merge<true>(o), *this; }
+ PrimePowerSums& operator-=(const PrimePowerSums& o) { return merge<false>(o), *this; }
+ friend PrimePowerSums operator+(PrimePowerSums x, const PrimePowerSums& y) { return x+= y, x; }
+ friend PrimePowerSums operator-(PrimePowerSums x, const PrimePowerSums& y) { return x-= y, x; }
  friend PrimePowerSums operator*(const PrimePowerSums& x, const PrimePowerSums& y) {
   PrimePowerSums r;
   r.v[0]= x.v[0] == T(1) ? y.v[0] : x.v[0] * y.v[0];

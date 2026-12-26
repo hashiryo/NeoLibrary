@@ -196,13 +196,13 @@ template <class T> struct CumSumQuotient {
   for(std::size_t i= 0; i < X.size(); ++i) X[i]*= a;
   return *this;
  }
- CumSumQuotient operator-() const {
-  CumSumQuotient ret= *this;
-  for(std::size_t i= 0; i < ret.X.size(); ++i) ret.X[i]= -ret.X[i];
-  return ret;
+ // 表を値で受けるので、a * P + b * Q のような式では、途中の一時の表を写さずに使い回す。
+ friend CumSumQuotient operator-(CumSumQuotient x) {
+  for(T& v: x.X) v= -v;
+  return x;
  }
- CumSumQuotient operator+(const CumSumQuotient& r) const { return CumSumQuotient(*this)+= r; }
- CumSumQuotient operator-(const CumSumQuotient& r) const { return CumSumQuotient(*this)-= r; }
- CumSumQuotient operator*(T a) const { return CumSumQuotient(*this)*= a; }
- friend CumSumQuotient operator*(T a, const CumSumQuotient& x) { return x * a; }
+ friend CumSumQuotient operator+(CumSumQuotient x, const CumSumQuotient& y) { return x+= y, x; }
+ friend CumSumQuotient operator-(CumSumQuotient x, const CumSumQuotient& y) { return x-= y, x; }
+ friend CumSumQuotient operator*(CumSumQuotient x, T a) { return x*= a, x; }
+ friend CumSumQuotient operator*(T a, CumSumQuotient x) { return x*= a, x; }
 };
