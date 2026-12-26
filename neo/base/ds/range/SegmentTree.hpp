@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <bit>
 #include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -42,6 +43,11 @@ template <class M> class Generic {
  // 小さい作用は値で渡す。参照で渡すと、子の lz への書き込みと重なりうるとみなされて、書くたびに読み直しが入る。
  using Ea= std::conditional_t<std::is_trivially_copyable_v<E> && sizeof(E) <= 32, E, const E&>;
  static constexpr bool MO= Monoid<M>, AC= Action<M>;
+ // mp が bool を返す (Beats) か
+ static constexpr bool BEATS= [] {
+  if constexpr(AC) return requires(T& v, const E& x) { { M::mp(v, x) } -> std::same_as<bool>; } || requires(T& v, const E& x) { { M::mp(v, x, 1) } -> std::same_as<bool>; };
+  else return false;
+ }();
  static_assert(monoid_or_action<M>, "M にはモノイド (T, ti, op) か作用 (T, E, mp, cp) が要る");
  int n= 0, lg= 0, sz= 1;
  Vec<T> d;  // モノイドがあれば節 1..2sz-1 の値、作用だけなら葉の値 (sz 個)
@@ -54,14 +60,30 @@ template <class M> class Generic {
  // 節 k (長さ len) に作用 x を当てる。印は分岐の外で書く。印で分けて書くと、子の印の有無で決まる予測しにくい分岐が
  // 子ごとに残る。cp が代入 (pre = suf) なら、両方の枝が lz[k] = x になって分岐が消える。
  void all_apply(int k, Ea x, int len) {
+  if constexpr(MO && BEATS) {
+   if(k >= sz) {
+    apply_action<M>(d[k], x, 1);
+    return;
+   }
+   const bool on= fl[k] == Flag::on;
+   if(on) M::cp(lz[k], x);
+   if(apply_action<M>(d[k], x, len)) {
+    if(!on) lz[k]= x, fl[k]= Flag::on;
+    return;
+   }
+   // 節では当てられないので、子へ下りて作り直す。残っていた作用が無ければ、節に書かずにそのまま子へ渡す。
+   const E y= on ? lz[k] : x;
+   if(on) fl[k]= Flag::off;
+   all_apply(k << 1, y, len >> 1), all_apply(k << 1 | 1, y, len >> 1), update(k);
+   return;
+  }
   if(k < sz) {
    if(fl[k] == Flag::on) M::cp(lz[k], x);
    else lz[k]= x;
    fl[k]= Flag::on;
   }
-  if constexpr(MO) {
-   if(!apply_action<M>(d[k], x, len)) push(k, len), update(k);
-  } else if(k >= sz) apply_action<M>(d[k - sz], x, 1);
+  if constexpr(MO) apply_action<M>(d[k], x, len);
+  else if(k >= sz) apply_action<M>(d[k - sz], x, 1);
  }
  void push(int k, int len) {
   if(fl[k] == Flag::on) {
@@ -197,11 +219,16 @@ public:
    if(a & 1) all_apply(a++, x, len);
    if(b & 1) all_apply(--b, x, len);
   }
-  if constexpr(MO)
-   for(int i= 1; i <= lg; ++i) {
+  if constexpr(MO) {
+   // 両端の祖先が同じ節になってからは、1 本の道だけを作り直す。
+   int i= 1;
+   for(; (l >> i) != ((r - 1) >> i); ++i) {
     if(((l >> i) << i) != l) update(l >> i);
     if(((r >> i) << i) != r) update((r - 1) >> i);
    }
+   for(; i <= lg; ++i)
+    if(((l >> i) << i) != l || ((r >> i) << i) != r) update(l >> i);
+  }
  }
  // check(prod(l, r)) が真になる最大の r (ACL と同じ。check(ti()) は真、r について単調)。
  template <class C> int max_right(int l, const C& check) {

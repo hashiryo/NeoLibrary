@@ -38,7 +38,7 @@ template <class C> int min_left(int r, const C& check);
 
 添字の範囲が大きく (int に収まらない、または配列を取れない) 触る所がまばらなら、同じ決まりで long long の添字を受ける [DynamicSegmentTree](DynamicSegmentTree.md) を使います。
 
-`mp` が bool を返す形は Segment Tree Beats です。偽を返すと子へ下りて作り直します (葉では必ず真を返すこと)。`max_right` と `min_left` は ACL と同じで、`check(ti())` が真、条件が区間の伸びに対して単調であることを前提にします。
+`mp` が bool を返す形は Segment Tree Beats です。偽を返すと、作用を節に残さずに子へ下りて作り直します (葉では必ず真を返すこと)。`max_right` と `min_left` は ACL と同じで、`check(ti())` が真、条件が区間の伸びに対して単調であることを前提にします。
 
 今の Library と同じく、葉に値を書くだけで根までの節を作り直さない `unsafe_set(i, x)` と、葉を書き終えたあとに上を一度に作る引数なしの `build()` があります。初期値をまとめて入れるときは、`build()` を省ける関数を渡すコンストラクタ `SegmentTree(n, [](int i) { return ...; })` のほうが短く書けます。
 
@@ -68,7 +68,7 @@ seg.build();
 | --- | --- | --- |
 | `BinarySegmentTree<M>` | 二分木 (汎用の形) | モノイド、作用、その両方 |
 | `WideSumTree<V>` | [monoid::Sum](segtree/Sum.md) の 8 分の接頭辞和の木 | 64 bit 以下の整数 (bool を除く) |
-| `WideAddSumTree<V>` | [monoid::AddSum](segtree/AddSum.md) の接頭辞和の木 2 本 | 64 bit 以下の整数 (bool を除く) |
+| `WideAddSumTree<V>` | [monoid::AddSum](segtree/AddSum.md) の接頭辞和の木 2 本 | 64 bit 以下の整数 (bool を除く) と、法が 32 bit に収まる剰余の型 |
 | `WideMinTree<V>`、`WideMaxTree<V>` | [monoid::Min](segtree/Min.md)、`monoid::Max` の 16 分の木 | 64 bit 以下の符号付き整数 |
 | `WideAddMinTree<V>`、`WideAddMaxTree<V>` | [monoid::AddMin](segtree/AddMin.md)、`monoid::AddMax` の 16 分の木 | 64 bit 以下の符号付き整数 |
 | `WideAssignSumTree<V>`、`WideAssignMinTree<V>`、`WideAssignMaxTree<V>` | [monoid::AssignSum](segtree/assign.md)、`monoid::AssignMin`、`monoid::AssignMax` の 16 分の木 | 64 bit 以下の符号付き整数 |
