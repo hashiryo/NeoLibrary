@@ -2,7 +2,8 @@
 #include <algorithm>
 #include <vector>
 // 行の最小の列が行について単調な行列の、各行の最小の列を分割統治で求める。value の評価は O(h log w) 回。
-// value(r, c) は行 r 列 c の値を T で返す。有効でない (r, c) は T の最大値を返すこと。
+// value(r, c) は行 r 列 c の値を T で返す。有効な列が階段の形 (lo(r) 以上 hi(r) 未満、どちらも広義単調増加) のときは、有効で
+// ない (r, c) で T の最大値を返す。どの行にも有効なセルが要る (無効なセルが各行の右側だけなら、無い行があってもよい)。
 // 行の最小の列が行について単調なのは、行列が totally monotone のとき (Monge や逆 Monge を含む)。
 // procon-judge の yosupo-min-plus-convolution-convex-arbitrary の核を、値の関数を受ける形にしたもの。
 // 記録は algo-notes の notes/dp-optimization.md にある。

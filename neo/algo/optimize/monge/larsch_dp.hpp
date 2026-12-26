@@ -6,6 +6,7 @@
 // 行の dp を確定させる順を分割統治で決める (simplified LARSCH)。行 m の最良の列は、行 l と行 r の
 // 最良の列の間に絞れる。先に m を確定させ、[l, m] を解いてから、r を [l+1, m] で引き直し、[m, r] を解く。
 // 添字は rows = dp の添字 (0..n)、cols = 直前に選んだ列。w(i, j) は j < i でだけ呼ばれる。
+// 短すぎる区間 (i - j < L) には一律の大きい値を返してよい。長すぎる区間は、超えた長さに比例する値を足して表す (一律の値だと誤る)。
 // procon-judge の yukicoder 409、703〜705、AOJ 3086、2603 で使う今の Library の
 // simplified_larsch_dp.hpp を写したもの。記録は algo-notes の notes/dp-optimization.md にある。
 template <class T, class F> std::vector<T> larsch_dp(int n, const F& w) {

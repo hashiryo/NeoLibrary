@@ -11,7 +11,9 @@ template <class T, class F, class Lo, class Hi> std::vector<int> monotone_minima
 template <class T, class F, class Lo, class Hi> std::vector<T> monotone_minima_bounded_values(int h, const F& value, const Lo& lo, const Hi& hi);
 ```
 
-`value(r, c)` は行 r 列 c の値を `T` で返します。有効でない (r, c) は `T` の最大値を返してください。行の最小の列が行について単調になるのは、行列が totally monotone のとき (Monge や逆 Monge を含む) です。
+`value(r, c)` は行 r 列 c の値を `T` で返します。行の最小の列が行について単調になるのは、行列が totally monotone のとき (Monge や逆 Monge を含む) です。
+
+行 r の有効な列が lo(r) 以上 hi(r) 未満で、lo と hi が広義単調増加のとき (階段の形) は、有効でない (r, c) に `T` の最大値を返します。どの行にも有効なセルが 1 つ以上あるようにしてください。有効なセルの無い行があっても正しく動くのは、無効なセルが各行の右側だけ (lo(r) = 0) のときです (その行の答えには意味がありません)。
 
 ## 使い方
 

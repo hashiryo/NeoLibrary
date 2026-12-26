@@ -9,7 +9,14 @@ documentation_of: ../../neo/base/core/util/smawk.hpp
 template <class T, class F> std::vector<int> smawk(int h, int w, const F& value);
 ```
 
-`value(r, c)` は行 r 列 c の値を `T` で返します。有効でない (r, c) は `T` の最大値を返してください。行の最小の列が行について単調になるのは、行列が totally monotone のとき (Monge や逆 Monge を含む) です。使い方は [単調な行最小 (分割統治)](monotone_minima.md) と同じです。
+`value(r, c)` は行 r 列 c の値を `T` で返します。行列は totally monotone (Monge や逆 Monge を含む) で、すべてのセルが有効であることが前提です。
+
+有効でないセルを `T` の最大値で表せるのは、無効なセルが各行の左側だけで、どの行にも有効なセルがあるときです。右側に無効なセルがあると、最大値どうしを比べて、あとの行で要る列を落とすことがあります。そのときは [monotone_minima](monotone_minima.md) を使います。
+
+## 使い分け
+
+- 普段は [monotone_minima](monotone_minima.md) を使います。無効なセルのある行列も受けられ、`value` が軽ければこちらより速いです (yosupo の min_plus_convolution_convex_arbitrary で 1.9 倍)。
+- こちらが速いのは、`value` の計算が重いときです。手元 (M2) で 200,000 × 200,000 の行列を解くと、`value` の中に掛け算が 5 回続くと 1.5 倍、20 回続くと 1.7 倍速くなりました。
 
 ## 中身
 

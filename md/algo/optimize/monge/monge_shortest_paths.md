@@ -3,7 +3,7 @@ title: Monge な DAG の最短路 (O(n)、LARSCH)
 documentation_of: ../../neo/algo/optimize/monge/monge_shortest_paths.hpp
 ---
 
-頂点 $0, \dots, n-1$ で $j < i$ の辺 $j \to i$ を持つ DAG の、頂点 0 からの最短路を、辺の重みが Monge のときに $O(n)$ で求めます。同じ問題を $O(n \log n)$ で解く [larsch_dp](larsch_dp.md) と同じ形の DP を解きます。
+頂点 $0, \dots, n-1$ で $j < i$ の辺 $j \to i$ を持つ DAG の、頂点 0 からの最短路を、辺の重みが Monge のときに $O(n)$ で求めます。[larsch_dp](larsch_dp.md) と同じ形の DP で、直前の頂点も返します。重みの計算が軽いときは larsch_dp のほうが速いので、こちらは、最短路そのものが要るときか、重みの計算が重いときに使います。
 
 ```cpp
 template <class T> struct MongeShortestPathResult {
@@ -14,7 +14,11 @@ template <class Cost, class T = /* cost の戻り値の型 */>
 MongeShortestPathResult<T> monge_shortest_paths(int n, Cost cost, T initial = {});  // cost(j, i) は辺 j -> i の重み
 ```
 
-前提は $\mathrm{cost}(a, c) + \mathrm{cost}(b, d) \le \mathrm{cost}(a, d) + \mathrm{cost}(b, c)$ ($a < b < c < d$) です。`cost(j, i)` は、`j` の距離が確定したあとにだけ呼びます。`i` を呼ぶ順は単調とは限りません。値の型は、足し算と比べ算が正確にできれば何でもよく、Alien DP の (値, 辺の数) の組も渡せます。`cost` と足し算と比べ算が $O(1)$ なら、時間も領域も $O(n)$ です。
+前提は $\mathrm{cost}(a, c) + \mathrm{cost}(b, d) \le \mathrm{cost}(a, d) + \mathrm{cost}(b, c)$ ($a < b < c < d$) です。`cost(j, i)` は、`j` の距離が確定したあとにだけ呼びます。`i` を呼ぶ順は単調とは限りません。値の型は、足し算と比べ算が正確にできれば何でもよく、Alien DP の (値, 辺の数) の組も渡せます。
+
+選べない辺を一律の大きい値で表すと、前提の不等式が崩れて、誤った答えになることがあります (larsch_dp は、短すぎる辺だけなら一律の値でも正しく動きます)。辺の長さ $i - j$ に下限 $L$ や上限 $R$ があるときは、足りない長さや超えた長さに比例する値 $B \max(0, L - (i - j))$ と $B \max(0, (i - j) - R)$ を足してください。長さについて凸なので、前提は崩れません。
+
+`cost` と足し算と比べ算が $O(1)$ なら、時間も領域も $O(n)$ です。
 
 ## 出典と測った値
 

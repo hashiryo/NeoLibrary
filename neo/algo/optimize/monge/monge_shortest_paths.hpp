@@ -3,7 +3,8 @@
 //   monge_shortest_paths(n, cost[, initial])   // cost(j, i) は辺 j -> i の重み。答えは distances と predecessors を持つ組
 // 前提は cost(a, c) + cost(b, d) <= cost(a, d) + cost(b, c) (a < b < c < d)。cost(j, i) は j の距離が確定したあとだけ呼ぶ
 // (i の順は単調とは限らない)。値の型は足し算と比べ算が正確にできれば何でもよい (Alien DP の (値, 辺の数) の組なども)。
-// 同じことを O(n log n) で解く larsch_dp (larsch_dp.hpp) と並べて置いている (どちらを残すかは後で決める)。
+// 選べない辺を一律の大きい値で表すと前提が崩れる (足りない長さや超えた長さに比例する値なら崩れない)。
+// w の計算が軽いときは、評価が O(n log n) 回の larsch_dp (larsch_dp.hpp) のほうが速い。
 // reinsirk の sirkit-cpp-library の Algorithm/Monge_Shortest_Paths.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library)
 // の写し。AtCoder ABC355 G の提出 (98 ms) が使う。
 // 変えた所: 名前空間 sirkit と detail を外し (内部は monge_shortest_paths_internal)、入力の検査は NDEBUG のときに省く。
