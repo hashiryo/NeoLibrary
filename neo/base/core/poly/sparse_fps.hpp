@@ -17,8 +17,9 @@
 // 次数が 1 のときは、そこが前の値を待つ鎖になるので、前の値はレジスタに持ち、掛け算は Shoup の方法か 1 回の Barrett にする。
 // 1/i の表は、i ≡ b (mod 8) の数の累積積をレーン b が受け持つ 8 本の鎖を AVX2 の Montgomery の積で作り、レーンごとの総積の
 // 逆元から後ろ向きに戻して求める。
-// procon-judge の yosupo の inv/exp/log/pow/sqrt-of-formal-power-series-sparse で書き比べた sp1 を写したもの。f/g、f^a g^b、
-// exp(f/g) は、今の Library の sparse_fps.hpp と同じ漸化式を、値の型のまま回す。
+// f^k、f^k g^l、exp(f/g) は、多項式 w と z で w F' = z F と書けるので、同じ漸化式 (solve_ode) で求める。f^k g^l と exp(f/g) は、
+// w と z を展開すると項が増えすぎるとき、展開しない 2 段の漸化式 (今の Library の sparse_fps.hpp と同じ式) に替える。
+// 核は、procon-judge の yosupo の inv/exp/log/pow/sqrt-of-formal-power-series-sparse で書き比べた sp1 を写したもの。
 namespace sparse_fps_internal {
 using u32= unsigned;
 using u64= unsigned long long;
@@ -142,9 +143,8 @@ template <int T, class Z> void seg_exp(u32* g, const u32* iv, int lo, int hi, co
   for(int i= lo; i < hi; ++i) g[i]= ar.red(u64(sum(i, 0)) * iv[i]);
  }
 }
-// u = 1 + Σ_k c_k x^{d_k} の u^α を [lo, hi) で求める。v' u = α u' v から
-// v_i = (Σ_k al_k v_{i-d_k}) / i - Σ_k c_k v_{i-d_k} (al_k = c_k (α + 1) d_k)。
-template <int T, class Z> void seg_pow(u32* v, const u32* iv, int lo, int hi, const int* d, const u32* c, const u32* al, int t, const Ar<Z>& ar) {
+// v_i = (Σ_k al_k v_{i-d_k}) / i - Σ_k c_k v_{i-d_k} を [lo, hi) で求める (下の solve_ode の漸化式)。
+template <int T, class Z> void seg_ode(u32* v, const u32* iv, int lo, int hi, const int* d, const u32* c, const u32* al, int t, const Ar<Z>& ar) {
  if(lo >= hi) return;
  const int tt= T >= 0 ? T : t;
  auto sums= [&](int i, int k0, u32& A, u32& B) {
@@ -199,26 +199,60 @@ template <class Z> void run_lin(u32* h, int n, const std::vector<std::pair<int, 
   else seg_lin<-1, Z>(h, lo, hi, e.data(), w.data(), j, ar);
  }
 }
-// 値の型のまま: u^a v^{b-1} の先頭 N+1 項 (今の Library の pw_mul_pw と同じ漸化式)。p と q は u - 1、v - 1 の項。
+// u^a v^{b-1} の先頭 N+1 項を、u v を展開せずに 2 段の漸化式で求める (項の数の和に比例。今の Library の pw_mul_pw と同じ式)。
+// p と q は u - 1、v - 1 の項。y = a v F、x = (u' / u) y の係数 (x の i 次は x_i に置く) とすると、
+// x_k = Σ_p p_j (j y_{k-j} - x_{k-j})、F_k = (x_k + Σ_q b j q_j F_{k-j}) / k - Σ_q q_j F_{k-j}。
 template <class K> void pw_mul_pw(K* f, const std::vector<std::pair<int, K>>& p, const std::vector<std::pair<int, K>>& q, K a, K b, int N) {
- std::vector<K> x(N + 1, K()), y(std::max(N, 1), K());
  f[0]= K(1);
- for(int i= 0, k= 1; i < N; i= k++) {
-  for(auto&& [j, v]: q) {
-   if(i < j) break;
-   y[i]+= f[i - j] * v;
+ if constexpr(convolve_internal::is_zmod_v<K>) {
+  const Ar<K> ar;
+  u32* F= (u32*)f;
+  const int s= int(p.size()), t= int(q.size());
+  std::vector<u32> pj(s), pn(s), qb(t), qc(t);
+  for(int k= 0; k < s; ++k) pj[k]= (p[k].second * K(p[k].first)).val(), pn[k]= (-p[k].second).val();
+  for(int k= 0; k < t; ++k) qb[k]= (q[k].second * b * K(q[k].first)).val(), qc[k]= q[k].second.val();
+  const auto iv= inverses<K>(N + 1);
+  const u32 av= a.val(), aq= ar.quo(av);
+  hvec x(N + 1), y(N + 1);
+  x[0]= 0, y[0]= av;
+  for(int k= 1, s1= 0, t1= 0; k <= N; ++k) {
+   while(s1 < s && p[s1].first <= k) ++s1;
+   while(t1 < t && q[t1].first <= k) ++t1;
+   u64 X= 0, A= 0, B= 0;
+   for(int h= 0; h < s1; ++h) {
+    const int j= k - p[h].first;
+    X+= u64(pj[h]) * y[j] + u64(pn[h]) * x[j];
+    if(h % 7 == 6) X= ar.lazy(X);
+   }
+   x[k]= ar.red(X), A= x[k];
+   for(int h= 0; h < t1; ++h) {
+    const u32 v= F[k - q[h].first];
+    A+= u64(qb[h]) * v, B+= u64(qc[h]) * v;
+    if(h % 14 == 13) A= ar.lazy(A), B= ar.lazy(B);
+   }
+   const u32 Bk= ar.sub2(ar.lazy(B));
+   F[k]= ar.sub1(ar.sub2(ar.lazy(u64(ar.lazy(A)) * iv[k]) + 2 * ar.M - Bk));
+   y[k]= ar.sub1(ar.shoup(F[k] + Bk, av, aq));
   }
-  y[i]= (y[i] + f[i]) * a;
-  for(auto&& [j, v]: p) {
-   if(k < j) break;
-   x[k]+= v * (y[k - j] * K(j) - x[k - j]);
+ } else {
+  std::vector<K> x(N + 1, K()), y(std::max(N, 1), K());
+  for(int i= 0, k= 1; i < N; i= k++) {
+   for(auto&& [j, v]: q) {
+    if(i < j) break;
+    y[i]+= f[i - j] * v;
+   }
+   y[i]= (y[i] + f[i]) * a;
+   for(auto&& [j, v]: p) {
+    if(k < j) break;
+    x[k]+= v * (y[k - j] * K(j) - x[k - j]);
+   }
+   f[k]= x[k];
+   for(auto&& [j, v]: q) {
+    if(k < j) break;
+    f[k]+= v * (b * K(j) - K(k)) * f[k - j];
+   }
+   f[k]/= K(k);
   }
-  f[k]= x[k];
-  for(auto&& [j, v]: q) {
-   if(k < j) break;
-   f[k]+= v * (b * K(j) - K(k)) * f[k - j];
-  }
-  f[k]/= K(k);
  }
 }
 // K の値として整数 m を作る (負でもよい)。
@@ -339,43 +373,97 @@ template <class K> std::vector<K> exp_core(std::vector<std::pair<int, K>> ts, in
   return g;
  }
 }
-// u^kk の先頭 L 項を F[o..n) に書く (kk は体の元。u^kk の値は kk の多項式なので、
-// 1/2 乗の平方根も kk = 1/2 として同じ芯で求まる)。ts は u - 1 の項で、次数は u の最も低い
-// 次数を引き、値はその係数で割った後のもの。am は u の最も低い係数の kk 乗 (最後に全体へ掛ける)。
-template <class K> void pow_kernel(std::vector<K>& F, int o, int L, K kk, const std::vector<std::pair<int, K>>& ts, K am) {
- const int n= int(F.size());
+// w F' = z F、F(0) = 1 の F。冪、冪どうしの積、exp(f / g) は、どれも多項式 w (w(0) = 1) と z のこの形になる。
+// 次数 e の項ごとに c = [x^e] w と al = [x^{e-1}] z + e c を持つと、F_i = (Σ_e al_e F_{i-e}) / i - Σ_e c_e F_{i-e}。
+template <class K> struct OdeTerm {
+ int e;
+ K c, al;
+};
+// 次数の昇順に並べ、同じ次数の項をまとめる。
+template <class K> void merge_terms(std::vector<OdeTerm<K>>& ts) {
+ std::sort(ts.begin(), ts.end(), [](const OdeTerm<K>& a, const OdeTerm<K>& b) { return a.e < b.e; });
+ std::size_t m= 0;
+ for(std::size_t k= 0; k < ts.size(); ++k) {
+  if(m && ts[m - 1].e == ts[k].e) ts[m - 1].c+= ts[k].c, ts[m - 1].al+= ts[k].al;
+  else ts[m++]= ts[k];
+ }
+ ts.resize(m);
+}
+// F の先頭 L 項 (L >= 1) を F[o], ..., F[o + L - 1] に書く。ts は次数の昇順で、次数は L 未満。
+template <class K> void solve_ode(std::vector<K>& F, int o, int L, const std::vector<OdeTerm<K>>& ts) {
+ F[o]= K(1);
+ if(ts.empty()) return;
  if constexpr(convolve_internal::is_zmod_v<K>) {
   const Ar<K> ar;
   u32* v= convolve_internal::raw(F) + o;  // 答えの置き場に直接書く
-  v[0]= K(1).val();
   const int t= int(ts.size());
-  if(t) {
-   const u32 m1= (kk + K(1)).val();
-   std::vector<int> d(t);
-   std::vector<u32> c(t), al(t);
-   for(int q= 0; q < t; ++q) d[q]= ts[q].first, c[q]= ts[q].second.val(), al[q]= (ts[q].second * K::raw(m1) * K(d[q])).val();
-   const auto iv= inverses<K>(L);
-   for(int j= 1; j <= t; ++j) {
-    const int lo= d[j - 1], hi= j == t ? L : d[j];
-    if(j <= TMAX) dispatch(j, std::make_integer_sequence<int, TMAX + 1>{}, [&](auto T) { seg_pow<T, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar); });
-    else seg_pow<-1, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar);
-   }
-  }
-  if(!(am == K(1))) {
-   const auto fa= am.fixed();
-   for(int i= o; i < n; ++i) F[i]*= fa;
+  std::vector<int> d(t);
+  std::vector<u32> c(t), al(t);
+  for(int q= 0; q < t; ++q) d[q]= ts[q].e, c[q]= ts[q].c.val(), al[q]= ts[q].al.val();
+  const auto iv= inverses<K>(L);
+  for(int j= 1; j <= t; ++j) {
+   const int lo= d[j - 1], hi= j == t ? L : d[j];
+   if(j <= TMAX) dispatch(j, std::make_integer_sequence<int, TMAX + 1>{}, [&](auto T) { seg_ode<T, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar); });
+   else seg_ode<-1, K>(v, iv.data(), lo, hi, d.data(), c.data(), al.data(), j, ar);
   }
  } else {
-  pw_mul_pw<K>(F.data() + o, ts, {}, kk, K(), L - 1);
-  for(int i= o; i < n; ++i) F[i]*= am;
+  K* v= F.data() + o;
+  for(int i= 1; i < L; ++i) {
+   K a= K(), b= K();
+   for(auto&& [e, c, al]: ts) {
+    if(i < e) break;
+    a+= al * v[i - e], b+= c * v[i - e];
+   }
+   v[i]= a / K(i) - b;
+  }
  }
 }
-// exp(f / g) の芯。p、q は g の最も低い次数 y を引き、1/g(y) を掛けた後の項の列。
-template <class K> std::vector<K> exp_of_div_core(std::vector<std::pair<int, K>> p, std::vector<std::pair<int, K>> q, int n) {
+// F[o], F[o + 1], ... に a を掛ける。
+template <class K> void scale(std::vector<K>& F, int o, K a) {
+ if(a == K(1)) return;
+ if constexpr(convolve_internal::is_zmod_v<K>) {
+  const auto fa= a.fixed();
+  for(std::size_t i= o; i < F.size(); ++i) F[i]*= fa;
+ } else
+  for(std::size_t i= o; i < F.size(); ++i) F[i]*= a;
+}
+// u^kk の先頭 L 項を F[o..n) に書く (kk は体の元。u^kk の値は kk の多項式なので、
+// 1/2 乗の平方根も kk = 1/2 として同じ芯で求まる)。ts は u - 1 の項で、次数は u の最も低い
+// 次数を引き、値はその係数で割った後のもの。am は u の最も低い係数の kk 乗 (最後に全体へ掛ける)。
+// w = u、z = kk u' なので、al = (kk + 1) e c。
+template <class K> void pow_kernel(std::vector<K>& F, int o, int L, K kk, const std::vector<std::pair<int, K>>& ts, K am) {
+ std::vector<OdeTerm<K>> t;
+ for(auto&& [e, c]: ts) t.push_back({e, c, c * (kk + K(1)) * K(e)});
+ solve_ode<K>(F, o, L, t);
+ scale(F, o, am);
+}
+// 1 段の漸化式 solve_ode は、w と z を展開した項の数だけ掛ける。展開すると項が増えすぎるときは、展開しない 2 段の漸化式のほうが速い。
+// 項の組の数 pairs が多すぎて、展開を試すだけで時間がかかるときは、はじめから 2 段にする。
+inline bool can_expand(std::size_t pairs, int L) { return pairs <= std::size_t(std::min(L, 4096)); }
+// exp(f / g) の芯。p、q は f と g - 1 の項で、g の最も低い次数 y を引き、1/g(y) を掛けた後のもの。
+template <class K> std::vector<K> exp_of_div_core(const std::vector<std::pair<int, K>>& p, const std::vector<std::pair<int, K>>& q, int n) {
  std::vector<K> F(std::max(n, 0), K());
- const int N= n - 1;
  if(n <= 0) return F;
+ if(const std::size_t s= p.size(), t= q.size(); can_expand((s + t) * t, n)) {
+  // w = g^2、z = f' g - f g' なので、f の i 次と g の j 次の積が z に入れる係数は i - j 倍。
+  std::vector<OdeTerm<K>> ts;
+  for(auto&& [i, u]: p) ts.push_back({i, K(), u * K(i)});
+  for(std::size_t b= 0; b < t; ++b) {
+   const auto [j, v]= q[b];
+   ts.push_back({j, v + v, (v + v) * K(j)});
+   for(std::size_t a= 0; a <= b; ++a)
+    if(const int e= q[a].first + j; e < n) {
+     const K c= a == b ? v * v : (v + v) * q[a].second;
+     ts.push_back({e, c, c * K(e)});
+    }
+   for(auto&& [i, u]: p)
+    if(i + j < n) ts.push_back({i + j, K(), u * v * from_ll<K>(i - j)});
+  }
+  merge_terms(ts);
+  if(ts.size() <= 2 * s + 4 * t + 2) return solve_ode<K>(F, 0, n, ts), F;
+ }
  F[0]= K(1);
+ const int N= n - 1;
  if(N == 0) return F;
  std::vector<K> dF(N, K()), a(N, K()), b(N, K());
  auto step= [&](int i, K inv) {
@@ -403,11 +491,24 @@ template <class K> std::vector<K> exp_of_div_core(std::vector<std::pair<int, K>>
  return F;
 }
 // f^k g^l の芯。p、q は f - 1、g - 1 を f(0)、g(0) で割った後の項の列で、oo は f^k g^l の
-// 最も低い次数、L = n - oo、a は f(0)^k g(0)^l。
+// 最も低い次数、L = n - oo、a は f(0)^k g(0)^l。kk は k、ll1 は l + 1。
 template <class K> std::vector<K> pow_mul_pow_core(const std::vector<std::pair<int, K>>& p, const std::vector<std::pair<int, K>>& q, K kk, K ll1, int oo, int L, K a, int n) {
  std::vector<K> F(std::max(n, 0), K());
- pw_mul_pw<K>(F.data() + oo, p, q, kk, ll1, L - 1);
- for(int i= oo; i < n; ++i) F[i]*= a;
+ bool done= false;
+ if(const std::size_t s= p.size(), t= q.size(); can_expand(s * t, L)) {
+  // w = f g、z = k f' g + l f g' なので、f の i 次と g の j 次の積 c の項は al = ((k + 1) i + (l + 1) j) c。
+  std::vector<OdeTerm<K>> ts;
+  const K kk1= kk + K(1);
+  for(auto&& [i, u]: p) ts.push_back({i, u, u * kk1 * K(i)});
+  for(auto&& [j, v]: q) ts.push_back({j, v, v * ll1 * K(j)});
+  for(auto&& [i, u]: p)
+   for(auto&& [j, v]: q)
+    if(i + j < L) ts.push_back({i + j, u * v, u * v * (kk1 * K(i) + ll1 * K(j))});
+  merge_terms(ts);
+  if(ts.size() <= s + t + 11) solve_ode<K>(F, oo, L, ts), done= true;
+ }
+ if(!done) pw_mul_pw<K>(F.data() + oo, p, q, kk, ll1, L - 1);
+ scale(F, oo, a);
  return F;
 }
 }  // namespace sparse_fps_internal
