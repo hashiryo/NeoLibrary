@@ -22,10 +22,14 @@ template <class V> class HashMap {
  using u64= unsigned long long;
  u64* ks= nullptr;  // キーの bit 反転。0 は空き
  V* vs= nullptr;    // キーが入っている所だけ読む
+ // 1 つ前の値の配列。次に伸ばすまで捨てない。h[a]= h[b] や h[a]+= h[b] は、右辺の h[b] の参照を取ってから左辺の h[a] を
+ // 入れるので、そこで表が伸びても、右辺を前の配列から正しく読める。
+ V* pv= nullptr;
+ std::size_t pc= 0;
  int shift= 60;
  std::size_t mask= 15, n= 0;
  u64 seed;
- bool mapped_k= false, mapped_v= false, has_top= false;
+ bool mapped_k= false, mapped_v= false, mapped_p= false, has_top= false;
  V top= V();  // キー 2^64 - 1 の値
  [[gnu::always_inline]] std::size_t home(u64 key) const { return ((key ^ seed) * 0x9e3779b97f4a7c15ull) >> shift; }
  [[gnu::always_inline]] u64 key_at(std::size_t i) const { return ks[i]; }
@@ -36,7 +40,11 @@ template <class V> class HashMap {
   ks= static_cast<u64*>(alloc_internal::alloc_zero(cap * sizeof(u64), mapped_k));
   vs= static_cast<V*>(alloc_internal::alloc_zero(cap * sizeof(V), mapped_v));
  }
+ void free_prev() {
+  if(pv) alloc_internal::free_zero(pv, pc * sizeof(V), mapped_p), pv= nullptr;
+ }
  void rebuild(std::size_t cap) {
+  free_prev();
   u64* ok= ks;
   V* ov= vs;
   const std::size_t oc= mask + 1;
@@ -50,7 +58,7 @@ template <class V> class HashMap {
     put(i, ok[j], ov[j]);
    }
   alloc_internal::free_zero(ok, oc * sizeof(u64), omk);
-  alloc_internal::free_zero(ov, oc * sizeof(V), omv);
+  pv= ov, pc= oc, mapped_p= omv;
  }
  // 表を 2 倍に作り直し、c を入れる空きの位置を返す。伸ばすときだけ呼ぶ。
  [[gnu::noinline]] std::size_t grow_and_find(u64 c) {
@@ -66,20 +74,22 @@ template <class V> class HashMap {
  void release() {
   if(ks) alloc_internal::free_zero(ks, (mask + 1) * sizeof(u64), mapped_k), ks= nullptr;
   if(vs) alloc_internal::free_zero(vs, (mask + 1) * sizeof(V), mapped_v), vs= nullptr;
+  free_prev();
  }
- void reset() { alloc_store(16), shift= 60, mask= 15, n= 0, has_top= false, top= V(); }
+ void reset() { alloc_store(16), pv= nullptr, shift= 60, mask= 15, n= 0, has_top= false, top= V(); }
 public:
  HashMap(): seed(splitmix64_internal::SplitMix64(std::chrono::steady_clock::now().time_since_epoch().count()).next()) { reset(); }
  ~HashMap() { release(); }
  HashMap(const HashMap&)= delete;
  HashMap& operator=(const HashMap&)= delete;
- HashMap(HashMap&& o) noexcept: ks(o.ks), vs(o.vs), shift(o.shift), mask(o.mask), n(o.n), seed(o.seed), mapped_k(o.mapped_k), mapped_v(o.mapped_v), has_top(o.has_top), top(o.top) { o.reset(); }
+ HashMap(HashMap&& o) noexcept: ks(o.ks), vs(o.vs), pv(o.pv), pc(o.pc), shift(o.shift), mask(o.mask), n(o.n), seed(o.seed), mapped_k(o.mapped_k), mapped_v(o.mapped_v), mapped_p(o.mapped_p), has_top(o.has_top), top(o.top) { o.reset(); }
  HashMap& operator=(HashMap&& o) noexcept {
   if(this != &o) HashMap(std::move(o)).swap(*this);
   return *this;
  }
  void swap(HashMap& o) noexcept {
-  std::swap(ks, o.ks), std::swap(vs, o.vs), std::swap(shift, o.shift), std::swap(mask, o.mask), std::swap(n, o.n);
+  std::swap(ks, o.ks), std::swap(vs, o.vs), std::swap(pv, o.pv), std::swap(pc, o.pc), std::swap(mapped_p, o.mapped_p);
+  std::swap(shift, o.shift), std::swap(mask, o.mask), std::swap(n, o.n);
   std::swap(seed, o.seed), std::swap(mapped_k, o.mapped_k), std::swap(mapped_v, o.mapped_v), std::swap(has_top, o.has_top), std::swap(top, o.top);
  }
  [[gnu::always_inline]] int size() const { return int(n + has_top); }
@@ -98,7 +108,7 @@ public:
   const std::size_t i= find(c, key);
   return key_at(i) ? val_at(i) : d;
  }
- // key の値への参照。無ければ V() で入れる。
+ // key の値への参照。無ければ V() で入れる。参照は、次に別のキーを入れるか erase するまで使える。
  [[gnu::always_inline]] V& operator[](u64 key) {
   const u64 c= ~key;
   if(c == 0) [[unlikely]] {
