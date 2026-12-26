@@ -1,23 +1,23 @@
 #pragma once
 #include <algorithm>
 #include <bit>
-#include <cstring>
 #include <string>
 #include <vector>
+#include "neo/base/core/util/simd.hpp"
 #include "neo/base/ds/range/RangeMin.hpp"
 #include "neo/base/ds/string/suffix_array.hpp"
 // 接尾辞どうしの最長共通接頭辞 (LCP) と、部分文字列の大小を答える。接尾辞配列と LCP 配列 (neo/base/ds/string/suffix_array.hpp) を作り、
-// LCP 配列に区間最小 (neo/base/ds/range/RangeMin.hpp) を載せる。lcp(i, j) は、先に 2 つの接尾辞の頭の 8 文字をまとめて比べ、
-// 違う文字があればそこまでの長さを返す。8 文字とも同じなら、順位の表と区間最小の表を引いて、順位の間の LCP 配列の最小を返す。接尾辞配列は持たず、順位の表から suffix_array() で作る (接尾辞配列の順に走査する使い方のため)。
+// LCP 配列に区間最小 (neo/base/ds/range/RangeMin.hpp) を載せる。lcp(i, j) は、先に 2 つの接尾辞の頭の 32 文字をまとめて比べ、
+// 違う文字があればそこまでの長さを返す。32 文字とも同じなら、順位の表と区間最小の表を引いて、順位の間の LCP 配列の最小を返す。接尾辞配列は持たず、順位の表から suffix_array() で作る (接尾辞配列の順に走査する使い方のため)。
 // procon-judge の self-string-suffix-lcp で書き比べた sa_rmq を写したもの。
 class SuffixLCP {
  int n= 0;
- std::string s;  // 後ろに 0 を 8 個足してある
+ std::string s;  // 後ろに 0 を 32 個足してある
  std::vector<int> rnk;
  RangeMin rm;
 public:
  SuffixLCP()= default;
- explicit SuffixLCP(const std::string& str): n(str.size()), s(str + std::string(8, '\0')), rnk(str.size()) {
+ explicit SuffixLCP(const std::string& str): n(str.size()), s(str + std::string(32, '\0')), rnk(str.size()) {
   const std::vector<int> sa= ::suffix_array(str), lcp= lcp_array(str, sa);
   for(int i= 0; i < n; ++i) rnk[sa[i]]= i;
   rm= RangeMin(std::vector<unsigned>(lcp.begin(), lcp.end()));
@@ -34,10 +34,9 @@ public:
  // s[i, n) と s[j, n) の最長共通接頭辞の長さ。0 <= i, j <= n。
  [[gnu::always_inline]] int lcp(int i, int j) const {
   const int len= n - std::max(i, j);  // 短いほうの接尾辞の長さ
-  unsigned long long x, y;
-  std::memcpy(&x, s.data() + i, 8), std::memcpy(&y, s.data() + j, 8);
-  if(x^= y) return std::min(std::countr_zero(x) >> 3, len);
-  if(len <= 8 || i == j) return len;
+  const __m256i eq= _mm256_cmpeq_epi8(_mm256_loadu_si256((const __m256i*)(s.data() + i)), _mm256_loadu_si256((const __m256i*)(s.data() + j)));
+  if(const unsigned d= ~unsigned(_mm256_movemask_epi8(eq))) return std::min(std::countr_zero(d), len);
+  if(len <= 32 || i == j) return len;
   int l= rnk[i], r= rnk[j];
   if(l > r) std::swap(l, r);
   return int(rm.min(l, r));
