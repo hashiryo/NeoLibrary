@@ -4,9 +4,11 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <vector>
 #include "neo/algo/count/nt/MultiplicativePrefixSums.hpp"
+#include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/nt/enumerate_primes.hpp"
 #include "neo/base/core/nt/isqrt.hpp"
 #include "neo/base/core/nt/quotient.hpp"
@@ -15,11 +17,8 @@
 // 引いても Σ_{p ≤ v} p^k が出る。1 つの次数 k だけが要るときは power_sum_on_primes を使う (篩の走査が 1 本になり、
 // 場所は Θ(√N)、k = 0 と k = 1 は掛け算の回数も減らしてある)。
 //
-// 初期値は「2 以上 n 以下の整数の k 乗和」とする。i(i+1)...(i+j-1) の n までの和は n(n+1)...(n+j)/(j+1) になり、
-// i(i+1)...(i+d-1) = Σ_{j≤d} c_{d,j} i^j (c は第 1 種 Stirling 数) なので、B_d(n) = Σ_{i≤n} i(i+1)...(i+d-1) から
-// 小さい d の順に Σ_{j<d} c_{d,j} (Σ_{i≤n} i^j) を引くと Σ_{i≤n} i^d になる。c は stir の漸化式
-// c_{d,j} = c_{d-1,j-1} + (d - 1) c_{d-1,j} で作る。d + 1 で割る所は、T が法の剰余環なら 1/(d + 1) を前計算して掛け、
-// 整数の型なら整数の割り算のままにする (整数の型では 1/(d + 1) が 0 になる)。
+// 初期値は「2 以上 n 以下の整数の k 乗和」とする。求め方は IntegerPowerSums に書いた。
+// T の割り算を使わないので、T はどの可換環でもよく、unsigned long long なら 2^64 を法とした値になる。
 //
 // 次に小さい素数 p から順に、v ≥ p^2 の v で X[v] -= p^d (X[⌊v/p⌋] - X[p-1]) と引く。p を処理する前の X[p-1] は
 // p より小さい素数の k 乗和になっているので、⌊v/p⌋ 以下で p より小さい素数の分を打ち消し、最小の素因数が p の数の
@@ -38,11 +37,11 @@
 // 1 つずつ回す。次数の数がコンパイル時に決まる D ≤ 3 は次数を展開した形で回し、D ≥ 4 は次数を実行時に回す。
 // 素数の判定は次数 0 の表の差 (p が素数なら X[p] - X[p-1] = 1、合成数なら 0) で行う。次数 0 の表は重みが 1 なので、
 // 法が 2 以上なら差は 1 mod M のまま (法が 1 ならどの表も 0 なので篩わなくてよい)。power_sum_on_primes の k = 0 も同じで、
-// k ≥ 1 は p^k が法で 0 になりうるので enumerate_primes を使う。素数の判定と 1/(d + 1) の判定に T の等号比較を使う。
+// k ≥ 1 は p^k が法で 0 になりうるので enumerate_primes を使う。素数の判定に T の等号比較を使う。
 //
 // N が 2^25 以上のときは、篩を MultiplicativePrefixSums (小さい素因数を切り離し、残りの組を直接数える形) に回す。
 // 手元 (M2) では、小さい N は上の篩が速く、2^25 のあたりで入れ替わり、N = 10^12 では 0.4 倍ほどの時間になる。
-// このときの初期値は、表に置かずに、要る所の値だけを式から求める。
+// このときの初期値は、表に置かずに、要る所の値だけを求める。
 //
 // 表 P が Σ_{p ≤ v} g(p) のとき、g が加法的なら additive_sum(P, f) で Σ_{n≤N} f(n) が、乗法的なら
 // multiplicative_sum(P, f) で Σ_{n≤N} f(n) が出る。f は f(p, e) = f(p^e) を返す呼び出し可能なもの。
@@ -50,13 +49,6 @@
 namespace sum_on_primes_internal {
 using u64= unsigned long long;
 using isqrt_internal::isqrt;
-// c で割る計算。T が割れる型 (法の剰余環など) なら 1/c を先に作って掛け、整数の型なら割り算のままにする。
-template <class T> struct DivConst {
- T c, inv;
- bool use_mul;
- explicit DivConst(u64 d): c(d), inv(T(1) / T(d)), use_mul(inv * c == T(1)) {}
- [[gnu::always_inline]] T operator()(const T& x) const { return use_mul ? x * inv : x / c; }
-};
 // ⌊M/n⌋ (1 ≤ n ≤ K) を、1/n の表との積で求める。M + 1/2 は正確に表せて、積の誤差は 1/(2n) 未満なので
 // (M < 2^51)、切り捨てが狂わない。表を引く n は篩の 1 段の中で連続する。手元 (M2) の N = 10^13 で表を作る段が 14 %
 // 縮んだが、CI の x64 では差が出なかった (割り算の時間が、飛び飛びの読み込みの待ちに隠れる)。表は K + 1 個の double。
@@ -76,51 +68,64 @@ template <class F> [[gnu::always_inline]] inline void for_each_quotient_block(u6
   n= ne + 1;
  }
 }
-// 次数 k の初期値 (2 以上 v 以下の整数の k 乗和) を X に書く。X の 2 つの並びは、小さい側が v = n、大きい側が v = N / n。
-// k >= 2 は sums_of_powers_on_primes と同じ Stirling 数の式を行の分だけ使う。
-template <class T> void init_power_sums(std::vector<T>& X, std::size_t K, u64 N, std::size_t k) {
- X[0]= T() - T(1);  // 添字 0 は使わないが、sums_of_powers_on_primes の表と同じ値にしておく
- if(k == 0) {
-  for(std::size_t n= 1; n <= K; ++n) X[n]= T(n) - T(1);
-  for(std::size_t n= 1; n <= K; ++n) X[n + K]= T(N / n) - T(1);
-  return;
- }
- if(k == 1) {
-  const DivConst<T> half(2);
-  for(std::size_t n= 1; n <= K; ++n) X[n]= half(T(n) * T(n + 1)) - T(1);
-  for(std::size_t n= 1; n <= K; ++n) {
-   const u64 v= N / n;
-   X[n + K]= half(T(v) * T(v + 1)) - T(1);
+// 1 以上 x 以下の整数の d 乗和 S_d(x) (0 ≤ d ≤ D)。
+// d ≤ 3 は積の形の式で求める。2 や 3 で割るのは割り切れる因子だけなので、T の割り算を使わず、どの可換環でも正しい。
+// d ≥ 4 は Σ_{i ≤ x} i(i+1)…(i+d-1) = x(x+1)…(x+d)/(d+1) から、第 1 種 Stirling 数 c_{d,j} を使って、小さい次数の分を引く。
+// d + 1 で割るのも、並んだ d + 1 個の因子のうち d + 1 の倍数のものだけ。ZMod で d + 1 が法と互いに素なら、逆元を掛けるほうが速い。
+template <class T> class IntegerPowerSums {
+ std::size_t D;
+ std::vector<T> c, inv;  // inv[d] = 1 / (d + 1)。使えないなら空
+public:
+ explicit IntegerPowerSums(std::size_t D): D(D), c((D + 1) * (D + 1)) {
+  if constexpr(is_zmod_v<T>) {
+   bool ok= D > 3;
+   for(std::size_t d= 1; d <= D; ++d) ok&= std::gcd(d + 1, std::size_t(T::mod())) == 1;
+   if(ok)
+    for(std::size_t d= 0; d <= D; ++d) inv.push_back(T(d + 1).inv());
   }
-  return;
+  c[0]= T(1);
+  for(std::size_t d= 1; d <= D; ++d)
+   for(std::size_t j= 1; j <= d; ++j) c[d * (D + 1) + j]= c[(d - 1) * (D + 1) + j - 1] + c[(d - 1) * (D + 1) + j] * T(d - 1);
  }
- // 第 1 種 Stirling 数 c(j, d) (i(i+1)…(i+j-1) = Σ_{d≤j} c(j,d) i^d) の三角を作り、
- // B_j(v) = Σ_{i≤v} i(i+1)…(i+j-1) = v(v+1)…(v+j)/(j+1) から S_j(v) を小さい j の順に解く。
- const std::size_t W= k + 1;
- std::vector<T> c(W * W, T());
- std::vector<DivConst<T>> div;
- div.reserve(k + 1);
- for(std::size_t j= 0; j <= k; ++j) div.emplace_back(j + 1);
- c[0]= T(1);
- for(std::size_t j= 1; j <= k; ++j) {
-  c[j * W + j]= T(1);
-  for(std::size_t d= 1; d < j; ++d) c[j * W + d]= c[(j - 1) * W + d - 1] + c[(j - 1) * W + d] * T(j - 1);
- }
- std::vector<T> s(W);
- const auto sum_at= [&](u64 v) {
-  const T tv= T(v);
-  s[0]= tv;
-  T prd= tv;
-  for(std::size_t j= 1; j <= k; ++j) {
-   prd*= tv + T(j);
-   T b= div[j](prd);
-   for(std::size_t d= 1; d < j; ++d) b-= c[j * W + d] * s[d];
-   s[j]= b;
+ // r[0..D] に S_d(x) を書く。
+ template <class R> [[gnu::always_inline]] void operator()(u64 x, R& r) const {
+  r[0]= T(x);
+  if(D == 0) return;
+  u64 a= x, b= x + 1, e= 2 * x + 1;
+  (x & 1 ? b : a)/= 2;
+  r[1]= T(a) * T(b);
+  if(D == 1) return;
+  (x % 3 == 0 ? a : x % 3 == 1 ? e : b)/= 3;
+  r[2]= T(a) * T(b) * T(e);
+  if(D == 2) return;
+  r[3]= r[1] * r[1];
+  if(D == 3) return;
+  T q= T(x) * T(x + 1) * T(x + 2) * T(x + 3);
+  for(std::size_t d= 4; d <= D; ++d) {
+   T p;
+   if(!inv.empty()) q*= T(x + d), p= q * inv[d];
+   else {
+    const std::size_t k= (d + 1 - x % (d + 1)) % (d + 1);
+    p= T((x + k) / (d + 1));
+    for(std::size_t i= 0; i <= d; ++i)
+     if(i != k) p*= T(x + i);
+   }
+   for(std::size_t j= 1; j < d; ++j) p-= c[d * (D + 1) + j] * r[j];
+   r[d]= p;
   }
-  return s[k];
+ }
+};
+// 商の表のどの位置 i でも、2 以上 v 以下の整数の累乗和を求め、f(i, r) に渡す (v は i の値、r[d] が d 乗和)。
+template <class T, class F> void initial_power_sums(std::size_t K, u64 N, std::size_t D, const F& f) {
+ const IntegerPowerSums<T> ip(D);
+ std::vector<T> r(D + 1);
+ const auto at= [&](std::size_t i, u64 v) {
+  ip(v, r);
+  for(T& x: r) x-= T(1);
+  f(i, r);
  };
- for(std::size_t n= 1; n <= K; ++n) X[n]= sum_at(n) - T(1);
- for(std::size_t n= 1; n <= K; ++n) X[n + K]= sum_at(N / n) - T(1);
+ for(std::size_t n= 1; n <= K; ++n) at(n, n);
+ for(std::size_t n= 1; n <= K; ++n) at(n + K, N / n);
 }
 // 次数 k >= 1 の篩を 1 本回す。ps は √N 以下の素数で、pw_of(p) が p^k。
 template <class T, class PW> void sieve_powers(std::vector<T>& X, std::size_t K, u64 N, const std::vector<unsigned>& ps, const PW& pw_of, const Recip& rc) {
@@ -289,32 +294,6 @@ template <class T> void sieve_power_sums_any(std::vector<CumSumQuotient<T>>& ret
 }
 // この N からは MultiplicativePrefixSums で篩う。
 inline constexpr u64 LARGE= u64(1) << 25;
-// 1 以上 x 以下の整数の d 乗和 S_d(x) (0 ≤ d ≤ D)。
-// Σ_{i ≤ x} i(i+1)…(i+d-1) = x(x+1)…(x+d)/(d+1) から、第 1 種 Stirling 数 c_{d,j} を使って、小さい次数の分を引く。
-// d + 1 で割るのは、並んだ d + 1 個の因子のうち d + 1 の倍数のものだけ。T の割り算を使わないので、どの環でも正しい。
-template <class T> class IntegerPowerSums {
- std::size_t D;
- std::vector<T> c;
-public:
- explicit IntegerPowerSums(std::size_t D): D(D), c((D + 1) * (D + 1)) {
-  c[0]= T(1);
-  for(std::size_t d= 1; d <= D; ++d)
-   for(std::size_t j= 1; j <= d; ++j) c[d * (D + 1) + j]= c[(d - 1) * (D + 1) + j - 1] + c[(d - 1) * (D + 1) + j] * T(d - 1);
- }
- // r[0..D] に S_d(x) を書く。
- template <class R> [[gnu::always_inline]] void operator()(u64 x, R& r) const {
-  r[0]= T(x);
-  if(D >= 1) r[1]= T(x & 1 ? x : x + 1) * T((x + 1) / 2);
-  for(std::size_t d= 2; d <= D; ++d) {
-   const std::size_t k= (d + 1 - x % (d + 1)) % (d + 1);
-   T p= T((x + k) / (d + 1));
-   for(std::size_t i= 0; i <= d; ++i)
-    if(i != k) p*= T(x + i);
-   for(std::size_t j= 1; j < d; ++j) p-= c[d * (D + 1) + j] * r[j];
-   r[d]= p;
-  }
- }
-};
 // 次数 a から a + ND - 1 の、素数の d 乗和の表を xs に書く。ip は a + ND - 1 次以上まで求められるもの。
 template <std::size_t ND, class T> void sieve_large(const MultiplicativePrefixSums& s, const IntegerPowerSums<T>& ip, std::size_t D, CumSumQuotient<T>* xs, std::size_t a) {
  using V= PrimePowerSums<T, ND>;
@@ -355,7 +334,7 @@ template <class T> CumSumQuotient<T> power_sum_on_primes(unsigned long long N, s
  if(N == 0) return ret;  // Σ_{p ≤ 0} p^k = 0。X は 0 のまま返す
  const std::size_t K= ret.K;
  if(N >= sum_on_primes_internal::LARGE) return sum_on_primes_internal::sieve_large<1>(MultiplicativePrefixSums(N), sum_on_primes_internal::IntegerPowerSums<T>(k), k, &ret, k), ret;
- sum_on_primes_internal::init_power_sums(ret.X, K, N, k);
+ sum_on_primes_internal::initial_power_sums<T>(K, N, k, [&](std::size_t i, const std::vector<T>& r) { ret.X[i]= r[k]; });
  const sum_on_primes_internal::Recip rc(K);
  if(k == 0) sum_on_primes_internal::sieve_counts(ret.X, K, N, rc);
  else {
@@ -390,37 +369,9 @@ template <class T> std::vector<CumSumQuotient<T>> sums_of_powers_on_primes(unsig
   if(D + 1 - a == 1) sum_on_primes_internal::sieve_large<1>(s, ip, D, ret.data() + a, a);
   return ret;
  }
- {
-  std::vector<sum_on_primes_internal::DivConst<T>> div;
-  div.reserve(D + 1);
-  for(std::size_t d= 0; d <= D; ++d) div.emplace_back(d + 1);
-  for(std::size_t n= 1; n <= K; ++n) {
-   T prd= n;
-   for(std::size_t d= 0; d <= D; ++d) {
-    ret[d].X[n]= d ? div[d](prd) : prd;
-    if(d < D) prd*= T(n + d + 1);
-   }
-  }
-  for(std::size_t n= 1; n <= K; ++n) {
-   const unsigned long long v= N / n;
-   T prd= v;
-   for(std::size_t d= 0; d <= D; ++d) {
-    ret[d].X[n + K]= d ? div[d](prd) : prd;
-    if(d < D) prd*= T(v + d + 1);
-   }
-  }
- }
- if(D >= 2) {
-  std::vector<T> stir(D + 1, 0);
-  stir[1]= 1;
-  for(std::size_t d= 2; d <= D; stir[d++]= 1) {
-   for(std::size_t j= d; --j;) stir[j]= stir[j - 1] + stir[j] * (d - 1);
-   for(std::size_t j= 1; j < d; ++j)
-    for(std::size_t i= 0; i < ret[d].X.size(); ++i) ret[d].X[i]-= ret[j].X[i] * stir[j];
-  }
- }
- for(std::size_t d= 0; d <= D; ++d)
-  for(T& x: ret[d].X) x-= T(1);
+ sum_on_primes_internal::initial_power_sums<T>(K, N, D, [&](std::size_t i, const std::vector<T>& r) {
+  for(std::size_t d= 0; d <= D; ++d) ret[d].X[i]= r[d];
+ });
  const sum_on_primes_internal::Recip rc(K);
  if(D == 0) sum_on_primes_internal::sieve_counts(ret[0].X, K, N, rc);
  else if(D == 1) sum_on_primes_internal::sieve_pair(ret[0].X.data(), ret[1].X.data(), K, N, rc);
