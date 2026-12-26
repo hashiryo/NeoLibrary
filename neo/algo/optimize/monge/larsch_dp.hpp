@@ -13,17 +13,23 @@ template <class T, class F> std::vector<T> larsch_dp(int n, const F& w) {
  std::vector<T> dp(n + 1, std::numeric_limits<T>::max());
  std::vector<int> best(n + 1);
  dp[0]= 0;
- auto relax= [&](int i, int j) {
-  const T v= dp[j] + w(i, j);
-  if(v < dp[i]) dp[i]= v, best[i]= j;
+ // 行 i の候補に、列 a から b を加える。最小の値と列は、書き戻すまで手元の変数に持つ (dp に直接書くと gcc で遅い)。
+ auto relax= [&](int i, int a, int b) {
+  T v= dp[i];
+  int p= best[i];
+  for(int j= a; j <= b; ++j) {
+   const T x= dp[j] + w(i, j);
+   if(x < v) v= x, p= j;
+  }
+  dp[i]= v, best[i]= p;
  };
- if(n > 0) relax(n, 0);  // n == 0 では w(0, 0) を呼ばない (w は j < i でだけ呼ぶ)
+ if(n > 0) relax(n, 0, 0);  // n == 0 では w(0, 0) を呼ばない (w は j < i でだけ呼ぶ)
  auto rec= [&](auto& rec, int l, int r) -> void {
   if(r - l <= 1) return;
   const int m= (l + r) / 2;
-  for(int j= best[l]; j <= best[r]; ++j) relax(m, j);
+  relax(m, best[l], best[r]);
   rec(rec, l, m);
-  for(int j= l + 1; j <= m; ++j) relax(r, j);
+  relax(r, l + 1, m);
   rec(rec, m, r);
  };
  rec(rec, 0, n);
