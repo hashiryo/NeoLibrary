@@ -71,7 +71,8 @@ template <class X, int N> struct SquareMatrix {
   return *this;
  }
  constexpr SquareMatrix& operator*=(const T& c) {
-  for(auto& x: a) x= M::mul(x, c);
+  const T k= c;  // c が自分の要素でも正しく動くよう、先に写す
+  for(auto& x: a) x= M::mul(x, k);
   return *this;
  }
  friend constexpr SquareMatrix operator+(SquareMatrix l, const SquareMatrix& r) { return l+= r; }
