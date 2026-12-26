@@ -3,7 +3,7 @@ title: LARSCH (オンラインの行最小)
 documentation_of: ../../neo/algo/optimize/monge/larsch_dp.hpp
 ---
 
-`dp[i] = min_{j < i} (dp[j] + w(i, j))` を、w が Monge (行の最小の列が行について単調) のときに解きます。`dp[0] = 0` で、返すのは `dp[0..n]` です。w の評価は O(n log n) 回です。
+`dp[i] = min_{j < i} (dp[j] + w(i, j))` を、w が Monge (行の最小の列が行について単調) のときに解きます。`dp[0] = T()` (数なら 0) で、返すのは `dp[0..n]` です。w の評価は O(n log n) 回です。
 
 ```cpp
 template <class T, class F> std::vector<T> larsch_dp(int n, const F& w);
@@ -24,7 +24,7 @@ std::vector<long long> dp = larsch_dp<long long>(n, w);
 
 行を 1 つずつ確定させるので、w が dp[j] を使う形でも解けます。行 i の dp を全部の j について引く [分割統治](../../../base/core/util/monotone_minima.md) は、行の順に dp が決まっている必要があります。
 
-値の型は、足し算と比べ算ができて `std::numeric_limits<T>::max()` があれば何でも使えます。(値, 選んだ数) の組を渡すときは、その型の `std::numeric_limits` を書きます。
+値の型は、`+` と `<` があり、`T()` が 0 になれば何でも使えます。(値, 選んだ数) の組を渡せば、最小の値を取る選び方のうち、選んだ数が最小のものが分かります。
 
 ## 区間の長さに制限があるとき
 
