@@ -74,6 +74,8 @@ $$\mathrm{LIS}(l, r) = \#\{j : 0 \le j < r,\ \mathit{row}[j] \le l\} - l$$
 | 逆順 ($N = 10^5$) | 131 ms | 29 ms |
 | 整列済み ($N = 10^5$) | 188 ms | 1.4 ms |
 
+CI の x64-gcc (EPYC 9V74) では、yosupo-static-range-lis-query ($N, Q \le 10^5$) の最大が 180 ms から 65 ms になりました。
+
 ## 出典
 
 値で分ける方法は [Core-Sparse Monge Matrix Multiplication](https://doi.org/10.4230/LIPIcs.ESA.2025.74) (Gawrychowski, Gorbachev, Kociumaka) により、実装は reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Algorithm/Static_Range_LIS.cpp` (CC0-1.0) によります。

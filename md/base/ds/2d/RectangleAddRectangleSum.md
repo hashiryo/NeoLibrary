@@ -54,6 +54,8 @@ b の順位では、間に問いの無いものを同じ順位にまとめます
 | 20 万と 1,000 | `ZMod` | 286 ms | 27 ms |
 | 1,000 と 20 万 | `ZMod` | 166 ms | 32 ms |
 
+CI の x64-gcc (EPYC 9V74) では、yosupo-static-rectangle-add-rectangle-sum の最大が 416 ms から 81 ms になりました。
+
 ## 使い分け
 
 オンラインの長方形の加算と点の取得は [RectangleAddPointGet](RectangleAddPointGet.md) か [OfflineRectangleAddPointGet](OfflineRectangleAddPointGet.md) です。点の集合への矩形の作用と矩形の和 (作用が affine で、点を後から足す形を含む) は [KdLazy](../kd/KdLazy.md) で解きます。

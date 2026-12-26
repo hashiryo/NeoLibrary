@@ -40,6 +40,8 @@ std::vector<W> solve() const;       // 問いの番号の順に答えを返す
 | 50 万と 50 万 (混ざった順) | `long long` | 1215 ms | 446 ms |
 | 1,000 と 20 万 (混ざった順) | `long long` | 38 ms | 22 ms |
 
+CI の x64-gcc (EPYC 9V74) では、yosupo-rectangle-add-point-get の最大が、2026-12-26 までの実装の 127 ms から 32 ms になりました。
+
 ## 使い分け
 
 全部の操作を先に渡せないなら、オンラインの [RectangleAddPointGet](RectangleAddPointGet.md) を使います。先に渡せるならこちらが速いです。procon-judge の yosupo-rectangle-add-point-get の `lib-neo-offline` で測っています。

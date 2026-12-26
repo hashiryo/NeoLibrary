@@ -3,7 +3,7 @@ title: 商の列の上の Dirichlet 級数
 documentation_of: ../../neo/base/core/nt/DirichletSeriesQuotient.hpp
 ---
 
-Dirichlet 級数を、商の列 $Q_N = \{\lfloor N/x \rfloor\}$ の上の累積和だけで持つ型です。同じ計算をもっと速く (x64 で 2〜3 割) 行い、割り算も持つ [DirichletPrefixSums](DirichletPrefixSums.md) もあります。$f$ の値は $i \le K = \lfloor\sqrt N\rfloor$ だけ差分で戻せるので、[CumSumQuotient](quotient.md) と同じ並び ($F(n)$ を $n \le K$ は `X[n]`、$n > K$ は `X[K + N/n]`) に置きます。
+Dirichlet 級数を、商の列 $Q_N = \{\lfloor N/x \rfloor\}$ の上の累積和だけで持つ型です。$f$ の値は $i \le K = \lfloor\sqrt N\rfloor$ だけ差分で戻せるので、[CumSumQuotient](quotient.md) と同じ並び ($F(n)$ を $n \le K$ は `X[n]`、$n > K$ は `X[K + N/n]`) に置きます。
 
 ```cpp
 template <class T> struct DirichletSeriesQuotient {
@@ -31,6 +31,25 @@ template <class T> struct DirichletSeriesQuotient {
 
 **積の和は 64 bit に溜めます。** $T$ が `ZMod` (法 $M < 2^{30}$) のときは、値を `unsigned` に写して、2 つの積の和 ($2^{61}$ 未満) を `unsigned long long` に足し、$2^{63}$ を越えたら $2^{62}$ 以上の $M$ の倍数を引きます。$\lfloor d/b \rfloor$ は、$N < 2^{49}$ かつ $b \le \min(K, 2^{18})$ なら逆数の表と `double` の積で求め (誤差が $1/(2b)$ 未満なので、切り捨てが狂いません)、それより大きい $b$ では整数の割り算です。x86-64 では、$T$ が `ZMod` なら組を AVX2 で 4 組ずつ配ります。$b \le \sqrt d$ なら連続する $b$ の $t$ はどれも違うので、4 組の書き込みはぶつかりません。x86-64 でないときは 1 組ずつ配ります (SIMDe を通すより速いため)。$T$ が `long long` などのときは $T$ のまま和を取り、畳み込みの口は変わりません。割り算と逆元では、先頭の値 ($g(1)$ や $f(1)$) の逆元が要ります。`ZMod` のように `inv()` を持つ型ならそれで、浮動小数なら割り算で求めます。整数の型では、先頭が 1 か -1 のときだけ使えます (メビウス関数や、ずれの無い畳み込みの逆など)。
 
-手元 (Apple M2、AVX2 は SIMDe) で $N = 10^{12}$ の畳み込みが、前の形 (商ごとに双曲線の方法で数え、残りの組を桶に配る形) の 797 ms から 405 ms になりました (スレッドの CPU 時間)。AVX2 を使わない形は 520 ms です。CI の x64-gcc では、LC のケースの最大が、EPYC 7763 で前の形の 1411 ms (逆元は 1513 ms) から 410 ms (408 ms) になりました。AVX2 を使わない形は、EPYC 9V74 で前の形の 1240 ms から 555 ms です。
+## 商の昇順に並んだ表から作る
+
+$Q_N$ の要素を昇順に並べた累積和の表 `t` (Library Checker の入力の並び) からは、次のように写します。答えの `h.c.X` も同じ位置から読みます。
+
+```cpp
+CumSumQuotient<Z> c(N);
+for (std::size_t i = 0; i < t.size(); ++i) c.X[i < c.K ? i + 1 : c.K + t.size() - i] = t[i];
+const DirichletSeriesQuotient<Z> f(std::move(c));
+```
+
+## 測った値
+
+CI の x64-gcc (EPYC 9V45) で、Library Checker のケースの最大は次のとおりです (2026-12-26)。
+
+| 計算 ($N \le 10^{12}$) | 前の版 | 今 | 元にした sirkit-cpp-library の提出 |
+| --- | ---: | ---: | ---: |
+| 積 | 219 ms | 159 ms | 176 ms |
+| 逆元 | 217 ms | 158 ms | 179 ms |
+
+作業領域は $K$ の長さの配列 5 本で、$2^{19}$ byte 以上なら Linux では huge page を頼みます。同じ計算をする `DirichletPrefixSums` もありましたが、こちらのほうが速くなったので消しました。
 
 procon-judge の yosupo-dirichlet-convolution-and-prefix-sums と yosupo-dirichlet-inverse-and-prefix-sums ($T \le 10^4$、$N \le 10^{12}$) の提出が使っています。この形の型はほかにも `DirichletCumSum`、`CumSumDirichletSeries`、`DirichletQuotient` の名前が考えられます。
