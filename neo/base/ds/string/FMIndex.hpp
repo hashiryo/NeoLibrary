@@ -37,13 +37,24 @@ class FMIndex {
  // s[i, ...) の先頭 m 文字のうち from 文字目からと、p の from 文字目からの大小。p は末尾に 0 を 8 個足したもの。
  int cmp(int i, int from, int m, const char* p) const {
   const char* x= t.data() + i;
+  const int avail= n - i;  // 接尾辞の残りの長さ
   for(int j= from; j < m; j+= 8) {
+   // 比べるのは、接尾辞と p の両方に残っている分だけにする (p の残りが 0 でも、接尾辞の終わりを越えて比べない)。
+   if(j >= avail) return -1;
    u64 a, b;
    std::memcpy(&a, x + j, 8), std::memcpy(&b, p + j, 8);
+   const int len= std::min(m - j, avail - j);
+   if(len < 8) {
+    const u64 mask= (u64(1) << (len * 8)) - 1;
+    a&= mask, b&= mask;
+   }
    if(a != b) {
     const int d= j + (__builtin_ctzll(a ^ b) >> 3);
-    if(d >= m) return 0;
     return (unsigned char)x[d] < (unsigned char)p[d] ? -1 : 1;
+   }
+   if(len < 8) {
+    // どちらかが終わった。p の分を全部比べ終えたら 0、接尾辞の方が先に終わったら小さい。
+    return m - j <= avail - j ? 0 : -1;
    }
   }
   return 0;

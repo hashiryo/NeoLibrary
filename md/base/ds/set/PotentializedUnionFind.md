@@ -7,7 +7,7 @@ documentation_of: ../../neo/base/ds/set/PotentializedUnionFind.hpp
 
 ```cpp
 template <class G> class PotentializedUnionFind;
-using T = typename G::T;
+using T = typename GroupOf<G>::type::T;
 explicit PotentializedUnionFind(int n = 0);
 
 int find(int u);                      // 経路を縮めて根を返す

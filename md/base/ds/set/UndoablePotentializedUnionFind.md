@@ -7,7 +7,7 @@ documentation_of: ../../neo/base/ds/set/UndoablePotentializedUnionFind.hpp
 
 ```cpp
 template <class G> class UndoablePotentializedUnionFind;
-using T = typename G::T;
+using T = typename GroupOf<G>::type::T;
 explicit UndoablePotentializedUnionFind(int n = 0);
 
 int find(int u) const;
