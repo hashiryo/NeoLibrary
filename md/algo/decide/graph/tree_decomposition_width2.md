@@ -64,6 +64,8 @@ auto td = tree_decomposition_width2(4, es);
 | 木 | 8.9 ms | 7.4 ms |
 | 木幅が 3 以上の乱数のグラフ (辺 20 万本) | 15.7 ms | 6.3 ms |
 
+procon-judge の yosupo-tree-decomposition-width-2 では、入出力をそろえた提出の実行時間 (x64-gcc、Xeon Platinum 8370C) が、ケースの最大で 152 ms から 103 ms になりました。
+
 ## 出典
 
 隣を 3 個まで配列に持つ方法は、reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Graph/Tree_Decomposition_Width_Two.cpp` (CC0-1.0) によります。元の実装は次数 1 と 2 の頂点を区別せずに消すので、木に幅 2 の分解を返すことがあります。ここでは次数 1 以下を先に消し切って、`width` が木幅そのものになるようにしました。

@@ -42,6 +42,10 @@ incremental Schreier-Sims です。レベル i に、i 未満の点をすべて�
 
 `permutation_group_order` は、その前に対称群かどうかを生成元だけから調べます。2-サイクルがちょうど 1 つで、ほかのサイクルがすべて奇数長の生成元があれば、その奇数乗は互換です。互換の共役で頂点を結び、全点がつながれば対称群なので、n! を返します。推移的で互換を含んでも対称群とは限らないので、つながりまで見ます。これで分からなければ、上の鎖を作ります。
 
+## 測った値
+
+procon-judge の yosupo-permutation-group-order ($n \le 50$) の、同じ束の x64-gcc (Xeon 6975P-C) では、計算だけの時間が、2026-12-26 までの実装の最大 12.7 ms・合計 50.0 ms から、最大 5.9 ms・合計 23.4 ms になりました。
+
 ## 出典
 
 鎖の作り方は、reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Math/Permutation_Group.cpp` (CC0-1.0) によります。参考文献は Knuth の [Efficient representation of perm groups](https://arxiv.org/abs/math/9201304) です。

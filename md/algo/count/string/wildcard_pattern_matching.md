@@ -63,7 +63,9 @@ Codeforces に貼るソースは wildcard_pattern_matching_scalar.hpp で作り�
 
 ## 測った値
 
-手元 (M2) で、2026-12-26 までの実装 (短い `t` のほかはいつも NTT) と、計算だけの時間を同じプログラムで比べました。
+procon-judge の yosupo-wildcard-pattern-matching の、同じ束の x64-gcc (Xeon Platinum 8370C) では、計算だけの時間が、2026-12-26 までの実装 (短い `t` のほかはいつも NTT) の最大 16.5 ms・合計 226 ms から、最大 2.3 ms・合計 13.6 ms になりました。スカラーの入口も最大 2.6 ms・合計 13.8 ms です。
+
+手元 (M2) で、前の実装と計算だけの時間を同じプログラムで比べた値は次のとおりです。
 
 | 入力 | 前 | 今 |
 | --- | ---: | ---: |
