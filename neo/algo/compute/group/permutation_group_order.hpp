@@ -1,162 +1,153 @@
 #pragma once
-#include <cstdint>
+#include <cassert>
 #include <cstddef>
+#include <cstdint>
+#include <numeric>
+#include <span>
 #include <utility>
 #include <vector>
-// 置換 p (p[i] は i の行き先) が生成する群 G <= S_n の位数を mod で割った余りを返す。
-// 合成は (p q)[i] = p[q[i]]。0 <= p[i] < n で、各 p は全単射。生成元に恒等置換や重複があってよい。
-// incremental Schreier–Sims (Knuth の Algorithm A/B) で、各レベルの軌道の大きさの積を掛ける
-// (割り算はしないので mod は素数でなくてよい)。最初に、2-サイクルがちょうど 1 つで他のサイクルが
-// すべて奇数長の生成元から転置を作り、その共役でできる辺が全点を連結なら S_n として n! を返す。
-//
-// 代表元 T[i][x] (i を x に写す元)、その逆 invT[i][x]、has/done は n*n のフラットな配列に置き、
-// 置換は長さ n の int の並びとして持つ。作業用の置換は深さごとに 1 本で、処理の途中で
-// 確保しない。n = 50 で核が 1 割ほど速くなり、確保の回数が n^2 から数回になる。
-// 記録は algo-notes の notes/heavy-algorithms.md。
-inline unsigned permutation_group_order(int n, const std::vector<std::vector<int>>& generators, unsigned mod = 998244353) {
+// [0, n) の置換の列が生成する群 G <= S_n の位数と、置換が G に入るかの判定。
+// 置換 p は p[i] を i の行き先とする長さ n の列。生成元に恒等置換や重複があってよく、列が空なら単位群になる。
+//   permutation_group_order(n, generators, mod): 位数を mod で割った余り。
+//   PermutationGroup(n, generators): 群を持つ型。位数のほかに、置換が入るかの判定もできる。
+// 中は incremental Schreier-Sims。レベル i に、i 未満の点をすべて止める元で i を移せる先 (軌道) ごとの代表元を持つ (固定部分群の
+// 鎖)。位数は軌道の大きさの積で、割り算をしないので mod は素数でなくてよい。代表元は逆だけを持ち、レベル i の元は i 以上の点しか
+// 動かさないので、積も i 以上の点だけを計算する。生成元 G 個で構築は O(n^5 + G n^2) 時間、O(n^3) の領域。
+// 参考: https://arxiv.org/abs/math/9201304 (Knuth, Efficient representation of perm groups)
+// 鎖の作り方は、reinsirk の sirkit-cpp-library の Math/Permutation_Group.cpp (CC0-1.0、
+// https://github.com/reinsirk/sirkit-cpp-library) による。
+class PermutationGroup {
+public:
+ using Permutation= std::vector<int>;
+private:
+ // 代表元の逆と、積を調べ終えた生成元の数。
+ struct Rep {
+  Permutation inv;
+  std::size_t done;
+ };
+ // slot[x - i] は、i を x に移す代表元の番号 (無ければ -1)。reps[0] は恒等置換。
+ struct Level {
+  std::vector<int> slot;
+  std::vector<Rep> reps;
+  std::vector<Permutation> gens;
+ };
+ int n;
+ std::vector<Level> levels;
+ Permutation prod, rest;  // 作業用。調べる積と、それを代表元で割っていく途中
+ // i 未満を止める置換 p に、左から代表元の逆を掛ける (i 以上の点だけを計算する)。
+ void reduce(Permutation& p, int i, const Permutation& inv) const {
+  for(int k= i; k < n; ++k) p[k]= inv[p[k]];
+ }
+ // i 未満を止める置換 p が、レベル i 以降の代表元の積で書けるか。p は書き換わる。
+ bool sift(int i, Permutation& p) const {
+  for(; i < n; ++i) {
+   const int x= p[i];
+   if(x == i) continue;
+   const Level& l= levels[i];
+   const int s= l.slot[x - i];
+   if(s < 0) return false;
+   reduce(p, i, l.reps[s].inv);
+  }
+  return true;
+ }
+ // i 未満を止める prod が書けなければレベル i の生成元に足し、代表元と生成元の積を、現れた順に 1 回ずつ調べる。
+ void extend(int i) {
+  if(i == n) return;
+  for(int k= i; k < n; ++k) rest[k]= prod[k];
+  if(sift(i, rest)) return;
+  Level& l= levels[i];
+  l.gens.push_back(prod);
+  for(std::size_t r= 0; r < l.reps.size(); ++r)
+   while(l.reps[r].done < l.gens.size()) {
+    const Permutation &g= l.gens[l.reps[r].done++], &inv= l.reps[r].inv;
+    for(int k= i; k < n; ++k) prod[inv[k]]= g[k];
+    int& s= l.slot[prod[i] - i];
+    if(s < 0) {
+     s= int(l.reps.size()), l.reps.push_back({Permutation(n), 0});
+     for(int k= i; k < n; ++k) l.reps.back().inv[prod[k]]= k;
+    } else reduce(prod, i, l.reps[s].inv), extend(i + 1);  // 代表元で割ると i も止まる
+   }
+ }
+ bool valid(std::span<const int> p) const {
+  std::vector<char> seen(n);
+  if(p.size() != std::size_t(n)) return false;
+  for(int x: p)
+   if(x < 0 || x >= n || seen[x]++) return false;
+  return true;
+ }
+public:
+ PermutationGroup(int n_, std::span<const Permutation> generators): n(n_), prod(n_), rest(n_) {
+  assert(n >= 0);
+  Permutation id(n);
+  std::iota(id.begin(), id.end(), 0);
+  levels.resize(n);
+  for(int i= 0; i < n; ++i) levels[i].slot.assign(n - i, -1), levels[i].slot[0]= 0, levels[i].reps.push_back({id, 0});
+  for(const Permutation& g: generators) {
+   assert(valid(g));
+   prod= g, extend(0);
+  }
+ }
+ int degree() const { return n; }
+ // p が群に入るか。O(n^2)
+ bool contains(std::span<const int> p) const {
+  assert(valid(p));
+  Permutation q(p.begin(), p.end());
+  return sift(0, q);
+ }
+ // i 未満の点をすべて止める元で i を移せる先の数を、i ごとに返す。位数はこの積。
+ std::vector<int> stabilizer_indices() const {
+  std::vector<int> r(n);
+  for(int i= 0; i < n; ++i) r[i]= int(levels[i].reps.size());
+  return r;
+ }
+ // 位数を mod (1 以上) で割った余り。
+ std::uint32_t order_mod(std::uint32_t mod) const {
+  assert(mod > 0);
+  std::uint64_t r= 1 % mod;
+  for(const Level& l: levels) r= r * l.reps.size() % mod;
+  return std::uint32_t(r);
+ }
+};
+namespace permutation_group_internal {
+// 生成元だけから S_n だと示せるか (示せないときは false で、S_n かもしれない)。2-サイクルがちょうど 1 つで、ほかのサイクルが
+// すべて奇数長の生成元があれば、その奇数乗が互換になる。互換の共役で頂点を結び、全点がつながれば S_n。O(n G α(n))。
+inline bool is_symmetric(int n, const std::vector<std::vector<int>>& gens) {
+ if(n < 3 || gens.size() < 2) return false;
+ std::vector<std::pair<int, int>> es;  // つながった互換 (a b)
+ for(const auto& g: gens) {
+  std::vector<char> seen(n);
+  int two= 0;
+  bool ok= true;
+  for(int i= 0; i < n && ok; ++i) {
+   int len= 0;
+   for(int j= i; !seen[j]; j= g[j]) seen[j]= 1, ++len;
+   if(len == 2) ++two, es.assign(1, {i, g[i]});
+   else if(len && len % 2 == 0) ok= false;
+  }
+  if(ok && two == 1) break;
+  es.clear();
+ }
+ if(es.empty()) return false;
+ std::vector<int> par(n);
+ std::iota(par.begin(), par.end(), 0);
+ auto unite= [&](int x, int y) {
+  while(x != par[x]) x= par[x]= par[par[x]];
+  while(y != par[y]) y= par[y]= par[par[y]];
+  return x != y && (par[x]= y, true);
+ };
+ unite(es[0].first, es[0].second);
+ for(std::size_t i= 0; i < es.size(); ++i)
+  for(const auto& g: gens) {
+   const int x= g[es[i].first], y= g[es[i].second];
+   if(unite(x, y)) es.emplace_back(x, y);
+  }
+ return int(es.size()) == n - 1;
+}
+}  // namespace permutation_group_internal
+inline unsigned permutation_group_order(int n, const std::vector<std::vector<int>>& generators, unsigned mod= 998244353) {
  if(mod <= 1) return 0;
- // 入力だけで S_n を証明する。失敗したら通常の鎖に落とす。
- auto certifies_symmetric= [&]() {
-  if(n < 3 || generators.size() < 2) return false;
-  int a= -1, b= -1;
-  for(auto& g: generators) {
-   std::vector<char> seen(n, 0);
-   int two= 0, A= -1, B= -1;
-   bool ok= true;
-   for(int i= 0; i < n && ok; ++i) {
-    if(seen[i]) continue;
-    int len= 0, j= i;
-    do {
-     seen[j]= 1, j= g[j], ++len;
-    } while(j != i);
-    if(len == 2) ++two, A= i, B= g[i];
-    else if(len % 2 == 0) ok= false;
-   }
-   if(ok && two == 1) {
-    a= A, b= B;
-    break;
-   }
-  }
-  if(a < 0) return false;
-  std::vector<int> par(n, -1);
-  auto find= [&](int x) {
-   int r= x;
-   while(par[r] >= 0) r= par[r];
-   while(x != r) {
-    int p= par[x];
-    par[x]= r, x= p;
-   }
-   return r;
-  };
-  auto unite= [&](int x, int y) {
-   x= find(x), y= find(y);
-   if(x == y) return false;
-   if(par[x] > par[y]) std::swap(x, y);
-   par[x]+= par[y], par[y]= x;
-   return true;
-  };
-  unite(a, b);
-  std::vector<std::pair<int, int>> edges{{a, b}};
-  for(std::size_t ei= 0; ei < edges.size(); ++ei) {
-   auto [u, v]= edges[ei];
-   for(auto& p: generators) {
-    const int x= p[u], y= p[v];
-    if(!unite(x, y)) continue;
-    edges.emplace_back(x, y);
-    if((int)edges.size() == n - 1) return true;
-   }
-  }
-  return false;
- };
- unsigned long long ans= 1;
- if(certifies_symmetric()) {
-  for(int i= 2; i <= n; ++i) ans= ans * (unsigned)i % mod;
-  return (unsigned)ans;
- }
- // 鎖。レベル i は i を固定する元からなる。置換はすべて長さ n の int の並び。
- struct Chain {
-  int n;
-  std::vector<int> T, invT;  // (i*n + x)*n の位置に n 個
-  std::vector<char> has;     // i*n + x
-  std::vector<int> done;     // i*n + x
-  std::vector<int> orbit;    // i*n + k (k < orbit_len[i])
-  std::vector<int> orbit_len, s_cnt;
-  std::vector<std::vector<int>> S;  // レベル i の生成元を詰めた長さ s_cnt[i]*n の配列
-  std::vector<int> work;            // 深さごとの作業用の置換。1 段で 2 本使うので 2n+4 本
-  std::vector<int> tmp;
-
-  explicit Chain(int n_): n(n_), T((std::size_t)n_*n_*n_), invT((std::size_t)n_*n_*n_), has((std::size_t)n_*n_, 0), done((std::size_t)n_*n_, 0), orbit((std::size_t)n_*n_), orbit_len(n_, 0), s_cnt(n_, 0), S(n_), work((std::size_t)(2*n_ + 4)*n_), tmp(n_) {
-   for(int i= 0; i < n; ++i) {
-    int* t= at(i, i), *u= inv_at(i, i);
-    for(int k= 0; k < n; ++k) t[k]= k, u[k]= k;
-    has[(std::size_t)i*n + i]= 1;
-    orbit[(std::size_t)i*n]= i, orbit_len[i]= 1;
-   }
-  }
-  int* at(int i, int x) { return T.data() + ((std::size_t)i*n + x)*n; }
-  int* inv_at(int i, int x) { return invT.data() + ((std::size_t)i*n + x)*n; }
-  int* buf(int depth) { return work.data() + (std::size_t)depth*n; }
-
-  // g をレベル start 以降で sift する。表せなければ false。g は書き換えてよい。
-  bool contains(int* g, int start) {
-   for(int i= start; i < n; ++i) {
-    const int x= g[i];
-    if(x == i) continue;
-    if(!has[(std::size_t)i*n + x]) return false;
-    const int* u= inv_at(i, x);
-    for(int k= 0; k < n; ++k) tmp[k]= u[g[k]];
-    for(int k= 0; k < n; ++k) g[k]= tmp[k];
-   }
-   return true;
-  }
-  // g (buf(depth)) をレベル i で処理する。
-  void process(int i, int depth) {
-   if(i == n) return;
-   int* g= buf(depth);
-   const int x= g[i];
-   if(!has[(std::size_t)i*n + x]) {
-    int* t= at(i, x), *u= inv_at(i, x);
-    for(int k= 0; k < n; ++k) t[k]= g[k], u[g[k]]= k;
-    has[(std::size_t)i*n + x]= 1;
-    orbit[(std::size_t)i*n + orbit_len[i]++]= x;
-    return;
-   }
-   if(x != i) {
-    const int* u= inv_at(i, x);
-    int* h= buf(depth + 1);
-    for(int k= 0; k < n; ++k) h[k]= u[g[k]];
-   } else {
-    // x == i なら g をそのまま次へ渡す。
-    int* h= buf(depth + 1);
-    for(int k= 0; k < n; ++k) h[k]= g[k];
-   }
-   if(!contains(buf(depth + 1), i + 1)) extend(i + 1, depth + 1);
-  }
-  // g (buf(depth)) をレベル i の生成元に足す。
-  void extend(int i, int depth) {
-   const int* g= buf(depth);
-   S[i].insert(S[i].end(), g, g + n);
-   const int si= ++s_cnt[i];
-   for(int ok= 0; ok < orbit_len[i]; ++ok) {
-    const int x= orbit[(std::size_t)i*n + ok];
-    while(done[(std::size_t)i*n + x] < si) {
-     const int j= done[(std::size_t)i*n + x]++;
-     const int* s= S[i].data() + (std::size_t)j*n;
-     const int* t= at(i, x);
-     int* h= buf(depth + 1);
-     for(int k= 0; k < n; ++k) h[k]= s[t[k]];
-     process(i, depth + 1);
-    }
-   }
-  }
- };
- Chain ch(n);
- for(auto& g: generators) {
-  int* s= ch.buf(0);
-  for(int k= 0; k < n; ++k) s[k]= g[k];
-  if(!ch.contains(s, 0)) ch.extend(0, 0);
- }
- ans= 1;
- for(int i= 0; i < n; ++i) ans= ans * (unsigned)ch.orbit_len[i] % mod;
- return (unsigned)ans;
+ if(!permutation_group_internal::is_symmetric(n, generators)) return PermutationGroup(n, generators).order_mod(mod);
+ unsigned long long r= 1;
+ for(int i= 2; i <= n; ++i) r= r * unsigned(i) % mod;
+ return unsigned(r);
 }
