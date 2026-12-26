@@ -5,6 +5,7 @@
 #include <tuple>
 #include <vector>
 #include "neo/base/core/nt/isqrt.hpp"
+#include "neo/base/core/util/populate.hpp"
 // floor(N/i) が同じになる i の区間を列挙する。N = 10 なら、q = 1, 2, 3, 5, 10 の 5 つで、
 //   (1, 5, 10)、(2, 3, 5)、(3, 2, 3)、(5, 1, 2)、(10, 0, 1)
 // を q の昇順で返す。tuple は (q, l, r) で、i in (l, r] のとき floor(N/i) = q。
@@ -164,7 +165,9 @@ template <class T> struct CumSumQuotient {
   u64 k= isqrt_internal::isqrt(N_);
   while(k > 0 && k * k > N_) --k;
   while((k + 1) <= N_ / (k + 1)) ++k;
-  K= k, X.assign(2 * K + 1, T());
+  K= k;
+  const std::size_t len= 2 * K + 1;
+  X.reserve(len), populate_internal::advise_huge(X.data(), len * sizeof(T)), X.resize(len);
  }
  [[gnu::always_inline]] std::size_t index(u64 n) const { return n > K ? K + N / n : n; }
  // n in S
