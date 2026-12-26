@@ -58,7 +58,7 @@ class RollingHash2D {
  }
  template <class T> explicit RollingHash2D(const std::vector<std::vector<T>>& g) {
   const int hs= g.size(), ws= hs ? g[0].size() : 0;
-  build(hs, ws, [&](int x, int y) { return std::uint64_t(g[x][y]); });
+  build(hs, ws, [&](int x, int y) { return rolling_hash_internal::residue(g[x][y]); });
  }
  int height() const { return h; }
  int width() const { return w; }

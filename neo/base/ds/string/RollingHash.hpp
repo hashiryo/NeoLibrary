@@ -8,6 +8,7 @@
 #include <new>
 #include <random>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include "neo/base/core/util/mmap_alloc.hpp"
 #include "neo/base/core/util/splitmix64.hpp"
@@ -29,6 +30,12 @@ inline u64 add(u64 a, u64 b) {
  return r >= M ? r - M : r;
 }
 inline u64 sub(u64 a, u64 b) { return a >= b ? a - b : a + M - b; }
+// 値を法で割った数学の余りにする。負の値はそのまま符号なしにすると余りがずれる (-1 が 7 になる) ので、絶対値から引いて求める。
+template <class T> inline u64 residue(const T& v) {
+ if constexpr(std::is_signed_v<T>)
+  if(v < 0) return M - 1 - u64(-(v + 1)) % M;
+ return u64(v) % M;
+}
 inline u64 base() {
  static const u64 B= [] {
   std::random_device rd;
@@ -64,7 +71,7 @@ public:
  }
  // 値は 2^61 - 1 で割った余りで比べる。
  template <class T> explicit RollingHash(const std::vector<T>& s): n(s.size()) {
-  build([&](int i) { return u64(s[i]) % rolling_hash_internal::M; });
+  build([&](int i) { return rolling_hash_internal::residue(s[i]); });
  }
  int size() const { return n; }
  // 基数 B。プロセスごとに乱択した値で、すべてのインスタンスで同じ。
@@ -205,7 +212,7 @@ public:
   using namespace rolling_hash_internal;
   const u64 B= base();
   u64 x= 0;
-  for(const T& v: t) x= add(mul(x, B), u64(v) % M);
+  for(const T& v: t) x= add(mul(x, B), residue(v));
   return x;
  }
  // ハッシュ x の文字列の後ろに、ハッシュ y で長さ len_y の文字列をつないだもののハッシュ。O(log len_y)。
