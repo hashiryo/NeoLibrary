@@ -6,5 +6,6 @@
 #include "neo/base/core/convolve/ntt_common.hpp"
 #if NEO_NTT_KERNEL != NEO_NTT_KERNEL_SCALAR
 #include "neo/base/core/convolve/ntt.hpp"
+#include "neo/base/core/util/simd.hpp"
 #endif
 #include "neo/algo/count/string/wildcard_pattern_matching_impl.hpp"

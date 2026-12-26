@@ -70,7 +70,7 @@ Codeforces のソースの上限は 64 KiB (65,536 バイト) です。次の表
 | 998244353 の畳み込み (`convolve.hpp`) | 41,760 | 24,439 |
 | 任意の法の畳み込み (`crt.hpp`) | 48,432 | 33,546 |
 | mod 2^64 の畳み込み (`mod2n.hpp`) | 49,854 | 34,964 |
-| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 42,890 | 25,518 |
+| ワイルドカード一致 (`wildcard_pattern_matching.hpp`) | 50,780 | 35,927 |
 | FPS の inv と exp (`fps.hpp`) | 62,968 | 43,985 |
 | 合成の逆 (`compose_inv.hpp`) | 94,774 (超える) | 61,325 |
 | 多項式の根 (`poly_roots.hpp`) | 73,743 (超える) | 50,195 |
