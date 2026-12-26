@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cassert>
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -94,6 +95,11 @@ inline bool match_at(const std::string& s, const std::string& t, std::size_t i, 
   if(ops+= j % 32 == 0; s[i + j] != t[j] && s[i + j] != '*' && t[j] != '*') return false;
  return true;
 }
+// 英小文字の番号。
+inline int letter(char c) {
+ assert('a' <= c && c <= 'z');  // 文字は 'a' から 'z' と '*' だけ
+ return c - 'a';
+}
 // 一致しない位置を消していく。食い違う文字の組は、少なくとも片方がよく出る文字 x でない。そこで、t の x でない文字と、s の x で
 // ない文字の 1 つずつについて、相手と食い違う位置を消せば、残りが答えになる。残りが少なければ、1 つずつ直接比べる。
 // x と文字を見る順は見本で選ぶ (答えには影響しない)。決めきれたら ans に書いて true を返し、手間がかさむなら false を返す。
@@ -102,9 +108,9 @@ inline bool sieve(const std::string& s, const std::string& t, std::vector<char>&
  std::array<int, 26> cs{}, ct{};
  int ks= 0, kt= 0, x= 0;
  for(std::size_t i= 0; i < n; i+= n / 1000 + 1, ++ks)
-  if(s[i] != '*') ++cs[s[i] - 'a'];
+  if(s[i] != '*') ++cs[letter(s[i])];
  for(std::size_t i= 0; i < m; i+= m / 1000 + 1, ++kt)
-  if(t[i] != '*') ++ct[t[i] - 'a'];
+  if(t[i] != '*') ++ct[letter(t[i])];
  for(int c= 0; c < 26; ++c)
   if(cs[c] + ct[c] > cs[x] + ct[x]) x= c;
  std::vector<int> order;  // t の見本にあった文字。s に少ない順
@@ -126,7 +132,7 @@ inline bool sieve(const std::string& s, const std::string& t, std::vector<char>&
   for(std::size_t i= 0; i * 64 < u.size(); ++i)
    for(u64 w= word(i); w; w&= w - 1) {
     const std::size_t p= i * 64 + std::countr_zero(w);
-    std::vector<u64>& r= o[u[p] - 'a'];
+    std::vector<u64>& r= o[letter(u[p])];
     if(r.empty()) r= mask(v, u[p]);
     l.push_back({r.data(), at(p)});
    }
