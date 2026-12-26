@@ -1,21 +1,27 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <limits>
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "neo/base/core/util/argsort.hpp"
 #include "neo/base/core/util/radix_sort.hpp"
 #include "neo/base/core/util/simd.hpp"
 // 長方形の加算と点の取得を、全部の操作を先に受け取ってまとめて解く形 (オフライン)。
-// 長方形の左右の辺と問いを時刻の順に番号で並べ、時刻の分割統治で解く。区間を前半と後半に分け、前半の長方形が後半の問いに与える
-// 分を、x の順の走査で求める。左の辺で y の区間に w を足し、右の辺で引き、問いで 1 点の値を読む。問いに影響しない両端の出来事は
-// 捨て、長方形が続いたあと問いに移る境目で分けると、分ける回数が減る。小さくなった区間は、長方形と問いの組を直接調べる。
-// 全体で O((N + Q) log^2(N + Q))。y は問いの y の順位、x は全部の出来事の中の順位に直して持つ。
+// 長方形の左右の辺と問いを時刻の順に番号で並べ、時刻の分割統治で解く。
+// 区間を前半と後半に分け、前半の長方形が後半の問いに与える分を、x の順の走査で求める。
+// 左の辺で y の区間に w を足し、右の辺で引き、問いで 1 点の値を読む。
+// 問いに影響しない両端の出来事は捨て、長方形が続いたあと問いに移る境目で分けると、分ける回数が減る。
+// 小さくなった区間は、長方形と問いの組を直接調べる。
+// 全体で O((N + Q) log^2(N + Q))。
+// 座標は、長方形の辺と問いのうち数の少ないほうを基準に小さい番号へ直す。多いほうは並べず、表と二分探索で番号を引く。
 // W は + と単項の - のある型 (可換群) を受ける。64 bit 以下の整数なら、値を 8 個か 16 個ずつ束ねた木と、8 個ずつの比較を使う。
-// 分割の選び方と束ねた木は、reinsirk の sirkit-cpp-library の DataStructure/Offline_Rectangle_Add_Point_Get.cpp (CC0-1.0、
-// https://github.com/reinsirk/sirkit-cpp-library) による。
+// 分割の選び方と束ねた木は、reinsirk の sirkit-cpp-library の DataStructure/Offline_Rectangle_Add_Point_Get.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library) による。
 // 全部の操作を先に渡せるなら、オンラインの RectangleAddPointGet (neo/base/ds/2d/RectangleAddPointGet.hpp) より速い。
 namespace offline_rectangle_add_point_get_internal {
 using u32= std::uint32_t;
@@ -100,13 +106,57 @@ public:
  std::size_t size() const { return buf.size(); }
  u64 get(u32 i) const { return S == 3 ? sum<3>(i + 1) : sum<4>(i + 1); }
 };
+// 座標を、列 c を基準に 0 以上 size 以下の番号へ直す。
+// 番号は、up なら c の値のうち v 以下のもの、そうでなければ v より小さいものの種類の数。
+// c の幅が limit 未満なら、値の種類を数える代わりに最小値との差を使い、c を並べない。
+// 種類の数は、差の上の bit で引いた範囲の中を二分探索して求める。
+template <class T> class Ranks {
+ using U= std::make_unsigned_t<T>;
+ std::vector<T> s;
+ std::vector<u32> head;
+ T lo, hi;
+ int shift= -1;  // 負なら差をそのまま番号にする
+ bool up;
+ U diff(T v) const { return U(U(v) - U(lo)); }
+public:
+ u32 size;
+ Ranks(std::vector<T> c, u64 limit, bool up): s(std::move(c)), lo(s[0]), hi(s[0]), up(up) {
+  for(T x: s) lo= std::min(lo, x), hi= std::max(hi, x);
+  if(const U d= diff(hi); d < limit) {
+   size= u32(d) + 1;
+   return;
+  }
+  radix_sort(s, [](T x) { return x; });
+  s.erase(std::unique(s.begin(), s.end()), s.end());
+  size= u32(s.size());
+  shift= std::max(0, int(std::bit_width(diff(hi))) - std::min(17, int(std::bit_width(size)) + 1));
+  head.assign((std::size_t(diff(hi)) >> shift) + 2, 0);
+  for(T x: s) ++head[(std::size_t(diff(x)) >> shift) + 1];
+  for(std::size_t i= 1; i < head.size(); ++i) head[i]+= head[i - 1];
+  s.resize(size + 4, std::numeric_limits<T>::max());
+ }
+ u32 operator()(T v) const {
+  if(up) {
+   if(v >= hi) return size;
+   ++v;
+  }
+  if(v <= lo) return 0;
+  if(v > hi) return size;
+  if(shift < 0) return u32(diff(v));
+  const std::size_t k= std::size_t(diff(v)) >> shift;
+  u32 at= head[k];
+  for(u32 len= head[k + 1] - at; len > 4; len-= len / 2) at+= s[at + len / 2 - 1] < v ? len / 2 : 0;
+  const T* const p= s.data() + at;
+  return at + (p[0] < v) + (p[1] < v) + (p[2] < v) + (p[3] < v);
+ }
+};
 template <class V> struct Solver {
  static constexpr bool WORD= std::is_same_v<V, u64>;
  using Tree= std::conditional_t<WORD, WideTree, Fenwick<V>>;
  // 直接調べる長方形の数の上限と、区間の長さの上限。
  static constexpr u32 RECTS= WORD ? 256 : 32, EVENTS= WORD ? 512 : 64;
  const std::vector<Event<V>>& ev;
- const std::vector<u32>& pos;  // x の順位
+ const std::vector<u32>& pos;  // x の番号
  std::vector<V>& out;
  Tree& tree;
  bool query(u32 i) const { return ev[i].e >> 31; }
@@ -207,19 +257,20 @@ template <class T= int, class W= long long> class OfflineRectangleAddPointGet {
  }
  struct Rect {
   T l, d, r, u;
+  W w;
  };
  struct Query {
   T x, y;
   u32 time;
  };
- std::vector<Rect> rects_;
- std::vector<W> weights_;
- std::vector<Query> queries_;
+ // 伸ばすときに写しを作らないように、vector でなく deque に積む。
+ std::deque<Rect> rects_;
+ std::deque<Query> queries_;
 public:
  // 長方形 [l, r) × [d, u) に w を足す。中身が空の長方形 (l >= r か d >= u) は捨てる。
  [[gnu::always_inline]] void add(T l, T d, T r, T u, W w) {
   if(!(l < r && d < u)) return;
-  rects_.push_back({l, d, r, u}), weights_.push_back(std::move(w));
+  rects_.push_back({l, d, r, u, std::move(w)});
  }
  // その時点の点 (x, y) の値を問い、問いの番号 (0 始まり) を返す。
  [[gnu::always_inline]] int get(T x, T y) {
@@ -232,45 +283,44 @@ public:
   const u32 q= u32(queries_.size()), n= q ? queries_.back().time : 0;
   std::vector<W> ans(q);
   if(!n) return ans;
-  struct Item {
-   T key;
-   u32 id;
+  // 長方形の辺と問いのうち、少ないほうの座標を基準に番号を決める。
+  const bool up= 2 * std::size_t(n) < q;
+  const auto ranks= [&](T Rect::*a, T Rect::*b, T Query::*z, u64 limit) {
+   std::vector<T> c;
+   c.reserve(up ? 2 * n : q);
+   if(up)
+    for(auto r= rects_.begin(), e= r + n; r != e; ++r) c.push_back((*r).*a), c.push_back((*r).*b);
+   else
+    for(const Query& t: queries_) c.push_back(t.*z);
+   return Ranks<T>(std::move(c), limit, up);
   };
-  std::vector<Item> it(2 * std::size_t(n) + q);
-  const auto key= [](const Item& a) { return a.key; };
-  // y の順位。間に問いの無い辺どうしは同じ順位にまとめるので、順位の数は、辺と問いの y の種類の少ないほうを超えない。
-  for(u32 i= 0; i < n; ++i) it[2 * i]= {rects_[i].d, 2 * i}, it[2 * i + 1]= {rects_[i].u, 2 * i + 1};
-  for(u32 i= 0; i < q; ++i) it[2 * n + i]= {queries_[i].y, 2 * n + i};
-  radix_sort(it, key);
-  std::vector<u32> rank(it.size());
-  u32 ny= 0;
-  bool used= false;  // いまの順位に問いがあるか
-  for(const Item& a: it) {  // 同じ y では、番号の小さい辺が問いより先に来る
-   if(a.id >= 2 * n) used= true;
-   else if(used) ++ny, used= false;
-   rank[a.id]= ny;
-  }
-  // 出来事を時刻の順に並べる。問いの y を 1 つも含まない長方形は捨てる。
-  std::vector<Event<V>> ev;
-  ev.reserve(it.size()), it.clear();
-  for(u32 i= 0, r= 0; i < q; ++i) {
-   for(; r < queries_[i].time; ++r) {
-    const u32 b= rank[2 * r], e= rank[2 * r + 1];
+  // y の番号の数は木の大きさになるので、差を使うのは幅が狭いときだけ。x は 31 bit に収まればよい。
+  const Ranks<T> ys= ranks(&Rect::d, &Rect::u, &Query::y, 2 * u64(up ? 2 * n : q) + 64), xs= ranks(&Rect::l, &Rect::r, &Query::x, (1u << 31) - 2);
+  // 出来事を時刻の順に並べる。x か y の区間に問いが 1 つも入らない長方形は捨てる。
+  const std::size_t cap= 2 * std::size_t(n) + q;
+  std::vector<Event<V>> ev(cap);
+  std::vector<u32> pos(cap);
+  u32 m= 0;
+  const auto put= [&](u32 x, u32 b, u32 e, const V& w) { pos[m]= x, ev[m++]= {b, e, w}; };
+  auto r= rects_.begin();
+  u32 i= 0, k= 0;
+  for(const Query& a: queries_) {
+   for(; k < a.time; ++k, ++r) {
+    const u32 x0= xs(r->l), x1= xs(r->r);
+    if(x0 == x1) continue;
+    const u32 b= ys(r->d), e= ys(r->u);
     if(b == e) continue;
-    const V w= to_value(weights_[r]);
-    it.push_back({rects_[r].l, u32(ev.size())}), ev.push_back({b, e, w});
-    it.push_back({rects_[r].r, u32(ev.size())}), ev.push_back({b, e, -w});
+    const V w= to_value(r->w);
+    put(x0, b, e, w), put(x1, b, e, -w);
    }
-   it.push_back({queries_[i].x, u32(ev.size())}), ev.push_back({rank[2 * n + i], QUERY | i, V()});
+   put(xs(a.x), ys(a.y), QUERY | i++, V());
   }
-  radix_sort(it, key);
-  const u32 m= u32(ev.size());
-  std::vector<u32> ids(m), pos(m), buf(m);
-  for(u32 i= 0; i < m; ++i) ids[i]= it[i].id, pos[it[i].id]= i;
+  ev.resize(m), pos.resize(m);
+  std::vector<u32> ids= argsort<u32>(pos), buf(m);
   std::vector<V> out(q);
-  typename Solver<V>::Tree tree(ny + 1, (m - q) / 2 >= 2 * q);
+  typename Solver<V>::Tree tree(ys.size, (m - q) / 2 >= 2 * q);
   Solver<V>{ev, pos, out, tree}.divide(ids.data(), buf.data(), 0, m);
-  for(u32 i= 0; i < q; ++i) {
+  for(i= 0; i < q; ++i) {
    if constexpr(MOD) ans[i]= W((long long)out[i]);
    else ans[i]= W(out[i]);
   }
