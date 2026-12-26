@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <memory>
 #include <new>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "neo/base/core/graph/EdgeRange.hpp"
@@ -65,6 +66,33 @@ template <class T> class Rerooting {
   for(int i= 0; i < n; ++i)
    for(int j= cst_[i], e= cst_[i + 1], t= tin[i] + 1; j < e; ++j) tin[j]= t, t+= sz[j];
  }
+ // 値を手放す。中で配列を持つような型なら、使い終わった所から領域を返す。
+ template <class U> static void release(U& x) {
+  if constexpr(!std::is_trivially_destructible_v<U>) x= U();
+ }
+ // 下からの段と上からの段。位置 i の頂点は vert[i]、親へ向かう辺は pe[i] (根は -1)。
+ template <class U, class PE, class OP, class PV> void run(const int N, const int* vert, const int* pe, const PE& put_edge, const OP& op, const U& ui, const PV& put_vertex) {
+  rerooting_internal::Buf<U> g(N), sf(N);  // g[j] は位置 j の子から親への寄与、sf[j] は j より後ろの兄弟の寄与の積
+  T *dp1= dp1_.data(), *dp2= dp2_.data();
+  const int* cst= cst_.data();
+  for(int i= N; i--;) {
+   const int v= vert[i];
+   U s= ui;
+   for(int j= cst[i], e= cst[i + 1]; j < e; ++j) {
+    U x= put_edge(v, pe[j], dp1[j]);
+    s= op(s, x), g[j]= std::move(x);
+   }
+   dp1[i]= put_vertex(v, s);
+  }
+  for(int i= 0; i < N; ++i) {
+   const int v= vert[i], l= cst[i], r= cst[i + 1];
+   U pre= pe[i] < 0 ? ui : put_edge(v, pe[i], dp2[i]);
+   U s= ui;
+   for(int j= r; j-- > l;) sf[j]= s, s= op(g[j], s);
+   for(int j= l; j < r; ++j) dp2[j]= put_vertex(v, op(pre, sf[j])), pre= op(pre, g[j]), release(sf[j]), release(g[j]);
+   dp_[v]= put_vertex(v, pre);
+  }
+ }
 public:
  Rerooting()= default;
  template <EdgeRange Es, class U, class PE, class OP, class PV> Rerooting(int n_, const Es& edges, const PE& put_edge, const OP& op, const U& ui, const PV& put_vertex): n(n_) {
@@ -110,25 +138,7 @@ public:
   }
   cst[N]= N;
   for(int i= 0; i < N; ++i) pos_[vert[i]]= i;
-  rerooting_internal::Buf<U> g(N), sf(N);  // g[j] は位置 j の子から親への寄与、sf[j] は j より後ろの兄弟の寄与の積
-  T *dp1= dp1_.data(), *dp2= dp2_.data();
-  for(int i= N; i--;) {
-   const int v= vert[i];
-   U s= ui;
-   for(int j= cst[i], e= cst[i + 1]; j < e; ++j) {
-    U x= put_edge(v, pe[j], dp1[j]);
-    s= op(s, x), g[j]= std::move(x);
-   }
-   dp1[i]= put_vertex(v, s);
-  }
-  for(int i= 0; i < N; ++i) {
-   const int v= vert[i], l= cst[i], r= cst[i + 1];
-   U pre= pe[i] < 0 ? ui : put_edge(v, pe[i], dp2[i]);
-   U s= ui;
-   for(int j= r; j-- > l;) sf[j]= s, s= op(g[j], s);
-   for(int j= l; j < r; ++j) dp2[j]= put_vertex(v, op(pre, sf[j])), pre= op(pre, g[j]);
-   dp_[v]= put_vertex(v, pre);
-  }
+  run(N, vert, pe, put_edge, op, ui, put_vertex);
  }
  // 骨格 Tree から親と子の CSR を借りるコンストラクタ。辺の列は、Tree を作ったのと同じ森の辺を、同じ並び順で渡す
  // (辺の番号は edges の添字)。辺の列を 1 回走って子の頂点に親への辺の番号を置き、あとは今のコンストラクタと同じく、
@@ -169,25 +179,7 @@ public:
   }
   cst[N]= N;
   for(int i= 0; i < N; ++i) pos_[vert[i]]= i;
-  rerooting_internal::Buf<U> g(N), sf(N);  // g[j] は位置 j の子から親への寄与、sf[j] は j より後ろの兄弟の寄与の積
-  T *dp1= dp1_.data(), *dp2= dp2_.data();
-  for(int i= N; i--;) {
-   const int v= vert[i];
-   U s= ui;
-   for(int j= cst[i], e= cst[i + 1]; j < e; ++j) {
-    U x= put_edge(v, pe[j], dp1[j]);
-    s= op(s, x), g[j]= std::move(x);
-   }
-   dp1[i]= put_vertex(v, s);
-  }
-  for(int i= 0; i < N; ++i) {
-   const int v= vert[i], l= cst[i], r= cst[i + 1];
-   U pre= pe[i] < 0 ? ui : put_edge(v, pe[i], dp2[i]);
-   U s= ui;
-   for(int j= r; j-- > l;) sf[j]= s, s= op(g[j], s);
-   for(int j= l; j < r; ++j) dp2[j]= put_vertex(v, op(pre, sf[j])), pre= op(pre, g[j]);
-   dp_[v]= put_vertex(v, pre);
-  }
+  run(N, vert, pe, put_edge, op, ui, put_vertex);
  }
  std::size_t size() const { return n; }
  const T& operator[](int v) const { return dp_[v]; }
