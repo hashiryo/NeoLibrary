@@ -67,17 +67,29 @@ class RangeMin {
  int n= 0, nb= 0, lg= 0;  // nb は塊の数で、塊に分けないなら 0
  range_min_internal::Buffer buf;
  u32 *v= nullptr, *pre= nullptr, *suf= nullptr, *st= nullptr;
- // 塊 b の 16 個から、pre、suf、塊の最小を書く。
- void block(int b) {
+ // 塊 b の 16 個を src から読み、列の写し、pre、suf、塊の最小を書く。src は v の中のその塊でもよい。
+ void block(int b, const u32* src) {
   using namespace range_min_internal;
   const __m256i ones= _mm256_set1_epi32(-1), seven= _mm256_set1_epi32(7), zero= _mm256_setzero_si256();
   const std::size_t o= std::size_t(b) << LB;
-  const __m256i x0= _mm256_load_si256((const __m256i*)(v + o)), x1= _mm256_load_si256((const __m256i*)(v + o + 8));
+  const __m256i x0= _mm256_loadu_si256((const __m256i*)src), x1= _mm256_loadu_si256((const __m256i*)(src + 8));
+  _mm256_store_si256((__m256i*)(v + o), x0), _mm256_store_si256((__m256i*)(v + o + 8), x1);
   const __m256i p0= prefix8(x0, ones), p1= _mm256_min_epu32(prefix8(x1, ones), _mm256_permutevar8x32_epi32(p0, seven));
   const __m256i s1= suffix8(x1, ones), s0= _mm256_min_epu32(suffix8(x0, ones), _mm256_permutevar8x32_epi32(s1, zero));
   _mm256_store_si256((__m256i*)(pre + o), p0), _mm256_store_si256((__m256i*)(pre + o + 8), p1);
   _mm256_store_si256((__m256i*)(suf + o), s0), _mm256_store_si256((__m256i*)(suf + o + 8), s1);
   st[b]= u32(_mm256_cvtsi256_si32(s0));
+ }
+ // 塊に分けるかを n で決めて、領域を取る。
+ void reserve() {
+  if(n <= FLAT) {
+   lg= std::bit_width(unsigned(n)) - 1, buf= range_min_internal::Buffer(std::size_t(lg + 1) * n), st= buf.get();
+   return;
+  }
+  nb= (n + B - 1) >> LB, lg= std::bit_width(unsigned(nb)) - 1;
+  const std::size_t m= std::size_t(nb) << LB;
+  buf= range_min_internal::Buffer(m * 3 + std::size_t(lg + 1) * nb);
+  v= buf.get(), pre= v + m, suf= pre + m, st= suf + m;
  }
  // st の最初の段 (長さ w) から、残りの段を作る。
  void table(int w) {
@@ -96,10 +108,11 @@ class RangeMin {
   const u32* row= st + std::size_t(k) * w;
   return std::min(row[x], row[y - (1 << k)]);
  }
- // a[l], ..., a[l + len - 1] の最小。1 <= len <= 16。列の後ろには pre が続くので、16 個読んでも領域の外へは出ない。
- // 呼び出し元に展開すると、gcc では長い区間の道まで遅くなるので、展開を止める。
- [[gnu::noinline]] u32 few(int l, int len) const {
-  const __m256i *p= (const __m256i*)(v + l), *m= (const __m256i*)(range_min_internal::TAIL.v + B - len);
+ // a[0], ..., a[len - 1] の最小。1 <= len <= 16。列の後ろには pre が続くので、16 個読んでも領域の外へは出ない。
+ // 呼び出し元に展開すると、gcc では長い区間の道まで遅くなるので、展開を止める。メンバー関数にすると表の番地が外へ渡り、
+ // 呼び出し元のループで pre や st をレジスタに置いておけなくなるので、static にする。
+ [[gnu::noinline]] static u32 few(const u32* a, int len) {
+  const __m256i *p= (const __m256i*)a, *m= (const __m256i*)(range_min_internal::TAIL.v + B - len);
   const __m256i x= _mm256_min_epu32(_mm256_or_si256(_mm256_loadu_si256(p), _mm256_loadu_si256(m)), _mm256_or_si256(_mm256_loadu_si256(p + 1), _mm256_loadu_si256(m + 1)));
   __m128i h= _mm_min_epu32(_mm256_castsi256_si128(x), _mm256_extracti128_si256(x, 1));
   h= _mm_min_epu32(h, _mm_shuffle_epi32(h, 0x4e));
@@ -109,30 +122,42 @@ class RangeMin {
 public:
  static constexpr int FLAT= 1 << 15;  // これ以下の長さなら、塊に分けずに列そのものに sparse table を載せる
  RangeMin()= default;
- explicit RangeMin(const std::vector<u32>& a): RangeMin(int(a.size()), [&](u32* p) { std::copy(a.begin(), a.end(), p); }) {}
- // 長さ n の列を、write(p) が p[0], ..., p[n - 1] に書く。列を作る側に置き場が無いとき、作ってから写す手間を省く。
+ explicit RangeMin(const std::vector<u32>& a): RangeMin(a.data(), int(a.size())) {}
+ // a から n 個の列。塊ごとに a から直接読む。先に列を写すと、大きい写しはキャッシュを通さずに書かれることがあり、読み直しが遅い。
+ RangeMin(const u32* a, int n): n(n) {
+  if(!n) return;
+  reserve();
+  if(!nb) {
+   std::copy(a, a + n, st), table(n);
+   return;
+  }
+  const int full= n >> LB;
+  for(int b= 0; b < full; ++b) block(b, a + (std::size_t(b) << LB));
+  if(full < nb) {
+   u32* const t= v + (std::size_t(full) << LB);
+   std::fill(std::copy(a + (std::size_t(full) << LB), a + n, t), t + B, ~0u), block(full, t);
+  }
+  table(nb);
+ }
+ // 長さ n の列を、write(p) が p[0], ..., p[n - 1] に書く。列を計算しながら置けるとき、別の配列に作る手間を省く。
  template <class F, std::enable_if_t<std::is_invocable_v<F&, u32*>, int> = 0> RangeMin(int n, F&& write): n(n) {
   if(!n) return;
-  if(n <= FLAT) {
-   lg= std::bit_width(unsigned(n)) - 1, buf= range_min_internal::Buffer(std::size_t(lg + 1) * n), st= buf.get();
+  reserve();
+  if(!nb) {
    write(st), table(n);
    return;
   }
-  nb= (n + B - 1) >> LB, lg= std::bit_width(unsigned(nb)) - 1;
-  const std::size_t m= std::size_t(nb) << LB;
-  buf= range_min_internal::Buffer(m * 3 + std::size_t(lg + 1) * nb);
-  v= buf.get(), pre= v + m, suf= pre + m, st= suf + m;
-  write(v), std::fill(v + n, v + m, ~0u);
-  for(int b= 0; b < nb; ++b) block(b);
+  write(v), std::fill(v + n, pre, ~0u);
+  for(int b= 0; b < nb; ++b) block(b, v + (std::size_t(b) << LB));
   table(nb);
  }
  int size() const { return n; }
  // size() が FLAT 以下のときだけ使える min。塊の道が無いぶん短いので、比較関数の中でも展開される。
  u32 flat_min(int l, int r) const { return rows(n, l, r); }
- // min(a[l], ..., a[r - 1])。0 <= l < r <= size()。
- u32 min(int l, int r) const {
-  if(!nb) return rows(n, l, r);
-  if(r - l <= B) return few(l, r - l);
+ // min(a[l], ..., a[r - 1])。0 <= l < r <= size()。道が 3 つあって展開されないことがあるので、展開を指定する。
+ [[gnu::always_inline]] u32 min(int l, int r) const {
+  if(!nb) [[unlikely]] return rows(n, l, r);
+  if(r - l <= B) return few(v + l, r - l);
   const int j= r - 1, bl= l >> LB, bj= j >> LB;
   u32 x= std::min(suf[l], pre[j]);
   if(bj - bl > 1) x= std::min(x, rows(nb, bl + 1, bj));

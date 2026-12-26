@@ -72,7 +72,7 @@ public:
  template <class C> Lce(const C* s, int n, const int* sa): isa(n) {
   const std::vector<int> lcp= suffix_array_internal::lcp_phi(s, n, sa);
   for(int i= 0; i < n; ++i) isa[sa[i]]= i;
-  rm= RangeMin(int(lcp.size()), [&](unsigned* p) { std::copy(lcp.begin(), lcp.end(), p); });
+  rm= RangeMin(reinterpret_cast<const unsigned*>(lcp.data()), int(lcp.size()));
  }
  int operator()(int i, int j) const {  // i != j、どちらも n 未満
   const auto [a, b]= std::minmax(isa[i], isa[j]);

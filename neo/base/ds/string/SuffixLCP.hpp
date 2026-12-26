@@ -30,8 +30,9 @@ public:
  explicit SuffixLCP(const std::string& str): n(str.size()), s(str + std::string(32, '\0')), rnk(n + 1) {
   const std::vector<int> sa= ::suffix_array(str), lcp= lcp_array(str, sa);
   for(int i= 0; i < n; ++i) rnk[sa[i]]= i;
-  rnk[n]= n;  // 空の接尾辞は最後に置き、手前との LCP を 0 にする
-  rm= RangeMin(n, [&](unsigned* p) { *std::copy(lcp.begin(), lcp.end(), p)= 0; });
+  const unsigned* h= reinterpret_cast<const unsigned*>(lcp.data());
+  if(n > RangeMin::FLAT) rm= RangeMin(h, n - 1);
+  else rnk[n]= n, rm= RangeMin(n, [&](unsigned* p) { *std::copy_n(h, n - 1, p)= 0; });  // 空の接尾辞は最後に置き、手前との LCP を 0 にする
  }
  int size() const { return n; }
  // 辞書順で k 番目の接尾辞の開始位置 (接尾辞配列)。順位の表から作るので O(n)。
@@ -40,7 +41,7 @@ public:
   for(int i= 0; i < n; ++i) sa[rnk[i]]= i;
   return sa;
  }
- // 接尾辞 s[i, n) の辞書順の順位の表。0 <= i < n。長さは n + 1 で、rank()[n] は番兵の n。
+ // 接尾辞 s[i, n) の辞書順の順位の表。0 <= i < n。長さは n + 1 で、rank()[n] は使わない。
  const std::vector<int>& rank() const { return rnk; }
  // s[i, n) と s[j, n) の最長共通接頭辞の長さ。0 <= i, j <= n。
  [[gnu::always_inline]] int lcp(int i, int j) const {
