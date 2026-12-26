@@ -64,7 +64,6 @@ inline constexpr Tail TAIL{};
 class RangeMin {
  using u32= unsigned;
  static constexpr int LB= 4, B= 1 << LB;
- static constexpr int FLAT= 1 << 15;  // これ以下の長さなら、塊に分けずに列そのものに sparse table を載せる
  int n= 0, nb= 0, lg= 0;  // nb は塊の数で、塊に分けないなら 0
  range_min_internal::Buffer buf;
  u32 *v= nullptr, *pre= nullptr, *suf= nullptr, *st= nullptr;
@@ -108,6 +107,7 @@ class RangeMin {
   return u32(_mm_cvtsi128_si32(h));
  }
 public:
+ static constexpr int FLAT= 1 << 15;  // これ以下の長さなら、塊に分けずに列そのものに sparse table を載せる
  RangeMin()= default;
  explicit RangeMin(const std::vector<u32>& a): RangeMin(int(a.size()), [&](u32* p) { std::copy(a.begin(), a.end(), p); }) {}
  // 長さ n の列を、write(p) が p[0], ..., p[n - 1] に書く。列を作る側に置き場が無いとき、作ってから写す手間を省く。
@@ -127,6 +127,8 @@ public:
   table(nb);
  }
  int size() const { return n; }
+ // size() が FLAT 以下のときだけ使える min。塊の道が無いぶん短いので、比較関数の中でも展開される。
+ u32 flat_min(int l, int r) const { return rows(n, l, r); }
  // min(a[l], ..., a[r - 1])。0 <= l < r <= size()。
  u32 min(int l, int r) const {
   if(!nb) return rows(n, l, r);
