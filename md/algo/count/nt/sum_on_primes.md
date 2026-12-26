@@ -34,7 +34,7 @@ using Mint= ZMod<998244353>;
 // f(p^e) = a e + b p の和 (yosupo-sum-of-multiplicative-function の形)
 auto ps= sums_of_powers_on_primes<Mint>(N, 1);
 auto f= [&](unsigned long long p, int e) { return a * Mint(e) + b * Mint(p); };
-Mint ans= multiplicative_sum<Mint>(a * ps[0] + b * ps[1], f);
+Mint ans= multiplicative_sum<Mint>(a * std::move(ps[0]) + b * std::move(ps[1]), f);  // 表をもう使わないなら std::move で渡すと、写しを作らない
 
 // Σ_{n≤N} φ(n)
 auto ps2= sums_of_powers_on_primes<Mint>(N, 1);
