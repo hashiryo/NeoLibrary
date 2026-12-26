@@ -16,7 +16,7 @@ std::vector<std::uint32_t> min_plus_convolution_concave_shifted(const std::uint3
 
 `min_plus_convolution_convex` は、a が凸で b が任意のときに使えます。行 k 列 j の値を a[k-j] + b[j] にすると行の最小の列が行について単調になるので、[分割統治](../../../base/core/util/monotone_minima.md) で作ります。候補の範囲は、行 k の有効な列 [max(0, k-(n-1)), min(m-1, k)] に切り落とします。a[i] + b[j] が `T` に収まる必要があります。
 
-中身は [SMAWK](../../../base/core/util/smawk.md) でも作れます。評価回数は SMAWK のほうが少ないですが、計測では 1 候補 1 評価の分割統治のほうが x64 の gcc と clang の両方で 1.6 倍速かったため、分割統治にしています (記録は algo-notes の notes/dp-optimization.md)。
+中身は SMAWK でも作れます。評価回数は SMAWK のほうが少ないですが、計測では 1 候補 1 評価の分割統治のほうが x64 の gcc と clang の両方で 1.6 倍速かったため、分割統治にしています (記録は algo-notes の notes/dp-optimization.md)。
 
 `min_plus_convolution_concave` は、a が凹 (差分が広義単調減少) で b が任意のときに使えます。列 j を曲線 $f_j(x) = a_{x-j} + b_j$ とみなします。a の傾きが広義単調減少なので、2 列 $j < j'$ の値の差は x について単調になり、包絡は 1 回しか交わりません (この問題の行列は反 Monge で、有効な列の階段の上では行最小の列が行について単調になりません。反例: a = -19 -16 -13 -11 -10 -14、b = -3 -7 -6 -3)。
 

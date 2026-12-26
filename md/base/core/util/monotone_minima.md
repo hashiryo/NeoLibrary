@@ -3,7 +3,7 @@ title: 単調な行最小 (分割統治)
 documentation_of: ../../neo/base/core/util/monotone_minima.hpp
 ---
 
-行の最小の列が行について単調な行列の、各行の最小の列を分割統治で求めます。`value` の評価は O(h log w) 回です。
+行の最小の列が行について単調な行列の、各行の最小の列を分割統治で求めます。`value` の評価は O(h + w log h) 回です。
 
 ```cpp
 template <class T, class F> std::vector<int> monotone_minima(int h, int w, const F& value);
@@ -44,5 +44,7 @@ std::vector<long long> next = monotone_minima_bounded_values<long long>(n + 1 - 
 ## 中身
 
 行の真ん中で列を走査して最良の列を選び、上の行はその列まで、下の行はその列から、と範囲を狭めて再帰します。走査では最良の値を覚え、候補ごとに `value` を 1 回だけ評価します。比較の述語 (`select(r, c1, c2)`) を受ける形だと 1 候補あたり 2 回評価になり、計測で 1.8 倍遅かったため、値の関数を受ける形にしています。
+
+評価が O(h + w) 回で済む SMAWK は、`value` の計算が重いと 1.5〜1.7 倍速くなります (手元の M2 で、20 万 × 20 万の行列。掛け算が 5〜20 回続く `value`)。ただ、軽い `value` では 1.9 倍遅く、右側に無効なセルがある行列では誤った答えになるので、NeoLibrary には置いていません。実装の写しは、procon-judge の yosupo-min-plus-convolution-convex-arbitrary の `old-neo-smawk.hpp` にあります。
 
 procon-judge の yosupo-min-plus-convolution-convex-arbitrary で書き比べた記録は、algo-notes の notes/dp-optimization.md にあります。
