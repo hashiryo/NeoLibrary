@@ -245,6 +245,7 @@ template <class V> struct Solver {
 template <class T= int, class W= long long> class OfflineRectangleAddPointGet {
  static_assert(std::is_integral_v<T> && sizeof(T) <= 8, "OfflineRectangleAddPointGet の座標 T は 64 bit までの整数の型");
  using u32= std::uint32_t;
+ using u64= std::uint64_t;
  // 32 bit までの法の剰余 (ZMod など) は、代表の整数の和を 64 bit で求め、最後に余りを取る。
  static constexpr bool MOD= requires(const W& w) {
   requires std::is_unsigned_v<decltype(w.val())> && sizeof(w.val()) <= 4;
