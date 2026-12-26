@@ -3,7 +3,9 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <vector>
+#include "neo/algo/count/nt/MultiplicativePrefixSums.hpp"
 #include "neo/base/core/nt/enumerate_primes.hpp"
 #include "neo/base/core/nt/isqrt.hpp"
 #include "neo/base/core/nt/quotient.hpp"
@@ -37,10 +39,12 @@
 // 法が 2 以上なら差は 1 mod M のまま (法が 1 ならどの表も 0 なので篩わなくてよい)。power_sum_on_primes の k = 0 も同じで、
 // k ≥ 1 は p^k が法で 0 になりうるので enumerate_primes を使う。素数の判定と 1/(d + 1) の判定に T の等号比較を使う。
 //
+// N が 2^25 以上のときは、篩を MultiplicativePrefixSums (小さい素因数を切り離し、残りの組を直接数える形) に回す。手元 (M2) では、
+// 小さい N は上の篩が速く、2^25 のあたりで入れ替わり、N = 10^12 では 0.4 倍ほどの時間になる。
+//
 // 表 P が Σ_{p ≤ v} g(p) のとき、g が加法的なら additive_sum(P, f) で Σ_{n≤N} f(n) が、乗法的なら
 // multiplicative_sum(P, f) で Σ_{n≤N} f(n) が出る。f は f(p, e) = f(p^e) を返す呼び出し可能なもの。
-// どちらも min_25 篩の形で、素数の上で g に一致する完全乗法的な延長を使い、素因数の最小の素数の順に再帰する。
-// multiplicative_sum の篩も商が同じ組をまとめて回し、素数は enumerate_primes で 1 回だけ列挙する。
+// multiplicative_sum は、MultiplicativePrefixSums の prefix_sum に表を渡す。
 namespace sum_on_primes_internal {
 using u64= unsigned long long;
 using isqrt_internal::isqrt;
@@ -281,6 +285,32 @@ template <class T> void sieve_power_sums_any(std::vector<CumSumQuotient<T>>& ret
   }
  }
 }
+// この N からは MultiplicativePrefixSums で篩う。
+inline constexpr u64 LARGE= u64(1) << 25;
+// 初期値 (2 以上 v 以下の整数の d 乗和) の入った次数 a から a + ND - 1 の表を、素数の d 乗和にする。
+template <std::size_t ND, class T> void sieve_large(const MultiplicativePrefixSums& s, CumSumQuotient<T>* xs, std::size_t a) {
+ using V= PrimePowerSums<T, ND>;
+ const auto weight= [&](std::uint64_t p) {
+  V r;
+  r.v[0]= T(1);
+  for(std::size_t i= 0; i < a; ++i) r.v[0]*= T(p);
+  for(std::size_t i= 1; i < ND; ++i) r.v[i]= r.v[i - 1] * T(p);
+  return r;
+ };
+ const auto prefix= [&](std::uint64_t x) {
+  V r;
+  for(std::size_t i= 0; i < ND; ++i) r.v[i]= xs[i](x) + T(1);
+  return r;
+ };
+ const std::vector<V> v= s.prime_prefix_sums(weight, prefix);
+ const std::size_t K= xs[0].K, size= v.size();
+ for(std::size_t i= 0; i < ND; ++i) {
+  std::vector<T>& X= xs[i].X;
+  for(std::size_t n= 1; n <= K; ++n) X[n]= v[n - 1].v[i];
+  for(std::size_t n= 1; n <= size - K; ++n) X[K + n]= v[size - n].v[i];
+  if(size < 2 * K) X[2 * K]= X[K];  // N / K = K のときは、K の値が 2 か所にある
+ }
+}
 }  // namespace sum_on_primes_internal
 // 1 つの次数 k だけを篩い、Σ_{p ≤ v} p^k の表を 1 本返す。Θ(N^{3/4} / log N) 時間、Θ(√N) の場所。
 // k = 0 (π) と k = 1 (素数の和) は、自己完結の Lucy の DP と同じ形のループにしてある (k = 0 は掛け算を省く)。
@@ -290,6 +320,7 @@ template <class T> CumSumQuotient<T> power_sum_on_primes(unsigned long long N, s
  if(N == 0) return ret;  // Σ_{p ≤ 0} p^k = 0。X は 0 のまま返す
  const std::size_t K= ret.K;
  sum_on_primes_internal::init_power_sums(ret.X, K, N, k);
+ if(N >= sum_on_primes_internal::LARGE) return sum_on_primes_internal::sieve_large<1>(MultiplicativePrefixSums(N), &ret, k), ret;
  const sum_on_primes_internal::Recip rc(K);
  if(k == 0) sum_on_primes_internal::sieve_counts(ret.X, K, N, rc);
  else {
@@ -345,6 +376,15 @@ template <class T> std::vector<CumSumQuotient<T>> sums_of_powers_on_primes(unsig
  }
  for(std::size_t d= 0; d <= D; ++d)
   for(T& x: ret[d].X) x-= T(1);
+ if(N >= sum_on_primes_internal::LARGE) {
+  const MultiplicativePrefixSums s(N);
+  std::size_t a= 0;
+  for(; a + 4 <= D + 1; a+= 4) sum_on_primes_internal::sieve_large<4>(s, ret.data() + a, a);
+  if(D + 1 - a == 3) sum_on_primes_internal::sieve_large<3>(s, ret.data() + a, a);
+  if(D + 1 - a == 2) sum_on_primes_internal::sieve_large<2>(s, ret.data() + a, a);
+  if(D + 1 - a == 1) sum_on_primes_internal::sieve_large<1>(s, ret.data() + a, a);
+  return ret;
+ }
  const sum_on_primes_internal::Recip rc(K);
  if(D == 0) sum_on_primes_internal::sieve_counts(ret[0].X, K, N, rc);
  else if(D == 1) sum_on_primes_internal::sieve_pair(ret[0].X.data(), ret[1].X.data(), K, N, rc);
@@ -372,52 +412,13 @@ template <class T, class F> T additive_sum(const CumSumQuotient<T>& P, const F& 
   }
  return ret;
 }
-// P が Σ_{p ≤ v} f(p, 1) のとき、乗法的な f について Σ_{n≤N} f(n) を返す。素数の上で f(p, 1) に一致する完全乗法的な
-// g の和 G(v) = Σ_{n≤v} g(n) を、P をその場で書き換えて作る (min_25 篩)。G は、最小の素因数が p の数を p の大きい順に
-// 足し上げる形で、G(v) += f(p, 1) (G(⌊v/p⌋) - G(p - 1)) を v ≥ p^2 で行うと、素数の上の値が残って G になる。
-// その後、n のうち素数の部分を g で、p^e の部分を f(p, e) で数える再帰 (最小の素因数が p で、p より大きい素因数だけを
-// 持つ数に分ける) を回すと、Σ_{n≤N} f(n) = G(N) + Σ ... になる。
-template <class T, class F> T multiplicative_sum(CumSumQuotient<T> P, const F& f) {
+// P が Σ_{p ≤ v} f(p, 1) のとき、乗法的な f について Σ_{n≤N} f(n) を返す。f(p, e) は e ≥ 2 でだけ呼ぶ。
+template <class T, class F> T multiplicative_sum(const CumSumQuotient<T>& P, const F& f) {
  assert(P.N < (1ull << 50));
- if(P.N == 0) return T();  // Σ_{n ≤ 0} f(n) = 0 (P.X を書き換える前の空の和)
- const auto ps= enumerate_primes((unsigned)P.K);
- const std::size_t psz= ps.size();
- const sum_on_primes_internal::Recip recip(P.K);
- for(std::size_t jt= psz; jt--;) {
-  const unsigned long long p= ps[jt], M= P.N / p, q= p * p;
-  const std::size_t t= P.K / p, u= std::min<unsigned long long>(P.K, P.N / q);
-  const T tk= P.X[p - 1], fp= f(p, 1);
-  for(std::size_t j= p; j <= t; ++j) {
-   const T d= (P.X[j] - tk) * fp;
-   const std::size_t ie= std::min<std::size_t>(P.K, (std::size_t)(j * p + p - 1));
-   for(std::size_t i= j * p; i <= ie; ++i) P.X[i]+= d;
-  }
-  const unsigned long long th= std::clamp<unsigned long long>(3 * sum_on_primes_internal::isqrt(M), (unsigned long long)t, (unsigned long long)u);
-  const double Mh= double(M) + 0.5;
-  for(unsigned long long i= t + 1; i <= th; ++i) P.X[(std::size_t)i + P.K]+= (P.X[recip(Mh, i)] - tk) * fp;
-  sum_on_primes_internal::for_each_quotient_block(M, th + 1, u, [&](std::size_t j, unsigned long long n0, unsigned long long n1) {
-   const T d= (P.X[j] - tk) * fp;
-   for(std::size_t i= (std::size_t)n0 + P.K, ie= (std::size_t)n1 + P.K; i <= ie; ++i) P.X[i]+= d;
-  });
-  for(std::size_t i= t; i; --i) P.X[i + P.K]+= (P.X[i * p + P.K] - tk) * fp;
- }
- for(T& x: P.X) x+= T(1);
- auto dfs= [&](auto& rc, unsigned long long n, std::size_t bg, T cf) -> T {
-  if(cf == T(0)) return T(0);
-  T ret= cf * P(n);
-  for(std::size_t i= bg; i < psz; ++i) {
-   const unsigned long long p= ps[i], q= p * p;
-   unsigned long long nn= n / q;
-   if(!nn) break;
-   const T fp= f(p, 1);
-   T prev= fp;  // f(p, e - 1) (e = 2 のとき f(p, 1))
-   for(int e= 2; nn; nn/= p, ++e) {
-    const T cur= f(p, e);
-    ret+= rc(rc, nn, i + 1, cf * (cur - fp * prev));
-    prev= cur;
-   }
-  }
-  return ret;
- };
- return dfs(dfs, P.N, 0, T(1));
+ if(P.N == 0) return T();  // Σ_{n ≤ 0} f(n) = 0
+ const MultiplicativePrefixSums s(P.N);
+ std::vector<T> v(s.size());
+ for(std::size_t n= 1; n <= P.K; ++n) v[n - 1]= P.X[n];
+ for(std::size_t n= 1; n <= v.size() - P.K; ++n) v[v.size() - n]= P.X[P.K + n];
+ return s.prefix_sum(v, f);
 }

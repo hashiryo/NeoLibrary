@@ -3,7 +3,7 @@ title: 乗法的関数の累積和 (商の列の上)
 documentation_of: ../../neo/algo/count/nt/MultiplicativePrefixSums.hpp
 ---
 
-乗法的関数 $f$ の累積和と、素数の上の重みの累積和を、商の列 $Q_n = \{\lfloor n/i \rfloor\}$ の上で求める型です。[sum_on_primes](sum_on_primes.md) と同じ問題を解き、手元 (Apple M2) で 2〜3 倍速く、すべての商の点での和も返せます。
+乗法的関数 $f$ の累積和と、素数の上の重みの累積和を、商の列 $Q_n = \{\lfloor n/i \rfloor\}$ の上で求める型です。$N$ までの和だけが要るときは、これを中で使う [sum_on_primes](sum_on_primes.md) の `multiplicative_sum` のほうが短く書けます。
 
 ```cpp
 class MultiplicativePrefixSums {
@@ -18,6 +18,7 @@ class MultiplicativePrefixSums {
  template <class T, class F> T prefix_sum(const std::vector<T>& prime_sums, F prime_power) const;              // Σ_{i ≤ n} f(i)
 };
 template <class T> struct PrimeCountSum;  // (個数, 和) の組。成分ごとの演算で、重み (1, p) の掛け算を省く
+template <class T, std::size_t ND> struct PrimePowerSums;  // 続いた ND 個の次数の累乗和の組 (std::array<T, ND> v)
 ```
 
 - `prime_prefix_sums` の `weight` は完全乗法的な関数 ($p^k$ など) で、`prefix(x)` は $\sum_{i \le x} \mathrm{weight}(i)$ を返します。
@@ -48,4 +49,4 @@ reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-l
 
 写すときに変えたのは、名前空間 `sirkit` を外したことと、入力の検査を例外から `assert` にしたことだけです。元の提出のとおり、gcc ではこのヘッダの中だけ `-O3` にします。中のコメントは元のまま英語で、書式も元のままです。
 
-手元 (Apple M2) の $n = 10^{13}$ で、値の型を NeoLibrary の `ZMod` にしても 1225 ms で、元の Montgomery の剰余の型 (1188 ms) とほぼ同じでした。[sum_on_primes](sum_on_primes.md) の `sums_of_powers_on_primes` と `multiplicative_sum` の組み合わせは、同じ手元で約 3 秒です。
+手元 (Apple M2) の $n = 10^{13}$ で、値の型を NeoLibrary の `ZMod` にしても 1225 ms で、元の Montgomery の剰余の型 (1188 ms) とほぼ同じでした。

@@ -1137,6 +1137,30 @@ template <class T> struct PrimeCountSum {
  }
 };
 
+// 続いた ND 個の次数の素数の累乗和をまとめて求めるときの値の型。重みは (p^a, p^{a+1}, …)。先頭が 1 なら、その成分の掛け算を省く。
+template <class T, std::size_t ND> struct PrimePowerSums {
+ std::array<T, ND> v;
+ PrimePowerSums()= default;
+ explicit PrimePowerSums(const std::array<T, ND>& a): v(a) {}
+ explicit PrimePowerSums(std::uint64_t x) { v.fill(T(x)); }
+ PrimePowerSums& operator+=(const PrimePowerSums& o) {
+  for(std::size_t i= 0; i < ND; ++i) v[i]+= o.v[i];
+  return *this;
+ }
+ PrimePowerSums& operator-=(const PrimePowerSums& o) {
+  for(std::size_t i= 0; i < ND; ++i) v[i]-= o.v[i];
+  return *this;
+ }
+ friend PrimePowerSums operator+(PrimePowerSums x, const PrimePowerSums& y) { return x+= y; }
+ friend PrimePowerSums operator-(PrimePowerSums x, const PrimePowerSums& y) { return x-= y; }
+ friend PrimePowerSums operator*(const PrimePowerSums& x, const PrimePowerSums& y) {
+  PrimePowerSums r;
+  r.v[0]= x.v[0] == T(1) ? y.v[0] : x.v[0] * y.v[0];
+  for(std::size_t i= 1; i < ND; ++i) r.v[i]= x.v[i] * y.v[i];
+  return r;
+ }
+};
+
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC pop_options
 #endif
