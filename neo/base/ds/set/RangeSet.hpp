@@ -1,15 +1,17 @@
 #pragma once
 // 閉区間 [l, r] の集合。重なる区間は併合し、merge が true なら隣接する区間も併合する。
-// 区間は左端を鍵にした map に、重ならない形で持つ。ノードの確保はプール (std::pmr) から行う。
+// 区間は左端を鍵にした map に、重ならない形で持つ。節の確保は NodeAlloc (全部の集合で共有するプール) から行う。
 // 入れる区間が既存の区間に収まっているときは何もせずに返り、右へ伸ばすだけなら値を書き換える。
 //
 // insert は新しく覆われた点の数、erase は覆われなくなった点の数を返す。
 // covered_by は点 (または区間) を含む区間を返し、無ければ l > r の空の区間を返す。
 #include <cstddef>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
-#include <memory_resource>
+#include <utility>
+#include "neo/base/core/util/node_alloc.hpp"
 
 template <class Int, bool merge = true> class RangeSet {
  public:
@@ -21,8 +23,8 @@ template <class Int, bool merge = true> class RangeSet {
 
  private:
   static constexpr Int GAP = merge ? 1 : 0;
-  std::pmr::unsynchronized_pool_resource pool_;  // ノードの確保をプールから行う
-  std::pmr::map<Int, Int> mp_;                    // 区間の左端 -> 右端
+  using Map = std::map<Int, Int, std::less<Int>, NodeAlloc<std::pair<const Int, Int>>>;
+  Map mp_;  // 区間の左端 -> 右端
 
   static Section empty_section() { return {1, 0}; }
   static Int sub(Int a, Int b) {  // a - b。あふれないように下限で止める
@@ -35,8 +37,6 @@ template <class Int, bool merge = true> class RangeSet {
   }
 
  public:
-  RangeSet() : mp_(&pool_) {}
-
   size_t size() const { return mp_.size(); }
 
   // [l, r] を含む区間。無ければ空。
@@ -124,7 +124,7 @@ template <class Int, bool merge = true> class RangeSet {
     using difference_type = std::ptrdiff_t;
     using pointer = const Section *;
     using reference = Section;
-    std::pmr::map<Int, Int>::const_iterator it;
+    typename Map::const_iterator it;
     Section operator*() const { return {it->first, it->second}; }
     const_iterator &operator++() {
       ++it;
