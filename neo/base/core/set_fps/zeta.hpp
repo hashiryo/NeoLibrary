@@ -155,9 +155,15 @@ template <bool UP, bool INV, int E, class T, class VF, class SF> void kary(T* A,
 }
 template <bool UP, bool INV, class T> inline void ring_kary(std::vector<T>& f, std::size_t k) {
  auto sf= [](T a, const T& b) {
-  if constexpr(INV) a-= b;
-  else a+= b;
-  return a;
+  if constexpr(is_word<T>) {
+   using U= std::make_unsigned_t<T>;
+   if constexpr(INV) return T(U(a) - U(b));
+   else return T(U(a) + U(b));
+  } else {
+   if constexpr(INV) a-= b;
+   else a+= b;
+   return a;
+  }
  };
  if constexpr(is_zmod<T>::value) {
   if constexpr(INV) kary<UP, INV, 4>(f.data(), f.size(), k, sps_zeta_internal::ZSub{zmod_m2<T>()}, sf);
@@ -189,17 +195,32 @@ template <class M, bool UP> inline void monoid_kary(std::vector<typename M::T>& 
  } else kary<UP, false, 0>(f.data(), f.size(), k, 0, sf);
 }
 }  // namespace zeta_internal
+namespace zeta_internal {
+// 汎用の道。t は sps_generic::rec の種類。32 bit と 64 bit の整数は、AVX2 の核と同じく 2^32 か 2^64 を法とするよう、符号なしで計算する。
+template <int t, class T> void generic_rec(std::vector<T>& f) {
+ if constexpr(is_word<T>) sps_generic::rec<t>(reinterpret_cast<std::make_unsigned_t<T>*>(f.data()), int(f.size()));
+ else sps_generic::rec<t>(f.data(), int(f.size()));
+}
+// 項ごとの積 f[s] *= g[s]。整数は同じく符号なしで掛ける。
+template <class T> void pointwise_mul(std::vector<T>& f, const std::vector<T>& g) {
+ if constexpr(is_word<T>) {
+  using U= std::make_unsigned_t<T>;
+  for(std::size_t s= 0; s < f.size(); ++s) f[s]= T(U(f[s]) * U(g[s]));
+ } else
+  for(std::size_t s= 0; s < f.size(); ++s) f[s]*= g[s];
+}
+}  // namespace zeta_internal
 template <class T> void subset_zeta(std::vector<T>& f) {
- if(!zeta_internal::ring_fast<true, false>(f)) sps_generic::subset_zeta(f);
+ if(!zeta_internal::ring_fast<true, false>(f)) zeta_internal::generic_rec<0>(f);
 }
 template <class T> void subset_mobius(std::vector<T>& f) {
- if(!zeta_internal::ring_fast<true, true>(f)) sps_generic::subset_mobius(f);
+ if(!zeta_internal::ring_fast<true, true>(f)) zeta_internal::generic_rec<1>(f);
 }
 template <class T> void supset_zeta(std::vector<T>& f) {
- if(!zeta_internal::ring_fast<false, false>(f)) sps_generic::supset_zeta(f);
+ if(!zeta_internal::ring_fast<false, false>(f)) zeta_internal::generic_rec<2>(f);
 }
 template <class T> void supset_mobius(std::vector<T>& f) {
- if(!zeta_internal::ring_fast<false, true>(f)) sps_generic::supset_mobius(f);
+ if(!zeta_internal::ring_fast<false, true>(f)) zeta_internal::generic_rec<3>(f);
 }
 template <class T> void hadamard(std::vector<T>& f) {
  bool done= false;
@@ -210,7 +231,7 @@ template <class T> void hadamard(std::vector<T>& f) {
   if constexpr(sizeof(T) == 4) done= sps_zeta_internal::butterfly<4>(f.data(), f.size(), sps_zeta_internal::Bfly<sps_zeta_internal::Add32, sps_zeta_internal::Sub32>{});
   else done= sps_zeta_internal::butterfly<8>(f.data(), f.size(), sps_zeta_internal::Bfly<sps_zeta_internal::Add64, sps_zeta_internal::Sub64>{});
  }
- if(!done) sps_generic::hadamard(f);
+ if(!done) zeta_internal::generic_rec<4>(f);
 }
 template <class M> void subset_zeta(std::vector<typename M::T>& f) { zeta_internal::monoid_zeta<M, true>(f); }
 template <class M> void supset_zeta(std::vector<typename M::T>& f) { zeta_internal::monoid_zeta<M, false>(f); }
@@ -223,19 +244,19 @@ template <class M> void subset_zeta(std::vector<typename M::T>& f, int k) { zeta
 template <class M> void supset_zeta(std::vector<typename M::T>& f, int k) { zeta_internal::monoid_kary<M, false>(f, k); }
 template <class T> std::vector<T> or_convolve(std::vector<T> f, std::vector<T> g) {
  subset_zeta(f), subset_zeta(g);
- for(std::size_t s= 0; s < f.size(); ++s) f[s]*= g[s];
+ zeta_internal::pointwise_mul(f, g);
  subset_mobius(f);
  return f;
 }
 template <class T> std::vector<T> and_convolve(std::vector<T> f, std::vector<T> g) {
  supset_zeta(f), supset_zeta(g);
- for(std::size_t s= 0; s < f.size(); ++s) f[s]*= g[s];
+ zeta_internal::pointwise_mul(f, g);
  supset_mobius(f);
  return f;
 }
 template <class T> std::vector<T> xor_convolve(std::vector<T> f, std::vector<T> g) {
  hadamard(f), hadamard(g);
- for(std::size_t s= 0; s < f.size(); ++s) f[s]*= g[s];
+ zeta_internal::pointwise_mul(f, g);
  hadamard(f);
  // 2^n は T に直してから割る (今の Library の汎用の道は size_t で割るので、long long の負の値で誤る)。
  const T N= T(f.size());
