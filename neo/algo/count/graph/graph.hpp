@@ -45,10 +45,11 @@ template <EdgeRange Es> std::vector<std::pair<int, int>> copied(const Es& es) {
  for(const auto& [u, v]: es) r.push_back({u, v});
  return r;
 }
-template <class T> T pow2(u64 k) {
- T r= T(1), x= T(2);
- for(; k; k>>= 1, x*= x)
-  if(k & 1) r*= x;
+// r[S] = x^{e[S]}。指数の最大までの冪の表を引く。
+template <class T, class E> std::vector<T> powers(T x, const std::vector<E>& e) {
+ std::vector<T> pw(std::size_t(e.empty() ? 0 : *std::max_element(e.begin(), e.end())) + 1, T(1)), r(e.size());
+ for(std::size_t k= 1; k < pw.size(); ++k) pw[k]= pw[k - 1] * x;
+ for(std::size_t s= 0; s < e.size(); ++s) r[s]= pw[e[s]];
  return r;
 }
 template <class T, class Fn> void transform_articulation(std::vector<T>& f, const Fn& g) {
@@ -82,27 +83,18 @@ template <class T, bool B> void transform_bridge(std::vector<T>& f, const G& g) 
  }
 }
 }  // namespace sps_graph_internal
-template <class T, EdgeRange Es> std::vector<T> graph(int n, const Es& es) {
- auto e= edge_num(n, es);
- std::vector<T> r(e.size());
- for(std::size_t s= 0; s < e.size(); ++s) r[s]= sps_graph_internal::pow2<T>(e[s]);
- return r;
-}
-template <class T, EdgeRange Es> std::vector<T> cycle_space_size(int n, const Es& es) {
- auto e= cycle_space_rank(n, es);
- std::vector<T> r(e.size());
- for(std::size_t s= 0; s < e.size(); ++s) r[s]= sps_graph_internal::pow2<T>(e[s]);
- return r;
-}
+template <class T, EdgeRange Es> std::vector<T> graph(int n, const Es& es) { return sps_graph_internal::powers<T>(T(2), edge_num(n, es)); }
+template <class T, EdgeRange Es> std::vector<T> cycle_space_size(int n, const Es& es) { return sps_graph_internal::powers<T>(T(2), cycle_space_rank(n, es)); }
 template <class T, EdgeRange Es> std::vector<T> connected_graph(int n, const Es& es) { return sps::log(graph<T>(n, es)); }
 template <class T, EdgeRange Es> std::vector<T> eulerian_graph(int n, const Es& es) { return sps::log(cycle_space_size<T>(n, es)); }
 template <class T, EdgeRange Es> std::vector<T> connected_bipartite_graph(int n, const Es& es) {
- std::vector<T> tmp= graph<T>(n, es), r(tmp.size(), T(1));
- for(std::size_t s= 0; s < r.size(); ++s) r[s]/= tmp[s];
+ const auto e= edge_num(n, es);
+ const T half= T(1) / T(2);
+ std::vector<T> tmp= sps_graph_internal::powers<T>(T(2), e), r= sps_graph_internal::powers<T>(half, e);
  r= sps::convolve(r, r);
  for(std::size_t s= 0; s < r.size(); ++s) r[s]*= tmp[s];
  r= sps::log(r);
- for(auto& x: r) x/= T(2);
+ for(auto& x: r) x*= half;
  return r;
 }
 template <class T, EdgeRange Es> std::vector<T> tree(int n, const Es& es) {

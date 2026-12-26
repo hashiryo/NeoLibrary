@@ -34,6 +34,7 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/convolve/convolve.hpp"
+#include "neo/base/core/nt/inverse_table.hpp"
 
 namespace relaxed {
 namespace relaxed_internal {
@@ -230,7 +231,11 @@ template <class Conv= convolve_internal::Auto, class K> std::vector<K> exp(const
  // 半オンラインの番号 i では f'_i = (i + 1) f_{i+1} を掛ける ((f' g)_i が g_{i+1} の和になる)。
  for (int i= 0; i + 1 < n && i + 1 < int(f.size()); ++i) fp[i]= K(i + 1) * f[i + 1];
  SemiRelaxedConvolution<K, Conv> cv(std::move(fp));
- for (int i= 0; i + 1 < n; ++i) g[i + 1]= cv.next(g[i]) / K(i + 1);
+ if constexpr (is_zmod_v<K>) {
+  const auto iv= inverse_table<K>(n);
+  for (int i= 0; i + 1 < n; ++i) g[i + 1]= cv.next(g[i]) * iv[i + 1];
+ } else
+  for (int i= 0; i + 1 < n; ++i) g[i + 1]= cv.next(g[i]) / K(i + 1);
  return g;
 }
 
