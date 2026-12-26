@@ -23,3 +23,5 @@ st 順序が無いのは、t から全頂点に届かないとき、par[w] が�
 番号は Lempel–Even–Cederbaum の方法で作ります。s と t を結んだ二重連結リストを用意し、先頭順で頂点 w を par[w] の前か後ろに挿していきます。前後は、low[w] の先頭順を持つ頂点の印で選び、挿すたびに par[w] の印を反転させます。最後に s からリストをたどった順が st 順序になります。DFS は再帰を使わず、頂点ごとの反復子と par で回します。
 
 作業領域は u32 の 1 つの領域に取り、2 MB 以上なら Linux では 2 MB 境界の mmap に置いて huge page を頼みます。隣接は辺の列を数え上げのソートで CSR に組みます ([隣接](../../../base/core/graph/adjacency.md) の `build_csr` に u32 の `start` と `adj` を渡します)。procon-judge の yosupo-st-numbering (Library Checker の graph/st_numbering、T ケースで N と M の総和が 2 × 10^5 以下) で書き比べています。写しは Library Checker の C++ 最速の提出 (yosupo_262729、Nachia) で、同じ方法です。
+
+Library Checker の st_numbering には、頂点ごとの反復子を別の列に持たず、作業領域を `std::vector` に取る実装もあります (reinsirk さんの sirkit-cpp-library の `Graph/ST_Numbering.cpp`)。手元 (M2) で計算だけの時間を比べると、頂点と辺が 10 万を超えるグラフではほぼ同じ (0.9〜1.4 倍)、頂点が 5〜10 個のグラフを 2 万個解くと、こちらが 2.4 倍速いです。
