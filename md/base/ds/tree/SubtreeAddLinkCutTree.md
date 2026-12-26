@@ -10,6 +10,7 @@ template <class M>
 class SubtreeAddLinkCutTree {
  public:
   explicit SubtreeAddLinkCutTree(int n);
+  SubtreeAddLinkCutTree(int n, const Edges& edges, const std::vector<T>& a);  // 森の辺の列と値から O(N) で組む
   void set(int v, T x);
   T get(int v);
   void evert(int v);
@@ -31,6 +32,8 @@ class SubtreeAddLinkCutTree {
 
 印を付けない構造は、道の遅延 `lz` と仮想の子への遅延 `vir_lz` の 2 本を持ち、回転のたびに遅延を子へ押す形で回します。仮想の子の値は、自分に掛かった `vir_lz` を含まない形で持つので、仮想へ移すときは `-vir_lz` を当て、仮想から取るときは `+vir_lz` を当ててから `vir` から引きます。こちらは `cp` が可換でない作用も扱えます (アフィンの作用 `v -> a v + b` など)。印を付けてよいのは、`cp` が可換な作用だけです。印を付けずに可換な作用を渡しても答えは合いますが、回転のたびに遅延を押す分だけ遅くなります。同じケースの手元の時間は、印を付けた形が印を付けない形の 0.61〜0.79 倍でした。
 
+部分木への作用を使わないなら、節が小さい [SubtreeLinkCutTree](LinkCutTree.md) のほうが 1.8 倍ほど速いです。逆元の無いモノイド (最小値など) の部分木の積には [EulerTourTree](EulerTourTree.md) を使います。
+
 どちらの形でも、`get(v)` は根までの未適用の遅延 (仮想の親に残ったものを含む) をすべて当てた値を返します。すべての操作は O(log N) です。
 
-部分木の問いと作用は、辺 (v, p) を切った v の側を扱います。どちらの形も、そのあとその木の根を v にします。辺 (v, p) が存在することを前提にした 2 引数の形です。`prod_subtree(v, p)` と `apply_subtree(v, p, e)` は、その辺を親子として見たときの v の側の部分木を扱います。
+部分木の問いと作用は、辺 (v, p) を切った v の側を扱います。`access(p)` のあと v を splay し、v が p の子なら v の補助木の全体を、v が p の親なら全体から p の側を除いたものを使います。根を付け替えないので、`prod_subtree`、`apply_subtree`、`connected` は木の根を変えません。`cut` は、親の側の木の根を変えず、子の側の木の根を、切った辺の端にします。辺の列から組んだ直後の根は決めていないので、根を使うなら先に `evert` してください。辺 (v, p) が存在することを前提にした 2 引数の形です。`prod_subtree(v, p)` と `apply_subtree(v, p, e)` は、その辺を親子として見たときの v の側の部分木を扱います。

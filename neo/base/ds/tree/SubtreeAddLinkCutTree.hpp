@@ -1,5 +1,6 @@
 #pragma once
 // 部分木への作用と部分木の積を O(log N) で扱う Link-Cut Tree。
+// 初めの森の辺が分かっているなら、コンストラクタに (n, 辺の列, 頂点の値の列) を渡すと O(N) で組める。
 // M は可換群 (using commute、static T inv(T)) で、作用は長さを受ける mp(T&, E, int) と cp(E&, E)、
 // それに作用の逆元 inve(E) を持つ。作用の合成 cp が可換であることの印 (using cp_commute) の
 // 有無で、中の形を選ぶ。
@@ -25,13 +26,8 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
-#include "neo/base/core/util/alloc.hpp"
-
-namespace subtree_add_lct_internal {
-// 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
-template <class T>
-using Vec = std::vector<T, alloc_internal::AllocNoInit<T>>;
-}  // namespace subtree_add_lct_internal
+#include "neo/base/core/graph/EdgeRange.hpp"
+#include "neo/base/ds/tree/LinkCutTree.hpp"
 
 template <class M>
 class SubtreeAddLinkCutTree {
@@ -62,7 +58,7 @@ class SubtreeAddLinkCutTree {
   int sz = 1, vir_sz = 0;
  };
  using SelectedNode = std::conditional_t<CC, NodeNoPush, Node>;
- subtree_add_lct_internal::Vec<SelectedNode> t;
+ link_cut_tree_internal::Vec<SelectedNode> t;
  int n;
 
  // 節 x の補助木の全体 (道と仮想の子の部分木) の和。add は全体に一様に掛かる。
@@ -228,11 +224,35 @@ class SubtreeAddLinkCutTree {
   access(u);
   return access(v);
  }
+ // 辺 (x, y) の y までの道を作り、x を splay する。x が y の子なら true で、x の補助木の全体が x の側になる。
+ // x が y の親なら false で、x の右の子が y だけになり、y の補助木 (y と y の仮想の子) が y の側になる。
+ [[gnu::always_inline]] bool split(int x, int y) {
+  access(y), splay(x);
+  if constexpr (CC) pull(x);  // こちらの形の回転は、回した節の和を求め直さない
+  assert(t[x].par == -y || t[x].ch[1] == y);
+  return t[x].par == -y;
+ }
+ // 補助木の根 x の全体に e を当てる。
+ [[gnu::always_inline]] void apply_root(int x, const E& e) {
+  if constexpr (CC) M::cp(t[x].add, e), M::mp(t[x].sum, e, t[x].sz);
+  else apply_all(x, e);
+ }
 
  public:
- explicit SubtreeAddLinkCutTree(int n_): t(std::size_t(n_) + 2), n(n_) {
+ explicit SubtreeAddLinkCutTree(int n_): t(std::size_t(n_) + 1), n(n_) {
   // 0 番は番兵で、頂点を 1 つも持たない。
-  t[0].sz = 0, t[0].vir_sz = 0;
+  t[0].sz = 0;
+ }
+ // 森の辺の列 edges と頂点の値 a から組む。
+ template <EdgeRange Edges>
+ SubtreeAddLinkCutTree(int n_, const Edges& edges, const std::vector<T>& a): SubtreeAddLinkCutTree(n_) {
+  for (int x = 1; x <= n; ++x) t[x].val = a[x - 1];
+  auto close = [&](int x) { t[x].sum = M::op(t[x].val, t[x].vir), t[x].sz = 1 + t[x].vir_sz; };
+  link_cut_tree_internal::hang(n, edges, [&](int x, int p) {
+   close(x);
+   t[x].par = -p, t[p].vir = M::op(t[p].vir, t[x].sum), t[p].vir_sz += t[x].sz;
+  });
+  for (int x = 1; x <= n; ++x) close(x);
  }
  int size() const { return n; }
  T get(int v) {
@@ -303,17 +323,29 @@ class SubtreeAddLinkCutTree {
  }
  void cut(int u, int v) {
   u += 1, v += 1;
-  evert_(u), access(v);
-  assert(t[v].ch[0] == u && t[u].ch[1] == 0);
-  if constexpr (CC) {
-   // u の側はこれまで v の遅延の下にあったので、その分を u の値に移してから切る。
-   M::cp(t[u].add, t[v].add);
-   M::mp(t[u].sum, t[v].add, t[u].sz);
+  if (split(u, v)) {
+   // u は v の仮想の子。外から見た値は v の仮想の遅延も当てたもの。
+   T s = t[u].sum;
+   if constexpr (CC) {
+    apply_root(u, t[v].add);
+   } else if (t[v].virlzf) {
+    apply_all(u, t[v].vir_lz), s = t[u].sum;
+   }
+   t[v].vir = M::op(t[v].vir, M::inv(s)), t[v].vir_sz -= t[u].sz;
+   t[u].par = 0;
+   pull(v);
+  } else {
+   if constexpr (CC) apply_root(v, t[u].add);
+   t[u].ch[1] = 0, t[v].par = 0;
+   pull(u);
   }
-  t[v].ch[0] = 0, t[u].par = 0;
-  pull(v);
  }
- bool connected(int u, int v) { return root_(u + 1) == root_(v + 1); }
+ bool connected(int u, int v) {
+  if (u == v) return true;
+  // 同じ木なら、v への道を作ったあと u は木の一番上の節でなくなる。
+  access(u + 1), access(v + 1);
+  return t[u + 1].par != 0;
+ }
  int root(int v) { return root_(v + 1) - 1; }
  int parent(int v) {
   int r = parent_(v + 1);
@@ -329,33 +361,44 @@ class SubtreeAddLinkCutTree {
  // 辺 (v, p) について、p を親とした v の部分木の和。
  T prod_subtree(int v, int p) {
   int x = v + 1, y = p + 1;
-  if constexpr (CC) {
-   access(x), reverse(x), access(y);
+  if (split(x, y)) {
    T r = t[x].sum;
-   M::mp(r, t[y].add, t[x].sz);
-   return r;
-  } else {
-   evert_(y), access(x);
-   T r = M::op(t[x].val, t[x].vir);
-   reverse(x);  // 印のある形に合わせて、v を根にして終わる
+   if constexpr (CC) M::mp(r, t[y].add, t[x].sz);
+   else if (t[y].virlzf) M::mp(r, t[y].vir_lz, t[x].sz);
    return r;
   }
+  T s = t[y].sum;
+  if constexpr (CC) M::mp(s, t[x].add, t[y].sz);
+  return M::op(t[x].sum, M::inv(s));
  }
  // 辺 (v, p) について、p を親とした v の部分木への作用。
  void apply_subtree(int v, int p, const E& e) {
   int x = v + 1, y = p + 1;
-  if constexpr (CC) {
-   access(x), reverse(x), access(y);
-   M::cp(t[x].add, e);
-   M::mp(t[x].sum, e, t[x].sz);
+  if (split(x, y)) {
+   // y の仮想の遅延 f はあとから当たるので、外から見て e が当たるように、f、e、f の逆の順に当てる (可換なら e だけでよい)。
+   T old = t[x].sum;
+   if constexpr (CC) {
+    apply_root(x, e);
+    t[y].vir = M::op(M::op(t[y].vir, M::inv(old)), t[x].sum);
+   } else {
+    if (t[y].virlzf) apply_all(x, t[y].vir_lz), old = t[x].sum;
+    apply_all(x, e);
+    t[y].vir = M::op(M::op(t[y].vir, M::inv(old)), t[x].sum);
+    if (t[y].virlzf) apply_all(x, M::inve(t[y].vir_lz));
+   }
+   pull(y);
   } else {
-   evert_(y), access(x);
-   M::mp(t[x].val, e, 1);
-   M::mp(t[x].vir, e, t[x].vir_sz);
-   if (t[x].virlzf) M::cp(t[x].vir_lz, e);
-   else t[x].vir_lz = e, t[x].virlzf = true;
+   // 全体に当ててから、y の側だけ打ち消す。
+   if constexpr (CC) {
+    M::cp(t[x].add, e);
+    apply_root(y, M::inve(e));
+   } else {
+    apply_all(t[x].ch[0], e);
+    M::mp(t[x].val, e, 1), M::mp(t[x].vir, e, t[x].vir_sz);
+    if (t[x].virlzf) M::cp(t[x].vir_lz, e);
+    else t[x].vir_lz = e, t[x].virlzf = true;
+   }
    pull(x);
-   reverse(x);  // 印のある形に合わせて、v を根にして終わる
   }
  }
 };

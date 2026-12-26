@@ -9,6 +9,7 @@ documentation_of: ../../neo/base/ds/tree/LinkCutTree.hpp
 template <class M = void> class LinkCutTree {
 public:
  explicit LinkCutTree(int n);
+ LinkCutTree(int n, const Edges& edges, const std::vector<T>& a);  // 森の辺の列と値から O(N) で組む
  int size() const;
  T get(int v);                              // 1 点の値
  void set(int v, T x);                      // 1 点の代入
@@ -26,6 +27,7 @@ public:
 template <class M> class SubtreeLinkCutTree {
 public:
  explicit SubtreeLinkCutTree(int n);
+ SubtreeLinkCutTree(int n, const Edges& edges, const std::vector<T>& a);  // 森の辺の列と値から O(N) で組む
  T get(int v); void set(int v, T x); void add(int v, T d);
  void evert(int v); void link(int u, int v), cut(int u, int v);
  bool connected(int u, int v);
@@ -37,25 +39,23 @@ public:
 
 `M` は SegmentTree と同じモノイドです (`using T`、`static T ti()`、`static T op(T, T)`)。`using commute= void` があれば可換として扱い、逆向きの積を持ちません。作用は `using E`、`mp(T&, E)`、`cp(E&, E)` で受けます。作用はモノイドの `op` に分配する必要があります。和のモノイドに「各頂点に足す」作用を載せるには、要素数を持つモノイドにするか、長さを受ける作用にしてください。
 
-`M = void` のときは値を待たない森で、`link`、`cut`、`connected`、`evert`、`root`、`parent`、`lca`、`init_parent` だけを使えます。値の関数 (`get`、`set`、`mul`、`prod`、`apply`) はありません。
+`M = void` のときは値を持たない森で、`link`、`cut`、`connected`、`evert`、`root`、`parent`、`lca`、`init_parent` だけを使えます。値の関数 (`get`、`set`、`mul`、`prod`、`apply`) はありません。辺の列から組むときは `LinkCutTree<> lct(n, edges)` と書きます。
 
 `SubtreeLinkCutTree` は可換群 (`commute` と `static T inv(T)`) を受けます。部分木は子の順が決まらないので、可換でない `op` では使えません。`prod_subtree(v, p)` は v と p が辺で結ばれていることを前提にします。
 
 ## 使い方
 
-初期の木は、値を `init_value` で置き、親を `init_parent` で張ると O(N) で組めます。すべての辺を仮想辺として張るので、`link` を N-1 回呼ぶより速いです。
+初めの森の辺が分かっているときは、辺の列と頂点の値の列を渡すと O(N) で組めます。すべての辺を仮想辺として張るので、`link` を N-1 回呼ぶより速いです。辺の列は、要素を 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../core/graph/EdgeRange.md))。親の列が手元にあるなら、`init_value` で値を置き、`init_parent` で親を張っても同じです。
 
 ```cpp
-LinkCutTree<monoid::Sum<long long>> lct(n);
-for (int v = 0; v < n; ++v) lct.init_value(v, a[v]);
-for (int v = 1; v < n; ++v) lct.init_parent(v, par[v]);
+LinkCutTree<monoid::Sum<long long>> lct(n, edges, a);
 ...
 lct.cut(u, v), lct.link(w, x);
 lct.mul(p, x);
 long long s = lct.prod(u, v);
 ```
 
-`prod` の u と v は同じ木にあることが前提です。`lca` は今の根から見た lca で、`root` と `parent` も今の根に依存します。`evert` で根を変えられます。`prod(u, v)` と `apply(u, v, e)` は中で `evert(u)` するので、呼んだあとの根は `u` になります。`SubtreeLinkCutTree` の `cut(u, v)` は 2 つの側の根をそれぞれ `u` と `v` にし、`prod_subtree(v, p)` のあとの根は `v` になります。
+`prod` の u と v は同じ木にあることが前提です。`lca` は今の根から見た lca で、`root` と `parent` も今の根に依存します。`evert` で根を変えられます。辺の列から組んだ直後の根は決めていないので、根を使うなら先に `evert` してください。`prod(u, v)` と `apply(u, v, e)` は中で `evert(u)` するので、呼んだあとの根は `u` になります。`link(u, v)` のあとの根は、v の木の根です。`cut` は、親の側の木の根を変えず、子の側の木の根を、切った辺の端にします。`prod_subtree` と `connected` は根を変えません。
 
 ## 中身
 
@@ -67,14 +67,15 @@ long long s = lct.prod(u, v);
 
 `cut(u, v)` は、辺が仮想辺のときと道の上にあるときで道を分けます。仮想辺のときは、深い側の端が自分の道の根で、その道の親が浅い側の端になっているだけなので、道の親を消すだけで 2 つの木に分かれます (回転も集約の計算も要りません)。道の上で隣り合っているときは、両端を splay すると深い側が浅い側の子になるので、そこで切り離し、道の親は浅い側に残します (Library Checker の首位 near1111 の 419210 と同じ)。ほかの問題の cut は `evert(u)`、`access(v)` の 2 回の access で切っていましたが、この形は splay 2 回で済みます。
 
-`SubtreeLinkCutTree` は、splay の部分木の和 (道の上の頂点と、仮想の子の部分木) と、仮想の子の部分木の和 `vir` を持ちます。`access` で右の子を仮想へ移すとき `vir` に足し、仮の道の子を仮想から外すとき `vir` から引きます。部分木の積は `evert(v)`、`access(p)` のあとの `op(val[v], vir[v])` です。こちらの `cut` は仮想辺の近道を使いません。仮想の子の和を浅い側の端の `vir` から外すと、その端の道の親の `vir` が古くなるためです (その端を根まで access し直すことになり、近道になりません)。
+`SubtreeLinkCutTree` の節は、頂点の値と仮想の子の部分木の和を合わせた `own` と、splay の部分木の和 `sum` を持ちます。`access` で右の子を仮想へ移すとき `own` に足し、仮想の子を道へ入れるとき `own` から引きます。頂点の値だけを読むのは `get` と `set` だけなので、値は別の配列に置き、`T` が 8 byte なら節を 32 byte に収めます。
 
-procon-judge の提出 (`problems/_shared/dyntree/lct.hpp` と同じ実装) の値です。run 46111903657 の x64-gcc で、入出力込みの最大と合計です。この回は cut の近道までで、節の縮小と反転の遅延はそのあとに変えたので、その値はまだ CI で測っていません。
+`prod_subtree(v, p)` は、`access(p)` のあと v を splay します。v が p の子なら、v は p の仮想の子になっていて、v の `sum` が答えです。v が p の親なら、p が道の下端なので、全体の `sum` から p の `own` を引きます。根を v に付け替えて `access` し直すより、`access` が 1 回と反転の分だけ速くなります。`cut` も同じ分け方です。`LinkCutTree` の `cut` のような `access` を省く近道は使えません。部分木の和を浅い側の端の `own` から引くと、その端から根までの節の `sum` も直すことになるためです。
+
+procon-judge の提出 (`problems/_shared/dyntree/lct.hpp` と同じ実装) の値です。run 46111903657 の x64-gcc で、入出力込みの最大と合計です。この回は cut の近道までで、節の縮小と反転の遅延はそのあとに変えました。
 
 | 問題 | 提出 | CPU | 最大 | 合計 | Library Checker の首位 |
 | --- | --- | --- | --- | --- | --- |
 | dynamic-tree-vertex-add-path-sum | `lct` | Xeon 6975P-C | 211 ms | 926 ms | 174 ms |
 | dynamic-tree-vertex-set-path-composite | `lct` | Xeon 6975P-C | 262 ms | 1176 ms | 141 ms |
-| dynamic-tree-vertex-add-subtree-sum | `lct_sub` | EPYC 7763 | 261 ms | 2310 ms | 115 ms (オフラインの森) |
 
-部分木の和は、オフラインでよいなら期限付きの最大全域森の方が速いです。記録は algo-notes の notes/dynamic-tree.md にあります。
+部分木の和 (dynamic-tree-vertex-add-subtree-sum) は、手元の Linux (gcc 15) の 18 ケースで、節が 40 byte で根を付け替えていた前の版の 0.57〜0.61 倍の時間になりました。オフラインでよいなら、[OfflineDynamicForest](OfflineDynamicForest.md) (期限付きの最大全域森) の方が速いです。記録は algo-notes の notes/dynamic-tree.md にあります。

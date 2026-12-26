@@ -4,6 +4,7 @@
 //     (using T、static T ti()、static T op(T, T))。作用 (using E、mp(T&, E)、cp(E&, E)) があれば道への作用も使える。
 //   SubtreeLinkCutTree<M>: 可換群 (using commute、static T inv(T)) を受け、辺 (v, p) について p を親とした
 //     v の部分木の積を答える。
+// 初めの森の辺が分かっているなら、コンストラクタに (n, 辺の列, 頂点の値の列) を渡すと O(N) で組める。
 // 節は配列に置き、親は符号つきの int で持つ (正: splay の親、負: 道の親、0: なし)。頂点の番号は 1 始まりで、
 // 0 番を番兵にする。回転では x の部分木が p の前の部分木と同じ区間になるので、x の集約を p から写してから
 // p だけ求め直す。Library Checker の dynamic_tree_vertex_add_path_sum の首位 (chaihf の 270626) と
@@ -17,6 +18,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/core/util/alloc.hpp"
 
 namespace link_cut_tree_internal {
@@ -24,6 +26,26 @@ struct Empty {};
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T>
 using Vec = std::vector<T, alloc_internal::AllocNoInit<T>>;
+
+// 森の辺の列から、葉を外していく順に、葉 v とその親 p について f(v, p) を呼ぶ (番号は 1 始まり)。v の子はどれも v より先に
+// 出る。隣の頂点は番号の xor だけを持つので、隣接リストは作らない。
+template <EdgeRange Edges, class F>
+void hang(int n, const Edges& edges, F&& f) {
+ struct D {
+  int deg = 0, xr = 0;
+ };
+ std::vector<D> d(std::size_t(n) + 1);
+ for (const auto& [a, b] : edges) {
+  const int u = int(a) + 1, v = int(b) + 1;
+  ++d[u].deg, ++d[v].deg, d[u].xr ^= v, d[v].xr ^= u;
+ }
+ for (int i = 1; i <= n; ++i)
+  for (int v = i; d[v].deg == 1;) {
+   const int p = d[v].xr;
+   d[v].deg = 0, --d[p].deg, d[p].xr ^= v;
+   f(v, p), v = p;
+  }
+}
 
 // 要る枚だけを持つ。使わないときは空になる。空のメンバを同じ型で 3 個並べると、同じ型の部分オブジェクトは
 // 同じ番地を持てないので、節が 40 byte に膨らむ。1 個の構造体にまとめて 32 byte に収める。
@@ -166,6 +188,12 @@ class LinkCutTree {
 
 public:
  explicit LinkCutTree(int n_): t(std::size_t(n_) + 2), n(n_) {}
+ // 森の辺の列 edges と頂点の値 a から組む。
+ template <EdgeRange Edges>
+ LinkCutTree(int n_, const Edges& edges, const std::vector<T>& a): LinkCutTree(n_) {
+  for (int v = 0; v < n; ++v) init_value(v, a[v]);
+  link_cut_tree_internal::hang(n, edges, [&](int v, int p) { t[v].par = -p; });
+ }
  int size() const { return n; }
  // 1 点の値。前の作用は splay で配ってから読む。
  T get(int v) {
@@ -231,7 +259,12 @@ public:
    t[v].par = 0;
   }
  }
- bool connected(int u, int v) { return root_(u + 1) == root_(v + 1); }
+ bool connected(int u, int v) {
+  if (u == v) return true;
+  // 同じ木なら、v への道を作ったあと u は木の一番上の節でなくなる。
+  access(u + 1), access(v + 1);
+  return t[u + 1].par != 0;
+ }
  int root(int v) { return root_(v + 1) - 1; }
  // v の親 (根なら -1)。
  int parent(int v) {
@@ -255,42 +288,36 @@ public:
  }
 };
 
-// 可換な群 (inv を持つ) のモノイドを受ける。道の積に加えて、辺 (v, p) で p を親とした v の部分木の積を答える。
-// 節は splay の部分木の和 (道の上の頂点と、仮想の子の部分木) と、仮想の子の部分木の和 vir を持つ。access で
-// 右の子を仮想へ移すとき vir に足し、仮の道の子を仮想から外すとき vir から引く。
+// 可換群を受け、辺 (v, p) で p を親とした v の部分木の積を答える。
+// 節は、頂点の値と仮想の子の部分木の和を合わせた own と、splay の部分木の和 sum を持つ。頂点の値だけを使うのは get と set
+// なので、別の配列に置き、T が 8 byte なら節を 32 byte に収める。access で右の子を仮想へ移すとき own に足し、仮想の子を
+// 道へ入れるとき own から引く。cut と prod_subtree は、根を付け替えずに、辺のどちらの端が親かで場合を分ける。
 template <class M>
 class SubtreeLinkCutTree {
  using T = typename M::T;
- static constexpr bool CG = Commutative<M> && Group<M>;
- static_assert(CG, "SubtreeLinkCutTree requires a commutative group (commute and inv)");
+ static_assert(Commutative<M> && Group<M>, "SubtreeLinkCutTree requires a commutative group (commute and inv)");
  struct Node {
   int ch[2] = {0, 0};
   int par = 0;
   bool rev = false;
-  T val = M::ti(), sum = M::ti(), vir = M::ti();
+  T own = M::ti(), sum = M::ti();
  };
  link_cut_tree_internal::Vec<Node> t;
+ std::vector<T> val;
  int n;
  [[gnu::always_inline]] void pull(int x) {
   Node& a = t[x];
-  T s = a.val;
-  if (int l = a.ch[0]; l) s = M::op(t[l].sum, s);
-  s = M::op(s, a.vir);
-  if (int r = a.ch[1]; r) s = M::op(s, t[r].sum);
-  a.sum = s;
+  a.sum = M::op(M::op(t[a.ch[0]].sum, a.own), t[a.ch[1]].sum);
  }
- [[gnu::always_inline]] void reverse(int x) {
-  if (!x) return;
-  std::swap(t[x].ch[0], t[x].ch[1]), t[x].rev ^= 1;
- }
+ // 反転は旗だけ立て、ch の入れ替えは push で行う。
  [[gnu::always_inline]] void push(int x) {
-  if (t[x].rev) reverse(t[x].ch[0]), reverse(t[x].ch[1]), t[x].rev = false;
+  Node& a = t[x];
+  if (a.rev) std::swap(a.ch[0], a.ch[1]), t[a.ch[0]].rev ^= 1, t[a.ch[1]].rev ^= 1, a.rev = false;
  }
  [[gnu::always_inline]] void rotate(int x) {
   Node& a = t[x];
   int p = a.par, g = t[p].par, d = t[p].ch[1] == x, b = a.ch[d ^ 1];
-  t[p].ch[d] = b;
-  if (b) t[b].par = p;
+  t[p].ch[d] = b, t[b].par = p;
   a.ch[d ^ 1] = p, t[p].par = x, a.par = g;
   if (g > 0) t[g].ch[t[g].ch[1] == p] = x;
   a.sum = t[p].sum;
@@ -301,7 +328,7 @@ class SubtreeLinkCutTree {
    int g = t[p].par;
    if (g <= 0) {
     push(p), push(x), rotate(x);
-    break;
+    return;
    }
    push(g), push(p), push(x);
    if ((t[g].ch[1] == p) == (t[p].ch[1] == x)) rotate(p), rotate(x);
@@ -311,98 +338,97 @@ class SubtreeLinkCutTree {
  }
  [[gnu::always_inline]] int access(int x) {
   splay(x);
-  if (int r = t[x].ch[1]; r) t[r].par = -x, t[x].vir = M::op(t[x].vir, t[r].sum);
-  t[x].ch[1] = 0;
-  int last = x;
+  int r = t[x].ch[1], last = x;
+  t[x].own = M::op(t[x].own, t[r].sum), t[r].par = -x, t[x].ch[1] = 0;
   while (int p = -t[x].par) {
    splay(p);
-   if (int r = t[p].ch[1]; r) t[r].par = -p, t[p].vir = M::op(t[p].vir, t[r].sum);
-   t[p].vir = M::op(t[p].vir, M::inv(t[x].sum));
-   t[p].ch[1] = x;
-   t[x].par = p;
+   r = t[p].ch[1];
+   t[p].own = M::op(M::op(t[p].own, t[r].sum), M::inv(t[x].sum)), t[r].par = -p;
+   t[p].ch[1] = x, t[x].par = p;
    rotate(x);
    last = p;
   }
-  pull(x);
   return last;
  }
- [[gnu::always_inline]] void evert_(int x) { access(x), reverse(x); }
- int root_(int x) {
-  access(x);
-  for (int y = x;;) {
-   push(y);
-   if (!t[y].ch[0]) return splay(y), y;
-   y = t[y].ch[0];
-  }
- }
- int parent_(int v) {
-  access(v);
-  if (!t[v].ch[0]) return -1;
-  int y = t[v].ch[0];
-  push(y);
-  while (t[y].ch[1]) y = t[y].ch[1], push(y);
-  splay(y);
-  return y;
- }
- int lca_(int u, int v) {
-  if (u == v) return u;
-  access(u);
-  return access(v);
+ // 辺 (x, y) の y までの道を作り、x を splay する。x が y の子なら true で、x の sum が x の側の和になる。
+ // x が y の親なら false で、x の右の子が y だけになり、y の own が y の側の和になる。
+ [[gnu::always_inline]] bool split(int x, int y) {
+  access(y), splay(x);
+  assert(t[x].par == -y || t[x].ch[1] == y);
+  return t[x].par == -y;
  }
 
 public:
- explicit SubtreeLinkCutTree(int n_): t(std::size_t(n_) + 2), n(n_) {}
- int size() const { return n; }
- T get(int v) {
-  splay(v + 1);
-  return t[v + 1].val;
+ explicit SubtreeLinkCutTree(int n_): t(std::size_t(n_) + 1), val(std::size_t(n_), M::ti()), n(n_) {}
+ // 森の辺の列 edges と頂点の値 a から組む。
+ template <EdgeRange Edges>
+ SubtreeLinkCutTree(int n_, const Edges& edges, const std::vector<T>& a): t(std::size_t(n_) + 1), val(a), n(n_) {
+  for (int x = 1; x <= n; ++x) t[x].own = val[x - 1];
+  link_cut_tree_internal::hang(n, edges, [&](int x, int p) { t[x].par = -p, t[p].own = M::op(t[p].own, t[x].own); });
+  for (int x = 1; x <= n; ++x) t[x].sum = t[x].own;
  }
+ int size() const { return n; }
+ T get(int v) const { return val[v]; }
  // 1 点の値を d だけ動かす。
  void add(int v, T d) {
   int x = v + 1;
   access(x);
-  t[x].val = M::op(t[x].val, d);
-  pull(x);
+  val[v] = M::op(val[v], d), t[x].own = M::op(t[x].own, d), t[x].sum = M::op(t[x].sum, d);
  }
- void set(int v, T x) {
-  int y = v + 1;
-  access(y);
-  t[y].val = x;
-  pull(y);
- }
- void evert(int v) { evert_(v + 1); }
+ void set(int v, T x) { add(v, M::op(M::inv(val[v]), x)); }
+ void evert(int v) { access(v + 1), t[v + 1].rev ^= 1; }
  void link(int u, int v) {
+  evert(u);
   u += 1, v += 1;
-  evert_(u), access(v);
-  t[v].vir = M::op(t[v].vir, t[u].sum);
-  t[u].par = -v;
-  pull(v);
+  access(v);
+  t[u].par = -v, t[v].own = M::op(t[v].own, t[u].sum), t[v].sum = M::op(t[v].sum, t[u].sum);
  }
  void cut(int u, int v) {
   u += 1, v += 1;
-  evert_(u), access(v);
-  assert(t[v].ch[0] == u && t[u].ch[1] == 0);
-  t[v].ch[0] = 0, t[u].par = 0;
-  pull(v);
+  if (split(u, v)) {
+   const T s = M::inv(t[u].sum);
+   t[u].par = 0, t[v].own = M::op(t[v].own, s), t[v].sum = M::op(t[v].sum, s);
+  } else {
+   t[u].ch[1] = 0, t[v].par = 0;
+   pull(u);
+  }
  }
- bool connected(int u, int v) { return root_(u + 1) == root_(v + 1); }
- int root(int v) { return root_(v + 1) - 1; }
+ bool connected(int u, int v) {
+  if (u == v) return true;
+  // 同じ木なら、v への道を作ったあと u は木の一番上の節でなくなる。
+  access(u + 1), access(v + 1);
+  return t[u + 1].par != 0;
+ }
+ int root(int v) {
+  int x = v + 1;
+  for (access(x); t[x].ch[0]; push(x)) x = t[x].ch[0];
+  splay(x);
+  return x - 1;
+ }
+ // v の親 (根なら -1)。
  int parent(int v) {
-  int r = parent_(v + 1);
-  return r < 0 ? -1 : r - 1;
- }
- int lca(int u, int v) { return lca_(u + 1, v + 1) - 1; }
- // v の木の全体の積。
- T prod_tree(int v) {
   int x = v + 1;
   access(x);
-  return t[x].sum;
+  if (!t[x].ch[0]) return -1;
+  for (x = t[x].ch[0], push(x); t[x].ch[1]; push(x)) x = t[x].ch[1];
+  splay(x);
+  return x - 1;
+ }
+ // 同じ木の 2 頂点の lca。
+ int lca(int u, int v) {
+  if (u == v) return u;
+  access(u + 1);
+  return access(v + 1) - 1;
+ }
+ // v の木の全体の積。
+ T prod_tree(int v) {
+  access(v + 1);
+  return t[v + 1].sum;
  }
  // 辺 (v, p) について、p を親とした v の部分木の積。v と p は辺で結ばれていること。
  T prod_subtree(int v, int p) {
   int x = v + 1, y = p + 1;
-  evert_(x), access(y);
-  return M::op(t[x].val, t[x].vir);
+  return split(x, y) ? t[x].sum : M::op(t[x].sum, M::inv(t[y].own));
  }
 };
 
@@ -483,6 +509,11 @@ class LinkCutTree<void> {
 
 public:
  explicit LinkCutTree(int n_): t(std::size_t(n_) + 2), n(n_) {}
+ // 森の辺の列 edges から組む。
+ template <EdgeRange Edges>
+ LinkCutTree(int n_, const Edges& edges): LinkCutTree(n_) {
+  link_cut_tree_internal::hang(n, edges, [&](int v, int p) { t[v].par = -p; });
+ }
  int size() const { return n; }
  // 初期の木を親の向きで張る (v の親 p)。すべて仮想辺なので splay しない。
  void init_parent(int v, int p) { t[v + 1].par = -(p + 1); }
@@ -518,7 +549,12 @@ public:
    t[v].par = 0;
   }
  }
- bool connected(int u, int v) { return root_(u + 1) == root_(v + 1); }
+ bool connected(int u, int v) {
+  if (u == v) return true;
+  // 同じ木なら、v への道を作ったあと u は木の一番上の節でなくなる。
+  access(u + 1), access(v + 1);
+  return t[u + 1].par != 0;
+ }
  int root(int v) { return root_(v + 1) - 1; }
  int parent(int v) {
   int r = parent_(v + 1);
