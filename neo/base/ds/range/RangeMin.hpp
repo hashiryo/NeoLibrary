@@ -96,11 +96,12 @@ class RangeMin {
  }
 public:
  RangeMin()= default;
- explicit RangeMin(const std::vector<u32>& a): n(a.size()), nb((n + B - 1) >> LB), lg(nb ? std::bit_width(unsigned(nb)) - 1 : 0), buf((std::size_t(nb) << LB) * 3 + std::size_t(lg + 1) * nb) {
+ explicit RangeMin(const std::vector<u32>& a): RangeMin(a.data(), int(a.size())) {}
+ // src から n 個の列。
+ RangeMin(const u32* src, int n): n(n), nb((n + B - 1) >> LB), lg(nb ? std::bit_width(unsigned(nb)) - 1 : 0), buf((std::size_t(nb) << LB) * 3 + std::size_t(lg + 1) * nb) {
   if(!n) return;
   const std::size_t m= std::size_t(nb) << LB;
   v= buf.get(), pre= v + m, suf= pre + m, st= suf + m;
-  const u32* src= a.data();
   const int full= n >> LB;
   for(int b= 0; b < full; ++b) block(b, _mm256_loadu_si256((const __m256i*)(src + (std::size_t(b) << LB))), _mm256_loadu_si256((const __m256i*)(src + (std::size_t(b) << LB) + 8)));
   if(full < nb) {

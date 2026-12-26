@@ -7,6 +7,7 @@ documentation_of: ../../neo/base/ds/range/RangeMin.hpp
 
 ```cpp
 explicit RangeMin(const std::vector<unsigned>& a);
+RangeMin(const unsigned* a, int n);  // a から n 個の列
 unsigned min(int l, int r) const;  // min(a[l], ..., a[r - 1])
 int size() const;
 ```
