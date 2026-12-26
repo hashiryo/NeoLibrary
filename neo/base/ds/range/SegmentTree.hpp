@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
@@ -101,12 +102,31 @@ template <class M> class Generic {
  void push_path(int p) {
   for(int i= lg; i >= 1; --i) push(p >> i, 1 << i);
  }
+ // 葉の値から、上の節を全部作る。
+ void update_all() {
+  if constexpr(AC) {
+   for(int k= sz - 1; k >= 1; --k) update(k);
+  } else {
+   // 列の外 (n 番目から後ろ) だけを覆う節は、段ごとに左端の 1 つ (番号 e) しか読まれないので、そこだけを単位元にする。
+   for(int b= sz, e= sz + n;; b>>= 1, e= (e + 1) >> 1) {
+    if(b < sz)
+     for(int k= e - 1; k >= b; --k) update(k);
+    if(e < 2 * b) d[e]= M::ti();
+    if(b == 1) break;
+   }
+  }
+ }
  template <class F> void build(const F& init) {
   sz= std::bit_ceil(unsigned(std::max(n, 1))), lg= std::countr_zero(unsigned(sz));
   if constexpr(MO) {
-   d.assign(2 * sz, M::ti());
+   // 節の値はあとで書くので、単位元で埋めない (行列のように写しが重い型では、2 sz 個の写しが組み立ての大半を占める)。
+   if constexpr(std::is_default_constructible_v<T>) {
+    d.resize(2 * sz);
+    if constexpr(AC)
+     for(int i= n; i < sz; ++i) d[sz + i]= M::ti();
+   } else d.assign(2 * sz, M::ti());
    for(int i= 0; i < n; ++i) d[sz + i]= init(i);
-   for(int k= sz - 1; k >= 1; --k) update(k);
+   update_all();
   } else {
    d.assign(sz, T());
    for(int i= 0; i < n; ++i) d[i]= init(i);
@@ -123,7 +143,7 @@ public:
   build([&](int) { return x; });
  }
  Generic(const std::vector<T>& a): n(a.size()) {
-  build([&](int i) { return a[i]; });
+  build([&](int i) -> const T& { return a[i]; });
  }
  template <class F, std::enable_if_t<std::is_invocable_r_v<T, const F&, int>, int> = 0> Generic(int n, const F& init): n(n) { build(init); }
  int size() const { return n; }
@@ -141,9 +161,9 @@ public:
   const int p= sz + i;
   if constexpr(AC) push_path(p);
   if constexpr(MO) {
-   d[p]= x;
+   d[p]= std::move(x);
    for(int k= p >> 1; k >= 1; k>>= 1) update(k);
-  } else d[i]= x;
+  } else d[i]= std::move(x);
  }
  void mul(int i, T x) {
   static_assert(MO, "mul はモノイドがあるときだけ");
@@ -158,7 +178,7 @@ public:
  // 葉に unsafe_set で書いた値を、上へ一度に畳む (今の Library の引数なしの build と同じ)。O(sz)。
  void build() {
   static_assert(MO, "build はモノイドがあるときだけ");
-  for(int k= sz - 1; k >= 1; --k) update(k);
+  update_all();
  }
  T prod(int l, int r) {
   static_assert(MO, "prod はモノイドがあるときだけ");
@@ -182,10 +202,17 @@ public:
    L[nl]= l, nl+= l & 1, l+= l & 1;
    R[nr]= r - 1, nr+= r & 1, r-= r & 1;
   }
-  T sl= M::ti(), sr= M::ti();
-  for(int i= 0; i < nl; ++i) sl= M::op(sl, d[L[i]]);
-  for(int i= 0; i < nr; ++i) sr= M::op(d[R[i]], sr);
-  return M::op(sl, sr);
+  // 単位元から始めると演算が 2 回増えるので、左右とも最初の節の値から始める。
+  if(!nl && !nr) return M::ti();
+  const auto right= [&] {
+   T s= d[R[0]];
+   for(int i= 1; i < nr; ++i) s= M::op(d[R[i]], s);
+   return s;
+  };
+  if(!nl) return right();
+  T s= d[L[0]];
+  for(int i= 1; i < nl; ++i) s= M::op(s, d[L[i]]);
+  return nr ? M::op(s, right()) : s;
  }
  // 区間 [l, r) の積を求めずに x に当てた結果を返す。M が static な eval(f, x) を持つときだけ使える。
  // eval(op(f, g), x) = eval(g, eval(f, x)) を仮定し、返す値は M::eval(prod(l, r), x) と同じ。
@@ -241,15 +268,16 @@ public:
   int len= 1;
   do {
    while(!(l & 1)) l>>= 1, len<<= 1;
-   if(!check(M::op(s, d[l]))) {
+   T t= M::op(s, d[l]);
+   if(!check(t)) {
     while(l < sz) {
      if constexpr(AC) push(l, len);
      l<<= 1, len>>= 1;
-     if(T t= M::op(s, d[l]); check(t)) s= t, ++l;
+     if(T u= M::op(s, d[l]); check(u)) s= std::move(u), ++l;
     }
     return std::min(l - sz, n);
    }
-   s= M::op(s, d[l]), ++l;
+   s= std::move(t), ++l;
   } while((l & -l) != l);
   return n;
  }
@@ -265,15 +293,16 @@ public:
   do {
    --r;
    while(r > 1 && (r & 1)) r>>= 1, len<<= 1;
-   if(!check(M::op(d[r], s))) {
+   T t= M::op(d[r], s);
+   if(!check(t)) {
     while(r < sz) {
      if constexpr(AC) push(r, len);
      r= 2 * r + 1, len>>= 1;
-     if(T t= M::op(d[r], s); check(t)) s= t, --r;
+     if(T u= M::op(d[r], s); check(u)) s= std::move(u), --r;
     }
     return r + 1 - sz;
    }
-   s= M::op(d[r], s);
+   s= std::move(t);
   } while((r & -r) != r);
   return 0;
  }
