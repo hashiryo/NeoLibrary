@@ -64,28 +64,13 @@ template <class Int, bool reduction= true> struct Rational {
   }
   if constexpr(reduction) reduce(num, den);
  }
- constexpr Rational(const std::string& str) {
-  const auto it= str.find("/");
-  if(it == std::string::npos) {
-   num= std::stoi(str);
-   den= 1;
-  } else {
-   num= std::stoi(str.substr(0, it));
-   den= std::stoi(str.substr(it + 1));
-  }
-  if constexpr(reduction) reduce(num, den);
- }
- // "n" か "n/d" の文字列から。文字列のコンストラクタと同じく、Int の範囲で読み、reduction なら約分する。
+ constexpr Rational(const std::string& str): Rational(read(str)) {}
+ // "n" か "n/d" の文字列から。Int の範囲で読む。
  static constexpr Rational read(std::string_view s) {
-  Rational ret;
   std::size_t i= 0;
-  ret.num= rational_internal::parse_int<Int>(s, i);
-  if(i < s.size() && s[i] == '/') {
-   ++i;
-   ret.den= rational_internal::parse_int<Int>(s, i);
-  } else ret.den= 1;
-  if constexpr(reduction) reduce(ret.num, ret.den);
-  return ret;
+  const Int n= rational_internal::parse_int<Int>(s, i);
+  if(i == s.size() || s[i] != '/') return raw(n, 1);
+  return Rational(n, rational_internal::parse_int<Int>(s, ++i));
  }
  // to_string と同じ形 (num、den != 1 なら "/" と den。num = 0 なら "0") で out の後ろに書き足す。
  void write(std::string& out) const {
