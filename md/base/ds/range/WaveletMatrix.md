@@ -40,7 +40,7 @@ T は整数の型で、負の値も 64 bit の値も使えます。区間は $0 
 
 x 未満の最大と x 以上の最小を両方引くなら、`count_lt` で x 未満の個数 c を 1 回数え、`kth_smallest` で c - 1 番目と c 番目を引くと、個数を数え直さずに済みます。`max_lt` と `min_ge` を続けて呼ぶと、個数を 2 回数えます。
 
-ある値の個数 (`freq`) だけを引くなら、値ごとに出てくる位置を並べておく [RangeFrequency](RangeFrequency.md) のほうが速く動きます (procon-judge の yosupo-static-range-frequency で 1.7 倍ほど)。
+ある値の個数 (`freq`) だけを引くなら、値ごとに出てくる位置を並べておく [RangeFrequency](RangeFrequency.md) のほうが速く動きます (procon-judge の yosupo-static-range-frequency で 3.6 倍ほど)。
 
 ## 中身
 
