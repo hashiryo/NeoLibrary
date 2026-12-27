@@ -145,5 +145,5 @@ public:
   return ret;
  }
  // [x^r] (1 - x)^{-n}
- int nHr(long long n, long long r) const { return !r ? 1 : nCr(n + r - 1, r); }
+ int nHr(long long n, long long r) const { return !r ? mod_ > 1 : nCr(n + r - 1, r); }
 };

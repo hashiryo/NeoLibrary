@@ -15,7 +15,7 @@ auto c = sps::connected_component_num(n, es);  // 連結成分の数
 | --- | --- |
 | `edge_num(n, es)` | 頂点の集合の中の辺の数 (自己ループは数えない) |
 | `connected_component_num(n, es)` | 連結成分の数 |
-| `cycle_space_rank(n, es)` | 閉路空間の次元 |
+| `cycle_space_rank(n, es)` | 閉路空間の次元 (自己ループは数えない) |
 | `odd_deg_num(n, es)` | 次数が奇数の頂点の数 |
 | `selfloop_num(n, es)` | 自己ループの数 |
 
