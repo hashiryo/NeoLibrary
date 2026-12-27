@@ -135,6 +135,7 @@ template <class W= void> class DynamicBitVector {
  std::vector<int> head;  // 組 g より前の bit の数 head[g] と 1 の数 head[gv + g]。gv は組の数を 8 の倍数に切り上げたもので、使わない欄の bit の数は INF
  std::vector<V> gsum;    // 組の重みの和
  int n= 0, ones= 0, gv= 0;
+ bool one= true;  // 組が 1 つだけ。短い列では組を探さず、head も書かない
  struct Pos {
   int g, j, off;
  };
@@ -144,8 +145,8 @@ template <class W= void> class DynamicBitVector {
  };
  // 位置 k (0 <= k <= n) のある塊と、塊の中の位置。塊の境目なら後ろの塊、k = n なら最後の塊の末尾。IN は k < n (位置が塊の中) の印。
  template <bool IN= false> [[gnu::always_inline]] Pos find(int k) const {
-  const int g= gv - 1 - count_gt(head.data(), gv, k);
-  k-= head[g];
+  int g= 0;
+  if(!one) g= gv - 1 - count_gt(head.data(), gv, k), k-= head[g];
   const int j= G - 1 - count_gt(gr[g].at, G, k), off= k - gr[g].at[j];
   if(IN && off >= CAP) __builtin_unreachable();
   return {g, j, off};
@@ -162,14 +163,15 @@ template <class W= void> class DynamicBitVector {
  }
  // 塊に bit が dn 個、1 が d1 個、重みが dw 増えたことを、累積と和に書く。
  [[gnu::always_inline]] void add(int g, int j, int dn, int d1, V dw) {
-  add_after(head.data(), head.data() + gv, gv, g, dn, d1), add_after<G>(gr[g].at, gr[g].on, j, dn, d1);
+  if(!one) add_after(head.data(), head.data() + gv, gv, g, dn, d1);
+  add_after<G>(gr[g].at, gr[g].on, j, dn, d1);
   if constexpr(S) gsum[g]+= dw, gr[g].sum[j]+= dw;
   n+= dn, ones+= d1;
  }
  // 長さ 0 でない塊を並べた列 v から組を作る。
  void group(const std::vector<Info>& v) {
   const int m= int(v.size()), ng= (m + GFILL - 1) / GFILL;
-  gv= (ng + 7) & ~7, gr.assign(ng, Group()), head.assign(2 * gv, 0), std::fill_n(head.begin(), gv, INF);
+  one= ng == 1, gv= (ng + 7) & ~7, gr.assign(ng, Group()), head.assign(2 * gv, 0), std::fill_n(head.begin(), gv, INF);
   if constexpr(S) gsum.assign(ng, V());
   n= ones= 0;
   for(int g= 0, i= 0; g < ng; ++g) {
@@ -350,7 +352,8 @@ public:
   if(bit != r.bit) {
    const int d= bit ? 1 : -1;
    b.flip(off, bit), ones+= d;
-   add_after(head.data() + gv, head.data() + gv, gv, g, d, 0), add_after<G>(gr[g].on, gr[g].on, j, d, 0);
+   if(!one) add_after(head.data() + gv, head.data() + gv, gv, g, d, 0);
+   add_after<G>(gr[g].on, gr[g].on, j, d, 0);
   }
   return r;
  }
