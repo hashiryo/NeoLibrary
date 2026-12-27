@@ -3,58 +3,71 @@ title: 2 次元のセグメント木 (長方形の積)
 documentation_of: ../../neo/base/ds/2d/SegTree2D.hpp
 ---
 
-2 次元の点の集合について、長方形 `[l, r) × [d, u)` に入る点の値のモノイドの積を答えます。点の値は書き換えたり、モノイドで足したりできます。
+2 次元の点の集合について、長方形 `[l, r) × [d, u)` に入る点の値の積を答えます。点は初めに全部渡し、値はあとから 1 点ずつ書き換えられます。座標は大きくても負でもかまいません。
 
 ```cpp
-template <class M, class T = typename M::T> class SegTree2D;
-SegTree2D(const std::vector<int>& x, const std::vector<int>& y, const std::vector<T>& v);  // 点 (x[i], y[i]) に値 v[i]
+template <class M, class X = int> class SegTree2D;
+SegTree2D(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v);  // 点 (x[i], y[i]) に値 v[i]
 int size() const;
-T get(int i) const;     // 点 i の値
-void set(int i, T v);   // 点 i の (x, y) の値を v にする
-void mul(int i, T v);   // op(今の値, v) にする
-T prod(int l, int d, int r, int u) const;  // [l, r) × [d, u) の積。空なら ti()
+T prod(X l, X d, X r, X u) const;  // [l, r) × [d, u) に入る点の値の積。空なら ti()
+
+// 点の番号 (渡した順) で指す
+T get(int i) const;
+void set(int i, T v);              // 点 i の値を v にする
+void mul(int i, T v);              // op(今の値, v) にする
+
+// 座標で指す
+int find(X x, X y) const;          // (x, y) にある点の番号。無ければ -1
+T get(X x, X y) const;             // 無ければ ti()
+void set(X x, X y, T v);           // 無ければ何もしない
+void mul(X x, X y, T v);
 ```
 
-モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op`)。`op` は可換とします。同じ (x, y) の点が複数あっても、それぞれが別の点として残ります (値はまとまりません)。計算量は、構築が $O(N \log N)$、1 点の更新と長方形の積が $O(\log^2 N)$ です。
-
-今の Library の `SegmentTree_2D` から移すときは 3 点が違います。座標は `int` で、点の座標は構築のときに `std::vector<int>` で渡します (`long long` の座標は `SegTree2DCoords` を使います)。`set` と `mul` は座標ではなく点の番号を受け、`get` も点の番号で受けます。`prod` の引数の順は今の Library と違います。
+モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op(T, T)`)。`op` は可換とします。座標の型 `X` は整数で、`int` に収まらないときは `SegTree2D<M, long long>` のように渡します。
 
 ```cpp
-prod(x_lo, y_lo, x_hi, y_hi);  // Neo の SegTree2D
-prod(x_lo, x_hi, y_lo, y_hi);  // 今の Library の SegmentTree_2D
+struct Sum {
+ using T = long long;
+ static T ti() { return 0; }
+ static T op(T a, T b) { return a + b; }
+};
+std::vector<long long> x = {-3, 5, -3}, y = {1, 2, 1}, v = {10, 20, 30};
+SegTree2D<Sum, long long> t(x, y, v);
+t.prod(-4, 0, 4, 3);  // 40。点 0 と点 2
+t.set(1, 7);          // 点 1、つまり (5, 2) の値を 7 にする
+t.mul(-3, 1, 5);      // (-3, 1) の点のうち、番号の小さい点 0 の値が 15 になる
+t.prod(-4, 0, 6, 3);  // 52
 ```
 
-## 座標 (x, y) で点を引く
+同じ座標の点が複数あっても、値はまとめず、別々の点として数えます。座標で指したときに触るのは、番号が最小の 1 点です。
 
-`SegTree2DCoords` は、座標の型 `X` をテンプレートにした同じ木です。`int` に収まらない座標 ($10^9$ を超える和など) も渡せます。
+**引数の順に注意してください。** 今の Library の `SegmentTree_2D` は `prod(l, r, d, u)` ($x$ の範囲、$y$ の範囲の順) ですが、この型は `prod(l, d, r, u)` (左下の隅、右上の隅の順) です。
 
-```cpp
-template <class M, class T = typename M::T, class X = long long> class SegTree2DCoords;
-SegTree2DCoords(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v);
-int size() const;
-void set(X x, X y, T v);   // 座標 (x, y) の点を v にする
-void mul(X x, X y, T v);   // op(今の値, v) にする
-T get(X x, X y) const;     // 座標 (x, y) の点の値。無ければ ti()
-T prod(X l, X d, X r, X u) const;  // [l, r) × [d, u) の積。空なら ti()
-```
+計算量は、構築が $O(N \log N)$、`prod`、`set`、`mul` が $O(\log^2 N)$ です。
 
-```cpp
-std::vector<long long> x = {-3, 5, -3}, y = {1, 2, 1};
-std::vector<long long> v = {10, 20, 30};
-SegTree2DCoords<Sum> st(x, y, v);  // Sum は ti() が 0、op が和のモノイド
-st.get(-3, 1);         // 10 (同じ (x, y) の点のうち、点の番号が最小のもの)
-st.mul(-3, 1, 5);      // (-3, 1) の点の値を 15 にする
-st.prod(-4, 0, 4, 3);  // 15 + 30 + 20 = 65
-```
+## 使い分け
 
-同じ `(x, y)` の点が複数あるとき、`set`、`mul`、`get` が触るのは点の番号が最小の 1 つです。`prod` はその座標の点をすべて、別々の点として数えます。構築した点に無い座標を渡したときは、`set` と `mul` は何もせず、`get` は `ti()` を返します。
-
-中では `SegTree2D` を座標の順位で作り、x と y の座標の一覧 (重複なし、昇順) を持ちます。範囲の境は `lower_bound` で順位に直します。1 点の更新と長方形の積は $O(\log^2 N)$ に座標の二分探索 $O(\log N)$ を足したもの、構築は $O(N \log N)$ です。点ごとに 12 byte (x と y の順位、並べ替えた番号) と、座標の一覧を持ちます。`SegTree2D` の側は `int` の座標と点の番号を受ける口のままで、そこを使う提出の機械語は変わりません。
+- 値が群 (足し引きできるもの) で、1 点の加算と長方形の和だけなら、[PointAddRectangleSum](PointAddRectangleSum.md) と [Fenwick2D](Fenwick2D.md) のほうが速く動きます。
+- 値を変えないなら、[RectangleSum](RectangleSum.md) と [RectangleCount](RectangleCount.md) を使います。
+- 格子の全部のマスに値があるなら、[SegmentTree2D](SegmentTree2D.md) を使います。
 
 ## 中身
 
-merge sort 木です。x を座標圧縮してセグメント木の葉に載せ、各節はその x の範囲に入る点を y の順に持ちます。節ごとに、その並びの上にモノイドのセグメント木を置きます。問いを降りるときは、親の並びの位置を子の位置へ写す表 (先頭から何個が左の子由来か) を使うので、節ごとの二分探索が要らず、二分探索は根の 2 回だけです。
+$x$ の座標を、値の種類の中での順位に直し、その bit を上から見て点を振り分けます。[WaveletMatrix](../range/WaveletMatrix.md) と同じ並べ方です。
 
-節の並びは、全点を y の順に並べた 1 本の列を節ごとに切り出したものです。点の番号から各節の並びの位置へは、構築のときに作る表で直接引きます。根の y の並びは検索用に `int` で別に持ち、点ごとの (y, 番号) を全段に写した列は持ちません。
+- 段 $s$ の節は、順位の $2^s$ 個ずつの区間です。節の点は、段の配列の中で連続し、その中は $y$ の順に並びます。
+- 左右への振り分けは、段ごとの bit の列と popcount で数えます。
+- 段の配列 1 本の上に、区間の積を引く木を 1 つ置きます。どの節の中の範囲も、その木で引けます。
+- 節の点が 16 個以下になる段で止め、そこから下は点を直接見ます。点が散らばっていれば、下の 4 段が要らなくなります。
+- $x$ と $y$ のうち、値の種類が少ないほうを振り分けに使います。段の数は、少ないほうの種類の数の $\log_2$ です。
 
-procon-judge の aoj 2842 (長方形の和) と joisc 2019 examination (右上の数え上げ) の大きいケースで、今の Library の SegmentTree_2D と並ぶか少し速いです。手元 (Apple M2 Max) で今の Library と交互に 3 回ずつ測った最小では、aoj の大きい 8 ケースの合計が 858.7 対 900.7 ms、joisc の大きい 11 ケースが 2124.9 対 2119.6 ms です。yuki 1625 (点の最大更新と長方形の最大) の 20 ケースは 3219.8 対 3368.6 ms です。KD 木より 2〜4 倍速いです。
+段の木は、8 byte 以下の軽い型では、64 byte に収まる数ずつまとめて持ちます。2 個ずつの木より、読む行の数とメモリが減ります。行列のように重い型では、演算の回数が少ない 2 個ずつの木にします。値が整数か浮動小数なら、端の半端な組は、範囲の外を単位元に替えて決まった回数で回します。回数が決まるので SIMD になり、分岐の予測も外れません。
+
+まとめる数と、端の組の回し方は、procon-judge で書き比べて選びました。EPYC 9V74 の x64-gcc で、一番重いケースの計算の時間です。2 個ずつは `seg2d_g1`、8 個ずつは `seg2d_g3`、決まった回数で回す形は `seg2d_g3fix` です。
+
+| 問題 | 2 個ずつ | 8 個ずつ | 8 個ずつ、決まった回数 | 今の Library |
+| --- | --- | --- | --- | --- |
+| yosupo-point-add-rectangle-sum (和) | 212 ms | 190 ms | 184 ms | 500 ms |
+| yuki-1625 (最大) | 249 ms | 206 ms | 197 ms | 347 ms |
+
+直す前の版は、yuki-1625 で 407 ms でした。和だけの前の問題は、[PointAddRectangleSum](PointAddRectangleSum.md) なら 130 ms です。

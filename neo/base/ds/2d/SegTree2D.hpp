@@ -1,251 +1,233 @@
 #pragma once
-// 2 次元の点の集合に対するモノイドの範囲積 (merge sort 木)。モノイドは構造体 M で渡す
-// (using T、static T ti()、static T op(T a, T b))。x を座標圧縮してセグメント木の
-// 葉に載せ、各節はその x の範囲に入る点を y の順に並べて持つ (同じ (x, y) もそのまま)。
-// 節ごとに、その並びの上にモノイドのセグメント木 (葉を点の数にして 2 倍を持つ) を置く。
-// 問いを降りるときは、親の並びの位置を子の位置に写す表 tol (先頭から何個が左の子由来か) を
-// 使うので、節ごとの二分探索が要らない。二分探索は根の 2 回だけ。
+// 2 次元の点の集合に対する可換モノイドの範囲積。点は初めに全部渡し、値はあとから 1 点ずつ変えられる。
+//   SegTree2D<M> t(x, y, v);         // 点 (x[i], y[i]) に値 v[i]。M は T、ti、op を持つ
+//   t.prod(l, d, r, u);              // [l, r) x [d, u) に入る点の値の積
+//   t.set(i, a);  t.mul(i, a);       // 点 i の値を a に、op(今の値, a) にする
+//   t.set(x, y, a);  t.mul(x, y, a); // 座標で点を指す形。その座標に点が無ければ何もしない
+// 座標の型は SegTree2D<M, long long> のように 2 番目の引数で渡す。
 //
-// 節の並びは、全点を y の順に並べた 1 本の列を節ごとに切り出したものとして持つ。
-// 点の番号からは、各節の並びの位置を ypos で直接引く。根の y の並びは検索用に int で別に持ち、
-// 点ごとの (y, 番号) を全段に写した列は持たない。構築では、点の x の順位と y の順の並びを、
-// (座標, 番号) を詰めた 64 bit を 2 回 std::sort して作る。
-//
-// 範囲 [l, r) x [d, u) の値は O(log^2 N)、1 点の更新も O(log^2 N)、構築は O(N log N)。
-// モノイド M は M::T、M::op、M::ti を持ち、op は可換とする。
+// x の順位 (値の種類の中での順位) の bit を上から見て、点を振り分ける (wavelet matrix と同じ並べ方)。段 s の節は順位の 2^s 個ずつの
+// 区間で、段の配列の中で連続し、その中は y の順に並ぶ。左右への振り分けは bit の列と popcount で数える。段の配列 1 本の上に木を
+// 1 つ置けば、どの節の中の範囲も、その木の範囲積で引ける。
+// 節の点が 16 個以下になる段で止め、そこから下は点を直接見る。x と y は、値の種類の少ない方を振り分けに使う。
+// 段の木は、写しの軽い型なら 64 byte に収まる数ずつまとめる (読む行の数とメモリが減る)。ほかの型は 2 個ずつ。値が整数か
+// 浮動小数なら、端の組は、範囲の外を単位元に替えて決まった回数で回す (SIMD になり、分岐の予測も外れない)。
+// 構築 O(N log N)、1 点の更新と長方形の積は O(log^2 N)。記憶は 1 段あたり値 1.1 N 個ほど (2 個ずつなら 2 N 個) と 2 N bit。
+// 書き方は procon-judge の yosupo-point-add-rectangle-sum、yuki-1625、atcoder-s8pc-1-h で比べた (seg2d_g*)。
 #include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <type_traits>
+#include <utility>
 #include <vector>
+#include "neo/base/core/util/argsort.hpp"
+#include "neo/base/core/util/compress.hpp"
 
-template <class M, class T = typename M::T> class SegTree2D {
- public:
-  SegTree2D() {}
-  SegTree2D(const std::vector<int> &x, const std::vector<int> &y, const std::vector<T> &v) {
-    const int n = (int)x.size();
-    cur_ = v;
-    // x の順位を (x, 番号) を並べて 1 回で振り、座標の一覧 xs_ も同時に作る。
-    {
-      std::vector<long long> xo(n);
-      for (int i = 0; i < n; ++i) xo[i] = ((long long)x[i] << 32) | (unsigned)i;
-      std::sort(xo.begin(), xo.end());
-      xs_.clear();
-      xs_.reserve(n);
-      leaf_.resize(n);
-      for (int r = 0; r < n; ++r) {
-        const int xv = (int)(xo[r] >> 32);
-        if (r == 0 || xv != xs_.back()) xs_.push_back(xv);
-        leaf_[(int)(xo[r] & 0xffffffff)] = (int)xs_.size() - 1;
-      }
+template <class M, class X= int> class SegTree2D {
+ using T= typename M::T;
+ using u64= unsigned long long;
+ static constexpr bool light= std::is_trivially_copy_constructible_v<T> && std::is_trivially_destructible_v<T> && sizeof(T) <= 8;
+ static constexpr bool fixed= std::is_arithmetic_v<T>;                     // 端の組を決まった回数で回すか
+ static constexpr int G= !light ? 1 : sizeof(T) <= 4 ? 4 : 3, B= 1 << G;  // 段の木で 2^G 個ずつまとめる
+ struct Word {
+  u64 b;       // 左へ行く点の印
+  unsigned c;  // この語より前の、左へ行く点の数
+ };
+ bool sw= false;                                    // x と y を入れ替えて持つか
+ int n= 0, top= 0, low= 0, stride= 0, width= 0;     // 一番上の段と一番下の段、段ごとの Word と値の数
+ int hs[33]= {}, hi[33]= {}, mid[33]= {};           // 高さ h の列の始まり、段の木の高さ、段で左へ行く点の数
+ std::vector<X> xs, ys;                             // x の値の種類と、(y, x) の順の y
+ std::vector<int> at, id, rx;                       // 点の番号から (y, x) の順の位置、その逆、(y, x) の順の x の順位
+ std::vector<Word> w;
+ std::vector<unsigned char> lo;                     // 一番下の段の点の、順位の下 low bit
+ std::vector<T> val;
+ const Word* row(int s) const { return w.data() + std::size_t(top - s) * stride; }
+ T* tree(int s) { return val.data() + std::size_t(top - s) * width; }
+ const T* tree(int s) const { return val.data() + std::size_t(top - s) * width; }
+ [[gnu::always_inline]] static int rank(const Word* r, int i) { return int(r[i >> 6].c) + std::popcount(r[i >> 6].b & ((u64(1) << (i & 63)) - 1)); }
+ static int below(const std::vector<X>& a, X x) { return int(std::lower_bound(a.begin(), a.end(), x) - a.begin()); }
+ // a の順位を r に入れ、値の種類を返す。
+ static std::vector<X> ranks(std::vector<X> a, std::vector<int>& r) {
+  std::vector<X> u= compress(a);
+  return r.assign(a.begin(), a.end()), u;
+ }
+ // u[0, B) のうち [l, r) を acc に畳む。0 <= l < r <= B。
+ [[gnu::always_inline]] static void part(const T* u, int l, int r, T& acc) {
+  if constexpr(fixed) {
+   T x= M::ti();
+   for(int j= 0; j < B; ++j) x= M::op(x, (j >= l) & (j < r) ? u[j] : M::ti());
+   acc= M::op(acc, x);
+  } else
+   for(; l < r; ++l) acc= M::op(acc, u[l]);
+ }
+ // u[0, B) の積。数の型は、回数を B にそろえて SIMD にする。
+ [[gnu::always_inline]] static T group(const T* u) {
+  T x= fixed ? M::ti() : u[0];
+  for(int j= !fixed; j < B; ++j) x= M::op(x, u[j]);
+  return x;
+ }
+ // 段 s の配列の [l, r) を acc に畳む。
+ void fold(int s, int l, int r, T& acc) const {
+  const T* const t= tree(s);
+  for(int h= 0; l < r; ++h) {
+   const T* u= t + hs[h];
+   if constexpr(G == 1) {
+    if(l & 1) acc= M::op(acc, u[l++]);
+    if(r & 1) acc= M::op(acc, u[--r]);
+    l>>= 1, r>>= 1;
+   } else {
+    const int p= l >> G, q= (r - 1) >> G;
+    if(p == q) return part(u + (p << G), l & (B - 1), ((r - 1) & (B - 1)) + 1, acc);
+    if(h == hi[s]) {
+     for(; l < r; ++l) acc= M::op(acc, u[l]);
+     return;
     }
-    nx_ = (int)xs_.size();
-    sz_ = 1;
-    while (sz_ < nx_) sz_ <<= 1;
-    nodes_ = 2 * sz_;
-    levels_ = 0;
-    for (int q = sz_; q; q >>= 1) ++levels_;
-    // 各節の並びの長さ (その x の範囲の点の数) を葉から数え、先頭の位置の累積和を取る。
-    std::vector<int> cnt(nodes_, 0);
-    for (int i = 0; i < n; ++i) ++cnt[leaf_[i] + sz_];
-    for (int p = sz_ - 1; p >= 1; --p) cnt[p] = cnt[2 * p] + cnt[2 * p + 1];
-    for (int i = 0; i < n; ++i) leaf_[i] += sz_;
-    off_.assign(nodes_ + 1, 0);
-    for (int p = 1; p < nodes_; ++p) off_[p + 1] = off_[p] + cnt[p];
-    const int total = off_[nodes_];
-    // 全点を y の順に並べる (同じ y は点の番号の順)。根の並びがこれ全体になる。
-    std::vector<long long> ord(n);
-    for (int i = 0; i < n; ++i) ord[i] = ((long long)y[i] << 32) | (unsigned)i;
-    std::sort(ord.begin(), ord.end());
-    ry_.resize(n);
-    for (int r = 0; r < n; ++r) ry_[r] = (int)(ord[r] >> 32);
-    // tol は節ごとに 点の数 + 1 個。先頭は off_[p] + p で、節の番号の分だけずらして重ならない。
-    tol_.assign((size_t)total + nodes_ + 1, 0);
-    ypos_.assign((size_t)n * levels_, 0);
-    val_.assign((size_t)total * 2, M::ti());
-    // 葉に点を置き、ついでに tol と ypos を埋める。点は y の順に来るので、節の並びも y の順になる。
-    {
-      std::vector<int> ptr(off_);
-      for (int r = 0; r < n; ++r) {
-        const int i = (int)(ord[r] & 0xffffffff);
-        int lvl = 0;
-        for (int p = leaf_[i], j = -1; p; j = p, p >>= 1, ++lvl) {
-          const int pos = ptr[p]++;
-          const int loc = pos - off_[p];
-          ypos_[(size_t)i * levels_ + lvl] = loc;
-          val_[(size_t)off_[p] * 2 + cnt[p] + loc] = cur_[i];
-          if (j != -1) tol_[(size_t)off_[p] + p + loc + 1] = !(j & 1);
-        }
-      }
-    }
-    // tol を節ごとに累積する。
-    const int top = sz_ + nx_;
-    for (int p = 1; p < top; ++p) {
-      int *t = tol_.data() + off_[p] + p;
-      for (int j = 0, e = cnt[p]; j < e; ++j) t[j + 1] += t[j];
-    }
-    for (int p = 1; p < top; ++p) build_tree(p);
+    part(u + (p << G), l & (B - 1), B, acc), part(u + (q << G), 0, ((r - 1) & (B - 1)) + 1, acc);
+    l= p + 1, r= q;
+   }
   }
+ }
+ // 一番下の段の節 (順位 a から) の [c, e) のうち、順位が [l, r) のもの。
+ void scan(int a, int c, int e, int l, int r, T& acc) const {
+  const T* t= tree(low);
+  l-= a, r-= a;
+  if constexpr(fixed) {
+   T x= M::ti();
+   for(; c < e; ++c) {
+    const T v= t[c];
+    x= M::op(x, (l <= lo[c]) & (lo[c] < r) ? v : M::ti());
+   }
+   acc= M::op(acc, x);
+  } else
+   for(; c < e; ++c)
+    if(l <= lo[c] && lo[c] < r) acc= M::op(acc, t[c]);
+ }
 
-  int size() const { return (int)cur_.size(); }
-
-  T get(int i) const { return cur_[i]; }
-  void set(int i, T v) {
-    cur_[i] = v;
-    update(i);
+public:
+ SegTree2D() {}
+ SegTree2D(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v): n(x.size()), ys(n), at(n), id(n), rx(n), lo(n) {
+  if(!n) return;
+  std::vector<int> cur, yr, nxt(n);
+  xs= ranks(x, cur);
+  if(std::vector<X> u= ranks(y, yr); u.size() < xs.size()) sw= true, xs.swap(u), cur.swap(yr);
+  const std::vector<int> p= argsort(cur);
+  for(int j= 0; j < n; ++j) nxt[j]= yr[p[j]];
+  const std::vector<int> q= argsort(nxt);
+  for(int j= 0; j < n; ++j) {
+   const int i= id[j]= p[q[j]];
+   at[i]= j, ys[j]= sw ? x[i] : y[i], rx[j]= cur[i];
   }
-  void mul(int i, T v) {
-    cur_[i] = M::op(cur_[i], v);
-    update(i);
+  cur= rx;
+  const int U= xs.size();
+  top= std::bit_width(unsigned(U - 1));
+  // cnt[i] は順位が i 未満の点の数。段 s の節の点の数の最大から、下の段の止め所と、段の木の高さを決める。
+  std::vector<int> cnt(U + 1);
+  for(int c: cur) ++cnt[c + 1];
+  for(int i= 0; i < U; ++i) cnt[i + 1]+= cnt[i];
+  auto most= [&](int s) {
+   int m= 0;
+   for(int i= 0; i < U; i+= 1 << s) m= std::max(m, cnt[std::min(U, i + (1 << s))] - cnt[i]);
+   return m;
+  };
+  while(low < top && low < 4 && most(low + 1) <= 16) ++low;
+  for(int s= low; s <= top; ++s)
+   for(int m= most(s) >> G; m; m>>= G) ++hi[s];
+  stride= (n >> 6) + 1, w.assign(std::size_t(top - low) * stride, Word{0, 0});
+  for(int h= 0, m= n; h <= hi[top]; ++h, m= (m + B - 1) >> G) hs[h]= width, width+= (m + B - 1) >> G << G;
+  val.assign(std::size_t(top - low + 1) * width, M::ti());
+  for(int j= 0; j < n; ++j) val[j]= v[id[j]];
+  for(int s= top;; --s) {
+   T* const t= tree(s);
+   for(int h= 1, m= n; h <= hi[s]; ++h) {
+    m= (m + B - 1) >> G;
+    for(int j= 0; j < m; ++j) t[hs[h] + j]= group(t + hs[h - 1] + (j << G));
+   }
+   if(s == low) break;
+   Word* const r= w.data() + std::size_t(top - s) * stride;
+   for(int j= 0; j < n; ++j) r[j >> 6].b|= u64(~cur[j] >> (s - 1) & 1) << (j & 63);
+   int c= 0;
+   for(int i= 0; i < stride; ++i) r[i].c= c, c+= std::popcount(r[i].b);
+   T* const u= tree(s - 1);
+   for(int j= 0, l= 0, g= mid[s]= c; j < n; ++j) {
+    int& k= cur[j] >> (s - 1) & 1 ? g : l;
+    nxt[k]= cur[j], u[k++]= t[j];
+   }
+   cur.swap(nxt);
   }
-
-  T prod(int l, int d, int r, int u) const {
-    T acc = M::ti();
-    if (l >= r || d >= u || nx_ == 0) return acc;
-    const int xl = l <= xs_.front() ? 0 : (int)(std::lower_bound(xs_.begin(), xs_.end(), l) - xs_.begin());
-    // 右端が全部の点より右なら、2 の冪に揃えた幅の端までとみなす (覆う節が減る)。
-    const int xr = xs_.back() < r ? sz_ : (int)(std::lower_bound(xs_.begin(), xs_.end(), r) - xs_.begin());
-    if (xl >= xr) return acc;
-    const int *ry = ry_.data();
-    // 節 p は x の順位の [a, b) を受け持ち、その点のうち y の順の [c, e) を見る。[xl, xr) が子に分かれる節まで下りる。
-    int c = d <= ry_.front() ? 0 : (int)(std::lower_bound(ry, ry + (int)ry_.size(), d) - ry);
-    int e = ry_.back() < u ? (int)ry_.size() : (int)(std::lower_bound(ry, ry + (int)ry_.size(), u) - ry);
-    int p = 1, a = 0, b = sz_;
-    for (; c < e && (a < xl || xr < b);) {
-      const int *t = tol_.data() + off_[p] + p;
-      const int m = (a + b) >> 1, lc = t[c], le = t[e];
-      if (xr <= m) p = 2 * p, b = m, c = lc, e = le;
-      else if (m <= xl) p = 2 * p + 1, a = m, c -= lc, e -= le;
-      else {
-        fold_from(2 * p, a, m, xl, lc, le, acc);
-        fold_until(2 * p + 1, m, b, xr, c - lc, e - le, acc);
-        return acc;
-      }
+  for(int j= 0; j < n; ++j) lo[j]= cur[j] & ((1 << low) - 1);
+ }
+ int size() const { return n; }
+ // 座標 (x, y) の点の番号。同じ座標に複数あれば最小の番号。無ければ -1。
+ int find(X x, X y) const {
+  if(sw) std::swap(x, y);
+  const int i= below(xs, x);
+  if(i == int(xs.size()) || xs[i] != x) return -1;
+  const auto [c, e]= std::equal_range(ys.begin(), ys.end(), y);
+  const auto f= rx.begin() + (c - ys.begin()), g= rx.begin() + (e - ys.begin()), j= std::lower_bound(f, g, i);
+  return j != g && *j == i ? id[j - rx.begin()] : -1;
+ }
+ T get(int i) const { return val[at[i]]; }
+ T get(X x, X y) const {
+  const int i= find(x, y);
+  return i < 0 ? M::ti() : get(i);
+ }
+ void set(int i, T v) {
+  int p[33];
+  for(int s= top, j= at[i];; --s) {
+   p[s]= j;
+   if(s == low) break;
+   const Word* r= row(s);
+   const int l= rank(r, j);
+   j= r[j >> 6].b >> (j & 63) & 1 ? l : mid[s] + j - l;
+  }
+  for(int s= top; s >= low; --s) {
+   T* d= tree(s);
+   int k= p[s];
+   d[k]= v;
+   for(int h= 1; h <= hi[s]; ++h) k>>= G, d[hs[h] + k]= group(d + hs[h - 1] + (k << G));
+  }
+ }
+ void mul(int i, T v) { set(i, M::op(get(i), v)); }
+ void set(X x, X y, T v) {
+  if(const int i= find(x, y); i >= 0) set(i, v);
+ }
+ void mul(X x, X y, T v) {
+  if(const int i= find(x, y); i >= 0) mul(i, v);
+ }
+ // [l, r) x [d, u) に入る点の積。空なら ti()。
+ T prod(X l, X d, X r, X u) const {
+  T acc= M::ti();
+  if(!(l < r) || !(d < u) || !n) return acc;
+  if(sw) std::swap(l, d), std::swap(r, u);
+  const int L= below(xs, l), R= below(xs, r), U= xs.size();
+  int c= below(ys, d), e= below(ys, u);
+  // [L, R) が半分に分かれる節まで下りる。今の節は、順位が [a, a + 2^s) で、段の配列の [c, e) を見る。
+  for(int s= top, a= 0; L < R && c < e; --s) {
+   if(L <= a && std::min(U, a + (1 << s)) <= R) return fold(s, c, e, acc), acc;
+   if(s == low) return scan(a, c, e, L, R, acc), acc;
+   const int m= a + (1 << (s - 1)), lc= rank(row(s), c), le= rank(row(s), e), z= mid[s];
+   if(R <= m) c= lc, e= le;
+   else if(m <= L) a= m, c+= z - lc, e+= z - le;
+   else {
+    // 左の半分の、L から先
+    int b= a, i= lc, j= le, q= s - 1;
+    for(; i < j && b < L && q > low; --q) {
+     const int h= b + (1 << (q - 1)), li= rank(row(q), i), lj= rank(row(q), j), z= mid[q];
+     if(L < h) fold(q - 1, z + i - li, z + j - lj, acc), i= li, j= lj;
+     else b= h, i+= z - li, j+= z - lj;
     }
-    fold(p, c, e, acc);
+    b < L ? scan(b, i, j, L, m, acc) : fold(q, i, j, acc);
+    // 右の半分の、R の手前まで
+    b= m, i= z + c - lc, j= z + e - le, q= s - 1;
+    for(; i < j && R < std::min(U, b + (1 << q)) && q > low; --q) {
+     const int h= b + (1 << (q - 1)), li= rank(row(q), i), lj= rank(row(q), j), z= mid[q];
+     if(h < R) fold(q - 1, li, lj, acc), b= h, i+= z - li, j+= z - lj;
+     else i= li, j= lj;
+    }
+    R < std::min(U, b + (1 << q)) ? scan(b, i, j, m, R, acc) : fold(q, i, j, acc);
     return acc;
+   }
   }
-
- private:
-  int nx_ = 0, sz_ = 0, nodes_ = 0, levels_ = 0;
-  std::vector<int> xs_, leaf_, off_, ry_, tol_, ypos_;
-  std::vector<T> val_, cur_;
-
-  void build_tree(int p) {
-    const int off = off_[p], len = off_[p + 1] - off;
-    T *d = val_.data() + (size_t)off * 2;
-    for (int j = len - 1; j >= 1; --j) d[j] = M::op(d[2 * j], d[2 * j + 1]);
-  }
-
-  void set_leaf(int p, int j, T v) {
-    const int off = off_[p], len = off_[p + 1] - off;
-    T *d = val_.data() + (size_t)off * 2;
-    int k = len + j;
-    d[k] = v;
-    for (k >>= 1; k; k >>= 1) d[k] = M::op(d[2 * k], d[2 * k + 1]);
-  }
-
-  // 節 p の点のうち、y の順の [c, e) の値を acc に畳む。
-  void fold(int p, int c, int e, T &acc) const {
-    const int n = off_[p + 1] - off_[p];
-    const T *t = val_.data() + (size_t)off_[p] * 2;
-    for (c += n, e += n; c < e; c >>= 1, e >>= 1) {
-      if (c & 1) acc = M::op(acc, t[c++]);
-      if (e & 1) acc = M::op(acc, t[--e]);
-    }
-  }
-  // 節 p (x の順位の [a, b)) のうち、xl から先。
-  void fold_from(int p, int a, int b, int xl, int c, int e, T &acc) const {
-    for (; c < e && a < xl;) {
-      const int *t = tol_.data() + off_[p] + p;
-      const int m = (a + b) >> 1, lc = t[c], le = t[e];
-      if (xl < m) fold(2 * p + 1, c - lc, e - le, acc), p = 2 * p, b = m, c = lc, e = le;
-      else p = 2 * p + 1, a = m, c -= lc, e -= le;
-    }
-    fold(p, c, e, acc);
-  }
-  // 節 p (x の順位の [a, b)) のうち、xr の手前まで。
-  void fold_until(int p, int a, int b, int xr, int c, int e, T &acc) const {
-    for (; c < e && xr < b;) {
-      const int *t = tol_.data() + off_[p] + p;
-      const int m = (a + b) >> 1, lc = t[c], le = t[e];
-      if (m < xr) fold(2 * p, lc, le, acc), p = 2 * p + 1, a = m, c -= lc, e -= le;
-      else p = 2 * p, b = m, c = lc, e = le;
-    }
-    fold(p, c, e, acc);
-  }
-
-  void update(int i) {
-    const int *yp = ypos_.data() + (size_t)i * levels_;
-    const T v = cur_[i];
-    int lvl = 0;
-    for (int p = leaf_[i]; p; p >>= 1, ++lvl) set_leaf(p, yp[lvl], v);
-  }
-};
-
-// 座標の型 X をテンプレートにした 2 次元の点の集合。int に収まらない座標 (10^9 を超える和など) も渡せる。
-// 中は SegTree2D を座標の順位で作り、x と y の座標の一覧 (重複なし、昇順) で範囲の境を順位に直す。
-// 点は (x, y) で引ける。同じ (x, y) の点が複数あるとき、set、mul、get が触るのは点の番号が最小の 1 つで、
-// prod はその座標の点をすべて (別々の点として) 数える。構築は O(N log N)、1 点の更新と長方形の積は
-// O(log^2 N) に座標の二分探索 O(log N) を足したもの。余分な記憶は点ごとに 12 byte と座標の一覧。
-template <class M, class T = typename M::T, class X = long long> class SegTree2DCoords {
- public:
-  SegTree2DCoords() {}
-  SegTree2DCoords(const std::vector<X> &x, const std::vector<X> &y, const std::vector<T> &v) {
-    const int n = (int)x.size();
-    xs_ = x, ys_ = y;
-    std::sort(xs_.begin(), xs_.end());
-    xs_.erase(std::unique(xs_.begin(), xs_.end()), xs_.end());
-    std::sort(ys_.begin(), ys_.end());
-    ys_.erase(std::unique(ys_.begin(), ys_.end()), ys_.end());
-    rx_.resize(n), ry_.resize(n), ord_.resize(n);
-    std::vector<int> xr(n), yr(n);
-    for (int i = 0; i < n; ++i) {
-      rx_[i] = (unsigned)(std::lower_bound(xs_.begin(), xs_.end(), x[i]) - xs_.begin());
-      ry_[i] = (unsigned)(std::lower_bound(ys_.begin(), ys_.end(), y[i]) - ys_.begin());
-      xr[i] = (int)rx_[i], yr[i] = (int)ry_[i];
-      ord_[i] = (unsigned)i;
-    }
-    // (x, y, 点の番号) の順。同じ座標の点は点の番号の昇順に並ぶ。
-    std::sort(ord_.begin(), ord_.end(), [&](unsigned a, unsigned b) {
-      return rx_[a] != rx_[b] ? rx_[a] < rx_[b] : ry_[a] != ry_[b] ? ry_[a] < ry_[b] : a < b;
-    });
-    st_ = SegTree2D<M, T>(xr, yr, v);
-  }
-
-  int size() const { return st_.size(); }
-
-  // (x, y) の点を v にする。その座標の点が無いときは何もしない。
-  void set(X x, X y, T v) {
-    const int i = find(x, y);
-    if (i >= 0) st_.set(i, v);
-  }
-  // (x, y) の点を op(今の値, v) にする。その座標の点が無いときは何もしない。
-  void mul(X x, X y, T v) {
-    const int i = find(x, y);
-    if (i >= 0) st_.mul(i, v);
-  }
-  // (x, y) の点の値。その座標の点が無いときは M::ti()。
-  T get(X x, X y) const {
-    const int i = find(x, y);
-    return i >= 0 ? st_.get(i) : M::ti();
-  }
-
-  // [l, r) x [d, u) に入る点の積。空なら ti()。
-  T prod(X l, X d, X r, X u) const {
-    return st_.prod(rank(xs_, l), rank(ys_, d), rank(xs_, r), rank(ys_, u));
-  }
-
- private:
-  static int rank(const std::vector<X> &a, X v) { return (int)(std::lower_bound(a.begin(), a.end(), v) - a.begin()); }
-  // (x, y) の点の番号。同じ座標が複数あれば最小の番号。無ければ -1。
-  int find(X x, X y) const {
-    const int xr = rank(xs_, x), yr = rank(ys_, y);
-    if (xr == (int)xs_.size() || yr == (int)ys_.size() || xs_[xr] != x || ys_[yr] != y) return -1;
-    const auto it = std::lower_bound(ord_.begin(), ord_.end(), std::pair<unsigned, unsigned>{(unsigned)xr, (unsigned)yr}, [&](unsigned i, const std::pair<unsigned, unsigned> &k) {
-      return rx_[i] != k.first ? rx_[i] < k.first : ry_[i] < k.second;
-    });
-    return it != ord_.end() && rx_[*it] == (unsigned)xr && ry_[*it] == (unsigned)yr ? (int)*it : -1;
-  }
-
-  SegTree2D<M, T> st_;
-  std::vector<X> xs_, ys_;
-  std::vector<unsigned> rx_, ry_, ord_;
+  return acc;
+ }
 };
