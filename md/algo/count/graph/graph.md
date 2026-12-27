@@ -38,6 +38,8 @@ auto x = sps::only_biconnected(c);            // 連結なものの重みから�
 
 完全マッチングの数 (辺の重みの積の和) は [hafnian](../../compute/set_fps/hafnian.md) を使います。集合冪級数の演算 (log、exp、部分集合畳み込み、逆元、$f^k/k!$ の表) は `sps` の関数を呼ぶので、法が奇数の `ZMod` なら速い核を通ります。法が奇数でない型 (`long long` など) は汎用の道 ([generic](../../../base/core/set_fps/generic.md)) を通ります。$f^k/k!$ の表 ([egf_transposed](../set_fps/power_projection.md)) で重みが全体集合 1 本のときは、汎用の道でも 1 段少ない形で回ります。
 
+`colorings_using_exactly_k_colors_num` と `chromatic_polynomial` は、`T` が 64 bit の整数で $5 \le n \le 22$ のときも速い核を通ります。$n$ 個を $k$ 色で塗る数は第 2 種スターリング数以下で $2^{51}$ に届かないので、2 つの法 (998244353 と 1004535809) で求めて中国剰余定理で合わせます。
+
 ## 有向グラフ
 
 辺を `(a, b)` で a → b と読む有向グラフ (多重辺と自己ループも可) の数え上げもあります。辺ごとの重み `w` (長さ m) を渡すと、条件を満たす辺の部分集合 $E'$ についての $\prod_{e \in E'} w_e$ の和を返します。`w` を省くと数 (重みが全部 1) です。

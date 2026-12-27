@@ -34,8 +34,17 @@ struct G {
   return r;
  }
  std::vector<int> connected_component_num() const {
-  std::vector<int> r(N, 0);
-  for(int s= N; s--;) bfs(s, [&](int) { r[s]++; });
+  // 頂点の集合の隣の和集合を、下の h 頂点と上の n - h 頂点の表から引き、一番下の頂点の連結成分を 1 層ずつ広げて求める。
+  // それを除いた残りの数は、もう求めてある。
+  const int h= n / 2, M= (1 << h) - 1;
+  std::vector<int> lo(M + 1), hi(1 << (n - h)), r(N);
+  for(int s= 1; s <= M; ++s) lo[s]= lo[s & (s - 1)] | es[__builtin_ctz(s)];
+  for(int s= 1; s < 1 << (n - h); ++s) hi[s]= hi[s & (s - 1)] | es[h + __builtin_ctz(s)];
+  for(int s= 1; s < N; ++s) {
+   int u= s & -s;
+   for(int v; (v= (u | lo[u & M] | hi[u >> h]) & s) != u;) u= v;
+   r[s]= r[s ^ u] + 1;
+  }
   return r;
  }
  template <class T> std::pair<std::vector<T>, std::vector<T>> cyc_pth() const {

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "neo/algo/count/graph/graph_basic.hpp"
@@ -12,6 +13,7 @@
 #include "neo/base/core/set_fps/inv.hpp"
 #include "neo/base/core/set_fps/log.hpp"
 #include "neo/algo/count/set_fps/power_projection.hpp"
+#include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/set_fps/zeta.hpp"
 #include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフ (頂点 n 個、多重辺と自己ループも可) の、頂点の部分集合 S ごとの数え上げ。返す列の S 番目は、S が誘導する部分グラフ
@@ -153,10 +155,25 @@ template <class T, EdgeRange Es> std::vector<T> acyclic_orientations(int n, cons
 }
 template <class T, EdgeRange Es> std::vector<T> colorings_using_exactly_k_colors_num(int n, const Es& es) {
  if(n == 0) return {T()};
- auto k= connected_component_num(n, es);
- std::vector<T> indep(k.size(), T());
- for(std::size_t s= k.size(); --s;) indep[s]= T(k[s] == __builtin_popcount(s));
- return sps::egf_transposed(indep);
+ const auto k= connected_component_num(n, es);
+ const auto run= [&]<class U>() {
+  std::vector<U> indep(k.size(), U());
+  for(std::size_t s= k.size(); --s;) indep[s]= U(k[s] == __builtin_popcount(s));
+  return sps::egf_transposed(indep);
+ };
+ if constexpr(std::is_integral_v<T> && sizeof(T) == 8)
+  if(5 <= n && n <= 22) {
+   // 答えは n 個を k 組に分ける数 (第 2 種スターリング数) 以下なので、n <= 22 なら 2^51 より小さい。速い核の使える 2 つの法で求めて合わせる。
+   using A= ZMod<998244353>;
+   using B= ZMod<1004535809>;
+   const std::vector<A> a= run.template operator()<A>();
+   const std::vector<B> b= run.template operator()<B>();
+   const B iA= B(A::mod()).inv();
+   std::vector<T> r(n + 1);
+   for(int i= 0; i <= n; ++i) r[i]= T(a[i].val() + std::uint64_t(A::mod()) * ((b[i] - B(a[i].val())) * iA).val());
+   return r;
+  }
+ return run.template operator()<T>();
 }
 template <class T, EdgeRange Es> std::vector<T> chromatic_polynomial(int n, const Es& es) {
  auto e= colorings_using_exactly_k_colors_num<T>(n, es);

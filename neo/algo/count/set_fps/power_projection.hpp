@@ -32,6 +32,7 @@ template <class T> std::vector<T> egf_proj(const std::vector<T>& g, const std::v
 }
 }  // namespace sps_pp_internal
 template <class T> std::vector<T> egf_transposed(const std::vector<T>& f) {
+ if constexpr(!sps_xor_internal::is_zmod<T>::value) return sps_generic::egf_T(f);  // w を作る分の写しが要らない道
  std::vector<T> w(f.size());
  w.back()= T(1);
  return sps_pp_internal::egf_proj(f, w);
