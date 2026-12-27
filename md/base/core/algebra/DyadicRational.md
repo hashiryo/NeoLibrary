@@ -27,12 +27,13 @@ class DyadicRational {
 
 値は `integ_ + frac_ / 2^63` で、`frac_` は $0 \le \text{frac\_} < 2^{63}$ に取るので、同じ値の表し方は 1 つだけです。`double` から作ると、その値を $2^{-63}$ 単位で下に丸めた値になります。2 進有理数である `double` は、そのままの値になります。整数部は `int` に持つので、`double` から作るときは $|x| < 2^{31}$ を前提にします。
 
-手の値の並びから作る形は、Conway の simplicity rule で、左の手の値の最大と右の手の値の最小の間にある、いちばん簡単な 2 進有理数 (分母がいちばん小さいもの) を作ります。左の並びが空なら「右の最小より小さい、いちばん簡単な値」、右が空なら「左の最大より大きい、いちばん簡単な値」、どちらも空なら 0 です。右の最小が左の最大以下だと、数にならないので `assert` で止まります。
+手の値の並びから作る形は、Conway の simplicity rule で、左の手の値の最大と右の手の値の最小の間にある、いちばん簡単な 2 進有理数を作ります。いちばん簡単なのは、整数が入るなら 0 にいちばん近い整数で、入らないなら分母がいちばん小さいものです。片方の並びが空なら、その側に境目が無いものとして同じ規則で選びます。どちらも空なら 0 です。右の最小が左の最大以下だと、数にならないので `assert` で止まります。
 
 ```cpp
 DyadicRational half(std::vector<double>{0}, std::vector<double>{1});   // {0 | 1} = 1/2
 DyadicRational three_quarter(std::vector<double>{0.5}, std::vector<double>{1});  // {1/2 | 1} = 3/4
-DyadicRational two(std::vector<double>{}, std::vector<double>{2.5});   // {| 2.5} = 2
+DyadicRational zero(std::vector<double>{}, std::vector<double>{2.5});  // {| 2.5} = 0
+DyadicRational minus_three(std::vector<double>{}, std::vector<double>{-2.5});  // {| -2.5} = -3
 DyadicRational three(std::vector<double>{2.0}, std::vector<double>{}); // {2 |} = 3
 ```
 

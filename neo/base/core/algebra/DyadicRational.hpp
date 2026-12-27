@@ -15,14 +15,10 @@
 // 2 進有理数 (分母が 2 の冪の有理数) の型。整数部 integ_ と、2^-63 単位の小数部 frac_ (0 <= frac_ < 2^63) で持つので、
 // 表し方は 1 つに決まる。値は integ_ + frac_ / 2^63 で、足し算と引き算 (と符号の反転) と、比較 (==、!=、<、>、<=、>=) ができる。
 // double から作ると、その double の値を 2^-63 単位で下に丸めた値になる。
-// (左の手の値の並び, 右の手の値の並び) から作ると、Conway の simplicity rule で、その間にあるいちばん簡単な
-// 2 進有理数 (分母がいちばん小さいもの。整数、半整数、… の順に試す) を作る。これは非不偏ゲームの値を求める
-// ときに使う (neo/algo/compute/game/PartisanGame.hpp)。
-// 今の Library の game/PartisanGame.hpp の DyadicRational と同じ口。今の Library の版は x += x のように
-// 両側が同じ値を指すと、片方を読んだあとでもう片方を書き換えてしまうので、違う値になる。こちらは先に読む。
-// ほかに 2 か所直している。1 つは、左右の手の値の間が 2^-63 より狭くてその間に入る表せる値が無いときに、
-// __builtin_clzll(0) を呼んでしまう所 (今の Library では未定義の動作)。こちらはそのとき左の手の値を返す。
-// もう 1 つは、operator>> が数を読めなかったときに初期化していない double を使う所。こちらは 0 で初期化する。
+// (左の手の値の並び, 右の手の値の並び) から作ると、Conway の simplicity rule で、左の最大と右の最小の間にあるいちばん簡単な
+// 2 進有理数を作る。整数が入るなら 0 にいちばん近い整数、入らないなら分母がいちばん小さいもの。片方の並びが空なら、その側に
+// 境目が無いものとして同じ規則で選ぶ。間が 2^-63 より狭くて表せる値が無いときは、左の手の値を返す。
+// 非不偏ゲームの値を求めるときに使う (neo/algo/compute/game/PartisanGame.hpp)。
 class DyadicRational {
  using u64= std::uint64_t;
  static constexpr int frac_bits= std::numeric_limits<u64>::digits - 1;
@@ -53,14 +49,14 @@ class DyadicRational {
   ret.frac_= (low.frac_ & (denom - d)) | d;
   return ret;
  }
- // 手の値の並びから作る。どちらも空なら 0、左だけなら左の最大の整数部 + 1、右だけなら右の最小の整数部 - (小数部があるか)。
+ // 手の値の並びから作る。どちらも空なら 0。片方だけのときも、0 が入る範囲なら 0 で、そうでなければ範囲の中で 0 にいちばん近い整数。
  template <class LValue, class RValue> static DyadicRational realize(const std::vector<LValue>& left, const std::vector<RValue>& right) {
   if(left.empty() && right.empty()) return DyadicRational();
   DyadicRational low, high;
   if(!left.empty()) low= *std::max_element(left.begin(), left.end());
   if(!right.empty()) high= *std::min_element(right.begin(), right.end());
-  if(left.empty()) return DyadicRational(high.integ_ - !high.frac_);
-  if(right.empty()) return DyadicRational(low.integ_ + 1);
+  if(left.empty()) return high > 0 ? DyadicRational() : DyadicRational(high.integ_ - !high.frac_);
+  if(right.empty()) return low < 0 ? DyadicRational() : DyadicRational(low.integ_ + 1);
   return realize(low, high);
  }
 public:

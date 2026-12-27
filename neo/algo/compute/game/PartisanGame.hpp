@@ -9,7 +9,7 @@
 // eval(g) は g の値を返し、同じ状態を 2 回目からはメモした値を返す。値は {左の手の値 | 右の手の値} の
 // いちばん簡単な 2 進有理数 (Conway の simplicity rule) で、DyadicRational のコンストラクタが計算する。
 // 状態の数を S、1 つの状態から移れる手の数の最大を M とすると、メモの引きが O(log S)、値の計算が
-// O(M) なので、全体で O(S M log S)。今の Library の game/PartisanGame.hpp と同じ口 (eval) で、同じ値を返す。
+// O(M) なので、全体で O(S M log S)。今の Library の game/PartisanGame.hpp と同じ口 (eval)。
 template <typename Game, typename F> class PartisanGame {
  std::map<Game, DyadicRational> mp;
  F f;  // : Game -> std::pair<std::vector<Game>, std::vector<Game>>

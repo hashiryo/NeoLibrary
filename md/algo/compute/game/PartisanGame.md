@@ -48,4 +48,4 @@ for(int j= 0; j < N; ++j) sum+= pg.eval(column(j));
 
 `eval` は、まだメモしていない状態について、左右の手の値をすべて求めてから、`DyadicRational` のコンストラクタに渡します。コンストラクタは左右の値の最大と最小を取り、その間にあるいちばん簡単な 2 進有理数を返します。
 
-今の Library の `game/PartisanGame.hpp` と同じ口で、同じ値を返します。今の Library の版は `DyadicRational` も同じヘッダに入っていますが、こちらは数の型なので `neo/base/core/algebra/` に分けています。
+今の Library の `game/PartisanGame.hpp` と同じ口です。今の Library の版は `DyadicRational` も同じヘッダに入っていますが、こちらは数の型なので `neo/base/core/algebra/` に分けています。
