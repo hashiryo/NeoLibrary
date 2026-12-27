@@ -228,10 +228,12 @@ class SubtreeAddLinkCutTree {
   splay(y);
   return y;
  }
+ // 同じ木なら、v への道を作ったあと u は木の一番上の節でなくなる。
  int lca_(int u, int v) {
   if (u == v) return u;
   access(u);
-  return access(v);
+  const int w = access(v);
+  return t[u].par ? w : 0;
  }
  // 辺 (x, y) の y までの道を作り、x を splay する。x が y の子なら true で、x の補助木の全体が x の側になる。
  // x が y の親なら false で、x の右の子が y だけになり、y の補助木 (y と y の仮想の子) が y の側になる。
@@ -360,6 +362,7 @@ class SubtreeAddLinkCutTree {
   int r = parent_(v + 1);
   return r < 0 ? -1 : r - 1;
  }
+ // u と v の lca。別の木なら -1。
  int lca(int u, int v) { return lca_(u + 1, v + 1) - 1; }
  // v の木の全体の和。
  T prod_tree(int v) {

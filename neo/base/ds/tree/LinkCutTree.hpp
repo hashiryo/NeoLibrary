@@ -210,10 +210,12 @@ class LinkCutTree {
   splay(y);
   return y;
  }
+ // 同じ木なら、v への道を作ったあと u は木の一番上の節でなくなる。
  int lca_(int u, int v) {
   if (u == v) return u;
   access(u);
-  return access(v);
+  const int w = access(v);
+  return t[u].par ? w : 0;
  }
 
 public:
@@ -301,7 +303,7 @@ public:
   int r = parent_(v + 1);
   return r < 0 ? -1 : r - 1;
  }
- // 同じ木の 2 頂点の lca。
+ // u と v の lca。別の木なら -1。
  int lca(int u, int v) { return lca_(u + 1, v + 1) - 1; }
  // u から v への道の積 (道の順)。u と v は同じ木にあること。
  T prod(int u, int v) {
@@ -444,11 +446,12 @@ public:
   splay(x);
   return x - 1;
  }
- // 同じ木の 2 頂点の lca。
+ // u と v の lca。別の木なら -1。同じ木なら、v への道を作ったあと u は木の一番上の節でなくなる。
  int lca(int u, int v) {
   if (u == v) return u;
   access(u + 1);
-  return access(v + 1) - 1;
+  const int w = access(v + 1);
+  return t[u + 1].par ? w - 1 : -1;
  }
  // v の木の全体の積。
  T prod_tree(int v) {
@@ -530,10 +533,12 @@ class LinkCutTree<void> {
   splay(y);
   return y;
  }
+ // 同じ木なら、v への道を作ったあと u は木の一番上の節でなくなる。
  int lca_(int u, int v) {
   if (u == v) return u;
   access(u);
-  return access(v);
+  const int w = access(v);
+  return t[u].par ? w : 0;
  }
 
 public:
@@ -589,5 +594,6 @@ public:
   int r = parent_(v + 1);
   return r < 0 ? -1 : r - 1;
  }
+ // u と v の lca。別の木なら -1。
  int lca(int u, int v) { return lca_(u + 1, v + 1) - 1; }
 };

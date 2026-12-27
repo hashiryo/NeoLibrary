@@ -19,7 +19,7 @@ class SubtreeAddLinkCutTree {
   bool connected(int u, int v);
   int root(int v);
   int parent(int v);
-  int lca(int u, int v);
+  int lca(int u, int v);  // 別の木なら -1
   T prod_tree(int v);
   T prod_subtree(int v, int p);
   void apply_subtree(int v, int p, const E& e);
