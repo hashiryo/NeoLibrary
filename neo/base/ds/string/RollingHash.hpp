@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -213,6 +214,12 @@ public:
   const u64 B= base();
   u64 x= 0;
   for(const T& v: t) x= add(mul(x, B), residue(v));
+  return x;
+ }
+ // 参照を前から順につないだ列のハッシュ。別のインスタンスの参照を混ぜてよい。参照 1 つにつき O(1)。
+ template <std::same_as<Sub>... S> static u64 concat(const Sub& a, const S&... b) {
+  u64 x= a.hash();
+  ((x= rolling_hash_internal::add(rolling_hash_internal::mul(x, b.p->pw[b.n]), b.hash())), ...);
   return x;
  }
  // ハッシュ x の文字列の後ろに、ハッシュ y で長さ len_y の文字列をつないだもののハッシュ。O(log len_y)。

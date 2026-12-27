@@ -18,6 +18,7 @@ int compare(int l1, int r1, int l2, int r2) const; // s[l1, r1) と s[l2, r2) �
 static std::uint64_t hash(const std::string& t);
 template <class T> static std::uint64_t hash(const std::vector<T>& t);
 static std::uint64_t base();  // 基数 B (プロセスごとの乱択の値)
+static std::uint64_t concat(const Sub& a, const Sub&... b);  // 参照を前から順につないだ列のハッシュ
 static std::uint64_t concat(std::uint64_t x, std::uint64_t y, std::size_t len_y);
 
 // 部分列の参照 (RollingHash の中の型)
@@ -41,6 +42,7 @@ int lcp(const Sub& a, const Sub& b);       // 最長共通接頭辞の長さ
 - `equal(l1, r1, l2, r2)` は長さが違えば偽、同じならハッシュを 1 回比べます。$O(1)$ です。`equal(a, b, len)` は始まりと長さを受ける形で、こちらは今の提出との互換のために残してあります。
 - `lcp(l1, r1, l2, r2)` は `lcp(a, b)` と同じ倍と二分探索を、`r1` と `r2` で打ち切って行います。$O(\log L)$ です。
 - `compare(l1, r1, l2, r2)` は `lcp` の次の 1 文字を比べます。$O(\log L)$ です。値は $2^{61} - 1$ で割った余りで比べるので、char と unsigned char の列では元の値の順と同じです。
+- `concat(a, b, c, ...)` は、参照 (`sub` の戻り値) を前から順につないだ列のハッシュを返します。別のインスタンスの参照を混ぜてもかまいません。冪の表を引くので、参照 1 つにつき $O(1)$ です。
 - `concat(x, y, len_y)` は、ハッシュ `x` の列の後ろに、ハッシュ `y` で長さ `len_y` の列をつないだもののハッシュを返します。$O(\log \mathit{len}_y)$ です。
 - `base()` は基数 B を返します。モノイドの [monoid::PolyHash61](PolyHash61.md) が、`get` と同じ基数を使うために呼びます。
 
@@ -85,7 +87,7 @@ $h_i$ を `s[0, i)` のハッシュ、$p_i$ を基数の $i$ 乗として持ち�
 
 今の Library の `sub` は 2 つ目の引数が長さで、この型は終わりの位置 (半開区間 `[l, r)`) です。書き直すときは `sub(b, m)` を `sub(b, b + m)` にします。2 引数の `sub` の呼びはすべて直してください。始まりが 0 でない呼び (`rh.sub(t, n - t)` を `rh.sub(t, n)` にする) を 1 つでも抜かすと、assert で落ちます (aoj/2711)。
 
-`RollingHash::hash()` (全体のハッシュ) は `rh.sub(0).hash()` か `rh.get(0, rh.size())` です。`concat_hash(a, b, c)` は、2 つずつ `concat(x, y, len_y)` で畳んで `concat(concat(a.hash(), b.hash(), b.size()), c.hash(), c.size())` と書きます。
+`RollingHash::hash()` (全体のハッシュ) は `rh.sub(0).hash()` か `rh.get(0, rh.size())` です。`concat_hash(a, b, c)` は `RollingHash::concat(a, b, c)` です。
 
 今の Library の `lcs` と `concat_cmp` は、この回に書き直した問題 (atcoder/abc272-f、hackerrank の 2 問、yuki/2454、yuki/765) が使わないので足していません。
 
