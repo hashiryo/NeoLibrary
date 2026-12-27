@@ -1,9 +1,10 @@
 #pragma once
 // 森の辺を切り貼りしながら、連結成分の積と、辺 (v, p) について p を親とした v の部分木の積を答える (Euler Tour Tree)。
-// 木を、頂点の節と辺ごとの 2 つの向きの節を並べた巡回列で持ち、大きさで釣り合いを取る木 (WBT) で分ける。優先度は
-// 持たず、継ぐときは大きい側の木へ降りる。部分木は p->v の節から v->p の節までで、その区間に作用を遅延で当てる。
+// 木を、頂点の節と辺ごとの 2 つの向きの節を並べた巡回列にして、splay 木で持つ。部分木は p->v の節から v->p の節までで、その
+// 区間に作用を遅延で当てる。辺を張るときは、根を付け替えずに、u の列の u の直後へ v の列を割り込ませる (splay 3 回)。
+// 頂点の数は、回転では差で直す。2 段の回転はまとめて行う。
 // M はモノイド (using T、static T ti()、static T op(T, T)) で、作用は区間の頂点の数を受ける mp(T&, E, int) と
-// cp(E&, E) を持つもの (部分木への加算のような使い方)。記録は algo-notes の notes/dynamic-tree.md。
+// cp(E&, E) を持つもの (部分木への加算のような使い方)。操作は償却 O(log N)。記録は algo-notes の notes/dynamic-tree.md。
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -72,359 +73,220 @@ class OpenTable {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T>
 using Vec = std::vector<T, alloc_internal::AllocNoInit<T>>;
-struct Empty {};
-// 作用があるときだけ遅延の作用素を持つ。旗は節に直接置く (同じ型の空の節を 2 つ並べられるように分けてある)。
-template <class M, bool AC>
-struct Extra {};
-template <class M>
-struct Extra<M, true> {
- typename ActionOf<M>::type laz{};
+template <class M, bool AC= ActionLen<M>> struct Lazy {};
+template <class M> struct Lazy<M, true> {
+ typename M::E laz{};
 };
-template <class M>
-struct Node {
- using T = typename M::T;
- using E = typename ActionOf<M>::type;
- static constexpr bool AC = ActionLen<M>;
- T val = M::ti(), sum = M::ti();
- [[no_unique_address]] Extra<M, AC> ex;  // 8 byte ぞろえなので int の前に置く (あとに置くと 4 byte の隙間ができる)
- int l = 0, r = 0, par = 0;
- int size = 0;  // 部分木の要素の数
- int cnt = 0;   // 部分木の頂点の節の数
- [[no_unique_address]] std::conditional_t<AC, bool, Empty> laz_f{};
+template <class M> struct Node {
+ typename M::T val= M::ti(), sum= M::ti();
+ [[no_unique_address]] Lazy<M> ex;
+ int ch[2]= {0, 0}, par= 0;
+ int cnt= 0;        // 部分木の頂点の節の数
+ bool lazf= false;  // 遅延が残っているか
 };
 }  // namespace euler_tour_tree_internal
 
-template <class M>
-class EulerTourTree {
+template <class M> class EulerTourTree {
  public:
-  // a は u->v の向きの節、b は v->u の向きの節。
-  struct Edge {
-   int u, v, a, b;
-  };
+ // a は u->v の向きの節、b は v->u の向きの節。
+ struct Edge {
+  int u, v, a, b;
+ };
 
  private:
-  using T = typename M::T;
-  using E = typename ActionOf<M>::type;
-  using Node = euler_tour_tree_internal::Node<M>;
-  static constexpr bool AC = ActionLen<M>;
-  euler_tour_tree_internal::Vec<Node> t;
-  std::vector<int> free_nodes;
-  euler_tour_tree_internal::OpenTable<Edge> es;
-  int n;
-  static unsigned long long key(int u, int v) {
-   if (u > v) std::swap(u, v);
-   return (unsigned long long)(unsigned)u << 32 | (unsigned)v;
+ using T= typename M::T;
+ using E= typename ActionOf<M>::type;
+ using Node= euler_tour_tree_internal::Node<M>;
+ static constexpr bool AC= ActionLen<M>;
+ int n;
+ euler_tour_tree_internal::Vec<Node> t;  // 頂点の節は 1 .. n、そのあとに辺の節
+ std::vector<int> free_nodes;
+ euler_tour_tree_internal::OpenTable<Edge> es;
+ static unsigned long long key(int u, int v) {
+  if(u > v) std::swap(u, v);
+  return (unsigned long long)(unsigned)u << 32 | (unsigned)v;
+ }
+ [[gnu::always_inline]] void pull(int x) {
+  Node& a= t[x];
+  a.sum= M::op(M::op(t[a.ch[0]].sum, a.val), t[a.ch[1]].sum);
+ }
+ [[gnu::always_inline]] void put(int x, const E& e) {
+  if constexpr(AC) {
+   if(!x) return;
+   Node& a= t[x];
+   if(x <= n) M::mp(a.val, e, 1);
+   M::mp(a.sum, e, a.cnt);
+   if(a.lazf) M::cp(a.ex.laz, e);
+   else a.ex.laz= e, a.lazf= true;
   }
-  [[gnu::always_inline]] void pull(int x) {
-   Node& a = t[x];
-   a.size = t[a.l].size + 1 + t[a.r].size;
-   a.cnt = t[a.l].cnt + (x <= n ? 1 : 0) + t[a.r].cnt;
-   a.sum = M::op(M::op(t[a.l].sum, a.val), t[a.r].sum);
-  }
-  template <bool A = AC>
-  [[gnu::always_inline]] void apply_to(int x, const E& e) {
-   if constexpr (A) {
-    if (!x) return;
-    Node& a = t[x];
-    if (x <= n) M::mp(a.val, e, 1);
-    M::mp(a.sum, e, a.cnt);
-    if (a.laz_f) M::cp(a.ex.laz, e);
-    else a.ex.laz = e, a.laz_f = true;
+ }
+ [[gnu::always_inline]] void push(int x) {
+  if constexpr(AC)
+   if(t[x].lazf) put(t[x].ch[0], t[x].ex.laz), put(t[x].ch[1], t[x].ex.laz), t[x].lazf= false;
+ }
+ // x を、木の根か、祖先 top のすぐ下まで上げる。
+ void splay(int x, int top= 0) {
+  push(x);
+  int p= t[x].par;
+  if(p == top) return;
+  int c= t[x].cnt;
+  for(int g; p != top; p= g) {
+   g= t[p].par;
+   if constexpr(AC) {
+    if(g != top) push(g);
+    push(p), push(x);
    }
-  }
-  [[gnu::always_inline]] void push(int x) {
-   if constexpr (AC)
-    if (t[x].laz_f) apply_to(t[x].l, t[x].ex.laz), apply_to(t[x].r, t[x].ex.laz), t[x].laz_f = false;
-  }
-  // 根まで登って、上から遅延を配る。
-  void push_path(int x) {
-   if (const int p = t[x].par; p) push_path(p);
-   push(x);
-  }
-  // 二つの列を継ぐ。a と b はそれぞれの木の根で、大きい側の木へ降りる。釣り合いは、降りなかった側の子と
-  // 継いだ側を比べ、継いだ側が 4 倍を超えたら継いだ側の根を持ち上げる回転 1 回で直す (列の WBT の join と同じ)。
-  int merge(int a, int b) {
-   if (!a) return b;
-   if (!b) return a;
-   if (t[a].size > t[b].size) {
-    push(a);
-    const int r = merge(t[a].r, b);
-    t[a].r = r, t[r].par = a;  // b は空でないので r は必ず非 0
-    pull(a);
-    if (t[a].l && t[t[a].l].size * 4 >= t[r].size) return a;
-    push(r);
-    const int b2 = t[r].l;
-    t[a].r = b2;
-    if (b2) t[b2].par = a;
-    t[r].par = t[a].par, t[a].par = r;
-    pull(a), t[r].l = a, pull(r);
-    return r;
+   const int cp= t[p].cnt, d= t[p].ch[1] == x;
+   if(g == top) {
+    const int b= t[x].ch[!d];
+    t[p].ch[d]= b, t[b].par= p, t[p].par= x, t[x].ch[!d]= p, t[p].cnt= cp - c + t[b].cnt, c= cp, pull(p);
+    if(g) t[g].ch[t[g].ch[1] == p]= x;
+    p= g;
+    break;
    }
-   push(b);
-   const int l = merge(a, t[b].l);
-   t[b].l = l, t[l].par = b;
-   pull(b);
-   if (t[b].r && t[t[b].r].size * 4 >= t[l].size) return b;
-   push(l);
-   const int b2 = t[l].r;
-   t[b].l = b2;
-   if (b2) t[b2].par = b;
-   t[l].par = t[b].par, t[b].par = l;
-   pull(b), t[l].r = b, pull(l);
-   return l;
-  }
-  // 列 x を、先頭の k 個と残りに分ける。
-  void split(int x, int k, int& a, int& b) {
-   if (!x) return a = 0, b = 0, void();
-   push(x);
-   const int ls = t[t[x].l].size;
-   if (k <= ls) {
-    split(t[x].l, k, a, t[x].l);
-    if (t[x].l) t[t[x].l].par = x;
-    t[x].par = 0;
-    b = x;
-    pull(x);
+   const int cg= t[g].cnt, e= t[g].ch[1] == p, up= t[g].par, b= t[x].ch[!d];
+   t[p].ch[d]= b, t[b].par= p, t[p].par= x, t[x].ch[!d]= p;
+   if(d == e) {
+    const int a= t[p].ch[!d];
+    t[g].ch[d]= a, t[a].par= g, t[p].ch[!d]= g, t[g].par= p;
+    t[g].cnt= cg - cp + t[a].cnt, t[p].cnt= cg - c + t[b].cnt, pull(g), pull(p);
    } else {
-    split(t[x].r, k - ls - 1, t[x].r, b);
-    if (t[x].r) t[t[x].r].par = x;
-    t[x].par = 0;
-    a = x;
-    pull(x);
+    const int a= t[x].ch[d];
+    t[g].ch[e]= a, t[a].par= g, t[x].ch[d]= g, t[g].par= x;
+    t[p].cnt= cp - c + t[b].cnt, t[g].cnt= cg - cp + t[a].cnt, pull(p), pull(g);
    }
+   c= cg;
+   if(up) t[up].ch[t[up].ch[1] == g]= x;
+   g= up;
   }
-  // 列の先頭から x より前の要素の数。
-  int rank(int x) const {
-   int r = t[t[x].l].size;
-   for (int y = x; t[y].par;) {
-    const int p = t[y].par;
-    if (t[p].r == y) r += t[t[p].l].size + 1;
-    y = p;
-   }
-   return r;
-  }
-  int root_of(int x) const {
-   while (t[x].par) x = t[x].par;
-   return x;
-  }
-  // 部分木 x の中の位置 [l, r) の積。
-  T range_sum(int x, int l, int r) {
-   if (!x || l >= r) return M::ti();
-   if (l == 0 && r == t[x].size) return t[x].sum;
-   push(x);
-   const int ls = t[t[x].l].size;
-   T s = M::ti();
-   if (l < ls) s = range_sum(t[x].l, l, std::min(r, ls));
-   if (l <= ls && ls < r) s = M::op(s, t[x].val);
-   if (r > ls + 1) s = M::op(s, range_sum(t[x].r, std::max(l, ls + 1) - ls - 1, r - ls - 1));
-   return s;
-  }
-  // 部分木 x の中の位置 [l, r) に作用を当てる。
-  template <bool A = AC>
-  void range_apply(int x, int l, int r, const E& e) {
-   if constexpr (A) {
-    if (!x || l >= r) return;
-    if (l == 0 && r == t[x].size) return apply_to(x, e), void();
-    push(x);
-    const int ls = t[t[x].l].size;
-    if (l < ls) range_apply(t[x].l, l, std::min(r, ls), e);
-    if (l <= ls && ls < r)
-     if (x <= n) M::mp(t[x].val, e, 1);
-    if (r > ls + 1) range_apply(t[x].r, std::max(l, ls + 1) - ls - 1, r - ls - 1, e);
-    pull(x);
-   }
-  }
-  // x を先頭に回した列の根を返す。root は x の木の根 (root_of(x))。
-  int reroot(int x, int root) {
-   const int k = rank(x);
-   int a, b;
-   split(root, k, a, b);
-   const int m = merge(b, a);
-   t[m].par = 0;
-   return m;
-  }
-  // v から p へ向かう節と p から v へ向かう節。辺は (u,v) の向きで覚えてある。
-  std::pair<int, int> edge_nodes(int v, int p) const {
-   const Edge* found = es.find(key(v, p));
-   assert(found);
-   if (found->u == v) return {found->a, found->b};
-   return {found->b, found->a};
-  }
-  void reset(int x) {
-   Node& a = t[x];
-   a.l = a.r = a.par = 0, a.size = 1, a.cnt = x <= n ? 1 : 0;
-   a.val = M::ti(), a.sum = a.val;
-   if constexpr (AC) a.laz_f = false;
-  }
-  int alloc_edge_node() {
-   if (!free_nodes.empty()) {
-    const int x = free_nodes.back();
-    free_nodes.pop_back();
-    reset(x);
-    return x;
-   }
-   const int x = int(t.size());
-   t.emplace_back();
-   reset(x);
-   return x;
-  }
-  void free_edge_node(int x) {
-   reset(x);
-   free_nodes.push_back(x);
-  }
-  // seq の [l, r) から、区間の中央を根にした釣り合った木を組む。根を返す。
-  int build_balanced(const std::vector<int>& seq, int l, int r) {
-   if (l >= r) return 0;
-   const int m = (l + r) >> 1, x = seq[m];
-   const int L = build_balanced(seq, l, m), R = build_balanced(seq, m + 1, r);
-   t[x].l = L, t[x].r = R;
-   if (L) t[L].par = x;
-   if (R) t[R].par = x;
-   t[x].par = 0;
-   pull(x);
-   return x;
-  }
+  t[x].par= p, t[x].cnt= c, pull(x);
+ }
+ // 根 x の子 d を切り離して返す。
+ int detach(int x, int d) {
+  const int c= t[x].ch[d];
+  if(c) t[x].ch[d]= 0, t[c].par= 0, t[x].cnt-= t[c].cnt;
+  return c;
+ }
+ void attach(int x, int d, int c) {
+  if(c) t[x].ch[d]= c, t[c].par= x, t[x].cnt+= t[c].cnt;
+ }
+ // 木 l の列の後ろに木 r の列をつなぎ、根を返す。
+ int merge(int l, int r) {
+  if(!l || !r) return l ? l : r;
+  while(t[l].ch[1]) l= t[l].ch[1];
+  return splay(l), attach(l, 1, r), pull(l), l;
+ }
+ // p->v の節 s と v->p の節 t を、根とそのすぐ下に出す。v の側は、t が右の子なら t の左、左の子なら s の右と t の左。
+ std::pair<int, int> expose(int v, int p) {
+  const Edge* e= es.find(key(v, p));
+  assert(e);
+  const int s= e->u == v ? e->b : e->a, q= e->u == v ? e->a : e->b;
+  return splay(s), splay(q, s), std::pair(s, q);
+ }
+ int arc() {
+  if(free_nodes.empty()) return t.emplace_back(), int(t.size()) - 1;
+  const int x= free_nodes.back();
+  return free_nodes.pop_back(), t[x]= Node(), x;
+ }
+ // seq の [l, r) から、区間の中央を根にした釣り合った木を組む。根を返す。
+ int build_balanced(const std::vector<int>& seq, int l, int r) {
+  if(l >= r) return 0;
+  const int m= (l + r) >> 1, x= seq[m];
+  t[x].ch[0]= t[x].ch[1]= t[x].par= 0;
+  attach(x, 0, build_balanced(seq, l, m)), attach(x, 1, build_balanced(seq, m + 1, r));
+  return pull(x), x;
+ }
 
  public:
-  explicit EulerTourTree(int n_): t(std::size_t(n_ + 1)), n(n_) {
-   t.reserve(std::size_t(3 * n_ + 8));  // 森なら辺の節は 2(n-1) 個まで
-   for (int v = 1; v <= n; ++v) reset(v);
+ explicit EulerTourTree(int n_): n(n_), t(std::size_t(n_) + 1) {
+  t.reserve(3 * std::size_t(n) + 8);  // 森なら辺の節は 2(n - 1) 個まで
+  for(int v= 1; v <= n; ++v) t[v].cnt= 1;
+ }
+ // 辺の列 (森でもよい) と頂点の値から O(N) で組む。
+ template <EdgeRange Es> EulerTourTree(int n_, const Es& edges, const std::vector<T>& a): EulerTourTree(n_) {
+  const int m= int(edges.size()), base= n + 1;
+  t.resize(std::size_t(n) + 1 + 2 * std::size_t(m));
+  for(int v= 0; v < n; ++v) t[v + 1].val= t[v + 1].sum= a[v];
+  // 頂点ごとの辺の列。2 e + d は、辺 e の端 d から出る向き。
+  std::vector<int> head(n + 1), adj(2 * std::size_t(m));
+  for(const auto& [u, v]: edges) ++head[u], ++head[v];
+  for(int i= 0, s= 0; i <= n; ++i) s+= head[i], head[i]= s;
+  std::vector<std::array<int, 2>> ends(m);
+  for(int e= m; e--;) {
+   const auto& [u0, v0]= edges[e];
+   const int u= u0, v= v0;
+   ends[e]= {u, v}, adj[--head[v]]= 2 * e + 1, adj[--head[u]]= 2 * e, es.insert(key(u, v), Edge{u, v, base + 2 * e, base + 2 * e + 1});
   }
-  // 辺の列 (森でもよい) と頂点の値から O(N) で組む。頂点の節は 1..N、辺の節は N+1 から。
-  template <EdgeRange Es> EulerTourTree(int n_, const Es& edges, const std::vector<T>& a) {
-   n = n_;
-   const int E = int(edges.size()), base = n + 1;
-   t.resize(std::size_t(n + 2 * E + 2));
-   for (int v = 1; v <= n; ++v) reset(v), t[v].val = a[v - 1], t[v].sum = a[v - 1];
-   std::vector<int> head(n, -1), to(2 * E), nxt(2 * E), eid(2 * E), dir(2 * E);
-   int ec = 0;
-   auto add_arc = [&](int u, int v, int e, int d) { to[ec] = v, nxt[ec] = head[u], eid[ec] = e, dir[ec] = d, head[u] = ec++; };
-   for (int e = 0; e < E; ++e) {
-    const auto& [u0, v0] = edges[e];
-    const int u = u0, v = v0;
-    add_arc(u, v, e, 0), add_arc(v, u, e, 1);
-    es.insert(key(u, v), Edge{u, v, base + 2 * e, base + 2 * e + 1});
-   }
-   std::vector<char> seen(n, 0);
-   std::vector<int> seq;
-   seq.reserve(std::size_t(n + 2 * E));
-   std::vector<int> su, sp, se, snode;
-   for (int root = 0; root < n; ++root) {
-    if (seen[root]) continue;
-    const int start = int(seq.size());
-    seen[root] = 1, seq.push_back(root + 1);
-    su.push_back(root), sp.push_back(-1), se.push_back(head[root]), snode.push_back(-1);
-    while (!su.empty()) {
-     const int u = su.back(), p = sp.back();
-     int& e = se.back();
-     int v = -1, ee = -1, dd = -1;
-     while (e != -1) {
-      const int idx = e;
-      e = nxt[idx];
-      if (to[idx] != p) {
-       v = to[idx], ee = eid[idx], dd = dir[idx];
-       break;
-      }
-     }
-     if (v == -1) {
-      if (const int in = snode.back(); in != -1) reset(in), seq.push_back(in);
-      su.pop_back(), sp.pop_back(), se.pop_back(), snode.pop_back();
-     } else {
-      assert(!seen[v]);  // 入力は森 (閉路も重複辺も無い)
-      seen[v] = 1;
-      const int node = base + 2 * ee + dd;
-      reset(node);
-      seq.push_back(node), seq.push_back(v + 1);
-      su.push_back(v), sp.push_back(u), se.push_back(head[v]), snode.push_back(base + 2 * ee + (dd ^ 1));
-     }
+  std::vector<int> it(head.begin(), head.end() - 1), in(n, -2), seq;
+  for(int r= 0; r < n; ++r) {
+   if(in[r] != -2) continue;
+   seq.assign(1, r + 1), in[r]= -1;
+   for(int u= r;;) {
+    if(it[u] == head[u + 1]) {
+     const int e= in[u];  // u へ入った向き
+     if(e < 0) break;
+     seq.push_back(base + (e ^ 1)), u= ends[e >> 1][e & 1];
+     continue;
     }
-    build_balanced(seq, start, int(seq.size()));
+    const int e= adj[it[u]++];
+    if(e == (in[u] ^ 1) && in[u] >= 0) continue;
+    const int v= ends[e >> 1][~e & 1];
+    assert(in[v] == -2);  // 入力は森 (閉路も重複辺も無い)
+    in[v]= e, seq.push_back(base + e), seq.push_back(v + 1), u= v;
    }
+   build_balanced(seq, 0, int(seq.size()));
   }
-  int size() const { return n; }
-  bool edge_exists(int u, int v) const { return es.contains(key(u, v)); }
-  T get(int v) {
-   const int x = v + 1;
-   push_path(x);
-   return t[x].val;
-  }
-  void set(int v, T x) {
-   const int y = v + 1;
-   push_path(y);
-   t[y].val = x;
-   for (int z = y; z; z = t[z].par) pull(z);
-  }
-  void link(int u, int v) {
-   assert(u != v && !edge_exists(u, v));
-   const int r0u = root_of(u + 1), r0v = root_of(v + 1);
-   assert(r0u != r0v);  // 同じ成分の 2 頂点をつなぐと巡回列が二重になる
-   const int a = alloc_edge_node(), b = alloc_edge_node();
-   const int ru = reroot(u + 1, r0u), rv = reroot(v + 1, r0v);
-   const int x = merge(merge(merge(ru, a), rv), b);
-   t[x].par = 0;
-   es.insert(key(u, v), Edge{u, v, a, b});
-  }
-  void cut(int u, int v) {
-   const Edge* found = es.find(key(u, v));
-   assert(found);
-   const Edge e = *found;
-   es.erase(key(u, v));
-   int a, b;
-   if (e.u == u) a = e.a, b = e.b;
-   else a = e.b, b = e.a;
-   const int root = root_of(a);
-   const int ra = rank(a), rb = rank(b);
-   int p1, p2, p3, p4, p5, mid;
-   if (ra > rb) {  // [.. b .. u の側 .. a ..] で、v の側は p1 と p5 に分かれる
-    split(root, rb, p1, p2);           // p1: v の側の前半, p2: b から
-    split(p2, 1, mid, p3);             // mid = b
-    split(p3, ra - rb - 1, mid, p4);   // mid = u の側 (切れて 1 つの木になる)
-    split(p4, 1, mid, p5);             // mid = a
-    static_cast<void>(merge(p5, p1));  // v の側を継ぎ直す
-   } else {  // [.. a .. v の側 .. b ..] で、u の側は p1 と p5 に分かれる
-    split(root, ra, p1, p2);
-    split(p2, 1, mid, p3);             // mid = a
-    split(p3, rb - ra - 1, mid, p4);   // mid = v の側 (切れて 1 つの木になる)
-    split(p4, 1, mid, p5);             // mid = b
-    static_cast<void>(merge(p5, p1));  // u の側を継ぎ直す
-   }
-   free_edge_node(a), free_edge_node(b);
-  }
-  bool connected(int u, int v) { return root_of(u + 1) == root_of(v + 1); }
-  // 頂点 v の木の全体の積。
-  T prod_tree(int v) {
-   const int x = root_of(v + 1);
-   return t[x].sum;
-  }
-  // 木の全体の頂点の数。
-  int tree_size(int v) {
-   const int x = root_of(v + 1);
-   return t[x].cnt;
-  }
-  // 木の全体への作用。
-  template <bool A = AC>
-  void apply_tree(int v, const E& e) {
-   static_assert(A, "\"apply_tree\" is not available");
-   if constexpr (A) apply_to(root_of(v + 1), e);
-  }
-  // 辺 (v, p) について、p を親とした v の部分木の積。v と p は辺で結ばれていること。
-  T prod_subtree(int v, int p) {
-   auto [a, b] = edge_nodes(v, p);  // a: v->p, b: p->v
-   const int root = root_of(b);
-   const int ra = rank(a), rb = rank(b);
-   if (ra > rb) return range_sum(root, rb + 1, ra);
-   T s = range_sum(root, rb + 1, t[root].size);
-   return M::op(s, range_sum(root, 0, ra));
-  }
-  // 辺 (v, p) について、p を親とした v の部分木への作用。
-  template <bool A = AC>
-  void apply_subtree(int v, int p, const E& e) {
-   static_assert(A, "\"apply_subtree\" is not available");
-   if constexpr (A) {
-    auto [a, b] = edge_nodes(v, p);  // a: v->p, b: p->v
-    const int root = root_of(b);
-    const int ra = rank(a), rb = rank(b);
-    if (ra > rb) range_apply(root, rb + 1, ra, e);
-    else range_apply(root, rb + 1, t[root].size, e), range_apply(root, 0, ra, e);
-   }
-  }
+ }
+ int size() const { return n; }
+ bool edge_exists(int u, int v) const { return es.contains(key(u, v)); }
+ T get(int v) { return splay(v + 1), t[v + 1].val; }
+ void set(int v, T x) { splay(v + 1), t[v + 1].val= std::move(x), pull(v + 1); }
+ // 辺 (u, v) を張る。u の列 A u B と v の列 C v D を、A u a v D C b B にする。
+ void link(int u, int v) {
+  const int a= arc(), b= arc();
+  es.insert(key(u, v), Edge{u, v, a, b});
+  const int x= u + 1, y= v + 1;
+  splay(x), splay(y);
+  assert(x != y && !t[x].par);  // 同じ成分の 2 頂点をつなぐと巡回列が二重になる
+  const int B= detach(x, 1), C= detach(y, 0), D= detach(y, 1);
+  attach(b, 0, C), attach(b, 1, B), pull(b);
+  attach(y, 0, a), attach(y, 1, merge(D, b)), pull(y);
+  attach(x, 1, y), pull(x);
+ }
+ void cut(int u, int v) {
+  const Edge* f= es.find(key(u, v));
+  assert(f);
+  const int a= f->a, b= f->b;
+  es.erase(key(u, v));
+  splay(a);
+  const int P= detach(a, 0), S= detach(a, 1);  // 列は P a S
+  splay(b);
+  const bool first= P && (P == b || t[P].par);  // b は P の中にあったか
+  const int L= detach(b, 0), R= detach(b, 1);
+  first ? merge(L, S) : merge(P, R);
+  free_nodes.push_back(a), free_nodes.push_back(b);
+ }
+ bool connected(int u, int v) { return splay(u + 1), u == v || (splay(v + 1), t[u + 1].par); }
+ // 頂点 v の木の全体の積。
+ T prod_tree(int v) { return splay(v + 1), t[v + 1].sum; }
+ // 木の全体の頂点の数。
+ int tree_size(int v) { return splay(v + 1), t[v + 1].cnt; }
+ // 木の全体への作用。
+ void apply_tree(int v, const E& e) {
+  static_assert(AC, "\"apply_tree\" is not available");
+  splay(v + 1), put(v + 1, e);
+ }
+ // 辺 (v, p) について、p を親とした v の部分木の積。v と p は辺で結ばれていること。
+ T prod_subtree(int v, int p) {
+  const auto [s, q]= expose(v, p);
+  const T& x= t[t[q].ch[0]].sum;
+  return t[s].ch[1] == q ? x : M::op(t[t[s].ch[1]].sum, x);
+ }
+ // 辺 (v, p) について、p を親とした v の部分木への作用。
+ void apply_subtree(int v, int p, const E& e) {
+  static_assert(AC, "\"apply_subtree\" is not available");
+  const auto [s, q]= expose(v, p);
+  if(t[s].ch[1] != q) put(t[s].ch[1], e);
+  put(t[q].ch[0], e), pull(q), pull(s);
+ }
 };
