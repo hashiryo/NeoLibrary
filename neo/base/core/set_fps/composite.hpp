@@ -21,8 +21,9 @@ template <class T> std::vector<T> egf_comp(const std::vector<T>& F, const std::v
    return h;
   }
  }
- std::vector<T> G(F.begin(), F.begin() + std::min<std::size_t>(F.size(), n + 1));
- if(G.empty()) G.push_back(T());
+ const std::size_t m= std::min<std::size_t>(F.size(), n + 1);
+ std::vector<T> G(std::max<std::size_t>(m, 1));
+ std::copy_n(F.begin(), m, G.begin());
  return sps_generic::egf_comp(G, f);
 }
 template <class T> std::vector<T> poly_comp(const std::vector<T>& P, const std::vector<T>& f) {
