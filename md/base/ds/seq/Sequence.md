@@ -19,6 +19,7 @@ template <class It> Sequence(It bg, It ed);
 int size() const;
 bool empty() const;
 void clear();
+static void reset();                 // この型の木を全部捨てて、置き場を空にする
 std::pair<Sequence, Sequence> split(int k);              // 先頭の k 個と残り
 std::tuple<Sequence, Sequence, Sequence> split3(int a, int b);  // [0, a)、[a, b)、[b, n)
 Sequence operator+(Sequence rhs) const;                  // つなげた列
@@ -42,6 +43,8 @@ std::vector<T> dump();
 ```
 
 どの操作も、木の深さと塊の大きさの和に比例する手間です。同じ型の木は節と塊の置き場を共有するので、別の木どうしで切り貼りできます。木の値を写すと同じ木を指すだけになるので、切ったりつなげたりしたあとは元の値を使わないでください。
+
+木を捨てても、節は置き場に残ります。テストケースごとに列を作り直すときや、短い列をたくさん作っては捨てるときは、切れ目で `Sequence<M>::reset()` を呼んで置き場を空にしてください。塊は値が 1 個でも決まった大きさを取るので、20 個の `long long` の列で 1 本 1 KB ほど残ります。`clear()` は、その値を空の列にするだけです。
 
 `monoid::AffineSum<ZMod<P>>` (法が定数の 1 次関数と区間和、[monoid/Affine](../../core/algebra/monoid/Affine.md)) を渡すと、塊の大きさが 512 になり、塊の中の和と作用を AVX2 で回します。
 

@@ -377,7 +377,10 @@ public:
  static void reserve(std::size_t n) { nm.reserve(n), nl.reserve(n); }
  int size() const { return root ? (int)size(root) : 0; }
  bool empty() const { return !root; }
+ // 空の列にする。節は置き場に返さない (つなげたあとの列や写した版は、別の木がその節を使っているため)。
  void clear() { root= 0; }
+ // この型の木を全部捨て、置き場を空にする。前に作った木は使えなくなる。
+ static void reset() { nm.resize(1), nl.resize(1), free_nm.clear(), free_nl.clear(), gc_at= std::size_t(1) << 22; }
  std::pair<WeightBalancedTree, WeightBalancedTree> split(int k) const {
   const auto [l, r]= split(root, k);
   return {of(l), of(r)};

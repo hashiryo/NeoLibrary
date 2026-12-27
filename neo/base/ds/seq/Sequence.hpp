@@ -632,7 +632,10 @@ public:
  }
  int size() const { return nd[root].cnt; }
  bool empty() const { return !root; }
+ // 空の列にする。節は置き場に返さない (つなげたあとの列は、別の木がその節を使っているため)。
  void clear() { root= 0; }
+ // この型の木を全部捨て、置き場を空にする。前に作った木は使えなくなる。
+ static void reset() { nd.resize(1), freed.clear(); }
  std::pair<Sequence, Sequence> split(int k) {
   int a, b;
   split(root, k, a, b);
