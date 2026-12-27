@@ -25,6 +25,7 @@ template <class T = long long> class PiecewiseLinearConvex {
   std::optional<D> operator()(T x);     // f(x)。定義域の外は nullopt
   std::optional<D> min();               // 最小値。下に有界でなければ nullopt
   std::array<T, 2> argmin();            // 最小を取る x の区間。端の無い側へ伸びるときと解が無いときは {1, 0}
+std::size_t size() const;               // 折れ点の数
   PiecewiseLinearConvex& operator+=(PiecewiseLinearConvex g);
   PiecewiseLinearConvex operator+(PiecewiseLinearConvex g) const;
 };
