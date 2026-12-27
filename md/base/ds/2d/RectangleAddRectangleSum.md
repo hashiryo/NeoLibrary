@@ -3,7 +3,7 @@ title: 長方形の加算と長方形の和 (オフライン)
 documentation_of: ../../neo/base/ds/2d/RectangleAddRectangleSum.hpp
 ---
 
-長方形 `[l, r) × [d, u)` への重みの加算を全部受けたあと、長方形 `[l, r) × [d, u)` の和を答えます。加算と問いを積んでから、`solve` で問いをまとめて解きます (問いは順不同)。
+長方形 `[l, r) × [d, u)` への重みの加算を全部受けたあと、長方形 `[l, r) × [d, u)` の和を答えます。加算と問いを積んでから、`solve` で問いをまとめて解きます。**問いは、積んだ順によらず全部の加算を見ます** (問いのあとに積んだ加算も入ります)。
 
 ```cpp
 template <class T = int, class W = ZMod<998244353>> class RectangleAddRectangleSum;
