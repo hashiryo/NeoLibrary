@@ -19,6 +19,7 @@
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/core/util/alloc.hpp"
+#include "neo/base/ds/tree/LinkCutTree.hpp"
 
 namespace incremental_bridge_block_tree_internal {
 template <class T>
@@ -84,8 +85,8 @@ class IncrementalBridgeBlockTree {
     break;
    }
    push(g), push(p), push(x);
-   if ((t[g].ch[1] == p) == (t[p].ch[1] == x)) rotate(p), rotate(x);
-   else rotate(x), rotate(x);
+   const auto [i, j, b, c] = link_cut_tree_internal::double_rotate(t, x, p, g);
+   t[x].cnt = t[g].cnt, t[x].sum = t[g].sum, pull(i), pull(j);
   }
   push(x);
  }
@@ -265,8 +266,8 @@ class IncrementalBridgeBlockTree<void> {
     break;
    }
    push(g), push(p), push(x);
-   if ((t[g].ch[1] == p) == (t[p].ch[1] == x)) rotate(p), rotate(x);
-   else rotate(x), rotate(x);
+   const auto [i, j, b, c] = link_cut_tree_internal::double_rotate(t, x, p, g);
+   t[x].cnt = t[g].cnt, pull(i), pull(j);
   }
   push(x);
  }

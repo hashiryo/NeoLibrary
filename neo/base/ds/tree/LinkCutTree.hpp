@@ -47,6 +47,27 @@ void hang(int n, const Edges& edges, F&& f) {
   }
 }
 
+// splay の 2 段の回転をまとめて行い、x を、親 p とその親 g の上に出す。番号だけをつなぎ替える。1 段ずつ 2 回回すと、途中の
+// 形の集約と番号も書くことになる。返す i と j は、集約を作り直す節を作り直す順に並べたもの (x の集約は g の前の集約になる)、
+// b と c は、p と g の子に移った節 (無ければ 0)。
+struct DoubleRotation {
+ int i, j, b, c;
+};
+template <class Nodes>
+[[gnu::always_inline]] inline DoubleRotation double_rotate(Nodes& t, int x, int p, int g) {
+ const int gg = t[g].par, d = t[p].ch[1] == x, e = t[g].ch[1] == p, b = t[x].ch[!d];
+ t[p].ch[d] = b, t[b].par = p, t[p].par = x, t[x].par = gg, t[x].ch[!d] = p;
+ if (gg > 0) t[gg].ch[t[gg].ch[1] == g] = x;
+ if (d == e) {
+  const int c = t[p].ch[!d];
+  t[g].ch[d] = c, t[c].par = g, t[p].ch[!d] = g, t[g].par = p;
+  return {g, p, b, c};
+ }
+ const int c = t[x].ch[d];
+ t[g].ch[e] = c, t[c].par = g, t[x].ch[d] = g, t[g].par = x;
+ return {p, g, b, c};
+}
+
 // 要る枚だけを持つ。使わないときは空になる。空のメンバを同じ型で 3 個並べると、同じ型の部分オブジェクトは
 // 同じ番地を持てないので、節が 40 byte に膨らむ。1 個の構造体にまとめて 32 byte に収める。
 template <class M, bool NC, bool AC>
@@ -148,8 +169,10 @@ class LinkCutTree {
     break;
    }
    push(g), push(p), push(x);
-   if ((t[g].ch[1] == p) == (t[p].ch[1] == x)) rotate(p), rotate(x);
-   else rotate(x), rotate(x);
+   const auto [i, j, b, c] = link_cut_tree_internal::double_rotate(t, x, p, g);
+   t[x].sum = std::move(t[g].sum);
+   if constexpr (NC) t[x].ex.rsum = std::move(t[g].ex.rsum);
+   pull(i), pull(j);
   }
   push(x);
  }
@@ -338,8 +361,8 @@ class SubtreeLinkCutTree {
     return;
    }
    push(g), push(p), push(x);
-   if ((t[g].ch[1] == p) == (t[p].ch[1] == x)) rotate(p), rotate(x);
-   else rotate(x), rotate(x);
+   const auto [i, j, b, c] = link_cut_tree_internal::double_rotate(t, x, p, g);
+   t[x].sum = t[g].sum, pull(i), pull(j);
   }
   push(x);
  }
@@ -470,8 +493,7 @@ class LinkCutTree<void> {
     break;
    }
    push(g), push(p), push(x);
-   if ((t[g].ch[1] == p) == (t[p].ch[1] == x)) rotate(p), rotate(x);
-   else rotate(x), rotate(x);
+   link_cut_tree_internal::double_rotate(t, x, p, g);
   }
   push(x);
  }

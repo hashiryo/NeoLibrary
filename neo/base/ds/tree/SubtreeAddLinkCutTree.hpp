@@ -134,8 +134,17 @@ class SubtreeAddLinkCutTree {
     break;
    }
    push(g), push(p), push(x);
-   if ((t[g].ch[1] == p) == (t[p].ch[1] == x)) rotate(p), rotate(x);
-   else rotate(x), rotate(x);
+   const auto [i, j, b, c] = link_cut_tree_internal::double_rotate(t, x, p, g);
+   if constexpr (CC) {  // rotate を 2 回したときの遅延をまとめて書く
+    const E xa = t[x].add, pa = t[p].add, ga = t[g].add;
+    E s = xa;
+    M::cp(s, pa);
+    const E ca = i == g ? pa : s;
+    if (b) M::cp(t[b].add, xa), M::mp(t[b].sum, xa, t[b].sz);
+    if (c) M::cp(t[c].add, ca), M::mp(t[c].sum, ca, t[c].sz);
+    t[p].add = M::inve(xa), t[g].add = M::inve(ca), M::cp(s, ga), t[x].add = s;
+   } else t[x].sum = t[g].sum, t[x].sz = t[g].sz;
+   pull(i), pull(j);
   }
   push(x);
  }
