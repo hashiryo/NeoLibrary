@@ -12,8 +12,9 @@
 #include <vector>
 // GF(2) の行列を Matrix と同じ使い方で使えるようにする (Matrix<ZMod<2>>)。キーとなる Matrix の主のテンプレートは Matrix.hpp にあり、
 // ここで ZMod<2> のときの実装を選ぶ (SegmentTree が構造体に合わせて速い木を選ぶのと同じ作り)。中は BitMatrix に持ち、積、累乗、
-// 転置、掃き出しは BitMatrix のものをそのまま使う。行列式、階数、連立方程式、核、逆行列は det、matrix_rank、solve、
-// solve_with_kernel、kernel、inverse の多重定義として置く。Matrix.hpp も BitMatrix.hpp もこのヘッダを読まないので、
+// 転置、掃き出しは BitMatrix のものをそのまま使う。行列式、階数、連立方程式、核、逆行列、余因子行列、パフィアン、特性多項式は
+// det、matrix_rank、solve、solve_with_kernel、kernel、inverse、adjugate、pfaffian、hessenberg、characteristic_polynomial の
+// 多重定義として置く。Matrix.hpp も BitMatrix.hpp もこのヘッダを読まないので、
 // Matrix<ZMod<2>> を使うときはこのヘッダを include する (Matrix.hpp だけを読んで Matrix<ZMod<2>> を使うと、主のテンプレートの
 // static_assert で止まる)。
 template <class X> struct Matrix;
@@ -243,6 +244,7 @@ public:
  friend std::optional<std::pair<std::vector<T>, Matrix>> solve_with_kernel(const Matrix& a, const std::vector<T>& b);
  friend Matrix kernel(const Matrix& a);
  friend std::optional<Matrix> inverse(Matrix a);
+ friend Matrix hessenberg(Matrix a);
 };
 // クラスの中で後ろに置いた代理どうしの演算。
 inline ZMod<2> Matrix<ZMod<2>>::ConstRef::operator+(const Ref& r) const && { return T(int(rd()) + int(r.rd())); }
@@ -281,4 +283,72 @@ inline std::optional<Matrix<ZMod<2>>> inverse(Matrix<ZMod<2>> a) {
  auto r= a.bm.inverse();
  if(!r) return std::nullopt;
  return Matrix<ZMod<2>>(std::move(*r));
+}
+// 正則なら行列式が 1 なので逆行列。階数が n - 1 なら、A x = 0 と y^T A = 0 の 0 でない解で x y^T (係数は 1 しかない)。
+inline Matrix<ZMod<2>> adjugate(const Matrix<ZMod<2>>& a) {
+ const int n= a.height();
+ if(auto r= inverse(a)) return *std::move(r);
+ Matrix<ZMod<2>> c(n, n);
+ const auto x= kernel(a);  // 基底は行に並ぶ
+ if(x.height() != 1) return c;
+ const auto y= kernel(a.transpose());
+ for(int i= 0; i < n; ++i)
+  if(x[0][i])
+   for(int j= 0; j < n; ++j) c[i][j]= y[0][j];
+ return c;
+}
+// Pf(A)^2 = det(A) で、GF(2) では x^2 = x なので行列式と同じ。
+inline ZMod<2> pfaffian(Matrix<ZMod<2>> a) { return det(std::move(a)); }
+// 相似変換で上 Hessenberg 形に直す。行は XOR でまとめて引き、列の操作は「消した行の集まりと行の共通の bit の数の偶奇」で足す。O(n^3 / 64)。
+inline Matrix<ZMod<2>> hessenberg(Matrix<ZMod<2>> a) {
+ using u64= unsigned long long;
+ const int n= a.height(), W= a.bm.words();
+ assert(n == a.width());
+ std::vector<u64> f(W);
+ for(int k= 0; k + 2 < n; ++k) {
+  int p= k + 1;
+  while(p < n && !a.bm.get(p, k)) ++p;
+  if(p == n) continue;
+  if(p != k + 1) {
+   std::swap_ranges(a.bm.row_words(p), a.bm.row_words(p) + W, a.bm.row_words(k + 1));
+   for(int i= 0; i < n; ++i)
+    if(a.bm.get(i, p) != a.bm.get(i, k + 1)) a.bm.flip(i, p), a.bm.flip(i, k + 1);
+  }
+  std::fill(f.begin(), f.end(), 0);
+  const u64* r= a.bm.row_words(k + 1);
+  for(int i= k + 2; i < n; ++i)
+   if(a.bm.get(i, k)) {
+    u64* x= a.bm.row_words(i);
+    for(int w= k >> 6; w < W; ++w) x[w]^= r[w];
+    f[i >> 6]|= u64(1) << (i & 63);
+   }
+  for(int i= 0; i < n; ++i) {
+   const u64* x= a.bm.row_words(i);
+   u64 s= 0;
+   for(int w= (k + 2) >> 6; w < W; ++w) s^= x[w] & f[w];
+   if(__builtin_parityll(s)) a.bm.flip(i, k + 1);
+  }
+ }
+ return a;
+}
+// det(xI - A) の係数 p_0, ..., p_n。Hessenberg 形に直し、左上 k × k の特性多項式を漸化式で求める。O(n^3 / 64)。
+inline std::vector<ZMod<2>> characteristic_polynomial(Matrix<ZMod<2>> a) {
+ using u64= unsigned long long;
+ const Matrix<ZMod<2>> h= hessenberg(std::move(a));
+ const int n= h.height(), W= (n >> 6) + 1;
+ std::vector<u64> P(std::size_t(n + 1) * W);
+ P[0]= 1;
+ for(int k= 0; k < n; ++k) {
+  u64 *q= &P[std::size_t(k + 1) * W], c= 0;
+  const u64* p= q - W;
+  for(int w= 0; w < W; ++w) q[w]= p[w] << 1 | c, c= p[w] >> 63;
+  for(int i= k; i >= 0; --i) {  // t = H[i + 1][i] ... H[k][k - 1] が 1 のあいだ
+   if(h[i][k])
+    for(int w= 0; w < W; ++w) q[w]^= P[std::size_t(i) * W + w];
+   if(i && !h[i][i - 1]) break;
+  }
+ }
+ std::vector<ZMod<2>> r(n + 1);
+ for(int i= 0; i <= n; ++i) r[i]= ZMod<2>(P[std::size_t(n) * W + (i >> 6)] >> (i & 63) & 1);
+ return r;
 }

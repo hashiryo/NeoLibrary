@@ -9,7 +9,7 @@ documentation_of: ../../neo/base/core/linalg/gf2_matrix.hpp
 template <> struct Matrix<ZMod<2>>;
 ```
 
-このヘッダを include すると、`Matrix<ZMod<2>>` の特殊化と、`det`、`matrix_rank`、`solve`、`solve_with_kernel`、`kernel`、`inverse` の GF(2) 版の多重定義が使えます。`Matrix.hpp` だけを include して `Matrix<ZMod<2>>` を使うと、主のテンプレートの `static_assert` で止まります。
+このヘッダを include すると、`Matrix<ZMod<2>>` の特殊化と、`det`、`matrix_rank`、`solve`、`solve_with_kernel`、`kernel`、`inverse`、`adjugate`、`pfaffian`、`hessenberg`、`characteristic_polynomial` の GF(2) 版の多重定義が使えます。`Matrix.hpp` だけを include して `Matrix<ZMod<2>>` を使うと、主のテンプレートの `static_assert` で止まります。
 
 コンストラクタ (`(h, w)`、`(h, w, v)`、`vector<vector<T>>`、初期化子の並び)、`identity`、`height`、`width`、`+=`、`-=`、スカラー倍と `*=`、`+`、`-`、両側からのスカラー倍、行列の積と `*=`、`vector<ZMod<2>>` との積、`pow`、`transpose`、`submatrix`、`submatrix_rm`、`==`、`!=` は、`Matrix<X>` と同じ名前と意味で使えます。足し算と引き算は XOR で、スカラー倍は 0 なら零行列、1 ならそのままです。
 
@@ -25,4 +25,6 @@ ZMod<2> t = a[0][0] * 1;         // AND
 
 行列式、階数、連立方程式、核、逆行列は、[det](../../../algo/compute/linalg/det.md)、[matrix_rank](../../../algo/compute/linalg/matrix_rank.md)、[solve](../../../algo/compute/linalg/solve.md) (`solve`、`solve_with_kernel`、`kernel`)、[inverse](../../../algo/compute/linalg/inverse.md) と同名の自由関数を `Matrix<ZMod<2>>` に対して呼べます。中は `BitMatrix` の同じ名前の関数です。これらのヘッダと一緒に include したときも、template の汎用の版ではなく `Matrix<ZMod<2>>` を受ける版が選ばれます。
 
-特殊化には、`using M` と、データメンバ `h`、`w`、`a`、`BitMatrix` の `det()` などのメンバは出していません。GF(2) の閉包 (`closure`) と特性多項式 (`characteristic_polynomial`) も置いていません。
+余因子行列、パフィアン、特性多項式も、[adjugate](../../../algo/compute/linalg/adjugate.md)、[pfaffian](../../../algo/compute/linalg/pfaffian.md)、[characteristic_polynomial](../../../algo/compute/linalg/characteristic_polynomial.md) と同名で呼べます。どれも行を語ごとの XOR で消すので $O(n^3 / 64)$ です。
+
+特殊化には、`using M` と、データメンバ `h`、`w`、`a`、`BitMatrix` の `det()` などのメンバは出していません。GF(2) の閉包 (`closure`) も置いていません。
