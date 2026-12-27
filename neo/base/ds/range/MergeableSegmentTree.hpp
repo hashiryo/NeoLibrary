@@ -25,7 +25,7 @@
 //   int set(int a, int i, T x)      位置 i の値を x にする。新しい根を返す。
 //   int mul(int a, int i, T x)      位置 i の値を op(今の値, x) にする。新しい根を返す。
 // 節は触った所だけ作る。点の更新と split は O(log n) 個の節を作り、併合は 2 本の節の数に比例する。
-// 併合で使わなくなった b の節は置き場に残したまま捨てる (置き場は縮まない)。
+// 分裂を使うと、併合で使わなくなった b の節を、置き場が伸びる前に使い回す。テストケースごとに全部の木を捨てるなら reset を呼ぶ。
 namespace mergeable_segment_tree_internal {
 template <class M> struct Node {
  int l, r;
@@ -44,14 +44,19 @@ template <class M> class MergeableSegmentTree {
   p.push_back(Node{0, 0, M::ti()});
   return p;
  }();
+ static inline int free_= 0;        // 使わなくなった節の列の先頭 (次は子 l でつなぐ)。無ければ 0
+ static inline bool split_= false;  // 分裂を使ったか。併合だけなら作る節は増え続けないので、要らなくなった節を書き戻す手間を省いて捨てる
  int n_= 0, sz_= 1;
- static int new_node() {
-  pool_.push_back(pool_[0]);
+ static int put(Node&& x) {
+  // 置き場に余りがあれば前から順に使う (続けて作った節が並ぶ)。伸ばすことになる前に、空いた節を使う。
+  if(const int a= free_; a && pool_.size() == pool_.capacity()) return free_= pool_[a].l, pool_[a]= std::move(x), a;
+  pool_.push_back(std::move(x));
   return int(pool_.size() - 1);
  }
- static int new_node(int l, int r) {
-  pool_.push_back(Node{l, r, M::op(pool_[l].v, pool_[r].v)});
-  return int(pool_.size() - 1);
+ static int new_node() { return put(Node{0, 0, M::ti()}); }
+ static int new_node(int l, int r) { return put(Node{l, r, M::op(pool_[l].v, pool_[r].v)}); }
+ static void release(int a) {
+  if(split_) pool_[a].l= free_, free_= a;
  }
  // 葉の値どうしの併合。M が merge_leaf を持てばそれを使い、無ければ op を使う。
  static T leaf_merge(T a, T b) {
@@ -87,14 +92,23 @@ template <class M> class MergeableSegmentTree {
   if(!a) return b;
   if(!b) return a;
   if(nr - nl == 1) {
-   pool_[a].v= leaf_merge(pool_[a].v, pool_[b].v);
+   pool_[a].v= leaf_merge(pool_[a].v, pool_[b].v), release(b);
    return a;
   }
-  const int m= (nl + nr) >> 1;
-  const int l= merge_rec(pool_[a].l, pool_[b].l, nl, m), r= merge_rec(pool_[a].r, pool_[b].r, m, nr);
+  const int m= (nl + nr) >> 1, bl= pool_[b].l, br= pool_[b].r;
+  release(b);  // 併合の間は節を作らないので、下りる前に返してよい
+  const int l= merge_rec(pool_[a].l, bl, nl, m), r= merge_rec(pool_[a].r, br, m, nr);
   pool_[a].l= l, pool_[a].r= r;
   pool_[a].v= M::op(pool_[l].v, pool_[r].v);
   return a;
+ }
+ // 節 a の子を (l, r) に、残りを (x, y) にして分ける。空になる側は 0 にする。
+ static std::pair<int, int> cut(int a, int l, int r, int x, int y) {
+  if(!(l | r)) return pool_[a].l= x, pool_[a].r= y, std::pair<int, int>(0, a);
+  if(!(x | y)) return {a, 0};
+  pool_[a].l= l, pool_[a].r= r;
+  pool_[a].v= M::op(pool_[l].v, pool_[r].v);
+  return {a, new_node(x, y)};
  }
  // [nl, nr) を k で切り、[nl, k) と [k, nr) に分ける。切る所を通る道だけ節を作り直す。
  std::pair<int, int> split_value_rec(int a, int nl, int nr, int k) {
@@ -104,9 +118,7 @@ template <class M> class MergeableSegmentTree {
   const int m= (nl + nr) >> 1;
   const auto [l1, l2]= split_value_rec(pool_[a].l, nl, m, k);
   const auto [r1, r2]= split_value_rec(pool_[a].r, m, nr, k);
-  pool_[a].l= l1, pool_[a].r= r1;
-  pool_[a].v= M::op(pool_[l1].v, pool_[r1].v);
-  return {a, new_node(l2, r2)};
+  return cut(a, l1, r1, l2, r2);
  }
  // 値の順で先頭 k 個 (重複を数える) と残りに分ける。葉の個数を k と (個数 - k) に割る。
  std::pair<int, int> split_rank_rec(int a, int nl, int nr, long long k) {
@@ -127,16 +139,11 @@ template <class M> class MergeableSegmentTree {
    // 切る所は左の子の中。左の木は (l1) だけ、残りは (l2, 右の子) になる。
    const int r0= pool_[a].r;
    const auto [l1, l2]= split_rank_rec(pool_[a].l, nl, m, k);
-   pool_[a].l= l1, pool_[a].r= 0;
-   pool_[a].v= pool_[l1].v;
-   return {a, new_node(l2, r0)};
+   return cut(a, l1, 0, l2, r0);
   }
   // 左の子は丸ごと左の木に入る。切る所は右の子の中。
   const auto [r1, r2]= split_rank_rec(pool_[a].r, m, nr, k - lc);
-  const int l0= pool_[a].l;
-  pool_[a].r= r1;
-  pool_[a].v= M::op(pool_[l0].v, pool_[r1].v);
-  return {a, new_node(0, r2)};
+  return cut(a, pool_[a].l, r1, 0, r2);
  }
  // 木 a の中を、値の順で k 番目 (0 始まり) の葉まで下りる。呼ぶ側で 0 <= k < 木の個数を確かめておく。
  int kth_rec(int a, int nl, int nr, long long k) const {
@@ -154,6 +161,8 @@ public:
  int size() const { return n_; }
  // 空の木。根の番号は 0。
  static int new_tree() { return 0; }
+ // この型の木を全部捨て、置き場を空にする。前に作った根の番号は使えなくなる。
+ static void reset() { pool_.resize(1), free_= 0; }
  // 置き場を先に取る。作る節の数が分かっているときに呼ぶ。
  static void reserve(std::size_t n) {
   if(pool_.capacity() < n + 1) pool_.reserve(std::max(n + 1, 2 * pool_.capacity()));
@@ -182,10 +191,10 @@ public:
  }
  T all_prod(int a) const { return pool_[a].v; }
  int merge(int a, int b) { return merge_rec(a, b, 0, sz_); }
- std::pair<int, int> split_value(int a, int k) { return split_value_rec(a, 0, sz_, k); }
+ std::pair<int, int> split_value(int a, int k) { return split_= true, split_value_rec(a, 0, sz_, k); }
  std::pair<int, int> split(int a, long long k) {
   static_assert(std::is_integral_v<T>, "split は T が整数 (個数を数える) のときだけ");
-  return split_rank_rec(a, 0, sz_, k);
+  return split_= true, split_rank_rec(a, 0, sz_, k);
  }
  int kth(int a, long long k) const {
   static_assert(std::is_integral_v<T>, "kth は T が整数 (個数を数える) のときだけ");
