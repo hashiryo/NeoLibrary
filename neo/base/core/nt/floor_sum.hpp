@@ -209,12 +209,14 @@ inline u64 min_mod_impl(u64 n, u64 m, u64 a, u64 b) {
 inline unsigned long long min_of_mod_of_linear(unsigned long long n, unsigned long long m, unsigned long long a, unsigned long long b) {
  using namespace floor_sum_internal;
  assert(1 <= n), assert(1 <= m && m < (1ull << 32));
- assert(a < m), assert(b < m);  // a (n - 1) + b < 2^64 も前提にする
+ if(a >= m) a%= m;
+ if(b >= m) b%= m;  // 直したあとの a (n - 1) + b が 2^64 未満であること
  return min_mod_impl(n, m, a, b);
 }
 inline unsigned long long max_of_mod_of_linear(unsigned long long n, unsigned long long m, unsigned long long a, unsigned long long b) {
  using namespace floor_sum_internal;
  assert(1 <= n), assert(1 <= m && m < (1ull << 32));
- assert(a < m), assert(b < m);  // a (n - 1) + b < 2^64 も前提にする
+ if(a >= m) a%= m;
+ if(b >= m) b%= m;  // 直したあとの a (n - 1) + b が 2^64 未満であること
  return max_mod(n, m, a, b);
 }

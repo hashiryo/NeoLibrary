@@ -182,10 +182,10 @@ template <class T> struct DirichletSeries {
   for(std::size_t i= 1; i <= K; ++i) ret.X[i]= ret.X[i - 1] + ret.x[i];
   return ret;
  }
- // M 重の Dirichlet 畳み込み。M < sqrt(N) なら単位元から 2 乗で作る。そうでなければ f = a + g (a = f(1)、g(1) = 0)
+ // M 重の Dirichlet 畳み込み (M = 0 なら単位元)。M < sqrt(N) なら単位元から 2 乗で作る。そうでなければ f = a + g (a = f(1)、g(1) = 0)
  // と分け、f^M = Σ_{k < n} C(M,k) a^{M-k} g^k (n は 2^n > N となる最小の n) を、g^k を小さい順に掛けて足す。
  Self pow(u64 M) const {
-  assert(M > 0);
+  if(!M) return Self(N, true);
   if(N / M > M) {
    Self ret(N, true), b(*this);
    for(;; b= b.square()) {

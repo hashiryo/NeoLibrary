@@ -47,7 +47,7 @@ $$\sum_{i=0}^{n-1} A^i B^{\lfloor (a i + b)/c \rfloor}$$
 
 $$\min\{(a x + b) \bmod m \mid 0 \le x < n\}, \qquad \max\{(a x + b) \bmod m \mid 0 \le x < n\}$$
 
-を求めます。$0 \le a, b < m$、$1 \le n$、$1 \le m < 2^{32}$ で、$a (n-1) + b < 2^{64}$ も前提です。
+を求めます。$1 \le n$、$1 \le m < 2^{32}$ が前提です。$a$ と $b$ は、$m$ 以上なら $m$ で割った余りに直してから計算します。直したあとで $a (n-1) + b < 2^{64}$ であることも前提です。
 
 $a x + b$ が $m$ を初めて超える $x$ を、商 $y = \lfloor (a x + b)/m \rfloor$ ごとに選ぶと、余りは $a - 1 - ((m y + a - 1 - b) \bmod a)$ になります。$y$ は $1 \le y \le \lfloor (a(n-1) + b)/m \rfloor$ を動きます。最大も同じ形で、$m y$ を初めて超える直前の $x$ を選ぶと余りは $m - 1 - ((m y - b - 1) \bmod a)$ です。どちらも法が $m$ から $a$ に下がるので、Euclid と同じ段数で終わります。最小は $x = 0$ のときの $b$ と、$x = n - 1$ のときの $(a(n-1) + b) \bmod m$ とも比べます。手間は $O(\log m)$ です。
 
