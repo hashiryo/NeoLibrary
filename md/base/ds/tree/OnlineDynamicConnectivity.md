@@ -63,14 +63,14 @@ Holm、de Lichtenberg、Thorup の段つきの全域森です。辺ごとに段�
 
 ## 測った値
 
-手元 (Apple M2 Max、gcc 15) で、直す前の版と、`mylib/data_structure/OnlineDynamicConnectivity.hpp` を使う提出と並べた、一番重いケースの時間です。
+x64-gcc での、一番重いケースの時間です。直す前の版と今の Library (`mylib/data_structure/OnlineDynamicConnectivity.hpp`) は、同じ型の CPU で測った中の一番速い値を並べました。
 
-| 問題 | この版 | 直す前 | 今の Library |
-| --- | --- | --- | --- |
-| yosupo-dynamic-graph-vertex-add-component-sum | 584 ms | 4803 ms | 5407 ms |
-| aoj-2893 | 281 ms | 2596 ms | 3350 ms |
-| aoj-2235 | 19 ms | 162 ms | 239 ms |
+| 問題 | CPU | この版 | 直す前 | 今の Library |
+| --- | --- | --- | --- | --- |
+| yosupo-dynamic-graph-vertex-add-component-sum | EPYC 9V45 | 284 ms | 2128 ms | 2450 ms |
+| aoj-2893 | EPYC 9V45 | 172 ms | 2115 ms | 2718 ms |
+| aoj-2235 | EPYC 9V74 | 11 ms | 116 ms | 141 ms |
 
-同じ時間帯に、yosupo の問題を [RandomizedOnlineDynamicConnectivity](RandomizedOnlineDynamicConnectivity.md) で解くと 685 ms、オフラインの [OfflineDynamicForest](OfflineDynamicForest.md) で解くと 89 ms でした。
+同じ回に、yosupo の問題を [RandomizedOnlineDynamicConnectivity](RandomizedOnlineDynamicConnectivity.md) で解くと 428 ms でした。代わりの辺が遠くにある入力を集めた self-online-dc-worst では、この版が 5.9 ms、RandomizedOnlineDynamicConnectivity が 1212 ms です。
 
 直す前の版は、1 つの頂点に非木辺が集まると、1 回の操作に次数に比例する時間が掛かっていました。

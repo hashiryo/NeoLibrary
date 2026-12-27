@@ -65,4 +65,4 @@ f.bipartite();         // true
 
 操作を先に全部知っているなら、[OfflineDynamicBipartiteness](OfflineDynamicBipartiteness.md) のほうがずっと速く動きます。この型は、次の操作が答えで決まるとき (前の答えで入力を復号する、対話式、尺取りの指を動かすなど) に使います。
 
-手元 (Apple M2 Max、gcc 15) で一番重いケースの時間は、self-dynamic-bipartite が 450 ms、luogu-P5787 が 1718 ms、ojuz-BOI20_joker が 1645 ms でした。土台を [OnlineDynamicConnectivity](../tree/OnlineDynamicConnectivity.md) に替える前は、同じ時間帯に 584 ms、2617 ms、1956 ms でした。
+EPYC 9V45 の x64-gcc で、一番重いケースの計算の時間は、self-dynamic-bipartite が 147 ms、luogu-P5787 が 586 ms、ojuz-BOI20_joker が 736 ms でした。土台を [OnlineDynamicConnectivity](../tree/OnlineDynamicConnectivity.md) に替える前は、253 ms、961 ms、938 ms でした。オフラインの型で解くと、43 ms、155 ms、39 ms です。
