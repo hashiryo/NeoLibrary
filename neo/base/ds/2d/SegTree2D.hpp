@@ -72,10 +72,11 @@ template <class M, class X= int, bool LIGHT= seg_tree_2d_internal::light<typenam
   } else
    for(; l < r; ++l) acc= M::op(acc, u[l]);
  }
- // u[0, B) の積。数の型は、回数を B にそろえて SIMD にする。
+ // u[0, B) の積。更新では、直前に 1 つ書いた組を読むので、SIMD にしない (x64 では、狭い書き込みの直後の広い読み込みが、
+ // 書き込みの終わりを待つ)。u[0] から始めると、回数が B - 1 になって SIMD にならない。
  [[gnu::always_inline]] static T group(const T* u) {
-  T x= fixed ? M::ti() : u[0];
-  for(int j= !fixed; j < B; ++j) x= M::op(x, u[j]);
+  T x= u[0];
+  for(int j= 1; j < B; ++j) x= M::op(x, u[j]);
   return x;
  }
  // 段 s の配列の [l, r) を acc に畳む。
