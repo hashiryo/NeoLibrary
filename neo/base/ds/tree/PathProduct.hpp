@@ -1,5 +1,6 @@
 #pragma once
 #include <cassert>
+#include <type_traits>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/ds/tree/Tree.hpp"
@@ -20,6 +21,7 @@
 template <class M> class PathProduct {
  using T= typename M::T;
  using u64= hld_internal::u64;
+ static constexpr bool HEAVY= !std::is_trivially_copyable_v<T> || (sizeof(T) > 16);
  struct Node {
   T v, f, b, tf, tb;
   int l, r, p;
@@ -78,6 +80,51 @@ template <class M> class PathProduct {
   }
   return M::op(M::op(al, nd[u].v), ar);
  }
+ // 演算か写しが重い型 (行列など) のときの道。下の bprefix などで畳むと、鎖ごとに単位元との演算が入るので、先に節の値の番地を集めて、
+ // 並べた順に畳む。軽い型では、親をたどる待ち時間と畳む時間が重ならなくなるので使わない。
+ // u から v への道の値を、道の順に並ぶ 2 本の列に集める。道の積は op(*A[0], ..., *A[na - 1], *Z[nz - 1], ..., *Z[0]) で、na は 1 以上。
+ // 上がる途中の節が要るかどうかは予測できないので、分岐せずに番地を書き、長さだけを進める。単位元の節は集めない。
+ struct Parts {
+  const T *A[256], *Z[256];
+  int na= 0, nz= 0;
+ };
+ [[gnu::always_inline]] void collect(int u, int v, Parts& c) const {
+  assert(rt[pos[u]] == rt[pos[v]]);
+  int x= pos[u], y= pos[v];
+  u64 a= ch[x], b= ch[y];
+  while(hld_internal::head_of(a) != hld_internal::head_of(b)) {
+   if(hld_internal::head_of(a) > hld_internal::head_of(b)) {
+    for(int k= x + 1, w= k; w; w= nd[w].p) c.A[c.na]= &nd[w].tb, c.na+= w <= k;
+    x= hld_internal::up_of(a), a= ch[x];
+   } else {
+    for(int k= y + 1, w= k; w; w= nd[w].p) c.Z[c.nz]= &nd[w].tf, c.nz+= w <= k;
+    y= hld_internal::up_of(b), b= ch[y];
+   }
+  }
+  // 同じ鎖の節 p と q から二分木を上がり、出会った節で合わせる。優先度は祖先ほど大きく、等しいのは右の子だけなので、等しいときは
+  // 位置の大きい q の側を上げる。p の側の節では、自分と右の部分木の値が要る。
+  if(x >= y) {
+   const int l= y + 1, r= x + 1;
+   int p= l, q= r;
+   while(p != q) {
+    if(pr[p] < pr[q]) {
+     const Node& z= nd[p];
+     c.Z[c.nz]= &z.v, c.nz+= l <= p, c.Z[c.nz]= &nd[z.r].b, c.nz+= (l <= p) & (z.r != 0), p= z.p;
+    } else c.A[c.na]= &nd[q].tb, c.na+= q <= r, q= nd[q].p;
+   }
+   c.A[c.na++]= &nd[p].v;
+  } else {
+   const int l= x + 1, r= y + 1;
+   int p= l, q= r;
+   while(p != q) {
+    if(pr[p] < pr[q]) {
+     const Node& z= nd[p];
+     c.A[c.na]= &z.v, c.na+= l <= p, c.A[c.na]= &nd[z.r].f, c.na+= (l <= p) & (z.r != 0), p= z.p;
+    } else c.Z[c.nz]= &nd[q].tf, c.nz+= q <= r, q= nd[q].p;
+   }
+   c.A[c.na++]= &nd[p].v;
+  }
+ }
  template <class F> void build(const Tree& h, const F& init) {
   n= h.n;
   nd.assign(n + 1, Node{M::ti(), M::ti(), M::ti(), M::ti(), M::ti(), 0, 0, 0});
@@ -135,6 +182,16 @@ public:
  }
  // op(a[u], ..., a[v]) (u から v への道の順)。
  T prod(int u, int v) const {
+  if constexpr(HEAVY) {
+   Parts c;
+   collect(u, v, c);
+   T s= *c.A[0];
+   for(int i= 1; i < c.na; ++i) s= M::op(s, *c.A[i]);
+   if(!c.nz) return s;
+   T t= *c.Z[0];
+   for(int i= 1; i < c.nz; ++i) t= M::op(*c.Z[i], t);
+   return M::op(s, t);
+  }
   assert(rt[pos[u]] == rt[pos[v]]);
   int x= pos[u], y= pos[v];
   u64 a= ch[x], b= ch[y];
@@ -152,8 +209,15 @@ public:
  // u の側の鎖の頂点は見つけた順に当て、v の側の鎖の接頭辞と最後の鎖の区間の右側は、節の番号を積んでおいて
  // 最後に逆の順で当てる (可換でないモノイドでも道の順が崩れない)。
  template <class X> [[gnu::always_inline]] X prod_eval(int u, int v, X val) const {
-  assert(rt[pos[u]] == rt[pos[v]]);
   static_assert(Evaluable<M, X>, "prod_eval は M が static な eval(f, x) を持つときだけ");
+  if constexpr(HEAVY) {
+   Parts c;
+   collect(u, v, c);
+   for(int i= 0; i < c.na; ++i) val= M::eval(*c.A[i], val);
+   while(c.nz) val= M::eval(*c.Z[--c.nz], val);
+   return val;
+  }
+  assert(rt[pos[u]] == rt[pos[v]]);
   int x= pos[u], y= pos[v];
   u64 a= ch[x], b= ch[y];
   int st[256], k= 0;
