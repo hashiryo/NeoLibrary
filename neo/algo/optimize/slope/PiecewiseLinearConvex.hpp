@@ -39,19 +39,38 @@ template <class T= long long> class PiecewiseLinearConvex {
  // 大きい塊なら、写さずにその場で伸ばせる (Linux は mremap、macOS も同じ) ので、計測区間の中で
  // 伸びても写す代金がかからない。realloc で先頭が動くので、ノードは添字でだけ持ち、
  // 呼び出しをまたいで参照を持ち越さない。
+ // 二分探索のたびに関数を写すような使い方では、大きい置き場を取っては返すことになり、OS がページを 0 で埋めて渡し直す
+ // 時間が、節を写す時間より長くなる。返した大きい置き場は KEEP 個まで取っておき、次に取るときに使う。
  struct Store {
   Node* p= nullptr;
   std::size_t cap= 0, sz= 1;  // sz は番兵 (0 番) を含む節の数
-  static Node* alloc(std::size_t n) {
-   if(Node* q= static_cast<Node*>(std::malloc(n * sizeof(Node)))) return q;
-   std::abort();  // 確保できないときは、この先どのみち答えが出せない
+  static constexpr int KEEP= 4;
+  static constexpr std::size_t BIG= (std::size_t(1) << 16) / sizeof(Node);
+  struct Kept {
+   Node* p= nullptr;
+   std::size_t cap= 0;
+  };
+  static inline Kept kept[KEEP];
+  void alloc(std::size_t n) {
+   if(n >= BIG)
+    for(Kept& k: kept)
+     if(n <= k.cap && k.cap / 4 <= n) return p= std::exchange(k.p, nullptr), cap= std::exchange(k.cap, 0), void();
+   p= static_cast<Node*>(std::malloc(n * sizeof(Node))), cap= n;
+   if(!p) std::abort();  // 確保できないときは、この先どのみち答えが出せない
   }
-  Store(): p(alloc(1)), cap(1) { p[0]= Node{}; }  // 0 番は番兵
-  Store(const Store& o): p(alloc(o.cap)), cap(o.cap), sz(o.sz) { std::copy_n(o.p, o.sz, p); }
+  void release() {
+   if(cap >= BIG) {
+    Kept& k= *std::min_element(kept, kept + KEEP, [](const Kept& a, const Kept& b) { return a.cap < b.cap; });
+    if(k.cap < cap) std::swap(k.p, p), std::swap(k.cap, cap);
+   }
+   std::free(p);
+  }
+  Store() { alloc(1), p[0]= Node{}; }  // 0 番は番兵
+  Store(const Store& o): sz(o.sz) { alloc(o.cap), std::copy_n(o.p, o.sz, p); }
   Store(Store&& o) noexcept: p(o.p), cap(o.cap), sz(o.sz) { o.p= nullptr, o.cap= 0, o.sz= 1; }
   Store& operator=(const Store& o) {
    if(this != &o) {
-    if(cap < o.sz) std::free(p), p= alloc(o.cap), cap= o.cap;
+    if(cap < o.sz) release(), alloc(o.cap);
     std::copy_n(o.p, o.sz, p), sz= o.sz;
    }
    return *this;
@@ -59,7 +78,7 @@ template <class T= long long> class PiecewiseLinearConvex {
   Store& operator=(Store&& o) noexcept {
    return this != &o ? std::swap(p, o.p), std::swap(cap, o.cap), std::swap(sz, o.sz), *this : *this;
   }
-  ~Store() { std::free(p); }
+  ~Store() { release(); }
   [[gnu::always_inline]] Node& operator[](std::size_t i) { return p[i]; }
   [[gnu::always_inline]] const Node& operator[](std::size_t i) const { return p[i]; }
   [[gnu::always_inline]] int push_back(const Node& t) {
@@ -657,9 +676,16 @@ public:
   return ret;
  }
  std::size_t size() const { return n_[lr[0]].sz + n_[lr[1]].sz + !!mn; }
- // f += g。g は値で受けるので、右辺値 (`f += dfs(...)` の形) ではノードを移し、this を
- // コピーしない。木の DP で累積に += を続けても O(N^2) にならない。
- PiecewiseLinearConvex& operator+=(PiecewiseLinearConvex g) { return absorb(std::move(g)), *this; }
+ // f += g。右辺値 (`f += dfs(...)` の形) では、節の多いほうの置き場を残して、少ないほうの節だけを移す。
+ // 木の DP で累積に += を続けても O(N^2) にならない。左辺値では、なるべく g を写さずに節を移す。
+ PiecewiseLinearConvex& operator+=(PiecewiseLinearConvex&& g) { return absorb(std::move(g)), *this; }
+ PiecewiseLinearConvex& operator+=(const PiecewiseLinearConvex& g) {
+  if(this == &g || bf[0] || bf[1] || g.n_.sz > n_.sz) return *this+= PiecewiseLinearConvex(g);
+  if(g.bf[0]) add_inf(false, g.bx[0]);
+  if(g.bf[1]) add_inf(true, g.bx[1]);
+  y+= g.y, rem+= g.rem;
+  return append(g), *this;
+ }
  PiecewiseLinearConvex operator+(PiecewiseLinearConvex g) const {
   PiecewiseLinearConvex ret= *this;
   ret.absorb(std::move(g));
@@ -707,8 +733,12 @@ private:
    std::tie(lr[1], mn)= pop<0>(t), lr[0]= 0, o[0]= 0, o[1]= n_[mn].d;
    return;
   }
-  // this の配列を土台にし、g のノードをその後ろへ移す。reserve を毎回ちょうどの
-  // 大きさで呼ぶと、1 ノードずつ併合する形で配列を作り直し続けて O(N^2) になる。
+  append(g);
+ }
+ // this の配列を土台にし、g のノードをその後ろへ移して併合する。y と rem は足してあること。reserve を毎回ちょうどの
+ // 大きさで呼ぶと、1 ノードずつ併合する形で配列を作り直し続けて O(N^2) になる。
+ void append(const PiecewiseLinearConvex& g) {
+  if(!g.mn) return;
   const int base= (int)n_.sz, off= base - 1;
   for(std::size_t i= 1; i < g.n_.sz; ++i) n_.push_back(g.n_[i]);
   for(int i= base; i < (int)n_.sz; ++i)
