@@ -44,6 +44,7 @@ template <class T= long long> class PiecewiseLinearConvex {
  struct Store {
   Node* p= nullptr;
   std::size_t cap= 0, sz= 1;  // sz は番兵 (0 番) を含む節の数
+  int gc= 0;                  // 捨てた部分木の根を積んだもの。次の根は節の sz に入れる
   static constexpr int KEEP= 4;
   static constexpr std::size_t BIG= (std::size_t(1) << 16) / sizeof(Node);
   struct Kept {
@@ -66,17 +67,17 @@ template <class T= long long> class PiecewiseLinearConvex {
    std::free(p);
   }
   Store() { alloc(1), p[0]= Node{}; }  // 0 番は番兵
-  Store(const Store& o): sz(o.sz) { alloc(o.cap), std::copy_n(o.p, o.sz, p); }
-  Store(Store&& o) noexcept: p(o.p), cap(o.cap), sz(o.sz) { o.p= nullptr, o.cap= 0, o.sz= 1; }
+  Store(const Store& o): sz(o.sz), gc(o.gc) { alloc(o.cap), std::copy_n(o.p, o.sz, p); }
+  Store(Store&& o) noexcept: p(o.p), cap(o.cap), sz(o.sz), gc(o.gc) { o.p= nullptr, o.cap= 0, o.sz= 1, o.gc= 0; }
   Store& operator=(const Store& o) {
    if(this != &o) {
     if(cap < o.sz) release(), alloc(o.cap);
-    std::copy_n(o.p, o.sz, p), sz= o.sz;
+    std::copy_n(o.p, o.sz, p), sz= o.sz, gc= o.gc;
    }
    return *this;
   }
   Store& operator=(Store&& o) noexcept {
-   return this != &o ? std::swap(p, o.p), std::swap(cap, o.cap), std::swap(sz, o.sz), *this : *this;
+   return this != &o ? std::swap(p, o.p), std::swap(cap, o.cap), std::swap(sz, o.sz), std::swap(gc, o.gc), *this : *this;
   }
   ~Store() { release(); }
   [[gnu::always_inline]] Node& operator[](std::size_t i) { return p[i]; }
@@ -89,6 +90,17 @@ template <class T= long long> class PiecewiseLinearConvex {
     p= q;
    }
    return p[i]= t, (int)i;
+  }
+  // 部分木 t を捨てる。節は make が 1 つずつ使い回す。drop_one は、子が別の所で使われている節を 1 つだけ捨てる。
+  void drop(int t) {
+   if(t) p[t].sz= std::size_t(gc), gc= t;
+  }
+  void drop_one(int t) { p[t].ch[0]= p[t].ch[1]= 0, drop(t); }
+  int make(const Node& t) {
+   const int i= gc;
+   if(!i) return push_back(t);
+   gc= int(p[i].sz), drop(p[i].ch[0]), drop(p[i].ch[1]);
+   return p[i]= t, i;
   }
  };
  Store n_;
@@ -104,7 +116,7 @@ template <class T= long long> class PiecewiseLinearConvex {
   if constexpr(l) return lt(a, b);
   else return !lt(b, a);
  }
- int create(T d, T x) { return n_.push_back(Node{{0, 0}, 0, x, d, d, D(x) * d, 1}); }
+ int create(T d, T x) { return n_.make(Node{{0, 0}, 0, x, d, d, D(x) * d, 1}); }
  void update(int t) {
   const int l= n_[t].ch[0], r= n_[t].ch[1];
   n_[t].sz= 1 + n_[l].sz + n_[r].sz, n_[t].a= n_[t].d + n_[l].a + n_[r].a, n_[t].s= D(n_[t].x) * n_[t].d + n_[l].s + n_[r].s;
@@ -121,7 +133,7 @@ template <class T= long long> class PiecewiseLinearConvex {
  [[gnu::always_inline]] static bool like(unsigned a, unsigned b) { return a <= b * 4 && b <= a * 4; }
  // inf_convolve は 2 つの関数のノードを別々の配列に置いたまま扱うので、同じ操作を配列を引数に取る形でも持つ
  // (配列を 1 つに移すと、大きい方の配列を作り直すことになる)。
- [[gnu::always_inline]] static int create_a(Store& v, T d, T x) { return v.push_back(Node{{0, 0}, 0, x, d, d, D(x) * d, 1}); }
+ [[gnu::always_inline]] static int create_a(Store& v, T d, T x) { return v.make(Node{{0, 0}, 0, x, d, d, D(x) * d, 1}); }
  static void update_a(Store& v, int t) {
   const int l= v[t].ch[0], r= v[t].ch[1];
   v[t].sz= 1 + v[l].sz + v[r].sz, v[t].a= v[t].d + v[l].a + v[r].a, v[t].s= D(v[t].x) * v[t].d + v[l].s + v[r].s;
@@ -234,7 +246,8 @@ template <class T= long long> class PiecewiseLinearConvex {
   if(!r) return l;
   push(l);
   auto [a, b, c]= split(r, n_[l].x);
-  return n_[l].d+= n_[b].d, join<0>(unite(a, n_[l].ch[0]), l, unite(n_[l].ch[1], c));
+  if(b) n_[l].d+= n_[b].d, n_.drop_one(b);
+  return join<0>(unite(a, n_[l].ch[0]), l, unite(n_[l].ch[1], c));
  }
  // 根から下りた道。k 段目の節 v[k] から、向き r[k] の子へ進んだ。釣り合いの条件から、深さは節の数の対数の 3.2 倍ほどまでになる。
  struct Path {
@@ -284,6 +297,7 @@ template <class T= long long> class PiecewiseLinearConvex {
    auto [a, s]= pop<0>(n_[v].ch[1]);
    c= join(c, s, a);
   }
+  n_.drop_one(v);
   return climb(q, c, -1, -d, -ds);
  }
  // 左端 (r が真なら右端) の節を外す。{残りの根, 外した節}
@@ -300,12 +314,14 @@ template <class T= long long> class PiecewiseLinearConvex {
  }
  template <bool r> int cut(int t, T x) {
   if(!t) return t;
-  if(push(t); lgt<r>(n_[t].x, x)) return cut<r>(n_[t].ch[!r], x);
+  push(t);
   if(lgt<r>(x, n_[t].x)) {
    if constexpr(r) return join(n_[t].ch[0], t, cut<1>(n_[t].ch[1], x));
    else return join(cut<0>(n_[t].ch[0], x), t, n_[t].ch[1]);
   }
-  return n_[t].ch[!r];
+  const int c= std::exchange(n_[t].ch[!r], 0);
+  const bool beyond= lgt<r>(n_[t].x, x);
+  return n_.drop(t), beyond ? cut<r>(c, x) : c;
  }
  template <bool r> D calc_y(int t, T x, T ol, D ou) {
   for(; t;) {
@@ -344,19 +360,20 @@ template <class T= long long> class PiecewiseLinearConvex {
    if constexpr(l) {
     if constexpr(r) return {join(c, t, n_[t].ch[r]), b};
     else return {join(n_[t].ch[r], t, c), b};
-   } else return {c, b};
+   } else return n_[t].ch[!r]= 0, n_.drop(t), std::pair<int, int>(c, b);
   }
   ol= s + n_[t].d;
   if(lte<!l>(ol, p)) {
    ou+= n_[n_[t].ch[!r]].s + D(n_[t].x) * n_[t].d;
    auto [a, b]= split_cum<l, r>(n_[t].ch[r], p, ol, ou);
-   if constexpr(l) return {a, b};
+   if constexpr(l) return n_[t].ch[r]= 0, n_.drop(t), std::pair<int, int>(a, b);
    else {
     if constexpr(r) return {join(n_[t].ch[!r], t, a), b};
     else return {join(a, t, n_[t].ch[!r]), b};
    }
   }
   ou+= n_[n_[t].ch[!r]].s;
+  n_.drop(n_[t].ch[r ^ l]);
   return {n_[t].ch[!r ^ l], t};
  }
  int mn= 0, lr[2]= {0, 0};
@@ -389,8 +406,9 @@ template <class T= long long> class PiecewiseLinearConvex {
    D ou= D(n_[mn].x) * ol;
    auto [a, b]= split_cum<l, neg>(lr[neg], p, ol, ou);
    o[neg]= ol - p, ol-= n_[b].d, ou+= D(n_[b].x) * (o[!neg]= p - ol);
-   if constexpr(l) lr[neg]= a;
+   if constexpr(l) lr[neg]= a, n_.drop_one(mn);
    else {
+    lr[neg]= 0;  // 残りは split_cum が捨てた
     if constexpr(neg) lr[!neg]= join(lr[!neg], mn, a);
     else lr[!neg]= join(a, mn, lr[!neg]);
    }
@@ -406,15 +424,17 @@ template <class T= long long> class PiecewiseLinearConvex {
   if(lgt<r>(x0, n_[mn].x)) return lr[r]= cut<r>(lr[r], x0), void();
   D q= n_[lr[!r]].s + D(n_[mn].x) * o[!r];
   T v= o[!r] + n_[lr[!r]].a;
-  lr[!r]= cut<r>(lr[!r], x0);
+  lr[!r]= cut<r>(lr[!r], x0), n_.drop(lr[r]), n_.drop_one(mn);
   if(!r) y-= q, rem+= v;
   else y+= q, rem-= v;
   if(lr[!r]) std::tie(lr[r], mn)= pop<!r>(lr[!r]), lr[!r]= 0;
   else mn= lr[r]= 0;
   o[r]= n_[mn].d, o[!r]= 0;
  }
- void prop(T x) {
-  n_[mn].x+= x;
+ void prop(T x) { n_[mn].x+= x; }
+ void clear_nodes() {
+  if(mn) n_.drop(lr[0]), n_.drop(lr[1]), n_.drop_one(mn);
+  mn= lr[0]= lr[1]= 0, o[0]= o[1]= 0;
  }
  // 下に有界か。定義域が片側に無限のとき、その側の端の傾きが下がり続ける向きなら下に有界でない。
  bool bounded_below() const {
@@ -484,10 +504,12 @@ public:
    else if(lt(x0, n_[mn].x)) lr[0]= erase(lr[0], x0, c), y+= D(b) * x0, rem-= b;
    else {
     assert(!lt(n_[mn].d, c));
+    const int old= mn;
     if(lt(c, n_[mn].d)) n_[mn].d-= c, o[1]+= o[0] - c, y+= D(o[0] + a) * x0, rem-= o[0] + a, o[0]= 0;
     else if(lr[1]) y+= D(o[0] + a) * x0, rem-= o[0] + a, o[0]= 0, std::tie(lr[1], mn)= pop<0>(lr[1]), o[1]= n_[mn].d;
     else if(lr[0]) y-= D(o[1] - b) * x0, rem+= o[1] - b, o[1]= 0, std::tie(lr[0], mn)= pop<1>(lr[0]), o[0]= n_[mn].d;
     else mn= 0, y+= D(a + o[0]) * x0, rem-= a + o[0], o[0]= o[1]= 0;
+    if(mn != old) n_.drop_one(old);
    }
   }
  }
@@ -519,7 +541,7 @@ public:
     } else {
      assert(bf[r] || !lt(0, u));  // 端の傾きがちょうど 0 なら、定義域は無限でよい
      D q= n_[lr[r]].s + D(n_[mn].x) * o[r] + D(u) * bx[r];
-     (r ? y-= q : y+= q), rem= 0, mn= lr[0]= lr[1]= 0, o[0]= o[1]= 0;
+     (r ? y-= q : y+= q), rem= 0, clear_nodes();
     }
     bf[!rev]= false;
     return;
@@ -529,11 +551,12 @@ public:
    n_[mn].d= o[rev];
   } else if(mn) {
    if(!lt(0, o[rev])) {
+    n_.drop_one(mn);
     if(lr[rev]) std::tie(lr[rev], mn)= rev ? pop<0>(lr[rev]) : pop<1>(lr[rev]), o[rev]= n_[mn].d;
     else mn= 0;
    } else n_[mn].d= o[rev];
   }
-  bf[!rev]= false, lr[!rev]= 0, o[!rev]= 0;
+  bf[!rev]= false, n_.drop(lr[!rev]), lr[!rev]= 0, o[!rev]= 0;
  }
  // f <- f □ g。(f □ g)(x) = min_{y+z=x} f(y) + g(z)。
  // 定義域はどちらも空でない区間で、片側だけ無限でもよい (両側とも無限でもよい)。
@@ -722,6 +745,7 @@ private:
    for(std::size_t i= 1; i < n_.sz; ++i) g.n_.push_back(n_[i]);
    for(int i= base; i < (int)g.n_.sz; ++i)
     for(int c= 0; c < 2; ++c) g.n_[i].ch[c]= g.n_[i].ch[c] ? g.n_[i].ch[c] + off : 0;
+   for(int i= n_.gc; i; i= int(n_[i].sz)) g.n_.drop(i + off);
    const int tl0= t_l0 ? t_l0 + off : 0, tmn= t_mn ? t_mn + off : 0, tl1= t_l1 ? t_l1 + off : 0;
    *this= std::move(g);
    y= ysum, rem= remsum;
@@ -743,6 +767,7 @@ private:
   for(std::size_t i= 1; i < g.n_.sz; ++i) n_.push_back(g.n_[i]);
   for(int i= base; i < (int)n_.sz; ++i)
    for(int c= 0; c < 2; ++c) n_[i].ch[c]= n_[i].ch[c] ? n_[i].ch[c] + off : 0;
+  for(int i= g.n_.gc; i; i= int(g.n_[i].sz)) n_.drop(i + off);
   const int gmn= g.mn + off, gl0= g.lr[0] ? g.lr[0] + off : 0, gl1= g.lr[1] ? g.lr[1] + off : 0;
   if(!mn) {
    mn= gmn, lr[0]= gl0, lr[1]= gl1, o[0]= g.o[0], o[1]= g.o[1];
