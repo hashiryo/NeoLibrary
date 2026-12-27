@@ -131,7 +131,8 @@ constexpr const char* ccw_name(Ccw c) {
  }
 }
 inline std::ostream& operator<<(std::ostream& os, Ccw c) { return os << ccw_name(c); }
-// p0 -> p1 -> p2 の向き。浮動小数は外積を正規化してから sgn を通す。
+// p0 -> p1 -> p2 の向き。浮動小数は外積を正規化してから sgn を通す。p0 と p1 が同じ点なら、同じ点の p2 だけを on_segment とし、
+// ほかの点は online_front とする。
 template <class K> Ccw ccw(const Point<K>& p0, const Point<K>& p1, const Point<K>& p2) {
  Point<K> a= p1 - p0, b= p2 - p0;
  int s;
@@ -140,5 +141,5 @@ template <class K> Ccw ccw(const Point<K>& p0, const Point<K>& p1, const Point<K
  if(s) return s > 0 ? Ccw::counter_clockwise : Ccw::clockwise;
  auto d= dot(a, b);
  if(sgn(d) < 0) return Ccw::online_back;
- return sgn(d - norm2(a)) > 0 ? Ccw::online_front : Ccw::on_segment;
+ return sgn(d - norm2(a)) > 0 || (p0 == p1 && sgn(norm2(b)) > 0) ? Ccw::online_front : Ccw::on_segment;
 }

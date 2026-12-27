@@ -78,7 +78,10 @@ template <class R> std::vector<Point<R>> cross_points(const Circle<R>& c, const 
  R a= norm2(u), b= dot(u, v) / a, d= b * b - (norm2(v) - c.r * c.r) / a;
  int t= sgn(d);
  if(t < 0) return {};
- if(!t && sgn(b) <= 0 && sgn(1 + b) >= 0) return {s.p - b * u};
+ if(!t) {
+  if(sgn(b) <= 0 && sgn(1 + b) >= 0) return {s.p - b * u};
+  return {};  // 接点が線分の外にある
+ }
  d= std::sqrt(d), a= -b - d, b= -b + d;
  std::vector<Point<R>> ps;
  if(0 <= sgn(a) && sgn(a - 1) <= 0) ps.emplace_back(s.p + a * u);

@@ -40,6 +40,6 @@ template <class K> Ccw ccw(const Point<K>& p0, const Point<K>& p1, const Point<K
 
 `Point` の比較 `operator<` と `operator==` は座標の比較そのもので、EPS を入れません。並べ替えの順序が推移的であることと、同じ座標の点を重複として扱えることを優先しています。EPS を入れた比較は推移的でないことがあり、`std::sort` の前提を壊します。
 
-`ccw(p0, p1, p2)` は 3 点の向きを返します。反時計回り、時計回り、`p2` が線分 `p0 p1` の後ろ側、前側、線分の上、の 5 つです。`operator<<` は `COUNTER_CLOCKWISE` などの名前を出します。
+`ccw(p0, p1, p2)` は 3 点の向きを返します。反時計回り、時計回り、`p2` が線分 `p0 p1` の後ろ側、前側、線分の上、の 5 つです。`operator<<` は `COUNTER_CLOCKWISE` などの名前を出します。`p0` と `p1` が同じ点のときは、`p2` も同じ点なら「線分の上」、違う点なら「前側」とします。
 
 `Affine` は $p \mapsto A p + b$ のアフィン変換です。`operator*` は変換の合成です。`dist` は距離で、距離の 2 乗の平方根を `long double` で取ります。
