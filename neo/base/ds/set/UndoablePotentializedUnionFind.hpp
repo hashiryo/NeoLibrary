@@ -55,8 +55,9 @@ template <class G> class UndoablePotentializedUnionFind {
   [[gnu::always_inline]] int unite(int u, int v, const T& wuv) {
    T pu, pv;
    int a= root(u, pu), b= root(v, pv);
-   T d= group::op(group::op(pv, wuv), group::inv(pu));
-   if(a == b) return d == id ? 1 : 2;
+   T d= group::op(pv, wuv);  // 根 b から見た u の値
+   if(a == b) return d == pu ? 1 : 2;
+   d= group::op(d, group::inv(pu));
    if(p[a] < p[b]) std::swap(a, b), d= group::inv(d);
    his.push_back({a, p[a]});
    p[b]+= p[a], p[a]= b, w[a]= std::move(d);

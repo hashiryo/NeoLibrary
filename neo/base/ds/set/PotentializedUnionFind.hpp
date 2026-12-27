@@ -18,7 +18,6 @@ template <class G> class PotentializedUnionFind {
    int p;
    T w;
   };
-  T id= group::ti();
   std::vector<Elem> e;
  public:
   explicit PotentializedUnionFind(int n= 0): e(n, Elem{-1, group::ti()}) {}
@@ -42,8 +41,9 @@ template <class G> class PotentializedUnionFind {
   // g(u) = g(v) * w を課す。0: 合併した、1: 同じ成分で前から成り立っていた、2: 同じ成分で矛盾した。
   [[gnu::always_inline]] int unite(int u, int v, const T& w) {
    int a= find(u), b= find(v);
-   T d= group::op(group::op(e[v].w, w), group::inv(e[u].w));
-   if(a == b) return d == id ? 1 : 2;
+   T d= group::op(e[v].w, w);  // 根 b から見た u の値
+   if(a == b) return d == e[u].w ? 1 : 2;
+   d= group::op(d, group::inv(e[u].w));
    if(e[a].p < e[b].p) std::swap(a, b), d= group::inv(d);
    e[b].p+= e[a].p, e[a].p= b, e[a].w= std::move(d);
    return 0;
