@@ -7,12 +7,16 @@
 #include "neo/base/core/graph/EdgeRange.hpp"
 #include "neo/base/core/util/mmap_alloc.hpp"
 // 有向グラフの強連結成分分解。comp[v] は頂点 v の成分の番号で、成分を縮めた DAG のトポロジカル順に振る (どの辺 (a, b) でも
-// comp[a] <= comp[b])。DFS の前に入次数 0 の頂点を待ち行列で剥がす。剥がした頂点はどれも 1 頂点の成分で、剥がした順が
-// トポロジカル順の先頭に来る。剥がされない頂点から剥がした頂点への辺は無いので、残りは剥がした頂点に触れずに、path-based
-// (Gabow) の反復の DFS で分ける。頂点ごとに、鍵、最初の隣接、残りの隣接の連結リストの先頭を、別々の 4 byte の配列に置く。
-// DFS が下りる 1 歩は最初の隣接の読み込み 1 段で済み、配列が小さいので L2 にも載りやすい。隣接は辺の列を 1 回なめて組み、
-// 同じ走査で入次数も数える。剥がしでは待ち行列の先の頂点を先読みする。作業領域は 2 MB 以上なら、Linux では 2 MB 境界の mmap
-// に置いて MADV_HUGEPAGE を頼む。procon-judge の yosupo-scc で書き比べた gabow_split_trimpf_fused_hp を写したもの。
+// comp[a] <= comp[b])。
+// DFS の前に入次数 0 の頂点を待ち行列で剥がす。剥がした頂点はどれも 1 頂点の成分で、剥がした順がトポロジカル順の先頭に来る。
+// 剥がされない頂点から剥がした頂点への辺は無いので、残りは剥がした頂点に触れずに、path-based (Gabow) の反復の DFS で分ける。
+// 頂点ごとに、鍵、最初の隣接、残りの隣接の連結リストの先頭を、別々の 4 byte の配列に置く。
+// DFS が下りる 1 歩は最初の隣接の読み込み 1 段で済み、配列が小さいので L2 にも載りやすい。
+// 隣接は辺の列を 1 回なめて組み、同じ走査で入次数も数える。剥がしでは待ち行列の先の頂点を先読みする。
+// 辺が頂点の 3〜4 倍以上あるグラフでは、連結リストをたどるたびに離れた場所を読むのが重い。
+// そのときは、行き先を頂点ごとに詰めて並べた形 (dense) で、剥がさずに分ける。
+// 作業領域は 2 MB 以上なら、Linux では 2 MB 境界の mmap に置いて MADV_HUGEPAGE を頼む。
+// procon-judge の yosupo-scc で書き比べた gabow_split_trimpf_fused_hp に、dense を足したもの。
 struct StronglyConnectedComponents {
  int count;              // 成分の数
  std::vector<int> comp;  // 頂点ごとの成分の番号 (0 以上 count 未満)
@@ -20,7 +24,65 @@ struct StronglyConnectedComponents {
 namespace scc_internal {
 using u32= unsigned;
 constexpr u32 NIL= ~u32(0);
+// 辺の多いグラフ用。行き先を頂点ごとに詰めて並べ (CSR)、同じ path-based の DFS で分ける。剥がしはしない。
+template <class Es> StronglyConnectedComponents dense(int n, const Es& edges) {
+ struct F {
+  u32 v, e;
+ };
+ const u32 N= n;
+ const std::size_t m= edges.size();
+ auto W= [](std::size_t x) { return (x + 15) & ~std::size_t(15); };
+ alloc_internal::RawRegion<unsigned> buf(W(std::size_t(N) + 2) + 3 * W(N) + W(2 * std::size_t(N)) + W(m));
+ u32* cur= buf.get();
+ auto take= [&](std::size_t x) {
+  u32* r= cur;
+  cur+= W(x);
+  return r;
+ };
+ u32 *at= take(std::size_t(N) + 2), *ky= take(N), *st= take(N), *bs= take(N);
+ F* fs= reinterpret_cast<F*>(take(2 * std::size_t(N)));
+ u32* to= take(m);
+ std::memset(at, 0, (std::size_t(N) + 2) * sizeof(u32)), std::memset(ky, 0, N * sizeof(u32));
+ for(std::size_t i= 0; i < m; ++i) {
+  const auto& [a, b]= edges[i];
+  ++at[u32(a) + 2];
+ }
+ for(u32 v= 0; v < N; ++v) at[v + 2]+= at[v + 1];
+ for(std::size_t i= 0; i < m; ++i) {
+  const auto& [a, b]= edges[i];
+  to[at[u32(a) + 1]++]= u32(b);
+ }
+ u32 top= 0, bt= 0, cc= 2 * N;
+ for(u32 r= 0; r < N; ++r) {
+  if(ky[r]) continue;
+  F* sp= fs;
+  u32 v= r, e= at[r], end= at[r + 1];
+  st[top++]= v, ky[v]= top, bs[bt++]= top;
+  for(;;) {
+   u32 low= bs[bt - 1];
+   while(e < end) {
+    const u32 w= to[e++], k= ky[w];
+    if(!k) {
+     *sp++= {v, e}, v= w, e= at[w], end= at[w + 1], st[top++]= v, ky[v]= top, bs[bt++]= low= top;
+     continue;
+    }
+    while(k < low) low= bs[--bt - 1];
+   }
+   const u32 p= ky[v];
+   if(p == low) {
+    --bt;
+    while(top >= p) ky[st[--top]]= cc;
+    --cc;
+   }
+   if(sp == fs) break;
+   --sp, v= sp->v, e= sp->e, end= at[v + 1];
+  }
+ }
+ StronglyConnectedComponents res{int(2 * N - cc), std::vector<int>(N)};
+ for(u32 v= 0; v < N; ++v) res.comp[v]= int(ky[v] - cc - 1);
+ return res;
 }
+}  // namespace scc_internal
 template <EdgeRange Es>
 inline StronglyConnectedComponents strongly_connected_components(int n, const Es& edges) {
  using namespace scc_internal;
@@ -29,6 +91,7 @@ inline StronglyConnectedComponents strongly_connected_components(int n, const Es
  };
  const u32 N= n;
  const std::size_t m= edges.size();
+ if(m >= std::size_t(n < (1 << 17) ? 4 : 3) * n && m) return dense(n, edges);
  auto W= [](std::size_t x) { return (x + 15) & ~std::size_t(15); };
  alloc_internal::RawRegion<unsigned> buf(5 * W(N) + W(2 * m + 2) + W(2 * std::size_t(N)) + W(N + 33) + W(N + 1));
  u32* cur= buf.get();

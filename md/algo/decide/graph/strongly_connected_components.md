@@ -30,4 +30,6 @@ DFS の前に、入次数 0 の頂点を待ち行列で剥がします。剥が�
 
 鍵、最初の隣接、残りの隣接の連結リストの先頭は、頂点ごとの別々の 4 byte の配列に置きます。DFS が頂点に下りる 1 歩は、最初の隣接の読み込み 1 段で済みます。隣接は辺の列を 1 回なめるだけで組み、同じ走査で入次数も数えます。作業領域は、2 MB 以上なら 2 MB 境界に置いて huge page を頼みます (Linux のみ)。
 
+辺が頂点の 4 倍以上 (頂点が $2^{17}$ 以上なら 3 倍以上) あるグラフでは、連結リストをたどるたびに離れた場所を読むのが重くなります。そのときは、行き先を頂点ごとに詰めて並べ (CSR)、剥がさずに同じ DFS で分けます。手元で 60 万頂点、720 万辺のとき、連結リストの 456 ms に対して 133 ms でした。区間に辺を張るグラフ ([RangeToRangeGraph](../../../base/ds/graph/RangeToRangeGraph.md)) は、この形を通ることが多いです。
+
 procon-judge の yosupo-scc ($N, M \le 5 \times 10^5$) で書き比べました。速い持ち方は CPU で入れ替わりましたが、この形はどの CPU でも首位から 0.5 ms 以内でした。x64-gcc の最大ケースは、EPYC 9V74 で 7.9 ms、Xeon Platinum 8370C で 15.6 ms です。今の Library の StronglyConnectedComponents (Kosaraju) の 3.8 倍から 5.1 倍の速さにあたります。記録は algo-notes の notes/graph-basics.md にあります。
