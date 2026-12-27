@@ -55,7 +55,7 @@ template <class M, class X= int> class SegTree2D {
  [[gnu::always_inline]] static void part(const T* u, int l, int r, T& acc) {
   if constexpr(fixed) {
    T x= M::ti();
-   for(int j= 0; j < B; ++j) x= M::op(x, ((j >= l) & (j < r)) ? u[j] : M::ti());
+   for(int j= 0; j < B; ++j) x= M::op(x, (int(j >= l) & int(j < r)) ? u[j] : M::ti());
    acc= M::op(acc, x);
   } else
    for(; l < r; ++l) acc= M::op(acc, u[l]);
@@ -95,7 +95,7 @@ template <class M, class X= int> class SegTree2D {
    T x= M::ti();
    for(; c < e; ++c) {
     const T v= t[c];
-    x= M::op(x, ((l <= lo[c]) & (lo[c] < r)) ? v : M::ti());
+    x= M::op(x, (int(l <= lo[c]) & int(lo[c] < r)) ? v : M::ti());
    }
    acc= M::op(acc, x);
   } else
