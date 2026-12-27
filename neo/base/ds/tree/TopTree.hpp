@@ -168,8 +168,9 @@ class TopTree {
   }
  }
 
+ // x を親の上へ回し、親の集約だけを作り直す。x の集約は、回し終わってから 1 度だけ作る。
  template <bool F>
- static void rotate(Node *x) {
+ static void lift(Node *x) {
   Node *p = x->p, *g = p->p;
   if (g) {
    if (g->h == p) g->h = x;
@@ -184,35 +185,24 @@ class TopTree {
    setr(x, p);
   }
   x->p = g;
-  pull<F>(p), pull<F>(x);
+  pull<F>(p);
  }
+ // x を splay 木の根か、その中の節 g のすぐ下まで上げる。遅延は、上がりながら 3 節ずつ配る (上の節に残った遅延は、
+ // その下の全体に掛かるので、下の回転の前に配らなくてよい)。
  template <bool F>
- static void down(Node *x) {
-  if (!x->is_root()) down<F>(x->p);
+ static void splay(Node *x, Node *g = nullptr) {
   push<F>(x);
- }
- template <bool F>
- static void splay(Node *x) {
-  down<F>(x);
-  while (!x->is_root()) {
+  if (x->is_root() || x->p == g) return;
+  do {
    Node *p = x->p, *q = p->p;
-   if (!p->is_root()) rotate<F>(((p == q->l) ^ (x == p->l)) ? x : p);
-   rotate<F>(x);
-  }
- }
- template <bool F>
- static void down(Node *x, Node *g) {
-  if (!x->is_root() && x->p != g) down<F>(x->p, g);
-  push<F>(x);
- }
- template <bool F>
- static void splay(Node *x, Node *g) {
-  down<F>(x, g);
-  while (!x->is_root() && x->p != g) {
-   Node *p = x->p, *q = p->p;
-   if (!p->is_root() && q != g) rotate<F>(((p == q->l) ^ (x == p->l)) ? x : p);
-   rotate<F>(x);
-  }
+   if (p->is_root() || q == g) {
+    push<F>(p), push<F>(x), lift<F>(x);
+    break;
+   }
+   push<F>(q), push<F>(p), push<F>(x);
+   lift<F>(((p == q->l) ^ (x == p->l)) ? x : p), lift<F>(x);
+  } while (!x->is_root() && x->p != g);
+  pull<F>(x);
  }
  static void splay_rightmost(Node *x) {
   Node *g = x->p;
@@ -258,8 +248,8 @@ class TopTree {
    if ((y = x->h)) y->p = x;
   }
   pull<true>(y), pull<false>(x);
-  push<false>(x->r);
-  rotate<false>(x->r);
+  Node *z = x->r;
+  push<false>(z), lift<false>(z), pull<false>(z);
  }
 
  void expose_(Node *x) {
@@ -377,13 +367,13 @@ class TopTree {
  }
  void set(int v, T x) {
   Node *t = &buf[v];
-  evert_(t), expose_(t);
+  expose_(t);
   t->val = x;
   pull<false>(t);
  }
  T get(int v) {
   Node *t = &buf[v];
-  evert_(t), expose_(t);
+  expose_(t);
   return t->val;
  }
 };
