@@ -488,7 +488,7 @@ template <class M, bool REV= false, int B= 0> class Sequence {
     nd[x].cf+= s, nd[y].cf-= s;
    }
    std::copy(Y, Y + m, X + nx), std::move(Y + m, Y + ny, Y);
-  } else {  // x の末尾の m 個を y の先頭へ
+  } else if(nx > tg) {  // x の末尾の m 個を y の先頭へ
    const int m= nx - tg;
    if constexpr(FA) {
     const T s= fa_suffix(x, tg);
@@ -795,13 +795,13 @@ public:
     else std::copy(tv.begin(), tv.end(), U + nu - i);
    } else {  // u の配列は rev(v[j, nv)) + u[i, nu)
     if(tail > i) std::move_backward(U + i, U + nu, U + newu);
-    else std::move(U + i, U + nu, U + tail);
+    else if(tail < i) std::move(U + i, U + nu, U + tail);  // 同じ長さのときに自分自身へ移すと、string などは空になる
     if(rv) std::copy(tv.begin(), tv.end(), U);
     else std::reverse_copy(tv.begin(), tv.end(), U);
    }
    if(rv) {  // v の配列は u[0, i) + rev(v[0, j))
     if(i > tail) std::move_backward(V + tail, V + nv, V + newv);
-    else std::move(V + tail, V + nv, V + i);
+    else if(i < tail) std::move(V + tail, V + nv, V + i);
     if(ru) std::reverse_copy(tu.begin(), tu.end(), V);
     else std::copy(tu.begin(), tu.end(), V);
    } else {  // v の配列は v[0, j) + rev(u[0, i))
