@@ -65,11 +65,21 @@ $x$ の座標を、値の種類の中での順位に直し、その bit を上�
 
 段の木は、8 byte 以下の軽い型では、64 byte に収まる数ずつまとめて持ちます。2 個ずつの木より、読む行の数とメモリが減ります。行列のように重い型では、演算の回数が少ない 2 個ずつの木にします。値が整数か浮動小数なら、端の半端な組は、範囲の外を単位元に替えて決まった回数で回します。回数が決まるので SIMD になり、分岐の予測も外れません。
 
-まとめる数と、端の組の回し方は、procon-judge で書き比べて選びました。EPYC 9V74 の x64-gcc で、一番重いケースの計算の時間です。2 個ずつは `seg2d_g1`、8 個ずつは `seg2d_g3`、決まった回数で回す形は `seg2d_g3fix` です。
+まとめる数と、端の組の回し方は、procon-judge で書き比べて選びました。EPYC 9V74 の x64-gcc で、一番重いケースの計算の時間です。3 つの形は、提出の `seg2d_g1`、`seg2d_g3`、`seg2d_g3fix` です。
 
 | 問題 | 2 個ずつ | 8 個ずつ | 8 個ずつ、決まった回数 | 今の Library |
 | --- | --- | --- | --- | --- |
 | yosupo-point-add-rectangle-sum (和) | 212 ms | 190 ms | 184 ms | 500 ms |
 | yuki-1625 (最大) | 249 ms | 206 ms | 197 ms | 347 ms |
 
-直す前の版は、yuki-1625 で 407 ms でした。和だけの前の問題は、[PointAddRectangleSum](PointAddRectangleSum.md) なら 130 ms です。
+和だけの point-add-rectangle-sum は、[PointAddRectangleSum](PointAddRectangleSum.md) なら 130 ms です。
+
+節ごとに木を持っていた前の版と、同じ型の CPU で比べた、一番重いケースの時間です。
+
+| 問題 | この版 | 前の版 | 今の Library |
+| --- | --- | --- | --- |
+| joisc-2019-examination | 156 ms | 354 ms | 201 ms |
+| hackerrank-grid-xor-query | 131 ms | 266 ms | 214 ms |
+| yuki-924 (実行) | 358 ms | 792 ms | 811 ms |
+| yuki-1649 (実行) | 838 ms | 1384 ms | 1333 ms |
+| atcoder-s8pc-1-h (実行) | 750 ms | 2110 ms | 1740 ms |
