@@ -48,12 +48,12 @@ class Tree {
  mutable int* cs_= nullptr;            // 子の列 (位置の順、n 個)
  mutable bool cs_built_= false;
  static constexpr std::size_t GAP= (2048 + 64) / 8;  // u64 の個数
- static std::size_t words(int n) { return 2 * std::size_t(n) + 3 * ((std::size_t(n) + 1) / 2 + GAP) + 2 * GAP; }
+ static std::size_t words(int n) { return 1 + 2 * std::size_t(n) + 3 * ((std::size_t(n) + 1) / 2 + GAP) + 2 * GAP; }
  void bind() {
   if(buf.empty()) ch_= nullptr, pe_= vert_= par_= dep_= nullptr;
   else {
    u64* p= buf.data();
-   ch_= p, p+= std::size_t(n) + GAP;
+   ch_= p + 1, p= ch_ + n + GAP;
    pe_= reinterpret_cast<int*>(p), p+= std::size_t(n) + GAP;
    int** a[3]= {&vert_, &par_, &dep_};
    for(int** q: a) *q= reinterpret_cast<int*>(p), p+= (std::size_t(n) + 1) / 2 + GAP;
@@ -61,7 +61,8 @@ class Tree {
   if(!cs_built_ || cbuf.empty()) cc_= cs_= nullptr;
   else cc_= cbuf.data(), cs_= cc_ + n + 1;
  }
- void alloc(int n_) { n= n_, buf.resize(words(n)), cs_built_= false, cbuf.clear(), bind(); }
+ // 根の鎖の親の位置 -1 にも番兵を置く (ch_[-1] と、配列の間の空きを使う vert_[-1])。別の木の lca が -1 になる。
+ void alloc(int n_) { n= n_, buf.resize(words(n)), cs_built_= false, cbuf.clear(), bind(), ch_[-1]= hld_internal::chain(-1, -1), vert_[-1]= -1; }
  // 子の CSR を組む。位置の小さい順に子を配るので、v の子は位置の順に並ぶ (先頭は重い子)。
  void build_children() const {
   if(cs_built_ || n <= 0) return;
@@ -238,7 +239,7 @@ public:
   return cr == r ? SubtreeRange({l, cl}) : SubtreeRange({l, cl}, {cr, r});
  }
  int depth(int v) const { return dep_[v]; }
- // 同じ木の 2 頂点の lca。鎖の先頭の位置が大きい方を上げる。
+ // u と v の lca。別の木なら -1。鎖の先頭の位置が大きい方を上げる。
  int lca(int u, int v) const {
   int x= pe_[2 * u], y= pe_[2 * v];
   u64 a= ch_[x], b= ch_[y];

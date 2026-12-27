@@ -19,7 +19,7 @@
 //   terminal  vertices[i] が入力の何番目の頂点か。LCA で足した頂点は -1
 // 補助木の辺 u -> v は骨格の道なので、辺の長さは depth(v) - depth(u) で引ける。S の頂点の数 k に
 // 対して、補助木の頂点は 2k - 1 個以下、深さは骨格と同じ。k = 0 なら空、k = 1 ならその頂点 1 個。
-// 入力の頂点は骨格の 1 つの木の頂点であること (別の木を混ぜても気づけない)。
+// 入力の頂点は骨格の 1 つの木の頂点であること (別の木を混ぜると assert で止まる)。
 // 作業の配列は呼び出しをまたいで使い回す。返す範囲は、このオブジェクトが生きていて、次に build か
 // build_presorted を呼ぶまで有効。再帰しない。
 class AuxiliaryTree {
@@ -67,7 +67,7 @@ public:
   lv_.clear();
   if(m >= 2) {
    lv_.resize(std::size_t(m) - 1);
-   for(int i= 0; i + 1 < m; ++i) lv_[std::size_t(i)]= (*lca_)(tv_[std::size_t(i)], tv_[std::size_t(i) + 1]);
+   for(int i= 0; i + 1 < m; ++i) lv_[std::size_t(i)]= (*lca_)(tv_[std::size_t(i)], tv_[std::size_t(i) + 1]), assert(lv_[std::size_t(i)] >= 0);
    std::sort(lv_.begin(), lv_.end(), [&t](int a, int b) { return t.to_seq(a) < t.to_seq(b); });
    std::size_t q= 0;
    for(std::size_t i= 0; i < lv_.size(); ++i)
@@ -120,6 +120,7 @@ public:
     continue;
    }
    const int top= st_.back(), l= (*lca_)(av_[std::size_t(top)], v);
+   assert(l >= 0);
    if(l == av_[std::size_t(top)]) {  // v は top の子孫
     st_.push_back(int(av_.size()));
     av_.push_back(v), par_.push_back(top), term_.push_back(idx);

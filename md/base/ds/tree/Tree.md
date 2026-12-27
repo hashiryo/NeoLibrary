@@ -54,7 +54,7 @@ for (auto [l, r] : t.subtree(v, root)) f(l, r);
 
 ## 森
 
-`Tree` は森を受けます。木ごとに位置が連続するので、`root(v)` で v を含む木の根が分かります。`lca`、`la`、`jump`、`dist`、`path`、`subtree(v, root)` は同じ木 (または root が v の部分木の外) の頂点で使います。別の木の 2 頂点を `lca` に渡すと、位置の上で鎖をたどる途中で範囲の外を読むので、前提を守ってください。[LCA](LCA.md) と [PathProduct](PathProduct.md) はこの前提を `assert` で確かめます。
+`Tree` は森を受けます。木ごとに位置が連続するので、`root(v)` で v を含む木の根が分かります。`lca` は、別の木の 2 頂点には −1 を返します ([LCA](LCA.md) も同じです)。`la`、`jump`、`dist`、`path`、`subtree(v, root)` は同じ木 (または root が v の部分木の外) の頂点で使います。[PathProduct](PathProduct.md) はこの前提を `assert` で確かめます。
 
 ## 辺の値
 
