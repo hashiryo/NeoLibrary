@@ -51,6 +51,7 @@ template <class M> class Generic {
  }();
  static_assert(monoid_or_action<M>, "M にはモノイド (T, ti, op) か作用 (T, E, mp, cp) が要る");
  int n= 0, lg= 0, sz= 1;
+ bool acted= false;  // 作り直したあとに apply をしたか
  Vec<T> d;  // モノイドがあれば節 1..2sz-1 の値、作用だけなら葉の値 (sz 個)
  VecS<E> lz;
  VecS<Flag> fl;
@@ -170,14 +171,19 @@ public:
   set(i, M::op(get(i), x));
  }
  // 葉に値を書くだけで、根までの節を作り直さない (今の Library の unsafe_set と同じ)。葉を書き終えたら build() で
- // 上を一度に作る。作用 (遅延) は押し下ろさず、葉の値にも当てないので、作用つきの木では make の直後だけ使う。
+ // 上を一度に作る。作用をしたあとなら、書いた値に前の作用が掛からないよう、根からの道の作用を先に押し下ろす。
  [[gnu::always_inline]] void unsafe_set(int i, T x) {
   static_assert(MO, "unsafe_set はモノイドがあるときだけ");
+  if constexpr(AC)
+   if(acted) push_path(sz + i);
   d[sz + i]= x;
  }
  // 葉に unsafe_set で書いた値を、上へ一度に畳む (今の Library の引数なしの build と同じ)。O(sz)。
  void build() {
   static_assert(MO, "build はモノイドがあるときだけ");
+  if constexpr(AC)
+   if(std::exchange(acted, false))
+    for(int k= 1, len= sz; k < sz; ++k) push(k, len), len>>= (k & (k + 1)) == 0;
   update_all();
  }
  T prod(int l, int r) {
@@ -240,7 +246,7 @@ public:
  void apply(int l, int r, E x) {
   static_assert(AC, "apply は作用があるときだけ");
   if(l >= r) return;
-  l+= sz, r+= sz;
+  acted= true, l+= sz, r+= sz;
   push_ends(l, r);
   for(int a= l, b= r, len= 1; a < b; a>>= 1, b>>= 1, len<<= 1) {
    if(a & 1) all_apply(a++, x, len);
