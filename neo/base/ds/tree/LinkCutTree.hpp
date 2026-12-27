@@ -91,9 +91,16 @@ class LinkCutTree {
  int n;
  [[gnu::always_inline]] void pull(int x) {
   Node& a = t[x];
-  // 0 番の節は ti() なので、子の有無で分けずに op で畳める。
-  a.sum = M::op(M::op(t[a.ch[0]].sum, a.val), t[a.ch[1]].sum);
-  if constexpr (NC) a.ex.rsum = M::op(M::op(t[a.ch[1]].ex.rsum, a.val), t[a.ch[0]].ex.rsum);
+  const auto fold = [&](int l, int r, const auto& sum) -> T {
+   // 0 番の節は ti() なので、子の有無で分けずに op で畳める。写しに手間のかかる型では、無い子との演算を省く。
+   if constexpr (!std::is_trivially_copyable_v<T>) {
+    if (!l) return r ? M::op(a.val, sum(r)) : a.val;
+    if (!r) return M::op(sum(l), a.val);
+   }
+   return M::op(M::op(sum(l), a.val), sum(r));
+  };
+  a.sum = fold(a.ch[0], a.ch[1], [&](int c) -> const T& { return t[c].sum; });
+  if constexpr (NC) a.ex.rsum = fold(a.ch[1], a.ch[0], [&](int c) -> const T& { return t[c].ex.rsum; });
  }
  // 反転は旗だけ立て、ch の入れ替えは push で行う。
  [[gnu::always_inline]] void reverse(int x) {
@@ -121,7 +128,7 @@ class LinkCutTree {
   if constexpr (AC)
    if (a.ex.lazf) apply_to(a.ch[0], a.ex.laz), apply_to(a.ch[1], a.ex.laz), a.ex.lazf = false;
  }
- // x は splay の親を持つ。回転しても x の部分木の区間は p の前の部分木と同じなので、集約は p から写す。
+ // x は splay の親を持つ。回転しても x の部分木の区間は p の前の部分木と同じなので、集約は p から移す (p はすぐ作り直す)。
  [[gnu::always_inline]] void rotate(int x) {
   Node& a = t[x];
   int p = a.par, g = t[p].par, d = t[p].ch[1] == x, b = a.ch[d ^ 1];
@@ -129,8 +136,8 @@ class LinkCutTree {
   t[a.ch[d ^ 1]].par = p;
   a.ch[d ^ 1] = p, t[p].par = x, a.par = g;
   if (g > 0) t[g].ch[t[g].ch[1] == p] = x;
-  a.sum = t[p].sum;
-  if constexpr (NC) a.ex.rsum = t[p].ex.rsum;
+  a.sum = std::move(t[p].sum);
+  if constexpr (NC) a.ex.rsum = std::move(t[p].ex.rsum);
   pull(p);
  }
  [[gnu::always_inline]] void splay(int x) {
