@@ -64,6 +64,8 @@ for (int i = 0; i < 3; ++i) std::cout << cnt[ac.state(i)] << '\n';  // 3, 3, 2
 | 2 文字の長さ 50 を 2 万本 | 16.5 → 12.5 ms | 11.9 → 9.8 ms |
 | 4 文字の長さ 1000 を 1000 本 | 35.1 → 9.6 ms | 8.1 → 3.5 ms |
 
+procon-judge の atcoder-abc268-h (パターンの長さの合計は $5 \times 10^5$ 以下) の最大は、Xeon 6975P-C の x64-gcc で 49 ms から 23 ms になりました。今の Library の提出は 148 ms です。
+
 ## 今の Library の AhoCorasick との対応
 
 | 今の Library | この型 |

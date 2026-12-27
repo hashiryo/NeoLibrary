@@ -3,7 +3,7 @@ title: ZMod の値の列の内積
 documentation_of: ../../neo/base/core/algebra/dot.hpp
 ---
 
-`ZMod<M>` ($1 \le M < 2^{30}$) の値の列 2 本の内積を求めます。`Z` は法が定数の `ZMod<M>` でも、実行時に法を決める `ZMod<0>` でも使えます。1 つずつ掛けて足すより、数倍から 10 倍ほど速くなります。
+`ZMod<M>` ($1 \le M < 2^{30}$) の値の列 2 本の内積を求めます。`Z` は法が定数の `ZMod<M>` でも、実行時に法を決める `ZMod<0>` でも使えます。1 つずつ掛けて足すより、10 倍から 16 倍ほど速くなります。
 
 ```cpp
 template <class Z> requires is_zmod_v<Z> Z dot(const Z* a, const Z* b, std::size_t n);              // Σ a[i] b[i]
@@ -33,3 +33,10 @@ $N$ が 10 万を超えるなら、[relaxed (オンライン) の畳み込み](.
 8 個に満たない端は、要る欄だけを読む命令 (`vpmaskmovd`) で読みます。
 
 行列とベクトルの積、Berlekamp–Massey、疎行列の行列式、特性多項式、二項係数の前からの和も、同じ関数 `dot_internal::sum` を使います。値が $M$ 未満だと分かっている列では、1 つの欄に 16 個まで足します。
+
+procon-judge の self-modulo-dot (長さ 512 の内積を $512^2$ 回) の、x64-gcc での計算時間です。
+
+| 法 | CPU | 1 つずつ掛けて足す | `dot` |
+| --- | --- | ---: | ---: |
+| 998244353 (定数) | EPYC 9V45 | 143.5 ms | 8.8 ms |
+| $2^{30}$ 未満 (実行時) | Xeon 6975P-C | 153.7 ms | 14.6 ms |
