@@ -3,7 +3,7 @@ title: パワーダイアグラム
 documentation_of: ../../neo/algo/compute/geo/power_diagram.hpp
 ---
 
-点 $p_i$ と重み $w_i$ から、パワーダイアグラム (重み付きの Voronoi 図) のセルを求めます。浮動小数の入力の版は $O(N^2 \log N)$、整数の入力の版は期待 $O(N \log N)$ です。
+点 $p_i$ と重み $w_i$ から、パワーダイアグラム (重み付きの Voronoi 図) のセルを求めます。浮動小数の入力の版はふつう $O(N^2)$、整数の入力の版は期待 $O(N \log N)$ です。
 
 ```cpp
 template <class R> std::vector<Convex<R>> power_diagram(const std::vector<Point<R>>& ps, const std::vector<R>& ws, const Convex<R>& box);
@@ -33,7 +33,7 @@ $x$ が 1 次元なら、$\lvert x - q_i\rvert^2 - w_i = x^2 + (-2 q_i x + q_i^2
 
 $$ \lvert x - p_i\rvert^2 - w_i \le \lvert x - p_j\rvert^2 - w_j \iff 2 y \cdot d \le \lvert d\rvert^2 - w_j + w_i $$
 
-セルごとに $N - 1$ 本の壁と `box` の辺を集め、[半平面の共通部分](half_plane_intersection.md) で解きます。1 セルの半平面の数を $M$ とすると $O(M \log M)$ で、全体は $O(N^2 \log N)$ です。
+セルごとに、点 $p_i$ から近い壁 32 本と `box` の辺を [半平面の共通部分](half_plane_intersection.md) で解きます。できた多角形の頂点までの距離の最大を $r$ とすると、$p_i$ からの距離が $r$ より大きい壁は、半径 $r$ の円板を切らないので、セルも切りません。距離が $r$ 以下の壁が残っていれば、それも足してもう 1 度だけ解きます。壁までの距離は全部の組で求めるので、全体は $O(N^2)$ です。点が円の上に並ぶときのように、届く壁が多いと $O(N^2 \log N)$ になります。
 
 ## 整数の入力の版
 

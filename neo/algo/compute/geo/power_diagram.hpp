@@ -20,9 +20,10 @@
 // 浮動小数の入力の版は、壁は p_i を引いた相対座標 y = x - p_i で 2 y . d <= |d|^2 - w_j + w_i
 // (d = p_j - p_i) と作り、最後に p_i を足して戻す。こうすると壁の定数が p_i の大きさに依らず、
 // 座標が大きくても桁が落ちない。半平面交差の中の判定は浮動小数では相対なので、点の座標はそのまま渡す。
-// R は浮動小数。1 セルあたり N-1 本と box の辺の半平面を半平面交差で解くので
-// O(N^2 log N)。同じ点で同じ重みの点は、いちばん小さい添字の 1 つだけがセルを持つ。同じ点で重みが
-// 違う点は、重みの大きい方がセルを持ち、小さい方はセルが空になる。
+// R は浮動小数。セルごとに、近い壁 32 本と box の辺を半平面交差で解き、できた多角形に届く壁が残っていれば、それも足して解き直す。
+// 壁までの距離は全部の組で求めるので O(N^2) で、届く壁が多いときは O(N^2 log N)。
+// 同じ点で同じ重みの点は、いちばん小さい添字の 1 つだけがセルを持つ。
+// 同じ点で重みが違う点は、重みの大きい方がセルを持ち、小さい方はセルが空になる。
 // 整数の入力の版は、点を (x, y, x^2 + y^2 - w) と 3 次元に持ち上げ、凸包の下側の面 (外向きの法線の
 // z 成分が負の面) の辺を regular triangulation の辺として、各セルを隣の点との壁と box だけで切る。
 // 隣の数の和は O(N) なので、期待 O(N log N) になる。隠れた点は下側の面に現れない点。セルの約束は
@@ -238,30 +239,69 @@ template <class R> requires(std::is_floating_point_v<R>) std::vector<Convex<R>> 
  if(box_a2 < 0) box_a2= -box_a2;
  // 面積が box の 1e-12 倍以下のセル (0 面積の点・線分になる退化のセル) は空にする。
  const R tol= 1e-12 * box_a2;
+ constexpr int K= 32;
+ constexpr double INF= std::numeric_limits<double>::infinity();
+ std::vector<double> key(n);  // 壁までの符号つきの距離を t として、4 t |t|。どの壁を使うかを選ぶだけなので double で足りる
+ std::vector<int> id;
  for(int i= 0; i < n; ++i) {
   bool hidden= false;
-  std::vector<Line<R>> ls;
-  ls.reserve(n - 1 + bes.size());
   const P pi= ps[i];
   for(int j= 0; j < n; ++j) {
-   if(j == i) continue;
-   // 同じ点の点。重みが大きい方が勝ち、重みも同じなら添字の小さい方が勝つ。
-   if(ps[j] == pi) {
-    if(ws[j] > ws[i] || (ws[j] == ws[i] && j < i)) {
+   const P d0= ps[j] - pi;
+   const double x= (double)d0.x, y= (double)d0.y, dd= x * x + y * y, c= dd + (double)(ws[i] - ws[j]);
+   key[j]= c * (c < 0 ? -c : c) / dd;
+   if(dd == 0) [[unlikely]] {
+    // 同じ点の点。重みが大きい方が勝ち、重みも同じなら添字の小さい方が勝つ。
+    key[j]= INF;
+    if(j != i && (ws[j] > ws[i] || (ws[j] == ws[i] && j < i))) {
      hidden= true;
      break;
     }
-    continue;
    }
-   const P d0= ps[j] - pi;
-   const R dd= (R)norm2(d0);
-   const R c= dd - ws[j] + ws[i];
-   // cross(!d0, y - p0) = c / 2 - d0 . y >= 0 が 2 y . d0 <= c と同じ。
-   ls.emplace_back(d0 * (c / (2 * dd)), !d0);
   }
   if(hidden) continue;
-  for(const auto& e: bes) ls.emplace_back(e.p - pi, e.q - e.p);
-  const Convex<R> cell= half_plane_intersection(std::move(ls));
+  // id の壁と box で切る。
+  const auto cut= [&] {
+   std::vector<Line<R>> ls;
+   ls.reserve(id.size() + bes.size());
+   for(int j: id) {
+    const P d0= ps[j] - pi;
+    const R dd= (R)norm2(d0), c= dd - ws[j] + ws[i];
+    // cross(!d0, y - p0) = c / 2 - d0 . y >= 0 が 2 y . d0 <= c と同じ。
+    ls.emplace_back(d0 * (c / (2 * dd)), !d0);
+   }
+   for(const auto& e: bes) ls.emplace_back(e.p - pi, e.q - e.p);
+   return half_plane_intersection(std::move(ls));
+  };
+  // 近い K 本を選ぶ。2K 本たまるごとに半分に絞り、それより遠い壁を見ない。
+  double far= INF;
+  const auto trim= [&] {
+   std::nth_element(id.begin(), id.begin() + K - 1, id.end(), [&](int a, int b) { return key[a] < key[b]; });
+   id.resize(K), far= key[id.back()];
+  };
+  id.clear();
+  for(int j= 0; j < n; ++j)
+   if(key[j] < far) {
+    id.push_back(j);
+    if(id.size() == 2 * K) trim();
+   }
+  if(id.size() > K) trim();
+  Convex<R> cell= cut();
+  if(cell.size() < 3) continue;
+  if(far < INF) {
+   // 頂点までの距離の最大 r までに、使っていない壁があれば、r までの壁を全部使って切り直す。r より遠い壁の半平面は、半径 r の円板を
+   // 含むので、セルを切らない。
+   double r= 0;
+   for(const P& v: cell) r= std::max(r, (double)norm2(v));
+   const double lim= 4 * r * (1 + 1e-9);
+   const auto used= std::count_if(id.begin(), id.end(), [&](int j) { return key[j] <= lim; });
+   if(lim >= far && std::count_if(key.begin(), key.end(), [&](double k) { return k <= lim; }) > used) {
+    id.clear();
+    for(int j= 0; j < n; ++j)
+     if(key[j] <= lim) id.push_back(j);
+    cell= cut();
+   }
+  }
   if(cell.size() < 3) continue;
   // 面積が 0 のセルを空にする。境界の頂点のずれでできる面積は tol より小さい。
   R a2= 0;
