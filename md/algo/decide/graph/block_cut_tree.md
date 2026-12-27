@@ -14,7 +14,7 @@ template <EdgeRange Es>
 BlockCutTree block_cut_tree(int n, const Es& es);
 ```
 
-頂点は 0 から n - 1 の番号で、`es` は無向辺 {a, b} の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。多重辺はあってもかまいません。自己ループは塊を作らず、自己ループだけを持つ頂点は孤立点にしません (辺があるので。今の Library と同じ扱いです)。
+頂点は 0 から n - 1 の番号で、`es` は無向辺 {a, b} の列です。要素を構造化束縛で 2 つの端点に分けられる並びなら何でも渡せます ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)。多重辺はあってもかまいません。自己ループは無いものとします。
 
 返す木の頂点は、0 以上 n 未満が元の頂点で、n 以上が塊です。木の辺は塊と、その成分に入る元の頂点を結びます。辺を持たない頂点には、その頂点だけの塊を作ります。塊の番号は n から順に、[二重連結成分分解](biconnected_components.md) が成分を出す順に振り、孤立点の塊は最後に頂点の番号の順で振ります。今の Library の `block_cut_tree` も塊を n から振って孤立点を最後にしますが、成分を出す順が違うので、塊の番号そのものは一致しません。
 
@@ -33,4 +33,4 @@ for (int v = 0; v < 4; ++v)
 
 ## 中身
 
-中は [二重連結成分分解](biconnected_components.md) の核 (次数 1 の頂点の剥がしと、Hopcroft–Tarjan の DFS) をそのまま呼び、成分の頂点の列を塊の辺に直します。自己ループは `biconnected_components` が受けないので、自己ループがあるときだけ、除いた辺の列を作って渡します。成分の頂点の並びは決まっていません。塊の番号は成分を出す順に振るので、今の Library の DFS が塊を作る順とは違います。
+中は [二重連結成分分解](biconnected_components.md) の核 (次数 1 の頂点の剥がしと、Hopcroft–Tarjan の DFS) をそのまま呼び、成分の頂点の列を塊の辺に直します。成分の頂点の並びは決まっていません。塊の番号は成分を出す順に振るので、今の Library の DFS が塊を作る順とは違います。

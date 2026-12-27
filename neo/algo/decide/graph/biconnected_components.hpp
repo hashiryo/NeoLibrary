@@ -60,8 +60,8 @@ inline BiconnectedComponents biconnected_components(int n, const Es& edges) {
   const auto& [f0, f1]= edges[std::min(i + 16, m - 1)];
   __builtin_prefetch(&D(f0)), __builtin_prefetch(&D(f1));
   const auto& [a0, b0]= edges[i];
-  const u32 a= a0, b= b0;
-  ++D(a), ++D(b), X(a)^= b, X(b)^= a;
+  const u32 a= a0, b= b0, l= a != b;  // 自己ループは数えない (XOR は 2 回で消える)
+  D(a)+= l, D(b)+= l, X(a)^= b, X(b)^= a;
  }
  // 辺を持たない頂点は 1 頂点の成分。成分を置くかどうかも分岐にせず、毎回書いて、置くときだけ末尾を進める。
  u32 nv= 0, nb= 0, qt= 0;
@@ -84,7 +84,7 @@ inline BiconnectedComponents biconnected_components(int n, const Es& edges) {
   const u32 du= D(u) - live;
   D(u)= du, q[qt]= u, qt+= live & (du == 1);
  }
- // 2-core の頂点に番号を振り、CSR を組む。off[x] は x までの次数の累積で、辺を置くたびに減らして始まりにする。端が剥がれた辺は、
+ // 2-core の頂点に番号を振り、CSR を組む。off[x] は x までの次数の累積で、辺を置くたびに減らして始まりにする。端が剥がれた辺と自己ループは、
  // 番兵 n2 + 1 から n2 + 8 に辺の番号で回して書き、番兵の位置は減らさない (同じ番地の読み書きが辺ごとに直列につながらない)。
  // 番兵の書く位置は 2-core の辺の終わりで、off[n2] もそこを指す。16 本先の辺の端の番号と 8 本先の辺の端の off を先読みする。
  u32* orig= q;
@@ -100,7 +100,7 @@ inline BiconnectedComponents biconnected_components(int n, const Es& edges) {
   const auto& [g0, g1]= edges[std::min(i + 8, m - 1)];
   __builtin_prefetch(off + std::min(id[g0], n2)), __builtin_prefetch(off + std::min(id[g1], n2));
   const auto& [a0, b0]= edges[i];
-  const u32 ia= id[a0], ib= id[b0], sk= -u32((ia == NIL) | (ib == NIL)), dm= n2 + 1 + (u32(i) & 7);
+  const u32 ia= id[a0], ib= id[b0], sk= -u32((ia == NIL) | (ib == NIL) | (ia == ib)), dm= n2 + 1 + (u32(i) & 7);
   const u32 a= (ia & ~sk) | (dm & sk), b= (ib & ~sk) | (dm & sk), l= 1 + sk;
   const u32 pa= off[a] - l;
   adj[pa]= b, off[a]= pa;
