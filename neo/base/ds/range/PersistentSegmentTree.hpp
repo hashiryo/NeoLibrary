@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstddef>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
@@ -12,7 +13,7 @@
 //   using T、static T ti()、static T op(T a, T b)
 // set / mul は新しい版を返す。版の写しは根を写すだけ (O(1))。get、prod、all_prod はその版の値を読む。
 // 節は型ごとに 1 本の置き場 (pool) に取り、0 番を空の節 (子が自分、値は ti()) にする。set / mul は根から葉への道の
-// 節を写すので、1 回 O(log n) 個の節が増える。置き場が伸びたら pool_empty() が真を返すので、生きている版を渡して
+// 節を作り直すので、1 回 O(log n) 個の節が増える。置き場が伸びたら pool_empty() が真を返すので、生きている版を渡して
 // gc を呼ぶ。gc は渡した版から届く節だけを前へ詰める。reserve で先に取ると、配列を作り直す分を省ける。
 namespace persistent_segment_tree_internal {
 template <class M> struct Node {
@@ -33,45 +34,27 @@ template <class M> class PersistentSegmentTree {
  static inline std::size_t gc_at_= std::size_t(1) << 22;
  int n_= 0, sz_= 1, root_= 0;
  static int new_node(Node x) {
-  const int i= pool_.size();
-  pool_.push_back(x);
-  return i;
+  pool_.push_back(std::move(x));
+  return int(pool_.size()) - 1;
  }
- static int build_rec(int l, int r, const std::vector<T>& a, int n) {
-  int p= new_node(pool_[0]);
-  if(r - l == 1) {
-   pool_[p].v= l < n ? a[l] : M::ti();
-   return p;
-  }
-  const int m= (l + r) >> 1;
-  const int lc= build_rec(l, m, a, n), rc= build_rec(m, r, a, n);
-  pool_[p].l= lc, pool_[p].r= rc;
-  pool_[p].v= M::op(pool_[lc].v, pool_[rc].v);
-  return p;
+ // 節は子を作り終えてから、出来上がった値で置く。列の外だけを覆う節は空の節にする。
+ static int build_rec(int l, int r, const std::vector<T>& a) {
+  if(l >= int(a.size())) return 0;
+  if(r - l == 1) return new_node(Node{0, 0, a[l]});
+  const int m= (l + r) >> 1, lc= build_rec(l, m, a), rc= build_rec(m, r, a);
+  return new_node(Node{lc, rc, M::op(pool_[lc].v, pool_[rc].v)});
  }
- int set_rec(int p, int l, int r, int i, T x) const {
-  const int q= new_node(pool_[p]);
-  if(r - l == 1) {
-   pool_[q].v= x;
-  } else {
-   const int m= (l + r) >> 1;
-   if(i < m) pool_[q].l= set_rec(pool_[p].l, l, m, i, x);
-   else pool_[q].r= set_rec(pool_[p].r, m, r, i, x);
-   pool_[q].v= M::op(pool_[pool_[q].l].v, pool_[pool_[q].r].v);
+ // i 番目の葉を f(今の値) にした版の根。根から葉までの道を覚えてから、葉から上へ節を置いていく。
+ template <class F> int with_leaf(int i, const F& f) const {
+  int path[32], d= 0, p= root_;
+  for(int b= sz_ >> 1; b; b>>= 1) path[d++]= p, p= i & b ? pool_[p].r : pool_[p].l;
+  int c= new_node(Node{0, 0, f(pool_[p].v)});
+  for(int b= 1; d; b<<= 1) {
+   const Node& q= pool_[path[--d]];
+   const int l= i & b ? q.l : c, r= i & b ? c : q.r;
+   c= new_node(Node{l, r, M::op(pool_[l].v, pool_[r].v)});
   }
-  return q;
- }
- int mul_rec(int p, int l, int r, int i, T x) const {
-  const int q= new_node(pool_[p]);
-  if(r - l == 1) {
-   pool_[q].v= M::op(pool_[p].v, x);
-  } else {
-   const int m= (l + r) >> 1;
-   if(i < m) pool_[q].l= mul_rec(pool_[p].l, l, m, i, x);
-   else pool_[q].r= mul_rec(pool_[p].r, m, r, i, x);
-   pool_[q].v= M::op(pool_[pool_[q].l].v, pool_[pool_[q].r].v);
-  }
-  return q;
+  return c;
  }
  // [ql, qr) は空でなく、[nl, nr) と交わる。片方の子とだけ交わる間は、そちらへ下りるだけで済ませる。
  T prod_rec(int p, int nl, int nr, int ql, int qr) const {
@@ -204,7 +187,7 @@ public:
  PersistentSegmentTree()= default;
  explicit PersistentSegmentTree(int n): n_(n), sz_(std::bit_ceil(unsigned(std::max(n, 1)))) {}
  explicit PersistentSegmentTree(const std::vector<T>& a): n_(a.size()), sz_(std::bit_ceil(unsigned(std::max<std::size_t>(a.size(), 1)))) {
-  if(n_) root_= build_rec(0, sz_, a, n_);
+  root_= build_rec(0, sz_, a);
  }
  int size() const { return n_; }
  T get(int i) const {
@@ -325,12 +308,12 @@ public:
  }
  PersistentSegmentTree set(int i, T x) const {
   PersistentSegmentTree res= *this;
-  res.root_= set_rec(root_, 0, sz_, i, x);
+  res.root_= with_leaf(i, [&](const T&) { return std::move(x); });
   return res;
  }
  PersistentSegmentTree mul(int i, T x) const {
   PersistentSegmentTree res= *this;
-  res.root_= mul_rec(root_, 0, sz_, i, x);
+  res.root_= with_leaf(i, [&](const T& v) { return M::op(v, x); });
   return res;
  }
  static void reserve(std::size_t n) {

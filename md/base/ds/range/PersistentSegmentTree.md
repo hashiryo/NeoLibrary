@@ -3,7 +3,7 @@ title: 永続セグメント木
 documentation_of: ../../neo/base/ds/range/PersistentSegmentTree.hpp
 ---
 
-モノイドを渡す永続セグメント木です。`set` と `mul` が新しい版を返し、版の写しは根 1 個です。1 回の更新で根から葉への道の節を写すので、O(log n) 個の節が増えます。
+モノイドを渡す永続セグメント木です。`set` と `mul` が新しい版を返し、版の写しは根 1 個です。1 回の更新で根から葉への道の節を作り直すので、O(log n) 個の節が増えます。
 
 ```cpp
 template <class M> class PersistentSegmentTree;
