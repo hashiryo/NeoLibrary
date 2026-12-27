@@ -420,6 +420,7 @@ inline std::pair<unsigned, std::vector<unsigned>> enumerate_primes(unsigned N, u
 // 返す列と並べ替えの作業の分。
 inline std::vector<unsigned> kth_primes(const std::vector<unsigned>& ks) {
  using namespace enumerate_primes_internal;
+ using enumerate_primes_internal::u32, enumerate_primes_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  const std::size_t q= ks.size();
  std::vector<unsigned> res(q);
  if(q == 0) return res;

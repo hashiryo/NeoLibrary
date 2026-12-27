@@ -235,6 +235,7 @@ namespace hurwitz {
 // 二項畳み込み c_n = Σ_k C(n, k) a_k b_{n-k}。どちらかが空なら空を返す。
 template <class Conv= convolve_internal::Auto, class Crt= convolve_internal::Auto, class K> std::vector<K> convolve(const std::vector<K>& a, const std::vector<K>& b) {
  using namespace hurwitz_internal;
+ using hurwitz_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  const int n= int(a.size()), m= int(b.size());
  if (n == 0 || m == 0) return {};
  const int sz= n + m - 1;

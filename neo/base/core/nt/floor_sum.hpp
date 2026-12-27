@@ -31,6 +31,7 @@ inline u64 floor_sum_lt(u32 n, u32 m, u32 a, u32 b) {
 }
 inline long long floor_sum(long long n, long long m, long long a, long long b) {
  using namespace floor_sum_internal;
+ using floor_sum_internal::u32, floor_sum_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert(0 <= n && n < (1ll << 32));
  assert(1 <= m && m < (1ll << 32));
  u64 ans= 0;

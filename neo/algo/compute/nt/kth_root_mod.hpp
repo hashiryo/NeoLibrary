@@ -217,6 +217,7 @@ template <class O> u64 solve(u64 k, u64 y, u64 p) {
 // あることは確かめない。
 inline long long kth_root_mod(unsigned long long k, unsigned long long y, unsigned long long p) {
  using namespace kth_root_mod_internal;
+ using kth_root_mod_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert(2 <= p && p < (1ull << 63));
  y%= p;
  if(y == 0) return k > 0 ? 0 : -1;

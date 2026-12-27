@@ -21,6 +21,7 @@ template <class Kern> struct Mod2NKernel {
  // out[k - lo] = Σ_{i+j=k} a[i] b[j] mod 2^64 (lo <= k < hi)。n >= 1、m >= 1、0 <= lo < hi <= n + m - 1。
  static void convolve_range(const u64* a, int n, const u64* b, int m, int lo, int hi, u64* out) {
   using namespace crt_internal;
+  using crt_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
   // 真の和の上界 min(n, m) 2^128 を覆う素数の本数 (変換の長さに使える、先頭からの本数の中から)。
   // 長さ 2^22 まで使える 5 本で min(n, m) <= 2^21 を覆うので、それより多くは要らない。
   constexpr int CAP= 5;

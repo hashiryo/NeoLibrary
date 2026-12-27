@@ -72,6 +72,7 @@ struct LatticeDir {
 // Σ_{i=1}^{n} σ(i)。0 ≤ n < 2^63。O(n^{1/3} log n) 時間、O(n^{1/3}) の場所 (2^63-1 で 32768 個)。
 inline unsigned __int128 sigma_sum(unsigned long long n) {
  using namespace sigma_sum_internal;
+ using sigma_sum_internal::i128, sigma_sum_internal::i64, sigma_sum_internal::u128, sigma_sum_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert(n < (1ull << 63));
  if(n == 0) return 0;
  const u64 x1= isqrt(n), x0= icbrt(2 * n);

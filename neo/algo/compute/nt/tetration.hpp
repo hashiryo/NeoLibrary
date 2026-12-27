@@ -143,6 +143,7 @@ constexpr u64 lambda_like(u64 m) {
 }
 constexpr unsigned long long mod_tetration(unsigned long long a, unsigned long long b, unsigned long long m) {
  using namespace tetration_internal;
+ using tetration_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  if(m == 1) return 0;
  if(a == 0) return (b ^ 1) & 1;
  if(b == 0) return 1;

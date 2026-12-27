@@ -160,6 +160,7 @@ template <class Kern> struct CrtEngine {
  // 覆えなければ 0。k = 0 は全体の畳み込み (上界 min(n, m) M^2)、k = |S| は Hurwitz 級数環の積。
  static int count_for(int bound_len, int sz, int k, u32 M) {
   using namespace crt_internal;
+  using crt_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
   Big b(1);
   for (int i= 0; i <= k; ++i) b.mul_small(u64(bound_len));
   b.mul_small(M), b.mul_small(M);
@@ -185,6 +186,7 @@ template <class Kern> struct CrtEngine {
  // x_k は先頭 cnt 本の素数の積未満の一意な値。r の値は 2 prime(t) 未満、書く値は 2M 未満 (ZMod の値の持ち方と同じ)。
  static void garner(const u32* r, std::size_t stride, int cnt, int size, u32 M, u32* out) {
   using namespace crt_internal;
+  using crt_internal::u64;
   u32 w[MAX_PRIMES], wq[MAX_PRIMES];  // -W_t mod M と商
   u64 v= 1 % M;
   for (int t= 0; t < cnt; ++t) w[t]= v ? M - u32(v) : 0, wq[t]= shoup_quot(w[t], M), v= v * PRIMES[t] % M;

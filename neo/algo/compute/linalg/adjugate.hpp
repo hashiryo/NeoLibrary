@@ -39,6 +39,7 @@ inline int free_col(const std::vector<int>& pcol, int n) {
 }
 template <class Z> Matrix<Z> zmod(const Matrix<Z>& A) {
  using namespace inverse_internal;
+ using inverse_internal::u32, inverse_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  const int n= A.h;
  Matrix<Z> res(n, n);
  Elim<Z> e(A);

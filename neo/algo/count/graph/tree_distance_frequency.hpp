@@ -89,6 +89,7 @@ struct Path {
 }
 template <EdgeRange Es> std::vector<long long> tree_distance_frequency(int n, const Es& es) {
  using namespace tree_distance_frequency_internal;
+ using tree_distance_frequency_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  std::vector<long long> ans(n, 0);
  if(n < 2) return ans;
  assert(int(std::ranges::size(es)) == n - 1);

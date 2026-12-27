@@ -115,6 +115,7 @@ template <class U> u64 area(const std::vector<std::array<U, 4>>& rects) {
 template <class K> long long union_of_rectangles_area(const std::vector<std::array<K, 4>>& rects) {
   static_assert(std::is_integral_v<K> && sizeof(K) <= 8, "座標は 64 bit までの整数");
   using namespace union_of_rectangles_area_internal;
+  using union_of_rectangles_area_internal::u32, union_of_rectangles_area_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
   bool any = false;
   std::array<K, 2> lo{}, hi{};
   for (const auto& [l, d, r, u] : rects) {

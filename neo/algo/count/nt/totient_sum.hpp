@@ -11,6 +11,7 @@
 // Φ(N)。N < 2^50。Θ(N^{2/3}) 時間、Θ(N^{1/2}) 空間
 inline unsigned __int128 totient_sum(unsigned long long N) {
  using namespace mertens_internal;
+ using mertens_internal::i64, mertens_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert(N < (1ull << 50));
  if(N == 0) return 0;
  const Table T= floor_table(N);
@@ -91,6 +92,7 @@ inline void fill_table(CumSumQuotient<u128>& t, const std::vector<u64>& pre, u64
 // N < 2^50。Θ(L + N/√L) 時間、Θ(L + √N) 空間
 inline CumSumQuotient<unsigned __int128> totient_sum_table(unsigned long long N) {
  using namespace totient_sum_internal;
+ using totient_sum_internal::u128, totient_sum_internal::u64;
  assert(N < (1ull << 50));
  CumSumQuotient<u128> ret(N);
  if(N == 0) return ret;
@@ -103,6 +105,7 @@ inline CumSumQuotient<unsigned __int128> totient_sum_table(unsigned long long N)
 // 積むと記憶が問いの数に比例して増えるので、積まずに渡す。ns は昇順でなくてよい。N < 2^50。
 template <class F> inline void for_each_totient_sum_table(const std::vector<unsigned long long>& ns, F f) {
  using namespace totient_sum_internal;
+ using totient_sum_internal::u128, totient_sum_internal::u64;
  u64 Nmax= 0;
  for(auto n: ns) {
   assert(n < (1ull << 50));

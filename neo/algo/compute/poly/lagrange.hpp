@@ -322,6 +322,7 @@ template <class K> std::vector<K> interpolate(const std::vector<K>& x, const std
 // Σ_{i=0}^{n-1} r^i f(i) (y_i = f(i)、0 ≤ i ≤ d)。0^0 = 1。
 template <class K> K sum_exp_poly(const std::vector<K>& y, K r, unsigned long long n) {
  using namespace lagrange_internal;
+ using lagrange_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  if(n == 0 || y.empty()) return K();
  if(r == K()) return y[0];
  const int D= int(y.size()) - 1;

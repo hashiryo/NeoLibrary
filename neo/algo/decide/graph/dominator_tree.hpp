@@ -36,6 +36,7 @@ struct AL {
 template <EdgeRange Es>
 inline std::vector<int> dominator_tree(int n, int s, const Es& edges) {
  using namespace dominator_tree_internal;
+ using dominator_tree_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  const u32 N= n;
  const std::size_t m= edges.size();
  auto W= [](std::size_t x) { return (x + 15) & ~std::size_t(15); };

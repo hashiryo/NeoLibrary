@@ -263,6 +263,7 @@ template <class T> void solve_float(int n, int m, const T* a, std::vector<int>& 
 template <class Cost> Assignment<Cost> assignment(int n, int m, const std::vector<Cost>& a, bool maximize= false, bool perfect= true) {
  static_assert(std::is_arithmetic_v<Cost>);
  using namespace assignment_internal;
+ using assignment_internal::i32, assignment_internal::i64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert((long long)a.size() == (long long)n * m);
  const bool tr= n > m;
  const int N= tr ? m : n, M= tr ? n : m;

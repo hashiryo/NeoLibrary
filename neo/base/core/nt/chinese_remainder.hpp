@@ -135,6 +135,7 @@ chinese_remainder(const T* r, const T* m, int n) {
 template <class T> std::optional<std::pair<unsigned long long, unsigned long long>>
 chinese_remainder_mod(const T* r, const T* m, int n, unsigned long long out) {
  using namespace chinese_remainder_internal;
+ using chinese_remainder_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  static_assert(std::is_integral_v<T> && sizeof(T) <= 8);
  assert(n >= 0 && out >= 1);
  bool small= out < (u64(1) << 32);

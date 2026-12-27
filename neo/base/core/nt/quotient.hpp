@@ -130,6 +130,7 @@ inline std::vector<std::tuple<unsigned long long, unsigned long long, unsigned l
 enumerate_quotients(unsigned long long N) {
  if(!N) return {};
  using namespace quotient_internal;
+ using quotient_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  const u64 s= isqrt(N);
  std::vector<Interval> ret;
  ret.reserve(2 * s + 1);
@@ -143,6 +144,7 @@ inline std::vector<std::tuple<unsigned long long, unsigned long long, unsigned l
 enumerate_quotients(unsigned long long X, unsigned long long Y) {
  if(!X || !Y) return {};
  using namespace quotient_internal;
+ using quotient_internal::u64;
  const u64 s= isqrt(X < Y ? X : Y);
  std::vector<Interval2> ret;
  ret.reserve(2 * s + 1);

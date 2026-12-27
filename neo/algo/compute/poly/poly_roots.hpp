@@ -490,6 +490,7 @@ template <class Kern, class K> struct GraeffeSolver {
 // x + t でずらした f の根を求め、t 自体が根なら取り除いてやり直す。
 template <class Kern, class Z> void graeffe_roots(std::vector<Z>& f, std::vector<Z>& roots) {
  using namespace poly_roots_graeffe_internal;
+ using poly_roots_graeffe_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  GraeffeSolver<Kern, Z> solver;
  solver.init();
  // 決まった種の乱択。
@@ -528,6 +529,7 @@ template <class Kern, class Z> void graeffe_roots(std::vector<Z>& f, std::vector
 
 template <class Z, class Kern= typename ntt_internal::default_ntt<Z>::type> std::vector<Z> poly_roots(std::vector<Z> f) {
  using namespace polyroots_internal;
+ using polyroots_internal::u32, polyroots_internal::u64;
  polydiv_internal::trim(f);
  std::vector<Z> roots;
  if(f.size() <= 1) return roots;

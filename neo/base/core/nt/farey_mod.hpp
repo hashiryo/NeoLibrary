@@ -86,6 +86,7 @@ class FareyInverse {
 public:
  explicit FareyInverse(unsigned p_) {
   using namespace farey_mod_internal;
+  using farey_mod_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
   assert(2 <= p_ && p_ < (1u << 30));
   p= p_, direct= p_ < DIRECT;
   if(p_ == 2) {
@@ -150,6 +151,7 @@ class FareyPow {
  // g が 0 なら原始根を求める。g は 0 か、2 <= g < p の原始根。
  void setup(u32 g) {
   using namespace farey_mod_internal;
+  using farey_mod_internal::u64;
   assert(2 <= p && p < (1u << 30));
   pow0.assign(1u << POW_BITS, 0), pow1.assign(1u << POW_BITS, 0);
   if(p == 2) {
@@ -189,6 +191,7 @@ public:
  // a^e mod p (0 <= a < p、e は 64 bit の任意の値)
  [[gnu::always_inline]] u32 pow(u32 a, unsigned long long e) const {
   using namespace farey_mod_internal;
+  using farey_mod_internal::u64;
   assert(a < p);
   if(a == 0) return e ? 0 : 1;
   if(a == 1) return 1;

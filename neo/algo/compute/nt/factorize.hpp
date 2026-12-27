@@ -315,6 +315,7 @@ inline constexpr MidPrimes MID= [] {
 // n の素因数を重複込みで昇順に並べて返す。n <= 1 なら空。
 constexpr std::vector<unsigned long long> factorize(unsigned long long n) {
  using namespace factorize_internal;
+ using factorize_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  std::vector<u64> out;
  if(n <= 1) return out;
  const int z= __builtin_ctzll(n);

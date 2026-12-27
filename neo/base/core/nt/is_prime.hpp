@@ -183,6 +183,7 @@ constexpr bool bpsw_strict(u64 n, u64 P) {
 }
 constexpr bool is_prime(unsigned long long n) {
  using namespace is_prime_internal;
+ using is_prime_internal::u32, is_prime_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  if(n < 64) return 0x28208a20a08a28acull >> n & 1;
  if(u32(~n & 1) | divisible<3>(n) | divisible<5>(n) | divisible<7>(n) | divisible<11>(n) | divisible<13>(n) | divisible<17>(n) | divisible<19>(n) | divisible<23>(n) | divisible<29>(n) | divisible<31>(n) | divisible<37>(n)) return false;
  if(n < 41 * 41) return true;

@@ -25,6 +25,7 @@ inline u32 vertex(int l) { return l >= 0 ? 2 * u32(l) : 2 * u32(~l) + 1; }
 template <EdgeRange Es>
 inline std::vector<int> two_sat(int n, const Es& clauses) {
  using namespace two_sat_internal;
+ using two_sat_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  struct F {
   u32 v, i, e;
  };

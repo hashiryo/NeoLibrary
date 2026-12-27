@@ -139,6 +139,7 @@ template <class T> std::vector<T> reeds_sloane(const std::vector<T>& a, T m) {
  assert(m >= 1);
  using U= std::make_unsigned_t<T>;
  using namespace reeds_sloane_internal;
+ using reeds_sloane_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  const u64 mu= u64(U(m));
  const int n= int(a.size());
  std::vector<u64> seq(n);

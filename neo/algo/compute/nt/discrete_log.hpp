@@ -208,6 +208,7 @@ inline long long coprime_log(u64 x, u64 t, u64 m) {
 // x^k ≡ y (mod m) となる最小の k ≥ 0 を返す。無ければ -1。0^0 = 1 とする (m = 1 なら 0)。1 ≤ m < 2^32。
 inline long long discrete_log(unsigned long long x, unsigned long long y, unsigned long long m) {
  using namespace discrete_log_internal;
+ using discrete_log_internal::u128, discrete_log_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert(1 <= m && m < (1ull << 32));
  if(m == 1) return 0;
  x%= m, y%= m;

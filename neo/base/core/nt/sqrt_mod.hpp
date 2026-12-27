@@ -261,6 +261,7 @@ template <class O> constexpr u64 solve(u64 Y, u64 P) {
 // 2 ≤ p < 2^63 で、p が素数であることは確かめない。
 inline constexpr long long sqrt_mod(unsigned long long y, unsigned long long p) {
  using namespace sqrt_mod_internal;
+ using sqrt_mod_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert(2 <= p && p < (1ull << 63));
  if(y >= p) y%= p;
  if(y == 0 || p == 2) return (long long)y;

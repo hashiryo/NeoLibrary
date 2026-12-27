@@ -29,6 +29,7 @@ template <unsigned P> struct lanes_mod<ZMod<P>> {
 // out[i] = a[i] (first + i) c (0 <= i < n)。out は a と同じでもよい。
 template <bool SIMD= false, class K> void mul_index(K* out, const K* a, int n, int first, K c= K(1)) {
  using namespace elementwise_internal;
+ using elementwise_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  if constexpr (constexpr unsigned P= lanes_mod<K>::mod; SIMD && P) ElementwiseAvx2<P>::mul(reinterpret_cast<u32*>(out), reinterpret_cast<const u32*>(a), n, first, u32(c.val()));
  else
   for (int i= 0; i < n; ++i) out[i]= a[i] * (K(first + i) * c);
@@ -36,6 +37,7 @@ template <bool SIMD= false, class K> void mul_index(K* out, const K* a, int n, i
 // a[i] を first + i で割る (0 <= i < n)。どの添字も逆元を持つこと (first >= 1 で、first + n は法の最小の素因数以下)。
 template <bool SIMD= false, class K> void div_index(K* a, int n, int first) {
  using namespace elementwise_internal;
+ using elementwise_internal::u32;
  if constexpr (constexpr unsigned P= lanes_mod<K>::mod; SIMD && P)
   if (n >= 64) return ElementwiseAvx2<P>::div_index(reinterpret_cast<u32*>(a), n, unsigned(first));  // 短い列では、32 本の列をまとめる費用の方が大きい
  std::vector<K> pre(n);
@@ -47,6 +49,7 @@ template <bool SIMD= false, class K> void div_index(K* a, int n, int first) {
 // a[i] を b[i] で割る (0 <= i < n)。b の値はどれも逆元を持つこと。
 template <bool SIMD= false, class K> void div_each(K* a, const K* b, int n) {
  using namespace elementwise_internal;
+ using elementwise_internal::u32;
  if constexpr (constexpr unsigned P= lanes_mod<K>::mod; SIMD && P)
   if (n >= 64) return ElementwiseAvx2<P>::div_each(reinterpret_cast<u32*>(a), reinterpret_cast<const u32*>(b), n);
  std::vector<K> pre(n);
@@ -58,6 +61,7 @@ template <bool SIMD= false, class K> void div_each(K* a, const K* b, int n) {
 // out[i] = a[i] + b[i] - c[i] (0 <= i < n)。null を渡した列は 0 とみなす。out は、どれかと同じでもよい。
 template <bool SIMD= false, class K> void add_sub(K* out, int n, const std::type_identity_t<K>* a, const std::type_identity_t<K>* b, const std::type_identity_t<K>* c) {
  using namespace elementwise_internal;
+ using elementwise_internal::u32;
  if constexpr (constexpr unsigned P= lanes_mod<K>::mod; SIMD && P) ElementwiseAvx2<P>::add_sub(reinterpret_cast<u32*>(out), n, reinterpret_cast<const u32*>(a), reinterpret_cast<const u32*>(b), reinterpret_cast<const u32*>(c));
  else
   for (int i= 0; i < n; ++i) out[i]= (a ? a[i] : K()) + (b ? b[i] : K()) - (c ? c[i] : K());

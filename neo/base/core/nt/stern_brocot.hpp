@@ -70,6 +70,7 @@ inline u32 inv_odd(u32 A, u32 B, u64 Binv) {
 // 1 段で商と続く 1 の 2 つを書いてから 1 つか 2 つ進むので、仮に書いた 1 は次の段が上書きする。
 inline unsigned* sb_encode(unsigned a, unsigned b, unsigned* out) {
  using namespace stern_brocot_internal;
+ using stern_brocot_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  u32 adj= 0;
  while(true) {
   const u32 q= a / b, r= a % b, Q= q - adj;
@@ -89,6 +90,7 @@ inline unsigned* sb_encode(unsigned a, unsigned b, unsigned* out) {
 // ベクトル化し、Intel ではそれが 10 サイクル待つ)。
 inline std::pair<unsigned, unsigned> sb_decode(const unsigned* first, const unsigned* last) {
  using namespace stern_brocot_internal;
+ using stern_brocot_internal::u32;
  const u32 len= u32(last - first);
  u32 i= 0;
 #ifdef __x86_64__
@@ -114,6 +116,7 @@ inline std::pair<unsigned, unsigned> sb_decode(const unsigned* first, const unsi
 // 短いほうの連で止まる。
 inline std::pair<unsigned, unsigned> sb_lca(unsigned a, unsigned b, unsigned c, unsigned d) {
  using namespace stern_brocot_internal;
+ using stern_brocot_internal::u32;
  u32 h1= 1, k1= 0, h0= 0, k0= 1;
  while(true) {
   const u32 q= a / b, r= a % b;
@@ -132,6 +135,7 @@ inline std::pair<unsigned, unsigned> sb_lca(unsigned a, unsigned b, unsigned c, 
 // (x = q y + r として q + Σ(y, r) ≤ q + y ≤ x)、残りの深さが x 以上になったら無いと分かる。
 inline std::pair<unsigned, unsigned> sb_ancestor(unsigned long long k, unsigned a, unsigned b) {
  using namespace stern_brocot_internal;
+ using stern_brocot_internal::u32;
  if(k >= (a > b ? a : b)) return {0, 0};
  u32 kk= u32(k), h1= 1, k1= 0, h0= 0, k0= 1;
  while(true) {
@@ -151,6 +155,7 @@ inline std::pair<unsigned, unsigned> sb_ancestor(unsigned long long k, unsigned 
 // k = (b h - 1) / a。逆元は割り算を使わない Stein の方法で、もう一方は奇数の法で割り切れる割り算なので法の逆元を掛ける。
 inline std::array<unsigned, 4> sb_range(unsigned a, unsigned b) {
  using namespace stern_brocot_internal;
+ using stern_brocot_internal::u32, stern_brocot_internal::u64;
  u32 m= 0u - (~b & 1);  // b が偶数なら全ビット 1
  asm("" : "+r"(m));
  const u32 B= (a & m) | (b & ~m), A= a ^ b ^ B;
@@ -212,6 +217,7 @@ template <bool low> [[gnu::always_inline]] inline bool approx_div(u32& a, u32& b
 // 割り算で進める (一様な分数は 2 項ほどで移る)。
 inline std::array<unsigned, 4> sb_approx(unsigned n, unsigned x, unsigned y) {
  using namespace stern_brocot_internal;
+ using stern_brocot_internal::u32, stern_brocot_internal::u64;
  std::array<unsigned, 4> res;
  unsigned* out= res.data();
  const u32 sw= x < y;

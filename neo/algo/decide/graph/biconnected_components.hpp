@@ -28,6 +28,7 @@ constexpr u32 NIL= ~u32(0);
 template <EdgeRange Es>
 inline BiconnectedComponents biconnected_components(int n, const Es& edges) {
  using namespace biconnected_components_internal;
+ using biconnected_components_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  struct R {
   u32 s, e, n0, n1;
  };

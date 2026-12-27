@@ -53,6 +53,7 @@ template <class Z> void divmod_monic(std::vector<u32>& a, const std::vector<u32>
 // a = q b + r (deg r < deg b) の (q, r)。b は 0 でないこと。
 template <class K> std::pair<std::vector<K>, std::vector<K>> poly_divmod(std::vector<K> a, std::vector<K> b) {
  using namespace polydiv_internal;
+ using polydiv_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  trim(a), trim(b);
  assert(!b.empty());
  if(a.size() < b.size()) return {std::vector<K>{}, a};

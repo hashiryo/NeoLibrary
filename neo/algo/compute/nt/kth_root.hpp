@@ -114,6 +114,7 @@ inline constexpr auto PW= [] {
 // gcc も clang も、このままでは呼ぶ側のループに展開せず、1 問ごとに関数を呼んで 4 割ほど遅れたので展開を強いる
 [[gnu::always_inline]] inline unsigned long long kth_root(unsigned long long a, unsigned k) {
  using namespace kth_root_internal;
+ using kth_root_internal::i64, kth_root_internal::u128, kth_root_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert(1 <= k && k <= 64);
  if(k == 1 || a <= 1) return a;
  constexpr const Tables& T= TAB;

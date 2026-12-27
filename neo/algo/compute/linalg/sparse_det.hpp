@@ -116,6 +116,7 @@ template <class T> T dense(int n, const std::vector<std::tuple<int, int, T>>& en
 }
 template <class T> T sparse_det(int n, const std::vector<std::tuple<int, int, T>>& entries) {
  using namespace sparse_det_internal;
+ using sparse_det_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  if constexpr(!linalg_internal::is_zmod_v<T>) return dense(n, entries);
  else {
   const u32 M= T::mod();

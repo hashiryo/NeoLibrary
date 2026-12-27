@@ -5,6 +5,7 @@
 
 namespace elementwise_internal {
 using namespace neo_ntt_avx2_internal;
+using neo_ntt_avx2_internal::u32, neo_ntt_avx2_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
 // 続いた 8 個の添字に c を掛けた値を、Montgomery の表現で持つ。
 template <unsigned P> struct Counter {
  V i, step;

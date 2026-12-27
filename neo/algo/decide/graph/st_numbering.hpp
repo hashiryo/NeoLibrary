@@ -31,6 +31,7 @@ constexpr u32 NIL= ~u32(0);
 template <EdgeRange Es>
 inline std::vector<int> st_numbering(int n, const Es& edges, int s, int t) {
  using namespace st_numbering_internal;
+ using st_numbering_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  if(n == 0) return {};
  if(n == 1) return {0};
  if(s == t) return {};

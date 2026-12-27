@@ -66,6 +66,7 @@ template <class Z> int evens(u32* t, int k, int R, Z c, const Mont<Z>& mt) {
 }  // namespace pow_table_internal
 template <class T> std::vector<T> pow_table(int n, unsigned long long d) {
  using namespace pow_table_internal;
+ using pow_table_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  if(d == 0) return std::vector<T>(n + 1, T(1));
  const auto f= [d](int p, int) { return power(T(p), d); };
  if constexpr(is_zmod<T>::value) {

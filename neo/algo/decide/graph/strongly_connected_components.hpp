@@ -86,6 +86,7 @@ template <class Es> StronglyConnectedComponents dense(int n, const Es& edges) {
 template <EdgeRange Es>
 inline StronglyConnectedComponents strongly_connected_components(int n, const Es& edges) {
  using namespace scc_internal;
+ using scc_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  struct F {
   u32 v, e;  // 頂点と、残りの隣接の連結リストのうちまだ見ていない先頭
  };

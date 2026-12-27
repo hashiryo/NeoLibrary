@@ -121,6 +121,7 @@ inline u128 convex_lattice_count(u64 x0, i64 y0, u64 x1, const Inside& inside, c
 // n 以下の約数関数の和 D(n) = Σ_{k=1}^{n} d(k)。0 ≤ n < 2^63。O(n^{1/3} log n) 時間、O(n^{1/3}) の場所 (2^63-1 で 32768 個)。
 inline unsigned __int128 divisor_count_sum(unsigned long long n) {
  using namespace divisor_count_sum_internal;
+ using divisor_count_sum_internal::i128, divisor_count_sum_internal::i64, divisor_count_sum_internal::u128, divisor_count_sum_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert(n < (1ull << 63));
  if(n == 0) return 0;
  const u64 x1= isqrt(n), x0= icbrt(2 * n), y0= n / x0;

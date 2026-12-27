@@ -26,6 +26,7 @@ constexpr u32 NIL= ~u32(0), CM= NIL - 1;  }
 template <EdgeRange Es>
 inline ThreeEdgeConnectedComponents three_edge_connected_components(int n, const Es& edges) {
  using namespace three_edge_connected_components_internal;
+ using three_edge_connected_components_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  struct R {
   u32 s, e, n0, n1;
  };

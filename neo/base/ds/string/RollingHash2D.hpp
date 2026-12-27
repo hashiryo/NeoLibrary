@@ -43,7 +43,7 @@ class RollingHash2D {
   a.assign(std::size_t(h + 1) * stride, 0);
   for(int x= 0; x < h; ++x) {
    const std::size_t row= std::size_t(x + 1) * stride, prev= std::size_t(x) * stride;
-   u64 rh= 0;
+   std::uint64_t rh= 0;
    for(int y= 0; y < w; ++y) {
     rh= add(mul(rh, b2), val(x, y) % M);
     a[row + y + 1]= add(mul(a[prev + y + 1], b1), rh);
@@ -67,10 +67,10 @@ class RollingHash2D {
   using namespace rolling_hash_2d_internal;
   assert(0 <= xl && xl <= xr && xr <= h);
   assert(0 <= yl && yl <= yr && yr <= w);
-  const u64 p1= pw1[xr - xl], p2= pw2[yr - yl];
+  const std::uint64_t p1= pw1[xr - xl], p2= pw2[yr - yl];
   const std::size_t bot= std::size_t(xr) * stride, top= std::size_t(xl) * stride;
-  const u64 r1= sub(a[bot + yr], mul(a[bot + yl], p2));
-  const u64 r0= sub(a[top + yr], mul(a[top + yl], p2));
+  const std::uint64_t r1= sub(a[bot + yr], mul(a[bot + yl], p2));
+  const std::uint64_t r0= sub(a[top + yr], mul(a[top + yl], p2));
   return sub(r1, mul(r0, p1));
  }
 };
