@@ -56,9 +56,10 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
   else return nm[i].sz;
  }
  static unsigned size(int i) { return i < 0 ? 1 : msize(i); }
- static T sum(int i) { return i < 0 ? nl[-i] : T(nm[i].sum); }
- static T rsum(int i) {
-  if constexpr(RS) return i < 0 ? nl[-i] : T(nm[i].rsum);
+ // 節 i の積。置き場の中を指すので、節や葉を作る前に使い終える。
+ static const T& sum(int i) { return i < 0 ? nl[-i] : nm[i].sum; }
+ static const T& rsum(int i) {
+  if constexpr(RS) return i < 0 ? nl[-i] : nm[i].rsum;
   else return sum(i);
  }
  static int new_node() {
@@ -72,9 +73,8 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
   return int(nm.size() - 1);
  }
  static int copy_node(int i) {
-  const Node n= nm[i];
   const int j= new_node();
-  nm[j]= n;
+  nm[j]= nm[i];
   return j;
  }
  static int new_leaf(T v) {
@@ -82,10 +82,10 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
    if(!free_nl.empty()) {
     const int i= free_nl.back();
     free_nl.pop_back();
-    nl[i]= v;
+    nl[i]= std::move(v);
     return -i;
    }
-  nl.push_back(v);
+  nl.push_back(std::move(v));
   return -int(nl.size() - 1);
  }
  static void release(int c) {
@@ -274,9 +274,9 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
  // k 番目の葉を f(今の値) にする。道の上の遅延は配ってから下りるので、葉の値は今の値になっている。
  template <class F> static int modify_(int i, unsigned k, const F& f) {
   if(i < 0) {
-   const T v= f(nl[-i]);
-   if constexpr(PERSIST) return new_leaf(v);
-   nl[-i]= v;
+   T v= f(nl[-i]);
+   if constexpr(PERSIST) return new_leaf(std::move(v));
+   nl[-i]= std::move(v);
    return i;
   }
   push(i);
@@ -312,7 +312,7 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
    T v= nl[-i];
    if constexpr(AC)
     for(int j= (int)acts.size(); j--;) apply_action<M>(v, acts[j], 1);
-   out.push_back(v);
+   out.push_back(std::move(v));
    return;
   }
   const unsigned f= nm[i].sz;
@@ -398,7 +398,7 @@ public:
  T erase(int k) {
   const auto [l, tmp]= split(root, k);
   const auto [t, r]= split(tmp, 1);
-  const T v= nl[-t];
+  T v= PERSIST ? T(nl[-t]) : T(std::move(nl[-t]));
   release(t);
   root= merge(l, r);
   return v;
