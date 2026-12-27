@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/algebra/dot.hpp"
 #include "neo/base/core/util/rng.hpp"
 #include "neo/algo/compute/poly/berlekamp_massey.hpp"
 // 線形写像 M とベクトル b について、b の M に関する最小多項式 f (f(M) b = 0 を満たす、次数最小の monic な多項式) と、M^k b を求める。
@@ -56,6 +57,7 @@ template <class T> std::vector<T> random_nonzero_vector(std::size_t n) {
  return v;
 }
 template <class T> [[gnu::always_inline]] inline T dot(const std::vector<T>& x, const std::vector<T>& y) {
+ if constexpr(is_zmod_v<T>) return ::dot(x, y);
  T s= T();
  for(std::size_t i= 0, n= x.size(); i < n; ++i) s+= x[i] * y[i];
  return s;

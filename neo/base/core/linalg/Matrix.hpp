@@ -16,6 +16,7 @@
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
 #include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/core/algebra/dot.hpp"
 #include "neo/base/core/algebra/structure.hpp"
 #include "neo/base/core/util/mmap_alloc.hpp"
 #include "neo/base/core/util/splitmix64.hpp"
@@ -466,20 +467,11 @@ template <class Z> void mul(const Z* A, const Z* B, Z* C, int n, int m, int p) {
   if(const std::size_t N= strassen_side(n, m, p)) return strassen_mul<64>(A, B, C, n, m, p, N, md);
  tile_mul<Z>(A, B, C, n, m, p, md);
 }
-// 列ベクトルとの積 r = A v。値を M 未満に直して、行ごとの内積を 16 個ずつ u64 にためる。
+// 列ベクトルとの積 r = A v。
 template <class Z> void mul_vec(const Z* A, const Z* v, Z* r, int n, int m) {
  std::vector<u32> x(m);
  for(int j= 0; j < m; ++j) x[j]= v[j].val();
- for(int i= 0; i < n; ++i) {
-  const Z* ai= A + std::size_t(i) * m;
-  Z t;
-  for(int j0= 0; j0 < m; j0+= 16) {
-   u64 s= 0;
-   for(int j= j0, je= std::min(m, j0 + 16); j < je; ++j) s+= u64(ai[j].val()) * x[j];
-   t+= Z(s);
-  }
-  r[i]= t;
- }
+ for(int i= 0; i < n; ++i) r[i]= dot_internal::sum<Z, 8>(dot_internal::raw(A + std::size_t(i) * m), x.data(), m);
 }
 // 以下は Frobenius 標準形で A^K を求める道。procon-judge の yosupo-pow-of-matrix の zmod_frob (_frob.hpp) の法を、静的な法と
 // ZMod<0> の素数に広げたもの。剰余は Z の変換 (静的な法なら定数の割り算、ZMod<0> なら Barrett) で取る。
@@ -505,25 +497,6 @@ inline void fold_all(u64* y, int len, u64 r32) {
 template <class Z> struct Frob {
  static u32 rd(u64 x) { return Z(x).val(); }
  static u64 fold1(u64 x, u64 r32) { return (x >> 32) * r32 + u32(x); }
- // sum_i x[i] y[i] mod M (x[i], y[i] < M)。最後は 4 本の和を 2 回畳んで (各 2^60 + 2^32 未満) u64 のまま足し、剰余を 1 回だけ
- // 取る。Z の足し算 (2M 以上なら引く) と val() で 4 本をまとめると、x64 の GCC はその比べを分岐にし、値が乱数に近いので予測を外す
- // (Krylov の鎖を作るあいだに n^2 回呼ぶので、yosupo-pow-of-matrix の EPYC 7763 で合計が 7% 増えていた)。
- static u32 dot(const u32* x, const u32* y, int n, u64 r32) {
-  const __m256i Rv= _mm256_set1_epi64x(r32), LO= _mm256_set1_epi64x(0xffffffffll);
-  __m256i acc= _mm256_setzero_si256();
-  int i= 0, t= 0;
-  for(; i + 4 <= n; i+= 4) {
-   acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_cvtepu32_epi64(_mm_loadu_si128((const __m128i*)(x + i))), _mm256_cvtepu32_epi64(_mm_loadu_si128((const __m128i*)(y + i)))));
-   if(++t == 8) acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_shuffle_epi32(acc, 0xF5), Rv), _mm256_and_si256(acc, LO)), t= 0;
-  }
-  acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_shuffle_epi32(acc, 0xF5), Rv), _mm256_and_si256(acc, LO));
-  acc= _mm256_add_epi64(_mm256_mul_epu32(_mm256_shuffle_epi32(acc, 0xF5), Rv), _mm256_and_si256(acc, LO));
-  alignas(32) u64 s[4];
-  _mm256_store_si256((__m256i*)s, acc);
-  u64 q= s[0] + s[1] + s[2] + s[3];
-  for(; i < n; ++i) q+= u64(x[i]) * y[i];
-  return rd(q);
- }
  // t[0..len) (畳んだ u64) を、f (monic、次数 d) で割った余りに直して r[0..d) (M 未満) に書く。nf[j] = -f[j] mod M。
  static void reduce(std::vector<u64>& t, int len, const std::vector<u32>& nf, int d, std::vector<u32>& r, u64 r32) {
   int cnt= 0;
@@ -623,7 +596,7 @@ template <class Z> struct Frob {
    for(int j= s;; ++j) {
     if(!insert(cur.data(), j)) return j - s;
     std::copy(cur.begin(), cur.end(), &T[std::size_t(j) * n]);
-    for(int i= 0; i < n; ++i) nxt[i]= dot(a + std::size_t(i) * n, cur.data(), n, R32);
+    for(int i= 0; i < n; ++i) nxt[i]= dot_internal::sum<Z, 16>(a + std::size_t(i) * n, cur.data(), n).val();
     std::swap(cur, nxt);
    }
   };

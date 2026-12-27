@@ -8,6 +8,7 @@
 #include <tuple>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/algebra/dot.hpp"
 #include "neo/base/core/linalg/Matrix.hpp"
 #include "neo/algo/compute/linalg/det.hpp"
 // 疎な n × n 行列の行列式。成分は (行, 列, 値) の列で渡し、同じ位置が複数あれば和を取る。T は ZMod で、法は素数。ほかの型は
@@ -27,23 +28,6 @@ using u32= unsigned;
 using u64= unsigned long long;
 // x の 4 個の u64 それぞれの 2^32 の位を R = 2^32 mod M に掛けて畳む。結果は (2^32 - 1) M 以下。
 inline __m256i fold(__m256i x, __m256i Rv) { return _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(x, 32), Rv), _mm256_and_si256(x, _mm256_set1_epi64x(0xffffffffll))); }
-template <class Z> u32 hsum(__m256i x, __m256i Rv) {
- alignas(32) u64 t[4];
- _mm256_store_si256((__m256i*)t, fold(x, Rv));
- return (Z(t[0]) + Z(t[1]) + Z(t[2]) + Z(t[3])).val();
-}
-// sum_{i<n} x[i] y[i] (x, y は M 未満の u32)。
-template <class Z> u32 dot(const u32* x, const u32* y, int n, __m256i Rv) {
- __m256i acc= _mm256_setzero_si256();
- int i= 0;
- for(int t= 0; i + 4 <= n; i+= 4) {
-  acc= _mm256_add_epi64(acc, _mm256_mul_epu32(_mm256_cvtepu32_epi64(_mm_loadu_si128((const __m128i*)(x + i))), _mm256_cvtepu32_epi64(_mm_loadu_si128((const __m128i*)(y + i)))));
-  if(++t == 8) acc= fold(acc, Rv), t= 0;
- }
- Z r= Z::raw(hsum<Z>(acc, Rv));
- for(; i < n; ++i) r+= Z::raw(x[i]) * Z::raw(y[i]);
- return r.val();
-}
 // CSR (行と列は付け直したあとの番号) の行列 A で 1 回試す。0 なら det に行列式を書き、1 なら正則でないと分かった、2 なら分からない。
 template <class Z> int attempt(int N, const std::vector<int>& rp, const std::vector<int>& col, const std::vector<u32>& cv, std::mt19937_64& rng, Z& det) {
  const u32 M= Z::mod();
@@ -63,7 +47,7 @@ template <class Z> int attempt(int N, const std::vector<int>& rp, const std::vec
  std::vector<u64> acc(N4);
  const __m256i Rv= _mm256_set1_epi64x(R32), Mv= _mm256_set1_epi64x(M), Niv= _mm256_set1_epi64x(NIV), M32= _mm256_set1_epi32(M);
  for(int i= 0; i < 2 * N; ++i) {
-  s[i]= dot<Z>(u.data(), w.data(), N, Rv);
+  s[i]= dot_internal::sum<Z, 16>(u.data(), w.data(), N).val();
   if(i + 1 == 2 * N) break;
   for(int q= 0; q < N; ++q) {
    u64 x= 0;
@@ -88,7 +72,7 @@ template <class Z> int attempt(int N, const std::vector<int>& rp, const std::vec
  int L= 0, LB= 0, m= 1;
  Z bb= Z::raw(1);
  for(int n= 0; n < 2 * N; ++n) {
-  const Z dd= Z::raw(dot<Z>(C.data(), &sr[2 * N - 1 - n], L + 1, Rv));
+  const Z dd= dot_internal::sum<Z, 16>(C.data(), &sr[2 * N - 1 - n], L + 1);
   if(dd == Z()) {
    ++m;
    continue;

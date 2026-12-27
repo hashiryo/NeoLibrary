@@ -2,33 +2,17 @@
 #include "neo/base/core/util/simd.hpp"
 #include <algorithm>
 #include <vector>
+#include "neo/base/core/algebra/dot.hpp"
 #include "neo/base/core/convolve/naive.hpp"
 // Berlekamp–Massey の方法。列 a_0, ..., a_{n-1} について、a_i = Σ_{j=1}^{d} c_j a_{i-j} (d ≤ i < n) を満たす最短の
 // c_1, ..., c_d を O(n^2) で求める。K は体で、ZMod なら法は素数であること。
-// ZMod は値を M 未満の u32 で持ち、ずれの内積は AVX2 で u64 にためて 8 回ごとに 2^32 の位を畳み、漸化式の更新
+// ZMod は値を M 未満の u32 で持ち、ずれは dot.hpp の内積で求める。漸化式の更新
 // C -= x z^m B は掛ける数が決まっているので Shoup の方法で 8 個ずつ掛ける。長さが伸びる回は、新しい C を B の置き場に後ろから
 // 書いて置き場を入れ替え、写しを作らない。
 // procon-judge の yosupo-find-linear-recurrence で書き比べた bm_avx2 を、法を定数にしない形で写したもの。
 namespace bm_internal {
 using u32= unsigned;
 using u64= unsigned long long;
-// Σ x[i] y[i] mod M (x、y は M 未満)
-template <class Z> u32 dot(const u32* x, const u32* y, int n, __m256i R) {
- __m256i a0= _mm256_setzero_si256(), a1= _mm256_setzero_si256();
- int i= 0;
- for(int t= 0; i + 8 <= n; i+= 8) {
-  const __m256i u= _mm256_loadu_si256((const __m256i*)(x + i)), v= _mm256_loadu_si256((const __m256i*)(y + i));
-  a0= _mm256_add_epi64(a0, _mm256_mul_epu32(u, v));
-  a1= _mm256_add_epi64(a1, _mm256_mul_epu32(_mm256_srli_epi64(u, 32), _mm256_srli_epi64(v, 32)));
-  if(++t == 8) a0= convolve_internal::fold(a0, R), a1= convolve_internal::fold(a1, R), t= 0;
- }
- a0= _mm256_add_epi64(convolve_internal::fold(a0, R), convolve_internal::fold(a1, R));
- alignas(32) u64 s[4];
- _mm256_store_si256((__m256i*)s, a0);
- Z r= Z(s[0]) + Z(s[1]) + Z(s[2]) + Z(s[3]);
- for(; i < n; ++i) r+= Z::raw(x[i]) * Z::raw(y[i]);
- return r.val();
-}
 // a x mod M を 8 個ずつ (a < M、x < M、q = floor(x 2^32 / M))。M 未満で返す。
 [[gnu::always_inline]] inline __m256i mul8(__m256i a, __m256i x, __m256i q, __m256i p) {
  const __m256i ev= _mm256_srli_epi64(_mm256_mul_epu32(a, q), 32), od= _mm256_mul_epu32(_mm256_srli_epi64(a, 32), q);
@@ -77,11 +61,10 @@ template <class Z> std::vector<Z> zmod(const std::vector<Z>& seq) {
  std::vector<u32> bufC(n + 9, 0), bufB(n + 9, 0);
  u32 *C= bufC.data(), *B= bufB.data();
  C[0]= B[0]= 1 % M;
- const __m256i R= _mm256_set1_epi64x(convolve_internal::r32<Z>());
  int L= 0, m= 1, lc= 1, lb= 1;
  Z binv= Z(1);
  for(int i= 0; i < n; ++i) {
-  const u32 d= dot<Z>(C, ar.data() + (n - 1 - i), L + 1, R);
+  const u32 d= dot_internal::sum<Z, 16>(C, ar.data() + (n - 1 - i), L + 1).val();
   if(d == 0) {
    ++m;
    continue;

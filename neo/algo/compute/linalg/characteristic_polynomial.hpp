@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/algebra/dot.hpp"
 #include "neo/base/core/linalg/Matrix.hpp"
 #include "neo/base/core/nt/inv_gcd.hpp"
 #include "neo/algo/compute/linalg/elim_row.hpp"
@@ -149,19 +150,6 @@ template <class Z> u32 fused(u32* __restrict row, const u32* __restrict P, const
  }
  return (Z::raw(hsum<Z>(fold(ae, Rv))) + Z::raw(hsum<Z>(fold(ao, Rv)))).val();
 }
-// sum_j row[j] f[j] (j in [j0, w)、8 個ずつ)。row[j] < 2M、f[j] < M。
-template <class Z> u32 dot(const u32* __restrict row, const u32* __restrict f, int j0, int w, u64 R) {
- const __m256i Rv= _mm256_set1_epi64x(R);
- __m256i ae= _mm256_setzero_si256(), ao= ae;
- int t= 0;
- for(int j= j0; j < w; j+= 8) {
-  const __m256i x= _mm256_loadu_si256((const __m256i*)(row + j)), fv= _mm256_loadu_si256((const __m256i*)(f + j));
-  ae= _mm256_add_epi64(ae, _mm256_mul_epu32(x, fv));
-  ao= _mm256_add_epi64(ao, _mm256_mul_epu32(_mm256_shuffle_epi32(x, 0xF5), _mm256_shuffle_epi32(fv, 0xF5)));
-  if(++t == 4) ae= fold(ae, Rv), ao= fold(ao, Rv), t= 0;
- }
- return (Z::raw(hsum<Z>(fold(ae, Rv))) + Z::raw(hsum<Z>(fold(ao, Rv)))).val();
-}
 template <class Z> std::vector<Z> zmod(const Matrix<Z>& A) {
  const int n= A.h;
  const u32 M= Z::mod(), M2= 2 * M;
@@ -195,18 +183,19 @@ template <class Z> std::vector<Z> zmod(const Matrix<Z>& A) {
   if(!any) continue;
   const u32* P= row(k + 1);
   const int jd= (k + 2) & ~7;
+  const auto inner= [&](const u32* x) { return dot_internal::sum<Z, 8>(x + jd, f.data() + jd, w - jd).val(); };
   for(int r= k + 2; r < n; ++r) {
    u32* x= row(r);
    u32 d;
    if(f[r]) {
     const u32 c= M - f[r], cs= u32((u64(c) << 32) / M);
     d= fused<Z>(x, P, f.data(), c, cs, k & ~7, w, R);
-   } else d= dot<Z>(x, f.data(), jd, w, R);
+   } else d= inner(x);
    x[k + 1]= addm(x[k + 1], d);
   }
   for(int r= 0; r <= k + 1; ++r) {
    u32* x= row(r);
-   x[k + 1]= addm(x[k + 1], dot<Z>(x, f.data(), jd, w, R));
+   x[k + 1]= addm(x[k + 1], inner(x));
   }
   std::fill(f.begin() + k + 2, f.end(), 0);
  }
