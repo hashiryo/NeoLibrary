@@ -21,11 +21,13 @@ template <class K> K lagrange::sum_exp_poly_limit(const std::vector<K>& y, K r);
 
 ## 中身
 
-`lagrange::interpolate_iota` は、ラグランジュの基底 $L_k(x) = \prod_{j \ne k} (x - j)/(k - j)$ で $f(x) = \sum_k y_k L_k(x)$ を求めます。隣どうしの比は次の形です。
+`lagrange::interpolate_iota` は、ラグランジュの基底 $L_k(x) = \prod_{j \ne k} (x - j)/(k - j)$ で $f(x) = \sum_k y_k L_k(x)$ を求めます。$d = n - 1$ として、隣どうしの比は次の形です。
 
-$$\frac{L_{k+1}(x)}{L_k(x)} = -\frac{(n-1-k)(x-k)}{(k+1)(x-k-1)}$$
+$$\frac{L_k(x)}{L_{k-1}(x)} = \frac{p_k}{q_k}, \quad p_k = -(d-k+1)(x-k+1), \quad q_k = k(x-k)$$
 
-`ZMod` (法は奇数) では、分母 $(k+1)(x-k-1)$ の逆元を 8 本の鎖でまとめて求めます。$i \equiv b \pmod 8$ の値の累積積をレーン $b$ が受け持ち、AVX2 の Montgomery の積で前向きに置いてから、レーンごとの総積の逆元から後ろ向きに戻します。分母の値はレジスタの中で作り、配列に置きません。比の累積積は、列を 4 つの区間に分けて 4 本の鎖で作ります。ベクトルの中の累積積は 3 段の並べ替えと積で作り、前のベクトルからの繰り上げを掛けます。累積積は配列に置かず、その場で $y_k$ と掛けて和にためます。区間の和には最後に前の区間の総積を掛けます。$L_0(x)$ は、分母の総積 $Q = (n-1)! \prod_{j \ge 1} (x - j)$ から求めます。作業の配列は、Linux では 2 MB 境界の mmap に置いて huge page を頼みます。
+`ZMod` (法は奇数) では、$a_k = a_{k-1} p_k$ と $t_k = t_{k-1} q_k + y_k a_k$ を $a_0 = 1$、$t_0 = y_0$ から進めます。分母をそのつど和に掛けておくので、逆元は最後の $f(x) = (-1)^d t_d / (d!)^2$ の 1 回で済みます。$x$ が $0$ から $d$ のどれかになっても、この式はそのまま成り立ちます。
+
+列は 8 つの区間に分け、AVX2 の 8 レーンに 1 区間ずつ載せて同時に進めます。区間ごとの和は、前の区間の $a$ と、自分の区間の $q_k$ の総積を掛けてつなぎます。$p_k$ と $q_k$ は $k$ の 2 次式なので、差分を足して進めます。作業の配列は使いません。
 
 `interpolate` は $f = \sum_i w_i P(X)/(X - x_i)$ ($P = \prod_j (X - x_j)$、$w_i = y_i / P'(x_i)$) です。`ZMod` (法は 2 より大きい素数) では、$P/(X - x_i)$ の $k$ 次の係数が $\sum_{t>k} P_t x_i^{t-k-1}$ であることを使います。$s_m = \sum_i w_i x_i^m$ とすると、$f_k = \sum_m P_{k+1+m} s_m$ です。$P$ は Shoup の方法で 8 個ずつ作り、$P'(x_i)$ と $s_m$ は点を 8 個ずつレーンに載せた Montgomery の積 (4 組を並べて待ちを隠す) で求めます。$f$ は、逆に並べた $P$ と $s$ の畳み込みの下半分を `convolve_naive` の核で求めます。ほかの型は、点ごとに組立除法で $P/(X - x_i)$ を作って足します。
 
@@ -33,6 +35,6 @@ $$\frac{L_{k+1}(x)}{L_k(x)} = -\frac{(n-1-k)(x-k)}{(k+1)(x-k-1)}$$
 
 $$c = \frac{r^{d+1}}{(1 - r)^{d+1}} \sum_k \binom{d+1}{k} (-1)^{d+1-k} r^{-k} S(k)$$
 
-そのあと $g(k) = (S(k) - c) r^{-k}$ ($0 \le k \le d$) から $g(n)$ を補間します。`ZMod` では、$S$ を 8 レーンの $r^i$ の鎖とベクトルの中の累積和で作ります。$c$ の重みは比 $-(d+2-j)/(jr)$ の累積積で、$g(n)$ の重みは $L_k(x) r^{-k}$ の比の累積積です。どちらも `interpolate_iota` と同じ 2 つの段で求めるので、$g$ は配列に作りません。
+そのあと $g(k) = (S(k) - c) r^{-k}$ ($0 \le k \le d$) から $g(n)$ を補間します。`ZMod` では、$s_k = S(k) r^{-k}$ が $s_k = (s_{k-1} + y_{k-1}) / r$ で進むことを使い、$c$ の和と $g(n)$ の補間を、$y$ を 1 回なめる間に `interpolate_iota` と同じ形で求めます。区間の始まりの $s$ は前の区間が終わるまで分からないので、区間の中では 0 から始め、始まりの $s$ に掛かる係数の和を別に持って、つなぐときに足します。
 
-procon-judge の yosupo-sum-of-exponential-times-polynomial と -limit ($d \le 10^7$) で書き比べた se2 を、法を定数にしない形で写しました。EPYC 7763 の x64-gcc (run 44256846647) で、この形 (`pow_table` と `sum_exp_poly`) の最大は 224.01 ms と 148.50 ms でした。写し元の se2 は 187.48 ms と 116.16 ms、今の Library は 864.07 ms と 669.25 ms です。se2 は $i^d$ の表を作業の配列に直接作るのに対し、この形は `pow_table` の答えを写すので、$10^7$ 要素の配列 1 本ぶん遅くなります。係数の補間は procon-judge の self-poly-interpolation (5000 点以下) で書き比べた interp_ps の写しで、Xeon 6975P-C で 16.75 ms (組立除法の参照実装は 197.95 ms) でした。
+procon-judge の yosupo-sum-of-exponential-times-polynomial と -limit では、$d \le 10^7$ の `pow_table` と `sum_exp_poly` を測ります。係数の補間は procon-judge の self-poly-interpolation (5000 点以下) で書き比べた interp_ps の写しで、Xeon 6975P-C で 16.75 ms (組立除法の参照実装は 197.95 ms) でした。
