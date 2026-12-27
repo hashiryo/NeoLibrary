@@ -29,7 +29,7 @@ order: 10
 | [WaveletMatrix](WaveletMatrix.md) | 区間の $k$ 番目、値の範囲に入る個数、前後の値 | 静的 | 構築 $O(N \log \sigma)$、1 回 $O(\log \sigma)$ |
 | [WaveletMatrixSum](WaveletMatrixSum.md) | 上の問いに加えて、値の範囲に入る重みの和 | 静的 | 構築 $O(N \log \sigma)$、1 回 $O(\log \sigma)$ |
 | [DynamicWaveletMatrix](DynamicWaveletMatrix.md) | 挿入・削除・変更と、区間の $k$ 番目、個数、前後の値 | 更新あり | $O(L \log N)$ |
-| [DynamicWaveletMatrixSum](DynamicWaveletMatrixSum.md) | 挿入・削除・変更と、区間の重みの和 | 更新あり | $O(L \log N)$ |
+| [DynamicWaveletMatrixSum](DynamicWaveletMatrix.md) | 挿入・削除・変更と、区間の値の和、小さい方・大きい方から $k$ 個の和 | 更新あり | $O(L \log N)$ |
 | [RangeFrequency](RangeFrequency.md) | 区間に値 $x$ が出てくる回数。$x$ が出てくる位置の一覧 | 静的 | 構築 $O(N \log N)$、`freq` $O(\log N)$ |
 | [RangeCountDistinct](RangeCountDistinct.md) | 区間の相異なる値の数 | 静的 | 構築 $O(N \log N)$、`query` $O(\log N)$ |
 | [RangeMode](RangeMode.md) | 区間の最頻値とその回数 | 静的 | $O(1)$ から $O(\sqrt{N})$ |
@@ -57,5 +57,4 @@ order: 10
 | [SubsetIntervalSum](SubsetSum.md) | 区間 ($a \subseteq c \subseteq b$) への加算と、その和 | 更新あり | 償却 $O(\sqrt{n 2^n})$ |
 | [PersistentArray](PersistentArray.md) | 永続配列。`set` が新しい版を返す | 更新あり (永続) | 1 回 $O(\log_M N)$ 個の節を写す |
 | [DynamicBitset](DynamicBitset.md) | 長さを実行時に決めるビット列。論理演算、シフト、1 の個数と位置 | 更新あり | 1 bit の操作が $O(1)$、全体の操作が $O(N / 64)$ |
-| [DynamicBitVector](DynamicBitVector.md) | ビット列への挿入・削除と、先頭から $k$ 個の 1 の数 | 更新あり | 償却 $O(\log m)$ (塊の割れと外れで $O(m)$) |
-| [DynamicBitVectorSum](DynamicBitVectorSum.md) | 重みつきのビット列への挿入・削除と、先頭から $k$ 個の 1 の数、区間の 0 と 1 の重みの和 | 更新あり | 償却 $O(\log m)$ (塊の割れと外れで $O(m)$) |
+| [DynamicBitVector](DynamicBitVector.md) | ビット列への挿入・削除と、先頭から $k$ 個の 1 の数 (bit ごとの重みの和も持てる) | 更新あり | 塊 1 つと、塊の組の累積をなめる手間 (塊の割れで $O(塊の数)$) |
