@@ -630,8 +630,10 @@ private:
    } else global_relabel<0>(sink, excl, alive), adapt();
   }
  }
- // Dinic で s から t へ limit まで流す。今の流れから続け、流し終えても正しい流れのまま。DFS は再帰しない。段ごとの仕事量
- // (BFS で見た頂点と弧の数、DFS で進めた今の弧の数) の和が budget を超えたら、次の段に入らずに止め、over_ を true にする。
+ // Dinic で s から t へ limit まで流す。今の流れから続け、流し終えても正しい流れのまま。DFS は再帰しない。
+ // 段は s からの距離で付け、t に付いたら止める。道は t から、距離が 1 ずつ減る向きに探す。距離の付いた頂点はどれも s から届くので、
+ // 1 本目の道は行き止まりに入らない (少しだけ流し直す使い方では、道を 1 本見つければ終わる)。
+ // 段ごとの仕事量 (BFS で見た頂点と弧の数、DFS で進めた今の弧の数) の和が budget を超えたら、次の段に入らずに止め、over_ を true にする。
  Cap augment(int s, int t, Cap limit, long long budget= std::numeric_limits<long long>::max()) {
   Cap total= 0;
   long long work= 0;
@@ -647,38 +649,42 @@ private:
    int qh= 0, qt= 0;
    lv[s]= 0, q[qt++]= s;
    while(qh < qt && lv[t] < 0) {
-    const int u= q[qh++];
-    for(int k= st_[u]; k < st_[u + 1]; ++k)
-     if(const A& a= as_[k]; a.cap > 0 && lv[a.to] < 0) lv[a.to]= lv[u] + 1, q[qt++]= a.to;
+    const int u= q[qh++], d= lv[u] + 1;
+    for(int k= st_[u], e= st_[u + 1]; k < e; ++k)
+     if(const A& a= as_[k]; a.cap > 0 && lv[a.to] < 0) {
+      lv[a.to]= d, q[qt++]= a.to;
+      if(a.to == t) break;
+     }
    }
    if(budget != std::numeric_limits<long long>::max()) {
     work+= qh;
     for(int i= 0; i < qh; ++i) work+= st_[q[i] + 1] - st_[q[i]];
    }
    if(lv[t] < 0) break;
-   std::copy(st_.begin(), st_.end() - 1, cur_.begin());
-   // stk の先頭 sp 本が辿っている弧の列。t に着いたら bottleneck を流し、bottleneck の弧の手前まで戻る。
-   int v= s, sp= 0;
+   for(int i= 0; i < qt; ++i) cur_[q[i]]= st_[q[i]];
+   // stk の先頭 sp 本が、t から逆向きに辿っている弧の列。s に着いたら bottleneck を流し、bottleneck の弧の手前まで戻る。
+   int v= t, sp= 0;
    while(total < limit) {
-    if(v == t) {
+    if(v == s) {
      Cap d= limit - total;
      int cut= 0;
      for(int i= 0; i < sp; ++i)
-      if(as_[stk[i]].cap < d) d= as_[stk[i]].cap, cut= i;
-     for(int i= 0; i < sp; ++i) as_[stk[i]].cap-= d, as_[as_[stk[i]].rev].cap+= d;
+      if(const Cap c= as_[as_[stk[i]].rev].cap; c < d) d= c, cut= i;
+     for(int i= 0; i < sp; ++i) as_[stk[i]].cap+= d, as_[as_[stk[i]].rev].cap-= d;
      total+= d;
      sp= cut;
-     v= sp == 0 ? s : as_[stk[sp - 1]].to;
+     v= sp == 0 ? t : as_[stk[sp - 1]].to;
      continue;
     }
-    int& k= cur_[v];
-    for(; k < st_[v + 1]; ++k)
-     if(const A& a= as_[k]; a.cap > 0 && lv[a.to] == lv[v] + 1) break;
-    if(k == st_[v + 1]) {
-     if(v == s) break;
+    int k= cur_[v];
+    const int e= st_[v + 1], d= lv[v] - 1;
+    while(k < e && !(lv[as_[k].to] == d && as_[as_[k].rev].cap > 0)) ++k;
+    cur_[v]= k;
+    if(k == e) {
+     if(v == t) break;
      lv[v]= -1;  // 行き止まり
      --sp;
-     v= sp == 0 ? s : as_[stk[sp - 1]].to;
+     v= sp == 0 ? t : as_[stk[sp - 1]].to;
      ++cur_[v];
      continue;
     }
