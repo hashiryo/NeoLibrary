@@ -197,11 +197,12 @@ class Printer {
   std::size_t len_= 0;
   std::string tmp_;        // write(std::string&) を持つ型は、ここに書いてから写す
   int fixed_digits_= -1;  // -1 なら最短の形、0 以上なら小数の桁数
-  void drain() {
+  // めったに通らないので外に出し、room と、1 文字や整数の put を呼ぶ側に展開させる。
+  [[gnu::noinline]] void drain() {
    if (len_) std::fwrite(buf_.get(), 1, len_, stdout), len_= 0;
   }
   // 続けて n 文字 (CAP 以下) を書ける所を返す。
-  char* room(std::size_t n) {
+  [[gnu::always_inline]] char* room(std::size_t n) {
    if (len_ + n > CAP) drain();
    return buf_.get() + len_;
   }
