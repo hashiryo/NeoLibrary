@@ -214,7 +214,7 @@ template <class T> struct DirichletSeries {
   for(l= L; l; --l) ret.X[K + l]+= ret.x[1];
   for(m= 1, b= M, l= std::min<std::size_t>(L, std::size_t((double)N / p) / 2); m + 1 < n;) {
    b*= M - m, b/= ++m, tmp= b * pw[n - 1 - m];
-   for(; l; ret.X[K + l--]+= Z[l] * tmp) {
+   for(; l; ret.X[K + l]+= Z[l] * tmp, --l) {
     for(i= j= std::sqrt(e= (u64)((double)N / l)); i >= p; --i) Z[l]+= y[i] * A((u64)((double)e / i));
     for(i= std::min(j, e / p); i >= 2; --i) Z[l]+= x[i] * B((u64)((double)e / i));
     if(j >= p) Z[l]-= A(j) * B(j);
