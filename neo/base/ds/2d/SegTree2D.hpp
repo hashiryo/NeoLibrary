@@ -11,7 +11,8 @@
 // 1 つ置けば、どの節の中の範囲も、その木の範囲積で引ける。
 // 節の点が 16 個以下になる段で止め、そこから下は点を直接見る。x と y は、値の種類の少ない方を振り分けに使う。
 // 段の木は、写しの軽い型なら 64 byte に収まる数ずつまとめる (読む行の数とメモリが減る)。ほかの型は 2 個ずつ。値が整数か
-// 浮動小数なら、端の組は、範囲の外を単位元に替えて決まった回数で回す (SIMD になり、分岐の予測も外れない)。
+// 浮動小数なら、端の組は、範囲の外を単位元に替えて決まった回数で回す (SIMD になり、分岐の予測も外れない)。値が数でも演算が重い
+// とき (最大公約数など) は、3 番目の引数に false を渡すと 2 個ずつの木になる。
 // 構築 O(N log N)、1 点の更新と長方形の積は O(log^2 N)。記憶は 1 段あたり値 1.1 N 個ほど (2 個ずつなら 2 N 個) と 2 N bit。
 // 書き方は procon-judge の yosupo-point-add-rectangle-sum、yuki-1625、atcoder-s8pc-1-h で比べた (seg2d_g*)。
 #include <algorithm>
@@ -23,12 +24,15 @@
 #include "neo/base/core/util/argsort.hpp"
 #include "neo/base/core/util/compress.hpp"
 
-template <class M, class X= int> class SegTree2D {
+namespace seg_tree_2d_internal {
+// 写しと演算が軽いとみなす値の型。
+template <class T> inline constexpr bool light= std::is_trivially_copy_constructible_v<T> && std::is_trivially_destructible_v<T> && sizeof(T) <= 8;
+}  // namespace seg_tree_2d_internal
+template <class M, class X= int, bool LIGHT= seg_tree_2d_internal::light<typename M::T>> class SegTree2D {
  using T= typename M::T;
  using u64= unsigned long long;
- static constexpr bool light= std::is_trivially_copy_constructible_v<T> && std::is_trivially_destructible_v<T> && sizeof(T) <= 8;
- static constexpr bool fixed= std::is_arithmetic_v<T>;                     // 端の組を決まった回数で回すか
- static constexpr int G= !light ? 1 : sizeof(T) <= 4 ? 4 : 3, B= 1 << G;  // 段の木で 2^G 個ずつまとめる
+ static constexpr bool fixed= LIGHT && std::is_arithmetic_v<T>;            // 端の組を決まった回数で回すか
+ static constexpr int G= !LIGHT ? 1 : sizeof(T) <= 4 ? 4 : 3, B= 1 << G;  // 段の木で 2^G 個ずつまとめる
  struct Word {
   u64 b;       // 左へ行く点の印
   unsigned c;  // この語より前の、左へ行く点の数
