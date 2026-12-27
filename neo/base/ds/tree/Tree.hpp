@@ -229,14 +229,15 @@ public:
   [[gnu::always_inline]] int size() const { return k_; }
   [[gnu::always_inline]] std::pair<int, int> operator[](int i) const { return r_[i]; }
  };
- // 根を root にしたときの v の部分木。root が v の部分木の外 (別の木も含む) なら v の部分木の 1 区間、root が v の
- // 真の子孫なら、v から root へ向かう子 c の部分木を除いた [l, in(c)) と [out(c), r)。c が位置の最後の子なら後ろが空に
- // なるので 1 区間にする。O(log N)。
+ // 根を root にしたときの v の部分木。root が v なら v を含む木の全体、v の部分木の外 (別の木も含む) なら v の部分木、v の
+ // 真の子孫なら、木の全体から、v から root へ向かう子 c の部分木を除いた前後の 2 区間。後ろが空なら 1 区間にする。O(log N)。
  SubtreeRange subtree(int v, int root) const {
   const int l= pe_[2 * v], r= pe_[2 * v + 1], x= pe_[2 * root];
-  if(x <= l || r <= x) return SubtreeRange({l, r});
+  if(x < l || r <= x) return SubtreeRange({l, r});
+  const auto [tl, tr]= subtree(this->root(v));
+  if(root == v) return SubtreeRange({tl, tr});
   const int c= la(root, dep_[root] - dep_[v] - 1), cl= pe_[2 * c], cr= pe_[2 * c + 1];
-  return cr == r ? SubtreeRange({l, cl}) : SubtreeRange({l, cl}, {cr, r});
+  return cr == tr ? SubtreeRange({tl, cl}) : SubtreeRange({tl, cl}, {cr, tr});
  }
  int depth(int v) const { return dep_[v]; }
  // u と v の lca。別の木なら -1。鎖の先頭の位置が大きい方を上げる。
