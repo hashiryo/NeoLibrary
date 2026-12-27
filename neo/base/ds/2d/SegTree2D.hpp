@@ -97,21 +97,36 @@ template <class M, class T = typename M::T> class SegTree2D {
   }
 
   T prod(int l, int d, int r, int u) const {
-    if (l >= r || d >= u || nx_ == 0) return M::ti();
-    xl_ = l <= xs_.front() ? 0 : (int)(std::lower_bound(xs_.begin(), xs_.end(), l) - xs_.begin());
-    xr_ = xs_.back() < r ? nx_ : (int)(std::lower_bound(xs_.begin(), xs_.end(), r) - xs_.begin());
-    if (xl_ >= xr_) return M::ti();
+    T acc = M::ti();
+    if (l >= r || d >= u || nx_ == 0) return acc;
+    const int xl = l <= xs_.front() ? 0 : (int)(std::lower_bound(xs_.begin(), xs_.end(), l) - xs_.begin());
+    // 右端が全部の点より右なら、2 の冪に揃えた幅の端までとみなす (覆う節が減る)。
+    const int xr = xs_.back() < r ? sz_ : (int)(std::lower_bound(xs_.begin(), xs_.end(), r) - xs_.begin());
+    if (xl >= xr) return acc;
     const int *ry = ry_.data();
-    const int c = d <= ry_.front() ? 0 : (int)(std::lower_bound(ry, ry + (int)ry_.size(), d) - ry);
-    const int e = ry_.back() < u ? (int)ry_.size() : (int)(std::lower_bound(ry, ry + (int)ry_.size(), u) - ry);
-    return prod_rec(1, 0, sz_, c, e);
+    // 節 p は x の順位の [a, b) を受け持ち、その点のうち y の順の [c, e) を見る。[xl, xr) が子に分かれる節まで下りる。
+    int c = d <= ry_.front() ? 0 : (int)(std::lower_bound(ry, ry + (int)ry_.size(), d) - ry);
+    int e = ry_.back() < u ? (int)ry_.size() : (int)(std::lower_bound(ry, ry + (int)ry_.size(), u) - ry);
+    int p = 1, a = 0, b = sz_;
+    for (; c < e && (a < xl || xr < b);) {
+      const int *t = tol_.data() + off_[p] + p;
+      const int m = (a + b) >> 1, lc = t[c], le = t[e];
+      if (xr <= m) p = 2 * p, b = m, c = lc, e = le;
+      else if (m <= xl) p = 2 * p + 1, a = m, c -= lc, e -= le;
+      else {
+        fold_from(2 * p, a, m, xl, lc, le, acc);
+        fold_until(2 * p + 1, m, b, xr, c - lc, e - le, acc);
+        return acc;
+      }
+    }
+    fold(p, c, e, acc);
+    return acc;
   }
 
  private:
   int nx_ = 0, sz_ = 0, nodes_ = 0, levels_ = 0;
   std::vector<int> xs_, leaf_, off_, ry_, tol_, ypos_;
   std::vector<T> val_, cur_;
-  mutable int xl_ = 0, xr_ = 0;
 
   void build_tree(int p) {
     const int off = off_[p], len = off_[p + 1] - off;
@@ -127,24 +142,34 @@ template <class M, class T = typename M::T> class SegTree2D {
     for (k >>= 1; k; k >>= 1) d[k] = M::op(d[2 * k], d[2 * k + 1]);
   }
 
-  T node_prod_range(int p, int c, int e) const {
+  // 節 p の点のうち、y の順の [c, e) の値を acc に畳む。
+  void fold(int p, int c, int e, T &acc) const {
     const int n = off_[p + 1] - off_[p];
     const T *t = val_.data() + (size_t)off_[p] * 2;
-    T ret = M::ti();
     for (c += n, e += n; c < e; c >>= 1, e >>= 1) {
-      if (c & 1) ret = M::op(ret, t[c++]);
-      if (e & 1) ret = M::op(ret, t[--e]);
+      if (c & 1) acc = M::op(acc, t[c++]);
+      if (e & 1) acc = M::op(acc, t[--e]);
     }
-    return ret;
   }
-
-  T prod_rec(int p, int a, int b, int c, int e) const {
-    if (b <= xl_ || xr_ <= a || c >= e) return M::ti();
-    if (xl_ <= a && b <= xr_) return node_prod_range(p, c, e);
-    const int *t = tol_.data() + off_[p] + p;
-    const int m = (a + b) >> 1;
-    const int ac = t[c], ae = t[e];
-    return M::op(prod_rec(2 * p, a, m, ac, ae), prod_rec(2 * p + 1, m, b, c - ac, e - ae));
+  // 節 p (x の順位の [a, b)) のうち、xl から先。
+  void fold_from(int p, int a, int b, int xl, int c, int e, T &acc) const {
+    for (; c < e && a < xl;) {
+      const int *t = tol_.data() + off_[p] + p;
+      const int m = (a + b) >> 1, lc = t[c], le = t[e];
+      if (xl < m) fold(2 * p + 1, c - lc, e - le, acc), p = 2 * p, b = m, c = lc, e = le;
+      else p = 2 * p + 1, a = m, c -= lc, e -= le;
+    }
+    fold(p, c, e, acc);
+  }
+  // 節 p (x の順位の [a, b)) のうち、xr の手前まで。
+  void fold_until(int p, int a, int b, int xr, int c, int e, T &acc) const {
+    for (; c < e && xr < b;) {
+      const int *t = tol_.data() + off_[p] + p;
+      const int m = (a + b) >> 1, lc = t[c], le = t[e];
+      if (m < xr) fold(2 * p, lc, le, acc), p = 2 * p + 1, a = m, c -= lc, e -= le;
+      else p = 2 * p, b = m, c = lc, e = le;
+    }
+    fold(p, c, e, acc);
   }
 
   void update(int i) {
