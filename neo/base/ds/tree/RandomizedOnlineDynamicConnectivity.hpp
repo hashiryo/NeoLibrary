@@ -24,9 +24,8 @@
 // 森は NeoLibrary の SubtreeLinkCutTree (可換群の部分木の積) に、成分の頂点数と乱数の xor と M の積を
 // まとめた可換群を渡して持たせる。中に Link-Cut Tree を書いた同じ算法の版と比べたが、LOJ 122 の
 // 5 ケースではこちらの時間が 0.24 倍から 0.70 倍だった (記録は md にある)。
-// OnlineDynamicConnectivity との違い: こちらは速いが、最悪計算量の保証が無く、M は可換群に限る。
-// 平行辺と自己ループを受け、同じ型のインスタンスを同時に何個でも作れる (OnlineDynamicConnectivity は
-// 型ごとに節の置き場を共有するので同時に 2 つ作れない)。
+// 新しく使うときは OnlineDynamicConnectivity を選ぶこと。口はほとんど同じで、測ったどの問題でもこれと同じか速く、償却の計算量の
+// 保証があり、群でないモノイドと作用も受ける。
 #include <cassert>
 #include <chrono>
 #include <cstdint>

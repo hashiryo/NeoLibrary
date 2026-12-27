@@ -3,7 +3,9 @@ title: 速いオンラインの動的連結性 (乱択)
 documentation_of: ../../neo/base/ds/tree/RandomizedOnlineDynamicConnectivity.hpp
 ---
 
-辺の追加と削除、連結性、連結成分の頂点数と積をオンラインで答える動的連結性です。全域森を Link-Cut Tree で持ち、非木辺ごとに振った 64 bit の乱数の xor で、木の辺を切ったときの代わりの辺の有無を判定します。`OnlineDynamicConnectivity` より速い代わりに、正しさが確率つきで、最悪計算量の保証がありません。
+辺の追加と削除、連結性、連結成分の頂点数と積をオンラインで答える動的連結性です。全域森を Link-Cut Tree で持ち、非木辺ごとに振った 64 bit の乱数の xor で、木の辺を切ったときの代わりの辺の有無を判定します。
+
+**新しく使うときは [OnlineDynamicConnectivity](OnlineDynamicConnectivity.md) を選んでください。** 口はほとんど同じで、測ったどの問題でもこの型と同じか速く、償却の計算量の保証があり、群でないモノイドと作用も受けます。
 
 ```cpp
 template <class M = void> class RandomizedOnlineDynamicConnectivity {
@@ -29,7 +31,7 @@ template <class M = void> class RandomizedOnlineDynamicConnectivity {
 
 `is_tree_edge(id)` は、その辺がいま全域森の辺かを返します。生きている辺を指してください。森の辺は、`link` したときにつながっていなかった辺と、木の辺を切ったときに代わりの辺として森に入った辺です。木でない辺を先に消したいときに使います。
 
-`M` は可換群 (`using T`、`static T ti()`、`static T op(T, T)`、`using commute`、`static T inv(T)`) です。`M= void` のときは連結性と辺の切り貼りだけを使えます。`OnlineDynamicConnectivity` がモノイドを受けるのに対して、こちらが可換群を要するのは、森の Link-Cut Tree が仮想の子の集約を access のたびに足し引きするためです。
+`M` は可換群 (`using T`、`static T ti()`、`static T op(T, T)`、`using commute`、`static T inv(T)`) です。`M= void` のときは連結性と辺の切り貼りだけを使えます。可換群を要するのは、森の Link-Cut Tree が仮想の子の集約を access のたびに足し引きするためです。
 
 ## 中身
 
@@ -53,10 +55,7 @@ template <class M = void> class RandomizedOnlineDynamicConnectivity {
 
 遅くなる入力の実測です ($k = 2500$、$n = 5000$、1 回の `cut` の時間、Apple M2 Max、Apple clang 21)。大きさ $k$ の 2 本の道を 2 本の辺でつなぎ、つなぎ目の木の辺を切り続ける形は、渡る辺が切った所にあるので走査がすぐ終わり、0.17 $\mu$s です (前の版は 22〜26 $\mu$s)。代わりの辺を小さい側の遠い端に置き、小さい側の中に弦を張った形は、小さい側をほぼ全部たどるので 94 $\mu$s です (前の版は 28 $\mu$s)。この形を上限いっぱい (操作 $5 \times 10^5$ 回) 作ると 10 秒の制限に収まりません。
 
-手元 (Apple M2 Max、Apple clang 21) の LOJ 122 の 17 ケースでは、最大 269 ms (ex_negiizhao_4)、合計 1833 ms、記憶の最大 49.7 MB でした。同じ窓で測った参照実装 (Link-Cut Tree と乱数の xor を手で書いたもの) は最大 719 ms、合計 3600 ms、記憶 47.1 MB で、`OnlineDynamicConnectivity` は最大 3500 ms、合計 15312 ms、記憶 214.4 MB でした。
-
 ## 使い分け
 
-- クエリを先に読めるなら、`OfflineDynamicForest` などのオフラインの型の方がずっと速いです。この型は、クエリを順に処理する必要があるとき (前の答えで次の入力を決める、インタラクティブなど) に使います。
-- 償却の計算量の保証が要るときは `OnlineDynamicConnectivity` を使ってください。段つきの型は償却 $O(\log^2 n)$ の保証がある代わりに、正しさが確率 $1 - 2^{-64}$ ほど (木の辺の cut 1 回あたり) になります。こちらは速い代わりに、代わりの辺を探す走査の分だけ最悪の場合に遅くなり、計算量の保証はありません。
-- 平行辺と自己ループを受けるので、二重被覆で二部判定を載せるような使い方ができます。`OnlineDynamicConnectivity` と違って節の置き場を型ごとに共有しないので、同じ型のインスタンスを同時に 2 つ持てます。
+- 新しく使うときは [OnlineDynamicConnectivity](OnlineDynamicConnectivity.md) を選びます。代わりの辺が小さい側の遠くにある入力でも、償却 $O(\log^2 n)$ で動きます。
+- クエリを先に読めるなら、[OfflineDynamicForest](OfflineDynamicForest.md) などのオフラインの型のほうが速く動きます。

@@ -1,497 +1,416 @@
 #pragma once
-// オンラインの動的連結性 (Holm–de Lichtenberg–Thorup の段つき ETT)。辺の追加と削除、連結性、連結成分の積を
-// O(log^2 N) 償却で答える。段ごとに Euler Tour Tree を持ち、森の辺と非木辺を段に振り分ける。段の ETT は
-// 64 bit の flag に辺の両端、部分木の頂点数、高い段の辺と非木辺の印を詰める。今の Library の
-// OnlineDynamicConnectivity と EulerTourTree の核を写した (記録は algo-notes の notes/dynamic-tree.md)。
-// 単純グラフが前提で、同じ 2 頂点の組の生きた辺は 1 本まで、自己ループは渡さないこと (入力で保証されて
-// いる問題にだけ使う)。link(x, x) は連結性に効かない非木辺として入り、2 回目からは捨てられ、cut(x, x)
-// の 1 回で消える。同じ組をもう一度 link したときは、木の辺がある組では非木辺が 1 本加わり、非木辺の
-// 控えがある組では捨てられる。cut(x, y) は非木辺の控えから先に消し、控えが無ければ木の辺を消して
-// 代わりの辺を探す。無い組の cut(x, y) は何もしない。
-// 木の辺を切ったとき、先に段 0 の森で一方の側の非木辺の乱数の xor を引く。生きている非木辺の両端の
-// 頂点に辺ごとの乱数の値を xor で置いておき、成分ごとの xor を段 0 の ETT に持たせると、xor は切った所を
-// 渡る非木辺の乱数の xor だけになる。0 なら渡る非木辺が無いので、段の探索と段の上げを省いて成分を
-// 分けるだけでよい (木が 2 つに分かれても HLT の不変条件は保たれる)。0 でなければ今までどおり Replace を
-// 走らせる。乱数の種は作るたびに時計と this から引き直す。省いた判定が誤るのは、渡る非木辺があるのに
-// xor が偶然 0 になる向きだけで、木の辺の cut 1 回あたり 2^-64 ほど (成分を分けすぎる誤り)。このため
-// 正しさは確率つきになるが、償却 O(log^2 N) の時間の保証は変わらない。
-// 記憶は、段の ETT の節に部分木の xor を 8 byte 足した分 (NODE_SIZE= 4*10^6 で 32 MB) と、頂点ごとの
-// 乱数の配列 (頂点あたり 8 byte) が増える。
-// M はモノイド (T、ti、op) か作用 (T、E、mp、cp) を持つ。M= void のときは連結性と辺の切り貼りだけ。
-// 段の ETT は型ごとに 1 つの置き場を共有するので、同時に 2 つ以上の OnlineDynamicConnectivity を作らないこと。
-#include <algorithm>
+// オンラインの動的連結性。辺の追加と削除、連結性、連結成分の頂点の数と積を、償却 O(log^2 N) で答える。
+//   OnlineDynamicConnectivity<M> f(n);
+//   int id = f.link(u, v);        // 辺 (u, v) を足し、辺の番号 (link した順に 0 から) を返す。平行辺と自己ループもよい
+//   f.cut(id);                    // 辺の番号 id の辺を消す。生きている辺を指すこと
+//   f.cut(u, v);                  // 生きている辺 (u, v) のうち、最後に link したものを消す。無ければ何もしない
+//   int id = f.find_edge(u, v);   // 生きている辺 (u, v) のうち、最後に link したものの番号。無ければ -1
+//   bool c = f.connected(u, v);
+//   int s = f.size(v);            // v の連結成分の頂点の数
+//   int k = f.component_count();  // 連結成分の数
+//   bool e = f.is_tree_edge(id);  // 辺の番号 id の辺がいま全域森の辺か
+//   M を持つとき: f.set(v, x)、f.get(v)、f.prod(v) (v の成分の積)、f.apply(v, e) (v の成分への作用)
+// M は可換なモノイド (T、ti、op) か作用 (T、E、mp、cp) を持つ。M= void のときは連結性と辺の切り貼りだけ。N は 2^21 - 1 まで。
+// 算法は Holm、de Lichtenberg、Thorup の段つきの全域森。辺に段を振り、段 k の森には段が k 以上の木の辺を置く。木の辺を
+// 切ったら、上の段から順に、小さい側の木の辺と非木辺を 1 段上げながら代わりの辺を探す。段は log N までしか上がらない。
+// 探す手間は、次の 2 つで省く。
+//   - 段ごとに、非木辺の両端の頂点に辺ごとの乱数を xor で置き、木ごとの xor を持つ。切った片側の xor は、切った所を渡る
+//     その段の非木辺の乱数の xor になる。0 ならその段は飛ばす。1 本だけなら、乱数から辺の番号を逆算して、その辺で継ぐ。
+//   - 2 本以上あるときも、先に決まった手数だけ、何も書き換えずに探す。見つかれば段を上げない。
+// 誤るのは、渡る辺が 2 本以上あるのに xor が偶然 0 か別の辺の乱数になるときだけで、確率は木の辺の cut 1 回あたり
+// 2^-64 の (辺の数) 倍ほど。乱数の種は作るたびに時計と this から引き直す。
 #include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <type_traits>
 #include <utility>
 #include <vector>
 #include "neo/base/core/algebra/concepts.hpp"
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/splitmix64.hpp"
+#include "neo/base/ds/hash/HashMap.hpp"
 
 namespace online_dynamic_connectivity_internal {
-// 2 の冪の大きさの開番地法の表。キーに 0 は使えない。埋まりが半分を超えたら広げ、
-// 消した跡は墓標にして広げ直すときに落とす。
-template <class V>
-class OpenTable {
- struct Slot {
-  unsigned long long k;
-  V v;
- };
- std::vector<Slot> t;
- std::size_t mask, shift, live, used;
- static constexpr unsigned long long TOMB = ~0ull;
- std::size_t home(unsigned long long k) const { return std::size_t((k * 0x9E3779B97F4A7C15ull) >> shift); }
- void put(unsigned long long k, const V& v) {
-  std::size_t h = home(k);
-  while (t[h].k && t[h].k != TOMB) h = (h + 1) & mask;
-  if (!t[h].k) ++used;
-  t[h].k = k, t[h].v = v, ++live;
- }
- void rehash(std::size_t cap, std::size_t new_shift) {
-  std::vector<Slot> old;
-  old.swap(t);
-  t.assign(cap, Slot{});
-  mask = cap - 1, shift = new_shift, live = 0, used = 0;
-  for (const Slot& s : old)
-   if (s.k && s.k != TOMB) put(s.k, s.v);
- }
-
- public:
- OpenTable(): t(16), mask(15), shift(60), live(0), used(0) {}
- void insert(unsigned long long k, const V& v) {
-  if ((used + 1) * 2 > mask + 1) {
-   if ((live + 1) * 2 <= mask + 1) rehash(mask + 1, shift);
-   else rehash((mask + 1) * 2, shift - 1);
-  }
-  put(k, v);
- }
- // 無ければ nullptr。
- const V* find(unsigned long long k) const {
-  std::size_t h = home(k);
-  while (t[h].k) {
-   if (t[h].k == k) return &t[h].v;
-   h = (h + 1) & mask;
-  }
-  return nullptr;
- }
- bool contains(unsigned long long k) const { return find(k) != nullptr; }
- void erase(unsigned long long k) {
-  std::size_t h = home(k);
-  while (t[h].k != k) h = (h + 1) & mask;
-  t[h].k = TOMB, --live;
+using u64= unsigned long long;
+// 辺の番号と乱数の 1 対 1 の対応。splitmix64 の仕上げは全単射なので、乱数から番号に戻せる。
+struct EdgeRandom {
+ u64 seed;
+ explicit EdgeRandom(const void* self): seed(splitmix64_internal::mix(u64(std::chrono::steady_clock::now().time_since_epoch().count()) ^ u64(reinterpret_cast<std::uintptr_t>(self)))) {}
+ u64 of(int id) const { return splitmix64_internal::mix(seed + unsigned(id)); }
+ u64 id_of(u64 x) const { return unmix(x) - seed; }
+ static constexpr u64 unmix(u64 x) {
+  x= (x ^ x >> 31 ^ x >> 62) * 0x319642b2d24d8ec3ull;
+  x= (x ^ x >> 27 ^ x >> 54) * 0x96de1b173f119089ull;
+  return x ^ x >> 30 ^ x >> 60;
  }
 };
-// 段ごとの非木辺の集合。1 本の辺を両端の頂点の双方向リストに 1 つずつ置き、頂点ごとの本数を持つ。
-// replace が頂点ごとに反復するので、開番地法の表ではなく、リストと本数で持つ。
-class LevelEdges {
- struct Ent {
-  int to, nxt, prv;
+static_assert(EdgeRandom::unmix(splitmix64_internal::mix(0x0123456789abcdefull)) == 0x0123456789abcdefull);
+// 節が持つ M の値。M= void なら何も持たない。
+template <class M, bool= Monoid<M>, bool= Action<M>> struct Value {};
+template <class M> struct Value<M, true, false> {
+ typename M::T val= M::ti(), sum= M::ti();
+};
+template <class M> struct Value<M, false, true> {
+ typename M::T val{};
+ typename M::E laz{};
+ bool lazf= false;
+};
+template <class M> struct Value<M, true, true> {
+ typename M::T val= M::ti(), sum= M::ti();
+ typename M::E laz{};
+ bool lazf= false;
+};
+// 1 つの段の森。木を、頂点の節 (1 から n) と、辺ごとの 2 つの向きの節 (偶数 a と a + 1) を並べた巡回列にして、splay 木で持つ。
+// 部分木の頂点の数、この段の辺の数、この段の非木辺が付いた頂点の数 (21 bit ずつ) と、乱数の xor は群なので、回転では
+// 差で直す。こうすると、兄弟の節を読まずに済む。
+template <class M> struct Forest {
+ static constexpr bool mono= Monoid<M>, dual= Action<M>;
+ static constexpr int HI= 21, MARK= 42;  // agg の中の位置。この段の辺の数と、非木辺が付いた頂点の数
+ static constexpr u64 FIELD= (u64(1) << 21) - 1;
+ using E= typename ActionOf<M>::type;
+ struct alignas(std::is_void_v<M> ? 32 : alignof(Value<M>) < 8 ? 8 : alignof(Value<M>)) Node: Value<M> {
+  int ch[2]= {0, 0}, par= 0;
+  int id= 0;   // a は辺の番号、a + 1 は 1 つ上の段の森での同じ辺の節
+  u64 agg= 0;  // 部分木の数の 3 つ組
+  u64 x= 0;    // 部分木の頂点に付いた、この段の非木辺の乱数の xor
  };
- std::vector<int> deg, head;
- std::vector<Ent> pool;
- std::vector<int> free_ent;
- int alloc_ent(int to, int nxt) {
-  if (!free_ent.empty()) {
-   const int i = free_ent.back();
-   free_ent.pop_back();
-   return pool[i] = Ent{to, nxt, -1}, i;
-  }
-  const int i = int(pool.size());
-  pool.push_back(Ent{to, nxt, -1});
-  return i;
+ std::vector<Node, alloc_internal::AllocNoInit<Node>> t;
+ int n, free_= 0;  // free_ は使い終わった辺の節の列。par でつなぐ
+ explicit Forest(int n): t((n + 2) & ~1), n(n) {
+  for(int i= 1; i <= n; ++i) t[i].agg= 1;
  }
- void free_ent_(int i) { free_ent.push_back(i); }
- // s のリストから to == d の要素を外す。無ければ -1。
- int unlink(int s, int d) {
-  for (int i = head[s]; i != -1; i = pool[i].nxt)
-   if (pool[i].to == d) {
-    if (pool[i].prv != -1) pool[pool[i].prv].nxt = pool[i].nxt;
-    else head[s] = pool[i].nxt;
-    if (pool[i].nxt != -1) pool[pool[i].nxt].prv = pool[i].prv;
-    return i;
+ int count(int i) const { return int(t[i].agg & FIELD); }
+ int field(int i, int s) const { return int(t[i].agg >> s & FIELD); }
+ [[gnu::always_inline]] void pull(int i) {
+  if constexpr(mono) t[i].sum= M::op(M::op(t[t[i].ch[0]].sum, t[i].val), t[t[i].ch[1]].sum);
+ }
+ void propagate(int i, const E& e) {
+  if constexpr(dual) {
+   if(!i) return;
+   if(t[i].lazf) M::cp(t[i].laz, e);
+   else t[i].laz= e, t[i].lazf= true;
+   if(i <= n) apply_action<M>(t[i].val, e, 1);
+   if constexpr(mono) apply_action<M>(t[i].sum, e, count(i));
+  }
+ }
+ void push(int i) {
+  if constexpr(dual)
+   if(t[i].lazf) propagate(t[i].ch[0], t[i].laz), propagate(t[i].ch[1], t[i].laz), t[i].lazf= false;
+ }
+ // 節 i を根まで上げる。i の数は、上がりきった所の木の数 (前の根のもの) になるので、最後に 1 度だけ書く。
+ void splay(int i) {
+  push(i);
+  int p= t[i].par;
+  if(!p) return pull(i);
+  u64 a= t[i].agg, x= t[i].x;
+  for(int g; p; p= g) {
+   g= t[p].par;
+   if constexpr(dual) push(g), push(p), push(i);
+   const u64 ap= t[p].agg, xp= t[p].x;
+   const int d= t[p].ch[1] == i;
+   if(!g) {
+    const int c= t[i].ch[!d];
+    t[p].ch[d]= c, t[c].par= p, t[p].par= i, t[i].ch[!d]= p;
+    t[p].agg= ap - a + t[c].agg, t[p].x= xp ^ x ^ t[c].x, a= ap, x= xp, pull(p);
+    break;
    }
-  return -1;
- }
-
- public:
- explicit LevelEdges(int n): deg(n, 0), head(n, -1) {}
- int count(int s) const { return deg[s]; }
- bool has(int s, int d) const {
-  for (int i = head[s]; i != -1; i = pool[i].nxt)
-   if (pool[i].to == d) return true;
-  return false;
- }
- // 辺 (s, d) を両端のリストに入れる。すでにあれば何もしない。入れたら真を返す。
- bool insert(int s, int d) {
-  if (has(s, d)) return false;
-  const int es = alloc_ent(d, head[s]);
-  if (head[s] != -1) pool[head[s]].prv = es;
-  head[s] = es;
-  const int ed = alloc_ent(s, head[d]);
-  if (head[d] != -1) pool[head[d]].prv = ed;
-  head[d] = ed;
-  ++deg[s], ++deg[d];
-  return true;
- }
- // 辺 (s, d) を両端のリストから外す。
- void erase(int s, int d) {
-  const int es = unlink(s, d), ed = unlink(d, s);
-  assert(es != -1 && ed != -1);
-  free_ent_(es), free_ent_(ed);
-  --deg[s], --deg[d];
- }
- // s に接する辺を 1 本 (s, d) として取り出す。無ければ偽。
- bool pop(int s, int& d) {
-  if (head[s] == -1) return false;
-  d = pool[head[s]].to;
-  erase(s, d);
-  return true;
- }
-};
-template <class M, bool = Monoid<M> || Action<M>>
-struct ValueOf {
- using type = std::nullptr_t;
-};
-template <class M>
-struct ValueOf<M, true> {
- using type = typename M::T;
-};
-template <class M, bool = Action<M>>
-struct EOf {
- using type = std::nullptr_t;
-};
-template <class M>
-struct EOf<M, true> {
- using type = typename M::E;
-};
-
-template <class M, std::size_t NODE_SIZE>
-class EulerTourTree {
- using node_id = int;
- using vertex_id = int;
- static constexpr bool mono = Monoid<M>;
- static constexpr bool dual = Action<M>;
- struct NodeBase {
-  node_id ch[2] = {0, 0};
-  node_id par = 0;
-  std::uint64_t flag = 0;
-  std::uint64_t xs = 0;  // 部分木の頂点の値 (生きている非木辺の乱数の xor) の xor
- };
- template <class, bool MO, bool DU>
- struct NodeType: NodeBase {};
- template <class D>
- struct NodeType<D, true, false>: NodeBase {
-  typename M::T val= M::ti(), sum= M::ti();
- };
- template <class D>
- struct NodeType<D, false, true>: NodeBase {
-  typename M::E laz{};
-  bool lazf= false;
- };
- template <class D>
- struct NodeType<D, true, true>: NodeBase {
-  typename M::T val= M::ti(), sum= M::ti();
-  typename M::E laz{};
-  bool lazf= false;
- };
- using Node = NodeType<void, mono, dual>;
- static inline Node* nd = new Node[NODE_SIZE];
- static inline node_id ni = 1;
- // 頂点ごとの値 (生きている非木辺の乱数の xor)。OnlineDynamicConnectivity が頂点の数だけ持ち、
- // 段の ETT 全部で共有する。集約は段の 0 の森でだけ引くので、ほかの段の xs は古くなってよい。
- static inline std::uint64_t* xval = nullptr;
- node_id n_st;
- [[gnu::always_inline]] static void update(node_id i) {
-  nd[i].flag &= 0xffffffffff00000f;
-  const bool vertex = (nd[i].flag >> 44) == ((nd[i].flag >> 24) & 0xfffff);
-  nd[i].flag |= std::uint64_t(vertex) << 4;
-  nd[i].flag &= -11ll, nd[i].flag |= (nd[i].flag << 1) & 0b1111;
-  std::uint64_t xs = vertex ? xval[nd[i].flag >> 44] : 0;
-  if constexpr (mono) nd[i].sum= nd[i].val;
-  if (nd[i].ch[0]) {
-   nd[i].flag+= (nd[nd[i].ch[0]].flag & 0xfffff0), nd[i].flag|= nd[nd[i].ch[0]].flag & 0b1010;
-   xs ^= nd[nd[i].ch[0]].xs;
-   if constexpr (mono) nd[i].sum= M::op(nd[nd[i].ch[0]].sum, nd[i].sum);
-  }
-  if (nd[i].ch[1]) {
-   nd[i].flag+= (nd[nd[i].ch[1]].flag & 0xfffff0), nd[i].flag|= nd[nd[i].ch[1]].flag & 0b1010;
-   xs ^= nd[nd[i].ch[1]].xs;
-   if constexpr (mono) nd[i].sum= M::op(nd[i].sum, nd[nd[i].ch[1]].sum);
-  }
-  nd[i].xs= xs;
- }
- template <class T, class E>
- static void map(T& v, E x, int sz) {
-  apply_action<M>(v, x, sz);
- }
- static void propagate(node_id i, const typename EOf<M>::type& x) {
-  if constexpr (dual) {
-   if (nd[i].lazf) M::cp(nd[i].laz, x);
-   else nd[i].laz= x, nd[i].lazf= true;
-   if ((nd[i].flag >> 44) == ((nd[i].flag >> 24) & 0xfffff)) map(nd[i].val, x, 1);
-   if constexpr (mono) map(nd[i].sum, x, int((nd[i].flag >> 4) & 0xfffff));
-  }
- }
- static void push(node_id i) {
-  if constexpr (dual) {
-   if (!nd[i].lazf) return;
-   if (nd[i].ch[0]) propagate(nd[i].ch[0], nd[i].laz);
-   if (nd[i].ch[1]) propagate(nd[i].ch[1], nd[i].laz);
-   nd[i].lazf= false;
-  }
- }
- [[gnu::always_inline]] static int dir(node_id i) { return nd[nd[i].par].ch[1] == i; }
- [[gnu::always_inline]] static void rot(node_id i) {
-  node_id p= nd[i].par;
-  const int d= dir(i);
-  if ((nd[p].ch[d]= nd[i].ch[!d])) nd[nd[p].ch[d]].par= p;
-  nd[i].ch[!d]= p;
-  if ((nd[i].par= nd[p].par)) nd[nd[p].par].ch[dir(p)]= i;
-  nd[p].par= i, update(p);
- }
- static void splay(node_id i) {
-  if constexpr (dual) push(i);
-  for (node_id p= nd[i].par; p; rot(i), p= nd[i].par) {
-   node_id pp= nd[p].par;
-   if constexpr (dual) {
-    if (pp) push(pp);
-    push(p), push(i);
+   const u64 ag= t[g].agg, xg= t[g].x;
+   const int e= t[g].ch[1] == p, up= t[g].par;
+   if(d == e) {
+    const int c= t[i].ch[!d], b= t[p].ch[!d];
+    t[g].ch[d]= b, t[b].par= g, t[p].ch[d]= c, t[c].par= p, t[p].ch[!d]= g, t[g].par= p, t[i].ch[!d]= p, t[p].par= i;
+    t[g].agg= ag - ap + t[b].agg, t[g].x= xg ^ xp ^ t[b].x, t[p].agg= ag - a + t[c].agg, t[p].x= xg ^ x ^ t[c].x, pull(g), pull(p);
+   } else {
+    const int c= t[i].ch[e], b= t[i].ch[d];
+    t[p].ch[d]= c, t[c].par= p, t[g].ch[e]= b, t[b].par= g, t[i].ch[e]= p, t[p].par= i, t[i].ch[d]= g, t[g].par= i;
+    t[p].agg= ap - a + t[c].agg, t[p].x= xp ^ x ^ t[c].x, t[g].agg= ag - ap + t[b].agg, t[g].x= xg ^ xp ^ t[b].x, pull(p), pull(g);
    }
-   if (pp) rot(dir(i) == dir(p) ? p : i);
+   a= ag, x= xg;
+   if(up) t[up].ch[t[up].ch[1] == g]= i;
+   g= up;
   }
-  update(i);
+  t[i].par= 0, t[i].agg= a, t[i].x= x, pull(i);
  }
- [[gnu::always_inline]] static node_id merge_back(node_id l, node_id r) {
-  if (!l) return r;
-  if (!r) return l;
-  while (nd[l].ch[1]) l= nd[l].ch[1];
-  return splay(l), nd[nd[r].par= l].ch[1]= r, update(l), l;
+ // 根 i の子 d を切り離して返す。
+ int detach(int i, int d) {
+  const int c= t[i].ch[d];
+  if(!c) return 0;
+  return t[i].ch[d]= 0, t[c].par= 0, t[i].agg-= t[c].agg, t[i].x^= t[c].x, c;
  }
- [[gnu::always_inline]] static std::pair<node_id, node_id> split(node_id i) {
-  splay(i);
-  const node_id l= nd[i].ch[0];
-  return nd[i].ch[0]= nd[l].par= 0, update(i), std::make_pair(l, i);
+ void attach(int i, int d, int c) {
+  if(c) t[i].ch[d]= c, t[c].par= i, t[i].agg+= t[c].agg, t[i].x^= t[c].x;
  }
- [[gnu::always_inline]] static void reroot(node_id v) {
-  auto p= split(v);
-  merge_back(p.second, p.first), splay(v);
+ // 木 l の列の後ろに木 r の列をつなぎ、根を返す。
+ int merge(int l, int r) {
+  if(!l || !r) return l ? l : r;
+  while(t[l].ch[1]) l= t[l].ch[1];
+  return splay(l), attach(l, 1, r), pull(l), l;
  }
- [[gnu::always_inline]] static bool same_root(node_id i, node_id j) {
-  if (i) splay(i);
-  if (j) splay(j);
-  while (nd[i].par) i= nd[i].par;
-  while (nd[j].par) j= nd[j].par;
-  return i == j;
- }
- [[gnu::always_inline]] node_id new_edge(int s, int d, bool hi) {
-  const int i= ni++, ri= ni++;
-  nd[i].flag= (std::uint64_t(s) << 44) | (std::uint64_t(d) << 24) | hi;
-  nd[ri].flag= (std::uint64_t(d) << 44) | (std::uint64_t(s) << 24);
-  return i;
- }
- OpenTable<node_id> emp;  // 辺の両端 -> その辺の向きの節
-
- public:
- using T= typename ValueOf<M>::type;
- using E= typename EOf<M>::type;
- EulerTourTree()= default;
- explicit EulerTourTree(int N): n_st(ni) {
-  ni+= N;
-  for (int i= 0; i < N; ++i) nd[i + n_st].flag= 0x100001000000 * (std::uint64_t)i;
- }
- const T& operator[](vertex_id x) { return get(x); }
- const T& get(vertex_id x) {
-  static_assert(mono || dual, "\"get\" is not available");
-  splay(x+= n_st);
-  return nd[x].val;
- }
- void set(vertex_id x, T val) {
-  static_assert(mono || dual, "\"set\" is not available");
-  splay(x+= n_st), nd[x].val= val, update(x);
- }
- bool edge_exist(vertex_id x, vertex_id y) {
-  if (x > y) std::swap(x, y);
-  return emp.contains((unsigned long long)(unsigned)x << 32 | (unsigned)y);
- }
- void link(vertex_id x, vertex_id y, bool hi= true) {
-  if (x > y) std::swap(x, y);
-  const int ei= new_edge(x, y, hi);
-  emp.insert((unsigned long long)(unsigned)x << 32 | (unsigned)y, ei);
-  x+= n_st, y+= n_st, reroot(x), reroot(y);
-  nd[nd[x].par= ei].ch[0]= x, nd[nd[y].par= ei].ch[1]= y;
-  update(ei), merge_back(ei, ei + 1);
- }
- void cut(vertex_id x, vertex_id y) {
-  if (x > y) std::swap(x, y);
-  int ei= *emp.find((unsigned long long)(unsigned)x << 32 | (unsigned)y); const int rei= ei + 1;
-  emp.erase((unsigned long long)(unsigned)x << 32 | (unsigned)y);
-  auto [pl, pr]= split(ei);
-  node_id left, center, right;
-  if (pl && same_root(pl, rei)) {
-   auto [ql, qr]= split(rei);
-   left= ql, center= nd[qr].ch[1], right= nd[pr].ch[1], nd[center].par= 0;
-  } else {
-   splay(ei), nd[ei= nd[ei].ch[1]].par= 0;
-   auto [ql, qr]= split(rei);
-   splay(pl), left= pl, right= nd[qr].ch[1];
+ bool connected(int i, int j) { return splay(i), i == j || (splay(j), t[i].par); }
+ // 節 i を根に出し、数の 3 つ組に d、乱数の xor に x を足す。
+ void touch(int i, u64 d, u64 x) { splay(i), t[i].agg+= d, t[i].x^= x; }
+ // 根 i の木の中で、s の欄の数を自分で持つ節を 1 つ返す (あること)。
+ int find(int i, int s) const {
+  for(;;) {
+   const int l= t[i].ch[0], r= t[i].ch[1], a= field(l, s);
+   if(field(i, s) != a + field(r, s)) return i;
+   i= a ? l : r;
   }
-  nd[right].par= 0, merge_back(left, right);
  }
- bool connected(vertex_id x, vertex_id y) { return same_root(x + n_st, y + n_st); }
- void subedge_set(vertex_id x, bool val) {
-  const std::uint64_t one= 1;
-  splay(x+= n_st);
-  if (val) nd[x].flag|= one << 2;
-  else nd[x].flag&= -(one << 2) - 1;
-  update(x);
+ // 辺 id の 2 つの節 (a, a + 1) を取って a を返す。hi はこの段の辺か。
+ int arcs(int id, bool hi) {
+  int a= free_;
+  if(a) free_= t[a].par, t[a]= Node(), t[a + 1]= Node();
+  else a= int(t.size()), t.resize(a + 2);
+  return t[a].id= id, t[a].agg= u64(hi) << HI, a;
  }
- std::size_t tree_size(vertex_id x) { return splay(x+= n_st), ((nd[x].flag >> 4) & 0xfffff); }
- // 頂点ごとの値の配列を渡す。作る側が 1 回だけ呼ぶ。
- static void attach_vertex_values(std::uint64_t* v) { xval= v; }
- // 頂点 x の値に v を xor し、非木辺の印を mark にする (mark が -1 なら印は変えない)。
- // splay 1 回で両方を済ませるので、印を付ける所からは subedge_set を呼ばない。
- void xor_vertex(vertex_id x, std::uint64_t v, int mark= -1) {
-  splay(x+= n_st), xval[x - n_st]^= v;
-  if (mark == 0) nd[x].flag&= -(std::uint64_t(1) << 2) - 1;
-  else if (mark > 0) nd[x].flag|= std::uint64_t(1) << 2;
-  update(x);
+ // 別の木の頂点の節 x と y を、辺の節 a と a + 1 で結ぶ。列 A x B と C y D を A x a y D C (a + 1) B にする。
+ void link(int x, int y, int a) {
+  splay(x), splay(y);
+  const int B= detach(x, 1), C= detach(y, 0), D= detach(y, 1), b= a + 1;
+  attach(b, 0, C), attach(b, 1, B), pull(b);
+  attach(y, 0, a), attach(y, 1, merge(D, b)), pull(y);
+  attach(x, 1, y), pull(x);
  }
- // x の木 (成分) の頂点の値の xor。
- std::uint64_t xor_tree(vertex_id x) { return splay(x+= n_st), nd[x].xs; }
- T prod_tree(vertex_id x) {
-  static_assert(mono, "\"prod\" is not available");
-  return splay(x+= n_st), nd[x].sum;
+ // 節 a と a + 1 の辺を切り、節を返す。
+ void cut(int a) {
+  splay(a);
+  const int P= detach(a, 0), S= detach(a, 1), b= a + 1;  // 列は P a S
+  splay(b);
+  const bool first= P && (P == b || t[P].par);  // b は P の中にあったか
+  const int L= detach(b, 0), R= detach(b, 1);
+  first ? merge(L, S) : merge(P, R);
+  t[a].par= free_, free_= a;
  }
- T prod_subtree(vertex_id x, vertex_id par= -1) {
-  static_assert(mono, "\"prod\" is not available");
-  if (par == -1) return prod_tree(x);
-  cut(x, par);
-  const T ret= prod_tree(x);
-  link(x, par);
-  return ret;
+ // seq の順の列を、釣り合った木に組み直す。agg と x は、節ごとの分に戻してから足し直す。
+ void rebuild(const std::vector<int>& seq) {
+  own_.resize(seq.size());
+  for(std::size_t j= 0; j < seq.size(); ++j) {
+   const Node &a= t[seq[j]], &l= t[a.ch[0]], &r= t[a.ch[1]];
+   own_[j]= {a.agg - l.agg - r.agg, a.x ^ l.x ^ r.x};
+  }
+  build(seq, 0, int(seq.size()));
  }
- void apply_tree(vertex_id x, E v) {
-  static_assert(dual, "\"apply\" is not available");
-  splay(x+= n_st), propagate(x, v), push(x);
- }
- void apply_subtree(vertex_id x, vertex_id par, E v) {
-  static_assert(dual, "\"apply\" is not available");
-  cut(x, par), apply_tree(x, v), link(x, par);
- }
- template <class Func>
- void hilevel_edges(vertex_id v, Func f) {
-  splay(v+= n_st);
-  while (v && (nd[v].flag & 0b0010))
-   while (1) {
-    if (nd[v].flag & 0b0001) {
-     f((nd[v].flag >> 44), ((nd[v].flag >> 24) & 0xfffff)), splay(v), nd[v].flag&= -2ll, update(v);
-     break;
-    } else v= nd[v].ch[!(nd[v].ch[0] && (nd[nd[v].ch[0]].flag & 0b0010))];
-   }
- }
- template <class Func>
- int subedges(vertex_id v, Func f) {
-  splay(v+= n_st);
-  while (v && (nd[v].flag & 0b1000))
-   for (bool loop= true; loop;) {
-    if (nd[v].flag & 0b0100) {
-     if (f(vertex_id(nd[v].flag >> 44))) return 1;
-     splay(v), loop= false;
-    } else v= nd[v].ch[!(nd[v].ch[0] && (nd[nd[v].ch[0]].flag & 0b1000))];
-   }
-  return 0;
+ std::vector<std::pair<u64, u64>> own_;
+ int build(const std::vector<int>& seq, int l, int r) {
+  if(l >= r) return 0;
+  const int m= (l + r) / 2, i= seq[m];
+  t[i].ch[0]= t[i].ch[1]= t[i].par= 0, t[i].agg= own_[m].first, t[i].x= own_[m].second;
+  return attach(i, 0, build(seq, l, m)), attach(i, 1, build(seq, m + 1, r)), i;
  }
 };
 }  // namespace online_dynamic_connectivity_internal
 
-template <class M= void, std::size_t NODE_SIZE= 4'000'000>
-class OnlineDynamicConnectivity {
- using T= typename online_dynamic_connectivity_internal::ValueOf<M>::type;
- using E= typename online_dynamic_connectivity_internal::EOf<M>::type;
- using Ett= online_dynamic_connectivity_internal::EulerTourTree<M, NODE_SIZE>;
- using LevelEdges= online_dynamic_connectivity_internal::LevelEdges;
- int N;
- std::vector<std::uint64_t> xval;  // 頂点ごとの、生きている非木辺の乱数の xor
- std::vector<Ett> ett;
- std::vector<LevelEdges> adj;
- std::uint64_t rng;
- // 辺 (x, y) の乱数の値。同じ組には同じ値になるので、足すときと外すときで同じ値を引ける。
- std::uint64_t edge_random(int x, int y) const {
-  if (x > y) std::swap(x, y);
-  return splitmix64_internal::mix(((std::uint64_t)(unsigned)x << 32 | (unsigned)y) ^ rng);
+template <class M= void> class OnlineDynamicConnectivity {
+ using u64= unsigned long long;
+ template <class V> using Forest= online_dynamic_connectivity_internal::Forest<V>;
+ using T= typename ValueOf<std::conditional_t<std::is_void_v<M>, std::nullptr_t, M>>::type;
+ using E= typename ActionOf<M>::type;
+ // 段の森と、頂点ごとの、その段の非木辺の双方向の列の先頭。辺 e の端点 s を 2 e + s で表す (無ければ -1)。
+ template <class V> struct Level {
+  Forest<V> f;
+  std::vector<int> head;
+  explicit Level(int n): f(n), head(n, -1) {}
+ };
+ struct Edge {
+  int v[2], nx[2], pv[2];
+  int node, lv;      // 木の辺なら段 0 の森の節、違えば 0。段 (消した辺は -1)
+  int older, newer;  // 同じ端点の組で、前後に link した辺
+ };
+ static constexpr u64 HI= u64(1) << Forest<void>::HI, MARK= u64(1) << Forest<void>::MARK;
+ static constexpr int STEPS= 256;  // 段を上げる前に、書き換えずに探す手数
+ int n_, comps_;
+ online_dynamic_connectivity_internal::EdgeRandom rnd_;
+ Level<M> base_;
+ std::deque<Level<void>> up_;  // 段 1 から。段を足しても、ほかの段への参照が切れない
+ std::vector<Edge> es_;
+ std::vector<int> st_, seq_;
+ HashMap<int> last_;  // 端点の組から、最後に link した生きている辺。find_edge を初めて使うときに作る
+ bool keyed_= false;
+ template <class F> auto on(int k, F f) { return k ? f(up_[k - 1]) : f(base_); }
+ static u64 key(int u, int v) { return u < v ? u64(u) << 32 | unsigned(v) : u64(v) << 32 | unsigned(u); }
+ void enter(int e) {
+  const u64 k= key(es_[e].v[0], es_[e].v[1]);
+  const int o= last_.get(k, -1);
+  es_[e].older= o, es_[e].newer= -1, last_.set(k, e);
+  if(o >= 0) es_[o].newer= e;
  }
- // 非木辺としての (x, y) の値を両端の頂点から入れる。mx、my は段 0 の非木辺の印
- // (1 で付ける、0 で外す、-1 でそのまま)。
- void xor_edge(int x, int y, int mx= -1, int my= -1) {
-  const std::uint64_t v= edge_random(x, y);
-  ett[0].xor_vertex(x, v, mx), ett[0].xor_vertex(y, v, my);
+ void leave(int e) {
+  const int o= es_[e].older, w= es_[e].newer;
+  if(o >= 0) es_[o].newer= w;
+  if(w >= 0) es_[w].older= o;
+  else last_.set(key(es_[e].v[0], es_[e].v[1]), o);
  }
- void replace(int x, int y, int level) {
-  for (int k= 0; k < level; ++k) ett[k].cut(x, y);
-  if (!ett[0].xor_tree(x)) return;  // 渡る非木辺が無いので、段の探索と段の上げを省く
-  for (int k= level, loop= true; k-- && loop;) {
-   if (ett[k].tree_size(x) > ett[k].tree_size(y)) std::swap(x, y);
-   ett[k].hilevel_edges(x, [&](int s, int d) { ett[k + 1].link(s, d, true); });
-   ett[k].subedges(x, [&](int s) {
-    for (int d; adj[k].pop(s, d);) {
-     if (adj[k].count(s) == 0) ett[k].subedge_set(s, 0);
-     if (adj[k].count(d) == 0) ett[k].subedge_set(d, 0);
-     if (ett[k].connected(s, d)) {
-      if (adj[k + 1].count(s) == 0) ett[k + 1].subedge_set(s, 1);
-      if (adj[k + 1].count(d) == 0) ett[k + 1].subedge_set(d, 1);
-      adj[k + 1].insert(s, d);
-     } else {
-      xor_edge(s, d);  // 森の辺になるので、非木辺としての値を外す
-      for (int kk= k + 1; kk--;) ett[kk].link(s, d, kk == k);
-      return loop= false, true;
-     }
-    }
-    return false;
+ // 非木辺 e を段 k の列に入れる。
+ void insert(int e, int k) {
+  es_[e].lv= k;
+  on(k, [&](auto& L) {
+   for(int s= 0; s < 2; ++s) {
+    const int v= es_[e].v[s], o= L.head[v];
+    es_[e].pv[s]= -1, es_[e].nx[s]= o, L.head[v]= e * 2 + s;
+    if(o >= 0) es_[o >> 1].pv[o & 1]= e * 2 + s;
+    L.f.touch(v + 1, o < 0 ? MARK : 0, rnd_.of(e));
+   }
+  });
+ }
+ // 非木辺 e を、いまの段の列から外す。
+ void erase(int e) {
+  on(es_[e].lv, [&](auto& L) {
+   for(int s= 0; s < 2; ++s) {
+    const int v= es_[e].v[s], a= es_[e].nx[s], b= es_[e].pv[s];
+    if(a >= 0) es_[a >> 1].pv[a & 1]= b;
+    if(b >= 0) es_[b >> 1].nx[b & 1]= a;
+    else L.head[v]= a;
+    L.f.touch(v + 1, L.head[v] < 0 ? -MARK : 0, rnd_.of(e));
+   }
+  });
+ }
+ // 辺 e を、段 k の木の辺として、段 0 から k の森に入れる。
+ void plant(int e, int k) {
+  const int u= es_[e].v[0] + 1, v= es_[e].v[1] + 1;
+  es_[e].lv= k, --comps_;
+  int* at= &es_[e].node;
+  for(int j= 0; j <= k; ++j)
+   on(j, [&](auto& L) {
+    const int a= *at= L.f.arcs(e, j == k);
+    L.f.link(u, v, a), at= &L.f.t[a + 1].id;
    });
+ }
+ // 根 x の木にある段 k の木の辺を、全部 1 段上げる。x の木のどれかの節を返す。
+ template <class L> int raise(L& l, int k, int x) {
+  auto& f= l.f;
+  const int h= f.field(x, f.HI);
+  if(!h) return x;
+  auto& g= up_[k].f;
+  if(h * 8 < f.count(x)) {
+   while(f.field(x, f.HI)) {
+    f.splay(x= f.find(x, f.HI)), f.t[x].agg-= HI;
+    const int e= f.t[x].id, b= g.arcs(e, true);
+    g.link(es_[e].v[0] + 1, es_[e].v[1] + 1, b), f.t[x + 1].id= b, es_[e].lv= k + 1;
+   }
+   return x;
   }
+  // 上げる辺が多いときは、上の段の木を、この段の木の列から組み直す (上げたあとは同じ木になる)。
+  seq_.clear(), st_.clear();
+  for(int i= x; i || !st_.empty(); i= f.t[i].ch[1]) {
+   for(; i; i= f.t[i].ch[0]) st_.push_back(i);
+   i= st_.back(), st_.pop_back(), f.t[i].agg&= ~(f.FIELD << f.HI);
+   int j= i;
+   if(i > n_) {
+    const int a= i & ~1, e= f.t[a].id;
+    if(es_[e].lv == k) es_[e].lv= k + 1, f.t[a + 1].id= g.arcs(e, true);
+    j= f.t[a + 1].id + (i & 1);
+   }
+   seq_.push_back(j);
+  }
+  return g.rebuild(seq_), x;
+ }
+ // 根 x の木の頂点に付いた段 k の非木辺を、何も書き換えずに STEPS 手まで調べ、別の木へ出る辺を返す。
+ template <class L> int probe(const L& l, int x) {
+  const auto& f= l.f;
+  int steps= STEPS;
+  st_.assign(1, x);
+  while(!st_.empty()) {
+   const int i= st_.back(), a= f.t[i].ch[0], b= f.t[i].ch[1], fa= f.field(a, f.MARK), fb= f.field(b, f.MARK);
+   st_.pop_back();
+   if(fa) st_.push_back(a);
+   if(fb) st_.push_back(b);
+   if(f.field(i, f.MARK) != fa + fb)
+    for(int h= l.head[i - 1]; h >= 0; h= es_[h >> 1].nx[h & 1]) {
+     int j= es_[h >> 1].v[~h & 1] + 1;
+     while(f.t[j].par && --steps > 0) j= f.t[j].par;
+     if(--steps < 0) return -1;
+     if(j != x) return h >> 1;
+    }
+   if(--steps < 0) return -1;
+  }
+  return -1;
+ }
+ // 段 k の森で、頂点の節 u と v の木をつなぐ段 k の非木辺を探して返す。無ければ -1。
+ int search(int k, int u, int v) {
+  return on(k, [&](auto& L) {
+   auto& f= L.f;
+   f.splay(u);
+   const u64 r= f.t[u].x;
+   if(!r) return -1;
+   if(const u64 i= rnd_.id_of(r); i < es_.size() && es_[i].lv == k && !es_[i].node) return int(i);
+   f.splay(v);
+   int x= f.count(u) <= f.count(v) ? u : v;
+   if(const int e= probe(L, x); e >= 0) return e;
+   if(int(up_.size()) == k) up_.emplace_back(n_);
+   x= raise(L, k, x);
+   while(f.splay(x), f.field(x, f.MARK)) {
+    x= f.find(x, f.MARK);
+    for(int h; (h= L.head[x - 1]) >= 0;) {
+     const int e= h >> 1;
+     if(!f.connected(x, es_[e].v[~h & 1] + 1)) return e;
+     erase(e), insert(e, k + 1);
+    }
+   }
+   return -1;
+  });
  }
 
- public:
- explicit OnlineDynamicConnectivity(int n): N(n), xval(n, 0) {
-  Ett::attach_vertex_values(xval.data());
-  ett.emplace_back(N), adj.emplace_back(N);
-  const std::uint64_t t= (std::uint64_t)std::chrono::steady_clock::now().time_since_epoch().count();
-  rng= splitmix64_internal::mix(t ^ (std::uint64_t)(std::uintptr_t)this);
+public:
+ explicit OnlineDynamicConnectivity(int n= 0): n_(n), comps_(n), rnd_(this), base_(n) { assert(0 <= n && n < 1 << 21); }
+ int size() const { return n_; }
+ int component_count() const { return comps_; }
+ // 辺の番号 id の辺がいま全域森の辺か。生きている辺を指すこと。
+ bool is_tree_edge(int id) const { return es_[id].node; }
+ // 辺 (u, v) を足し、辺の番号 (link した順に 0 から) を返す。平行辺と自己ループもよい。
+ int link(int u, int v) {
+  assert(0 <= u && u < n_ && 0 <= v && v < n_);
+  const int id= int(es_.size());
+  es_.push_back(Edge{{u, v}, {-1, -1}, {-1, -1}, 0, 0, -1, -1});
+  if(keyed_) enter(id);
+  if(u == v) return id;
+  if(base_.f.connected(u + 1, v + 1)) insert(id, 0);
+  else plant(id, 0);
+  return id;
  }
- void link(int x, int y) {
-  if (ett[0].connected(x, y)) {
-   // 同じ組の非木辺がすでにあるときは捨てるので、そのときは印も値も変えない。
-   // 印は 1 で付け、-1 でそのまま (0 は外すなので、ここでは使わない)。
-   const int mx= adj[0].count(x) == 0 ? 1 : -1, my= adj[0].count(y) == 0 ? 1 : -1;
-   if (adj[0].insert(x, y)) xor_edge(x, y, mx, my);
-  } else ett[0].link(x, y, true);
+ // 辺の番号 id の辺を消す。生きている辺を指すこと。
+ void cut(int id) {
+  assert(0 <= id && id < int(es_.size()) && es_[id].lv >= 0);
+  if(keyed_) leave(id);
+  const int u= es_[id].v[0] + 1, v= es_[id].v[1] + 1, l= es_[id].lv;
+  if(u != v && !es_[id].node) erase(id);
+  es_[id].lv= -1;
+  if(!es_[id].node) return;
+  for(int k= 0, a= es_[id].node; k <= l; ++k) on(k, [&](auto& L) { const int b= L.f.t[a + 1].id; L.f.cut(a), a= b; });
+  es_[id].node= 0, ++comps_;
+  for(int k= l; k >= 0; --k)
+   if(const int e= search(k, u, v); e >= 0) return erase(e), plant(e, k);
  }
- void cut(int x, int y) {
-  const int m= int(ett.size());
-  for (int k= 0; k < m; ++k)
-   if (adj[k].has(x, y)) {
-    adj[k].erase(x, y);
-    const int mx= adj[k].count(x) == 0 ? 0 : -1, my= adj[k].count(y) == 0 ? 0 : -1;
-    if (k) {
-     if (mx >= 0) ett[k].subedge_set(x, 0);
-     if (my >= 0) ett[k].subedge_set(y, 0);
-     xor_edge(x, y);
-    } else xor_edge(x, y, mx, my);
-    return;
-   }
-  for (int k= m; k--;)
-   if (ett[k].edge_exist(x, y)) {
-    if (k + 1 == m) ett.emplace_back(N), adj.emplace_back(N);
-    replace(x, y, k + 1);
-   }
+ // 生きている辺 (u, v) のうち、最後に link したものの番号。無ければ -1。
+ int find_edge(int u, int v) {
+  assert(0 <= u && u < n_ && 0 <= v && v < n_);
+  if(!keyed_) {
+   keyed_= true;
+   for(int e= 0; e < int(es_.size()); ++e)
+    if(es_[e].lv >= 0) enter(e);
+  }
+  return last_.get(key(u, v), -1);
  }
- const T& operator[](int x) { return ett[0][x]; }
- const T& get(int x) { return ett[0].get(x); }
- void set(int x, T val) { ett[0].set(x, val); }
- int size(int x) { return int(ett[0].tree_size(x)); }
- T prod(int x) { return ett[0].prod_tree(x); }
- void apply(int x, E v) { ett[0].apply_tree(x, v); }
- bool connected(int x, int y) { return ett[0].connected(x, y); }
+ // 生きている辺 (u, v) のうち、最後に link したものを消す。無ければ何もしない。
+ void cut(int u, int v) {
+  if(const int id= find_edge(u, v); id >= 0) cut(id);
+ }
+ bool connected(int u, int v) { return base_.f.connected(u + 1, v + 1); }
+ // v の連結成分の頂点の数。
+ int size(int v) { return base_.f.splay(v + 1), base_.f.count(v + 1); }
+ const T& get(int v) { return base_.f.splay(v + 1), base_.f.t[v + 1].val; }
+ const T& operator[](int v) { return get(v); }
+ void set(int v, const T& x) { base_.f.splay(v + 1), base_.f.t[v + 1].val= x, base_.f.pull(v + 1); }
+ // v の連結成分の値の積。
+ T prod(int v) {
+  static_assert(Monoid<M>, "prod は、M がモノイド (T、ti、op) のときだけ使えます");
+  return base_.f.splay(v + 1), base_.f.t[v + 1].sum;
+ }
+ // v の連結成分の値に e を当てる。
+ void apply(int v, const E& e) {
+  static_assert(Action<M>, "apply は、M が作用 (T、E、mp、cp) を持つときだけ使えます");
+  base_.f.splay(v + 1), base_.f.propagate(v + 1, e), base_.f.push(v + 1);
+ }
 };

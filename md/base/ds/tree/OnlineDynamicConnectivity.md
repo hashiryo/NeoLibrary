@@ -3,52 +3,74 @@ title: オンラインの動的連結性
 documentation_of: ../../neo/base/ds/tree/OnlineDynamicConnectivity.hpp
 ---
 
-辺の追加と削除、連結性、連結成分の積をオンラインで答える動的連結性です。段ごとに Euler Tour Tree を持ち、森の辺と非木辺を段に振り分けます (Holm–de Lichtenberg–Thorup)。木の辺を切ったときに、その所を渡る非木辺があるかを頂点の乱数の xor で先に調べ、無ければ段の探索と段の上げを省く近道を入れてあります。今の Library の `OnlineDynamicConnectivity` と `EulerTourTree` の核を写し、近道を足したものです。
+辺の追加と削除、連結性、連結成分の頂点の数と値の積を、来た順に答えます。1 回の操作は償却 $O(\log^2 N)$ です。
 
 ```cpp
-template <class M = void, std::size_t NODE_SIZE = 4'000'000> class OnlineDynamicConnectivity {
-public:
- explicit OnlineDynamicConnectivity(int n);
- void link(int x, int y);                  // 辺を張る (単純グラフ)
- void cut(int x, int y);                   // 生きている辺を消す
- bool connected(int x, int y);
- int size(int x);                          // x の連結成分の頂点数
- const T& get(int x); void set(int x, T val);
- T prod(int x);                            // x の連結成分の積
- void apply(int x, E e);                   // 連結成分への作用
-};
+template <class M = void> class OnlineDynamicConnectivity;
+explicit OnlineDynamicConnectivity(int n = 0);
+int size() const;                // 頂点の数 n
+int component_count() const;     // 連結成分の数
+int link(int u, int v);          // 辺 (u, v) を足し、辺の番号 (link した順に 0 から) を返す。平行辺と自己ループもよい
+void cut(int id);                // 辺の番号 id の辺を消す。生きている辺を指すこと
+void cut(int u, int v);          // 生きている辺 (u, v) のうち、最後に link したものを消す。無ければ何もしない
+int find_edge(int u, int v);     // 生きている辺 (u, v) のうち、最後に link したものの番号。無ければ -1
+bool is_tree_edge(int id) const; // 辺の番号 id の辺がいま全域森の辺か。生きている辺を指すこと
+bool connected(int u, int v);
+int size(int v);                 // v の連結成分の頂点の数
+const T& get(int v);             // 頂点 v の値 (M を持つとき。f[v] でもよい)
+void set(int v, const T& x);     // 頂点 v の値を x にする (M を持つとき)
+T prod(int v);                   // v の連結成分の値の積 (M がモノイドのとき)
+void apply(int v, const E& e);   // v の連結成分の値に e を当てる (M が作用を持つとき)
 ```
 
-`M` はモノイド (`using T`、`static T ti()`、`static T op(T, T)`) か作用 (`using T`、`using E`、`mp`、`cp`) を持つ型です。`M= void` のときは連結性と辺の切り貼りだけを使えます。段の ETT は型ごとに 1 つの置き場 (`NODE_SIZE` 個) を共有するので、同時に 2 つ以上の `OnlineDynamicConnectivity` を作らないでください。頂点数と操作数から `NODE_SIZE` を見積もります。
+`M` は、可換なモノイド (`using T`、`static T ti()`、`static T op(T, T)`) か、作用 (`using T`、`using E`、`mp`、`cp`) を持つ型です。両方を持ってもかまいません。値を渡さないときの初期値は `ti()` です。`M = void` のときは、連結性と辺の切り貼りだけを使えます。頂点は $2^{21} - 1$ 個までです。
 
-単純グラフが前提で、同じ 2 頂点の組の生きた辺は 1 本まで、自己ループは渡さないでください (入力で保証されている問題にだけ使います)。前提を外れたときの動きは次のとおりで、呼ぶ側が数える辺の本数とずれることがあります。
+同じ 2 頂点の間に何本でも辺を張れます。`cut(u, v)` は最後に張った 1 本だけを消すので、消す辺を選びたいときは `link` が返した番号で消してください。自己ループは番号を振るだけで、連結性にも積にも効きません。
 
-- `link(x, x)` は連結性に効かない非木辺として入り、2 回目からは捨てられます。`cut(x, x)` の 1 回で消えます。
-- 同じ組をもう一度 `link` したときは、木の辺がある組では非木辺が 1 本加わり、非木辺の控えがある組では捨てられます。
-- `cut(x, y)` は非木辺の控えから先に消し、控えが無ければ木の辺を消して代わりの辺を探します。無い組の `cut(x, y)` は何もしません。
+```cpp
+OnlineDynamicConnectivity<> f(4);
+int a = f.link(0, 1);  // 0
+int b = f.link(1, 2);  // 1
+int c = f.link(2, 0);  // 2
+f.cut(a);
+f.connected(0, 1);     // true。2 を通ってつながっている
+f.cut(1, 2);
+f.connected(0, 1);     // false
+f.size(0);             // 2
+f.component_count();   // 3
+```
 
-クエリを先に読めるなら、`OfflineDynamicForest` の方がずっと速いです。このクラスは、クエリを順に処理する必要があるとき (前の答えで次の入力を決める、インタラクティブなど) に使います。
+クエリを先に全部読めるなら、[OfflineDynamicForest](OfflineDynamicForest.md) のほうがずっと速く動きます。この型は、前の答えで次の入力が決まるときや、対話式の問題で使います。辺を足すだけなら [UnionFind](../set/UnionFind.md) で足ります。
 
 ## 中身
 
-各段の ETT は、辺の両端、部分木の頂点数、高い段の辺、非木辺の印を 64 bit の flag に詰めます。辺を消したときは、段を上から下へ下がりながら、小さい側の成分の辺を列挙します。同じ段でつながっている非木辺は 1 段上へ移し、切れている非木辺を見つけたら、それを段 0 からその段までの木の辺にして、代替辺にします。
+Holm、de Lichtenberg、Thorup の段つきの全域森です。辺ごとに段を振り、段 $k$ の森には、段が $k$ 以上の木の辺を置きます。段 $k$ の森の木は $\lfloor N / 2^k \rfloor$ 頂点以下に保たれるので、段は $\log_2 N$ までしか上がりません。木の辺を切ったら、その辺の段から順に下がりながら、次の手順で代わりの辺を探します。
 
-木の辺を切ったときは、先に段 0 の森で、切ったあとの一方の側の xor を引きます。生きている非木辺の両端の頂点に辺ごとの乱数の値を xor で置き、段 0 の ETT に成分ごとの xor を持たせてあるので、xor は切った所を渡る非木辺の乱数の xor だけになります。両端が同じ側にある非木辺は 2 回現れて打ち消えるからです。0 なら渡る非木辺が無いので、段の探索と段の上げを省いて成分を分けるだけにします。木が 2 つに分かれても HLT の不変条件 (段 i の木は floor(n / 2^i) 頂点以下、各段の森は張る森) は保たれるので、省いても正しいです。0 でなければ今までどおり Replace を走らせて代わりの辺を探します。近道で速くなるのは、代わりの辺が無い切り方だけです。
+1. 段 $k$ の森で、切った片側の乱数の xor を見る。段ごとに、非木辺の両端の頂点へ辺ごとの 64 bit の乱数を xor で置いてあるので、両端が同じ側にある辺は打ち消えて、切った所を渡る段 $k$ の非木辺の乱数だけが残る。0 なら、この段には代わりの辺が無いので、次の段へ下がる。
+2. 渡る辺が 1 本だけなら、xor はその辺の乱数そのものになる。乱数は辺の番号から 1 対 1 に作ってあるので、番号に戻して、その辺で継ぐ。
+3. 2 本以上あるときは、小さい側の木の非木辺を 256 手まで読み、反対側へ出る辺が見つかれば、それで継ぐ。
+4. 見つからなければ、小さい側の段 $k$ の木の辺を全部 1 段上げ、非木辺を 1 本ずつ調べる。反対側へ出ない辺は 1 段上げ、出る辺が見つかったら、それで継ぐ。
 
-頂点の値は、非木辺を足すときと消すとき、代わりの辺を森に上げるとき (非木辺ではなくなるので外します) に直します。乱数の種は作るたびに時計と this から引き直すので、入力を先に作っても狙って xor を 0 にはできません。段の 0 の森でだけ xor を引くので、ほかの段の集約は古くなったまま使わないでおきます。
+辺の段は下がらないので、手順 4 の手間は、辺 1 本あたり $\log_2 N$ 回までに収まります。手順 1 から 3 は決まった手数で終わります。
 
-`M= void` のときは節の値を持たないので、`NODE_SIZE` 個の節が 32 byte になります (近道を入れる前は 24 byte)。ほかに頂点ごとの乱数の配列 (1 頂点 8 byte) が増えます。`NODE_SIZE` が 4 × 10^6 なら 32 MB、LOJ 122 の提出のように 8 × 10^6 なら 64 MB 増えます。手元で節の置き場を 4 × 10^6 個にしたときのプロセスの最大 RSS は 97.5 MB から 129.6 MB になりました。
+森は、木を Euler tour の列にして、splay 木で持ちます。部分木の頂点の数、印の数、乱数の xor は引き算で戻せるので、回転のときは差で直し、兄弟の節を読みません。`M = void` のとき、節は 32 byte です。上げる木の辺が多いときは、1 本ずつつながずに、上の段の木を列からまとめて組み直します。
 
 ## 正しさと計算量
 
-- 木の辺の cut 1 回あたり $2^{-64}$ ほどの確率で、渡る非木辺があるのに xor が偶然 0 になり、成分を分けすぎます。乱数の種は実行ごとに変わるので、入力を先に知っていても狙って外せません。逆の向きの誤り (渡る辺が無いのに xor が 0 でない) は起きません。
-- 時間の保証は近道を入れる前と同じ、償却 $O(\log^2 n)$ です。近道は段の探索と段の上げを省くだけで、割り当てる段の数は変えないからです。
-- 手元の悪い形 (n = 2^15 の線を真ん中から切る形) は、1 回の cut が 3405〜4569 ns から 259〜270 ns になりました。三角形の鎖 (段 2^12 個) は 12427〜14687 ns から 327〜346 ns です。代わりの辺がある切り方は今までどおりで、乱択の操作列 (n = 5000、20 万回) では 2060〜2085 ns/回から 2155〜2183 ns/回へ、4〜6% 遅くなりました (Apple M2 Max、Apple clang 21、負荷 9〜12)。
+- `link` と `cut` は償却 $O(\log^2 N)$、`connected`、`size(v)`、`get`、`set`、`prod`、`apply` は償却 $O(\log N)$ です。
+- 記憶は、辺を足した回数を $m$ として $O(m + N \log N)$ です。段 1 から上は、使う段だけを作ります。
+- 渡る辺が 2 本以上あるのに、その乱数の xor が偶然 0 か別の辺の乱数になると、答えを誤ります。確率は、木の辺を切るたびに $2^{-64}$ の (生きている辺の数) 倍ほどで、乱数の種は作るたびに変わります。
 
-## 今の Library との比較
+## 測った値
 
-今の Library の提出 (`mylib/data_structure/OnlineDynamicConnectivity.hpp`) と同じ作りですが、段の非木辺は頂点ごとの双方向リストと本数で持ち、辺の表は開番地法の表にしています (unordered_map / unordered_set を使いません)。Library Checker の dynamic_graph_vertex_add_component_sum の CI の値 (x64-gcc、最大と合計) は近道を入れる前の記録で、このクラスの提出が 3411 ms と 6280 ms、メモリ 319 MB、オフラインの `OfflineDynamicForest` が 71 ms と 569 ms、メモリ 46 MB でした。オフラインの方が 40 倍以上速いので、クエリを先読みできるならそちらを使ってください。近道を入れると、この提出の記憶は節の置き場の分だけ増えます (`NODE_SIZE` が 6 × 10^6 で 48 MB)。
+手元 (Apple M2 Max、gcc 15) で、直す前の版と、`mylib/data_structure/OnlineDynamicConnectivity.hpp` を使う提出と並べた、一番重いケースの時間です。
 
-入力を前の答えで復号する強制オンラインの LOJ 122 (頂点 5000 以下、操作 5 × 10^5 以下) では、近道を入れる前の CI の 4 環境の最大が 2.8 秒から 3.7 秒、メモリ 208 MB でした (`NODE_SIZE` は 8 × 10^6)。近道を入れた版は、代わりの辺が無い切り方 (hack のケースなど) で速くなり、メモリは 64 MB 増えて 272 MB ほどになります。LinkCutTree の全域森と、非木辺に振った乱数の xor で代わりの辺の有無を調べる別の実装は、同じ束で 3.4 倍から 4.4 倍速く、メモリは 32 MB でした (正しさは確率 $1 - 2^{-64}$ で、最悪計算量の保証はありません)。記録は algo-notes の notes/dynamic-tree.md にあります。
+| 問題 | この版 | 直す前 | 今の Library |
+| --- | --- | --- | --- |
+| yosupo-dynamic-graph-vertex-add-component-sum | 584 ms | 4803 ms | 5407 ms |
+| aoj-2893 | 281 ms | 2596 ms | 3350 ms |
+| aoj-2235 | 19 ms | 162 ms | 239 ms |
 
-NeoLibrary には、速い代わりの型 `RandomizedOnlineDynamicConnectivity` (`neo/base/ds/tree/`) があります。loj-122 の CI (4 環境、近道を入れる前の記録) では、この型を使う提出がこのクラスより 4.7 倍から 6.3 倍速く、メモリは 37 MB でした。上に書いた手書きの実装 (3.4 倍から 4.4 倍) よりさらに速く、正しさは確率 $1 - 2^{-64}$ ほどで、最悪計算量の保証はありません。
+同じ時間帯に、yosupo の問題を [RandomizedOnlineDynamicConnectivity](RandomizedOnlineDynamicConnectivity.md) で解くと 685 ms、オフラインの [OfflineDynamicForest](OfflineDynamicForest.md) で解くと 89 ms でした。
+
+直す前の版は、1 つの頂点に非木辺が集まると、1 回の操作に次数に比例する時間が掛かっていました。
