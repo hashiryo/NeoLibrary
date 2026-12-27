@@ -8,7 +8,7 @@ documentation_of: ../../neo/algo/optimize/sequence/largest_rectangle.hpp
 ```cpp
 struct HistogramRectangle { std::size_t left, right; std::uint64_t height, area; };
 struct GridRectangle { std::size_t top, bottom, left, right; std::uint64_t area; };
-HistogramRectangle largest_histogram_rectangle(std::span<const std::uint64_t> heights);  // 幅 1 の棒の並び
+template <class Heights> HistogramRectangle largest_histogram_rectangle(const Heights& heights);  // 幅 1 の棒の並び (0 以上の整数の列)
 template <class Accepted>
 GridRectangle largest_grid_rectangle(std::size_t rows, std::size_t cols, Accepted&& accepted);  // accepted(row, col) が真のマスだけ
 ```

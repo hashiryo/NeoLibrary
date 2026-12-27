@@ -1,7 +1,8 @@
 #pragma once
 // 整数の頂点からなる多角形の内部と境界の格子点の数を、Pick の定理で求める。
 //   LatticePolygonPoints lattice_polygon_points(std::span<const std::pair<int64_t, int64_t>> vertices);
-// 頂点は境界順 (時計回り・反時計回り、閉路の先頭の再掲も可) で渡す。返り値の interior (内部)、boundary (境界)、total() (合計)。
+// 頂点は境界順 (時計回り・反時計回り、閉路の先頭の再掲も可) で渡す。要素は、2 つの整数に分けられれば vector<Point<long long>> などでもよい。
+// 返り値の interior (内部)、boundary (境界)、total() (合計)。
 // 最大の座標差が 2^32 - 1 を超えるときと、interior と boundary の和が uint64_t を超えるときは std::overflow_error。空、点、一直線上の入力にも対応する。
 // 頂点数 n、最大の座標差 w として O(n log(w + 2)) 時間、O(1) 追加領域。整数だけで正確に計算する。
 // reinsirk の sirkit-cpp-library の Geometry/Lattice_Polygon.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library) の写し。
@@ -20,12 +21,16 @@
 // 頂点数n、最大座標差wとしてO(n log(w+2))時間、O(1)追加領域。整数のみで正確に計算する。
 
 #include <algorithm>
+#include <concepts>
 #include <cstdint>
 #include <limits>
 #include <numeric>
+#include <ranges>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace lattice_polygon_internal
 {
@@ -150,4 +155,18 @@ struct LatticePolygonPoints
     }
     area.make_absolute();
     return {area.count_interior(boundary), boundary};
+}
+
+// 要素を構造化束縛で 2 つの整数に分けられる列 (vector<Point<long long>>、vector<pair<int, int>> など)。
+template <std::ranges::input_range Vertices>
+    requires(!std::convertible_to<const Vertices &, std::span<const std::pair<std::int64_t, std::int64_t>>>)
+[[nodiscard]] LatticePolygonPoints lattice_polygon_points(const Vertices &vertices)
+{
+    std::vector<std::pair<std::int64_t, std::int64_t>> converted;
+    for (const auto &[x, y] : vertices)
+    {
+        static_assert(std::is_integral_v<std::remove_cvref_t<decltype(x)>> && std::is_integral_v<std::remove_cvref_t<decltype(y)>>);
+        converted.emplace_back(x, y);
+    }
+    return lattice_polygon_points(std::span<const std::pair<std::int64_t, std::int64_t>>(converted));
 }

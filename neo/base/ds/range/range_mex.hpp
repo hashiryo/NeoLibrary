@@ -2,10 +2,11 @@
 // 列の区間の mex (含まれない最小の非負整数) を、区間をまとめて受けて答える (オフライン)。全区間の mex の度数も出せる。
 //   range_mex(values, queries)        // queries は RangeMexQuery{left, right} (半開) の並び。答えは照会の順
 //   subarray_mex_histogram(values)    // 空でない全区間の mex の出現回数を、0 から N まで
-// 区間の長さの最大を K として O((N + Q) log K)。値は符号付き 64 bit (負の値も可)。
+// 区間の長さの最大を K として O((N + Q) log K)。values は整数の列なら型を問わない (負の値も可)。
 // reinsirk の sirkit-cpp-library の Algorithm/Range_Mex.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library) の写し。
 // AtCoder ABC194 E の提出 (120 ms) が使う。
-// 変えた所: 名前空間 sirkit と detail を外し (内部は range_mex_internal)、入力の検査は NDEBUG のときに省く。
+// 変えた所: 名前空間 sirkit と detail を外し (内部は range_mex_internal)、入力の検査は NDEBUG のときに省く。値の列は
+// std::int64_t に限らず受ける。
 // 中のコメントは元のまま、書式も元のまま (整えるのは後に回す)。
 // Library: Algorithm/Range_Mex.cpp
 // SPDX-License-Identifier: CC0-1.0
@@ -20,11 +21,13 @@
 
 #include <algorithm>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -103,15 +106,17 @@ private:
 };
 } // namespace range_mex_internal
 
-inline std::vector<std::size_t> range_mex(std::span<const std::int64_t> values,
-                                          std::span<const RangeMexQuery> queries)
+// values は整数の列 (vector<int>、vector<long long>、span など)。
+template <std::ranges::random_access_range Values>
+    requires std::integral<std::ranges::range_value_t<Values>>
+std::vector<std::size_t> range_mex(const Values &values, std::span<const RangeMexQuery> queries)
 {
     std::size_t max_length = 0;
     std::size_t last_right = 0;
     for (const auto &[left, right] : queries)
     {
 #ifndef NDEBUG
-        if (left > right || right > values.size())
+        if (left > right || right > static_cast<std::size_t>(std::ranges::size(values)))
         {
             throw std::out_of_range("range_mex: invalid interval");
         }
@@ -141,7 +146,7 @@ inline std::vector<std::size_t> range_mex(std::span<const std::int64_t> values,
     std::vector<std::size_t> minimum(base * 2);
     for (std::size_t i = 0; i < last_right; ++i)
     {
-        const auto value = values[i];
+        const auto value = std::ranges::begin(values)[i];
         if (value >= 0 && static_cast<std::uint64_t>(value) <= max_length)
         {
             auto node = base + static_cast<std::size_t>(value);
@@ -169,15 +174,17 @@ inline std::vector<std::size_t> range_mex(std::span<const std::int64_t> values,
     return result;
 }
 
-inline std::vector<std::uint64_t> subarray_mex_histogram(std::span<const std::int64_t> values)
+template <std::ranges::random_access_range Values>
+    requires std::integral<std::ranges::range_value_t<Values>>
+std::vector<std::uint64_t> subarray_mex_histogram(const Values &values)
 {
-    const auto n = values.size();
+    const auto n = static_cast<std::size_t>(std::ranges::size(values));
     auto count = range_mex_internal::mex_subarray_count(n);
     std::vector<std::uint64_t> result(n + 1);
     std::vector<std::vector<std::size_t>> occurrence(n);
     for (std::size_t i = 0; i < n; ++i)
     {
-        const auto value = values[i];
+        const auto value = std::ranges::begin(values)[i];
         if (value >= 0 && static_cast<std::uint64_t>(value) < n)
         {
             occurrence[static_cast<std::size_t>(value)].push_back(i);

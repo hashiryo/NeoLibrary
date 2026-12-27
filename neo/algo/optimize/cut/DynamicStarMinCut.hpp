@@ -29,10 +29,12 @@
 
 #include <algorithm>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <numeric>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -548,6 +550,14 @@ public:
         }
         static_cast<void>(dynamic_star_min_cut_internal::star_cut_checked_add(base_total_, star_total_));
         build_paths(dynamic_star_min_cut_internal::make_star_cut_tree(n, edges));
+    }
+
+    // 星の重みの列は、整数の列なら型を問わない (vector<int>、vector<long long> など。値は 0 以上)。
+    template <std::ranges::input_range Star>
+        requires(std::integral<std::ranges::range_value_t<Star>> && !std::convertible_to<const Star &, std::span<const std::uint64_t>>)
+    DynamicStarMinCut(int n, std::span<const DynamicStarCutEdge> edges, const Star &star)
+        : DynamicStarMinCut(n, edges, std::span<const std::uint64_t>(std::vector<std::uint64_t>(std::ranges::begin(star), std::ranges::end(star))))
+    {
     }
 
     DynamicStarMinCut(const DynamicStarMinCut &) = default;

@@ -7,11 +7,11 @@ documentation_of: ../../neo/base/ds/range/range_mex.hpp
 
 ```cpp
 struct RangeMexQuery { std::size_t left, right; };  // 半開区間 [left, right)
-std::vector<std::size_t> range_mex(std::span<const std::int64_t> values, std::span<const RangeMexQuery> queries);  // 照会の順
-std::vector<std::uint64_t> subarray_mex_histogram(std::span<const std::int64_t> values);  // mex が 0, 1, ..., N の区間の数
+template <class Values> std::vector<std::size_t> range_mex(const Values& values, std::span<const RangeMexQuery> queries);  // 照会の順
+template <class Values> std::vector<std::uint64_t> subarray_mex_histogram(const Values& values);  // mex が 0, 1, ..., N の区間の数
 ```
 
-区間の長さの最大を $K$ として $O((N + Q) \log K)$ です。値は符号付き 64 bit で、負の値も受けます。空の区間の mex は 0 です。
+区間の長さの最大を $K$ として $O((N + Q) \log K)$ です。`values` は整数の列で、`vector<int>` でも `vector<long long>` でもよく、負の値も受けます。空の区間の mex は 0 です。
 
 ## 出典と測った値
 

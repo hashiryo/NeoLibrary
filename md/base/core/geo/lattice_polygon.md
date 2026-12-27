@@ -16,7 +16,7 @@ LatticePolygonPoints lattice_polygon_points(
     std::span<const std::pair<std::int64_t, std::int64_t>> vertices);
 ```
 
-`vertices` は多角形の頂点を境界順 (時計回り・反時計回り、閉路の先頭の再掲も可) に並べたものです。返すのは内部の格子点の数 `interior`、境界の格子点の数 `boundary`、その和 `total()` です。
+`vertices` は多角形の頂点を境界順 (時計回り・反時計回り、閉路の先頭の再掲も可) に並べたものです。`vector<Point<long long>>` や `vector<std::array<long long, 2>>` のように、要素を 2 つの整数に分けられる列なら、ほかの型でも渡せます。返すのは内部の格子点の数 `interior`、境界の格子点の数 `boundary`、その和 `total()` です。
 
 各軸の最大の座標差が $2^{32} - 1$ を超えるときと、`interior` と `boundary` の和が `std::uint64_t` を超えるときは `std::overflow_error` になります。空、1 点、一直線上の入力にも対応し、1 点と一直線上の入力の `interior` は 0 です。頂点数 $n$、最大の座標差を $w$ として $O(n \log(w + 2))$ 時間、$O(1)$ の追加領域です。整数だけで正確に計算します。
 

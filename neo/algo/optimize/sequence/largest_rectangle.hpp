@@ -5,7 +5,8 @@
 // ヒストグラムは O(n) 時間と O(n) の領域、格子は O(HW) 時間と O(W) の領域。座標は 0 始まりの半開。
 // reinsirk の sirkit-cpp-library の Algorithm/Largest_Rectangle.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library)
 // の写し。AOJ DPL_3_B の提出 (0 ms) が使う。
-// 変えた所: 名前空間 sirkit と detail を外し (内部は largest_rectangle_internal)、入力の検査は NDEBUG のときに省く。
+// 変えた所: 名前空間 sirkit と detail を外し (内部は largest_rectangle_internal)、入力の検査は NDEBUG のときに省く。棒の高さの列は
+// std::uint64_t に限らず受ける。
 // 中のコメントは元のまま、書式も元のまま (整えるのは後に回す)。
 // Library: Algorithm/Largest_Rectangle.cpp
 // SPDX-License-Identifier: CC0-1.0
@@ -19,10 +20,11 @@
 // {top,bottom,left,right,area}を返す。accepted(row,col)を行優先で各セル1回呼ぶ。O(HW)時間・O(W)領域。
 // 座標は0始まり・半開区間。面積0なら全フィールド0。最大面積がuint64_tを超える場合はoverflow_error。
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <span>
+#include <ranges>
 #include <stdexcept>
 #include <vector>
 
@@ -46,8 +48,10 @@ struct HistogramBar
     std::uint64_t height = 0;
 };
 
-inline HistogramRectangle ScanHistogram(std::span<const std::uint64_t> heights, std::vector<HistogramBar> &stack)
+template <class Heights>
+HistogramRectangle ScanHistogram(const Heights &heights, std::vector<HistogramBar> &stack)
 {
+    const auto count = static_cast<std::size_t>(std::ranges::size(heights));
     stack.clear();
     HistogramRectangle best;
     const auto extend = [&](std::size_t right, std::uint64_t height)
@@ -75,19 +79,22 @@ inline HistogramRectangle ScanHistogram(std::span<const std::uint64_t> heights, 
             stack.push_back({left, height});
         }
     };
-    for (std::size_t i = 0; i < heights.size(); ++i)
+    for (std::size_t i = 0; i < count; ++i)
     {
-        extend(i, heights[i]);
+        extend(i, static_cast<std::uint64_t>(std::ranges::begin(heights)[i]));
     }
-    extend(heights.size(), 0);
+    extend(count, 0);
     return best;
 }
 }
 
-inline HistogramRectangle largest_histogram_rectangle(std::span<const std::uint64_t> heights)
+// heights は 0 以上の整数の列 (vector<int>、vector<long long>、span など)。
+template <std::ranges::random_access_range Heights>
+    requires std::integral<std::ranges::range_value_t<Heights>>
+HistogramRectangle largest_histogram_rectangle(const Heights &heights)
 {
     std::vector<largest_rectangle_internal::HistogramBar> stack;
-    stack.reserve(heights.size());
+    stack.reserve(std::ranges::size(heights));
     return largest_rectangle_internal::ScanHistogram(heights, stack);
 }
 
