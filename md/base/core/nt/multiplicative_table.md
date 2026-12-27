@@ -21,24 +21,26 @@ template <class T = int> std::vector<T> totient_table(int N);
 
 表を作る 4 つの関数は、添字 0 を使わず、$1 \le n \le N$ の値 `ret[n]` を返します。`ret[0]` は `T()` で、今の Library と同じです。$N = 0$ では大きさ 1 の表を返します (今の Library は範囲の外に書いていました)。
 
-- `multiplicative_table(N, f)`: 乗法的関数の値。`f(p, e)` が $p^e$ での値です。`f` は素数べきごとに 1 回だけ呼びます (呼び出しは $\pi(N) + O(\log N)$ 回)。合成数 $n = p^e m$ の値は、先に埋まっている `ret[p^e]` と `ret[m]` の積で作ります。
+- `multiplicative_table(N, f)`: 乗法的関数の値。`f(p, e)` が $p^e$ での値です。`f` は素数べきごとに多くて 1 回だけ呼びます。合成数 $n = p^e m$ の値は、$f(p^e)$ と、先に埋まっている `ret[m]` の積で作ります。
 - `completely_multiplicative_table(N, f)`: 完全乗法的関数の値。`f(p, 1)` を $f(p)$ として、$f(p^e) = f(p)^e$ で全 $n$ に配ります。
 - `mobius_table<T>(N)`: $\mu(n)$。$\mu(1) = 1$ で、平方因子を持つ $n$ は 0 です。
 - `totient_table<T>(N)`: $\varphi(n)$。
 
 ## 中身
 
-奇数だけの線形篩で、奇数 $n = 2i + 1$ の最小素因数 $p$、その冪 $p^e$、指数 $e$、$p$ の冪で割った残り $n / p^e$ を 1 回の走査で作ります。どの合成数も 1 回だけ書くので、割り算を使わずに $O(N)$ です。表は前から埋めるので、$n / p^e$ と $p^e$ の値は $n$ より前にそろっています。
+$2^{15}$ 個ずつの区画で、奇数だけを篩います。$\sqrt N$ 以下の奇素数の冪 $q = p^e$ ($N$ 以下) に番号を付け、$q$ の奇数倍の欄に番号を書きます。素数は大きい順、同じ素数の冪は小さい順に書くので、最後に残るのは、最小素因数のいちばん大きい冪です。印の無い欄は、1 と、$\sqrt N$ より大きい素数です。
 
-`multiplicative_table` が `f(p, e)` を呼ぶのは、$n$ が素数 (指数 1) か素数べき ($n = p^e$、$2$ の冪を含む) のときだけです。$n = p^e m$ ($m > 1$) では $f$ を呼ばず、`ret[n / p^e] * ret[p^e]` で作ります。$f$ が重い関数 ($\sigma_k$ の $1 + p^k + \cdots + p^{ek}$ など) のときも、呼ぶ側が $p^k$ の表を持つ必要はありません。
+乗法的関数の値は、$n$ の欄の冪を $q$ として $f(n) = f(n/q) f(q)$ で求めます。$q$ は $n$ を割り切るので、$n/q$ は $q$ の $2^{32}$ を法とする逆元を掛けるだけで求まります。印の無い欄は番号 0 ($q = 1$) として同じ式を通すので、合成数かどうかで分岐しません。偶数 $2^k m$ ($m$ は奇数) の値は $f(2^k) f(m)$ です。
 
-2 はどの表でも別に扱います。奇数 $m$ について $\mu(2m) = -\mu(m)$ と $\varphi(2m) = \varphi(m)$、偶数 $m$ について $\varphi(2m) = 2\varphi(m)$ で、$2^t$ の部分を最後に配ります。
+$f(p^e)$ を呼ぶのは、$\sqrt N$ 以下の素数の冪ごとに 1 回と、$\sqrt N$ より大きい素数ごとに 1 回だけです。$f$ が重い関数 ($\sigma_k$ の $1 + p^k + \cdots + p^{ek}$ など) のときも、呼ぶ側が $p^k$ の表を持つ必要はありません。`completely_multiplicative_table` は、冪を使わず素数だけで篩い、$f(n) = f(n/p) f(p)$ とします。
 
-`mobius_table` と `totient_table` は、篩の走査の中で値を直接書くので、最小素因数の表を別に持ちません。
+`mobius_table` と `totient_table` は、$\mu(p^e)$ と $\varphi(p^e)$ を渡した `multiplicative_table` です。
+
+`LeastPrimeFactorTable` は、奇数ごとの番号 (16 bit) と、冪ごとの $(p, e)$ と逆元を持ちます。`factorize` は、番号を引いて $(p, e)$ を書き、逆元を掛けて残りに進みます。割り算はしません。
 
 ## 前提と計算量
 
-$N \ge 1$ で、どの表も $O(N)$ です。作業の配列は、`LeastPrimeFactorTable` が奇数の個数の int 3 本と unsigned char 1 本で、$N = 10^6$ なら 6.5 MB ほどです。`mobius_table` と `totient_table` は int 1 本ずつです。
+どの表も $O(N \log \log N)$ です。`LeastPrimeFactorTable` の記憶は $N$ byte ほどで、ほかの表は、答えのほかに $O(\sqrt N)$ と区画 1 つ分の作業の配列だけを使います。
 
 `T` は `+=` と `*` と整数からの構成を持つ型です。`mobius_table` は $-1$ を入れるので、符号なしの整数では型の最大値になります。符号付きの整数か ZMod を渡してください。`totient_table` の値は $N$ 以下で、途中の積も $N$ 以下なので、$T$ が $N$ を表せる幅なら桁あふれしません。$N$ が int に収まる範囲で使ってください。
 

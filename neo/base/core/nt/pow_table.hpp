@@ -1,19 +1,16 @@
 #pragma once
 #include "neo/base/core/util/simd.hpp"
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <type_traits>
 #include <vector>
 #include "neo/base/core/algebra/ZMod.hpp"
+#include "neo/base/core/nt/multiplicative_table.hpp"
 #include "neo/base/core/util/mmap_alloc.hpp"
 // i^d (0 ≤ i ≤ n) の表。0^0 = 1。T は掛け算を持つ型 (ZMod など) で、整数から作れること。
-// i^d は完全乗法的なので、素数 p だけ p^d を冪で求め、奇数の合成数 m は最小の素因数 p について m^d = (m/p)^d p^d、偶数は
-// (2k)^d = k^d 2^d とする。2^15 個ずつの区画で、√n 以下の奇素数で奇数だけを篩い、合成数の欄に p の番号を残す (大きい素数から
-// 書くので、最後に残るのは最小の素因数)。m/p は p の 2^32 を法とする逆元を掛けて求める。
-// ZMod (法が奇数) では、区画の素数を集めて 32 個ずつ AVX2 の Montgomery の積で冪を求め (8 個ずつの 4 本を並べて待ちを隠す)、
-// 偶数の欄も 8 個ずつ求める。答えは区画の分だけ伸ばしながら書くので、0 で埋める手間がキャッシュの中で済む。
+// i^d は完全乗法的なので、素数 p だけ p^d を冪で求めて積で配る (completely_multiplicative_table と同じ篩)。ZMod (法が奇数) では、
+// 区画の素数を集めて 32 個ずつ AVX2 の Montgomery の積で冪を求め (8 個ずつの 4 本を並べて待ちを隠す)、偶数の欄 (2k)^d = k^d 2^d も
+// 8 個ずつ求める。
 namespace pow_table_internal {
 using u32= unsigned;
 using u64= unsigned long long;
@@ -70,76 +67,47 @@ template <class Z> int evens(u32* t, int k, int R, Z c, const Mont<Z>& mt) {
 template <class T> std::vector<T> pow_table(int n, unsigned long long d) {
  using namespace pow_table_internal;
  if(d == 0) return std::vector<T>(n + 1, T(1));
- constexpr int B= 1 << 15;
- bool simd= false;  // 法が奇数の ZMod
- if constexpr(is_zmod<T>::value) simd= T::mod() & 1;
- // 奇素数 p ≤ √n。at は p の奇数倍を次に書く欄 (区画の中で何番目の奇数か)。it の 0 番は 1 で、素数の欄に掛けても値が変わらない。
- struct Item {
-  u32 inv;
-  T pw;
- };
- std::vector<int> ps, at;
- std::vector<Item> it(1, Item{1, T(1)});
- {
-  int sq= int(std::sqrt(double(n)));
-  while((long long)sq * sq > n) --sq;
-  while((long long)(sq + 1) * (sq + 1) <= n) ++sq;
-  std::vector<char> comp(sq + 1);
-  for(int i= 3; i <= sq; i+= 2)
-   if(!comp[i]) {
-    u32 v= i;
-    for(int k= 0; k < 4; ++k) v*= 2 - u32(i) * v;
-    ps.push_back(i), at.push_back(i * i / 2), it.push_back({v, T()});
-    for(long long j= (long long)i * i; j <= sq; j+= 2 * i) comp[j]= 1;
-   }
- }
- const int np= int(ps.size()), H= std::min(B, n + 2) / 2;
- std::vector<std::uint16_t> id(H);
- std::vector<u32> pm(H + 32), pv;
- std::vector<T> t= alloc_internal::make_huge_reserved<T>(std::size_t(n) + 1);
- const T c2= power(T(2), d);
- for(int L= 0; L <= n; L+= B) {
-  const int R= std::min(n + 1, L + B), h= (R - L) / 2;  // この区画の奇数は L + 2j + 1 (j < h)
-  t.resize(R);
-  std::fill(id.begin(), id.end(), std::uint16_t(0));
-  for(int j= np; j--;) {
-   const int p= ps[j];
-   int q= at[j];
-   for(; q < H; q+= p) id[q]= std::uint16_t(j + 1);
-   at[j]= q - H;
-  }
-  int k= 0;
-  for(int j= 0; j < h; ++j) pm[k]= u32(L + 2 * j + 1), k+= !id[j];
-  if constexpr(is_zmod<T>::value) {
-   if(simd) {
-    const Mont<T> mt;
-    pv.assign(pm.begin(), pm.begin() + k), pv.resize((k + 31) & ~31, 1u);
+ const auto f= [d](int p, int) { return power(T(p), d); };
+ if constexpr(is_zmod<T>::value) {
+  static_assert(std::is_standard_layout_v<T> && sizeof(T) == 4);
+  if(T::mod() & 1) {
+   using multiplicative_table_internal::B, multiplicative_table_internal::Item;
+   const Mont<T> mt;
+   std::vector<T> ret= alloc_internal::make_huge_reserved<T>(std::size_t(n) + 1);
+   multiplicative_table_internal::OddSieve<false> s(n);
+   std::vector<u32> x;
+   std::vector<int> big(s.id.size());
+   // x[0..k) を d 乗する。
+   const auto powers= [&](int k) {
     if(T::mod() <= u32(n))
-     for(u32& x: pv) x= T(x).val();
-    for(int i= 0; i < k; i+= 32) pow32<T>(pv.data() + i, d, mt);
-    for(int i= 0; i < k; ++i) t[pm[i]]= T::raw(pv[i]);
+     for(u32& v: x) v= T(v).val();
+    x.resize((k + 31) & ~31, 1u);
+    for(int i= 0; i < k; i+= 32) pow32<T>(x.data() + i, d, mt);
+   };
+   const int m= int(s.ps.size());
+   for(const auto& q: s.ps) x.push_back(u32(q.p));
+   powers(m);
+   std::vector<Item<T>> it(m);
+   for(int i= 0; i < m; ++i) it[i]= {s.ps[i].inv, T::raw(x[i])};
+   const T c= power(T(2), d);
+   for(int L= 0; L <= n; L+= B) {
+    const int R= std::min(n + 1, L + B), h= (R - L) / 2;
+    ret.resize(R), s.next();
+    int k= 0;
+    for(int j= 0; j < h; ++j) big[k]= L + 2 * j + 1, k+= !s.id[j];
+    x.assign(big.begin(), big.begin() + k), powers(k);
+    for(int i= 0; i < k; ++i) ret[big[i]]= T::raw(x[i]);
+    if(!L) ret[0]= T(0);
+    multiplicative_table_internal::odds(ret.data(), L, h, s.id.data(), it.data());
+    int e= std::max(L / 2, 1);
+    for(; e < 8 && 2 * e < R; ++e) ret[2 * e]= ret[e] * c;
+    if(e >= 8) e= evens<T>(reinterpret_cast<u32*>(ret.data()), e, R, c, mt);
+    for(; 2 * e < R; ++e) ret[2 * e]= ret[e] * c;
    }
+   return ret;
   }
-  if(!simd)
-   for(int i= 0; i < k; ++i) t[pm[i]]= power(T(int(pm[i])), d);
-  if(L == 0) {
-   t[0]= T(0);
-   for(int j= 0; j < np; ++j) it[j + 1].pw= ps[j] < R ? t[ps[j]] : power(T(ps[j]), d);
-  }
-  for(int j= 0; j < h; ++j) {
-   const u32 m= u32(L + 2 * j + 1);
-   const Item& a= it[id[j]];
-   t[m]= t[m * a.inv] * a.pw;
-  }
-  int e= std::max(L / 2, 1);
-  if constexpr(is_zmod<T>::value) {
-   static_assert(std::is_standard_layout_v<T> && sizeof(T) == 4);
-   if(simd) {
-    for(; e < 8 && 2 * e < R; ++e) t[2 * e]= t[e] * c2;
-    if(e >= 8) e= evens<T>(reinterpret_cast<u32*>(t.data()), e, R, c2, Mont<T>());
-   }
-  }
-  for(; 2 * e < R; ++e) t[2 * e]= t[e] * c2;
  }
- return t;
+ std::vector<T> ret= completely_multiplicative_table<T>(n, f);
+ ret[0]= T(0);
+ return ret;
 }
