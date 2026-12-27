@@ -45,10 +45,7 @@ template <class M> class Generic {
  using Ea= std::conditional_t<std::is_trivially_copyable_v<E> && sizeof(E) <= 32, E, const E&>;
  static constexpr bool MO= Monoid<M>, AC= Action<M>;
  // mp が bool を返す (Beats) か
- static constexpr bool BEATS= [] {
-  if constexpr(AC) return requires(T& v, const E& x) { { M::mp(v, x) } -> std::same_as<bool>; } || requires(T& v, const E& x) { { M::mp(v, x, 1) } -> std::same_as<bool>; };
-  else return false;
- }();
+ static constexpr bool BEATS= ActionMayFail<M>;
  static_assert(monoid_or_action<M>, "M にはモノイド (T, ti, op) か作用 (T, E, mp, cp) が要る");
  int n= 0, lg= 0, sz= 1;
  bool acted= false;  // 作り直したあとに apply をしたか

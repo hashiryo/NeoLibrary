@@ -67,6 +67,7 @@ template <class M> struct Value<M, true, true> {
 // 差で直す。こうすると、兄弟の節を読まずに済む。
 template <class M> struct Forest {
  static constexpr bool mono= Monoid<M>, dual= Action<M>;
+ static_assert(!ActionMayFail<M>, "OnlineDynamicConnectivity does not take an action whose mp returns bool (Segment Tree Beats)");
  static constexpr int HI= 21, MARK= 42;  // agg の中の位置。この段の辺の数と、非木辺が付いた頂点の数
  static constexpr u64 FIELD= (u64(1) << 21) - 1;
  using E= typename ActionOf<M>::type;
@@ -92,7 +93,7 @@ template <class M> struct Forest {
    if(t[i].lazf) M::cp(t[i].laz, e);
    else t[i].laz= e, t[i].lazf= true;
    if(i <= n) apply_action<M>(t[i].val, e, 1);
-   if constexpr(mono) apply_action<M>(t[i].sum, e, count(i));
+   if constexpr(mono) apply_action_nonempty<M>(t[i].sum, e, count(i));
   }
  }
  void push(int i) {

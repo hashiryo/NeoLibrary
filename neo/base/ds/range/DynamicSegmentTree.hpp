@@ -188,7 +188,7 @@ template <class M> class Lazy {
   else return T();
  }
  static void map(T& v, const E& x, u64 len) {
-  static_assert(!std::is_invocable_r_v<bool, decltype(M::mp), T&, const E&, int> && !std::is_invocable_r_v<bool, decltype(M::mp), T&, const E&>, "Beats は受けない");
+  static_assert(!ActionMayFail<M>, "DynamicSegmentTree does not take an action whose mp returns bool (Segment Tree Beats)");
   apply_action<M>(v, x, (long long)len);
  }
  void reserve(std::size_t k) {

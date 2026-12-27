@@ -29,7 +29,7 @@ template <class M> struct Node {
 template <class M> class PersistentLazySegmentTree {
  static_assert(Monoid<M>, "M にはモノイド (T, ti, op) が要る");
  static_assert(Action<M>, "M には作用 (T, E, mp, cp) が要る");
- static_assert(!std::is_invocable_r_v<bool, decltype(M::mp), typename M::T&, const typename M::E&, int> && !std::is_invocable_r_v<bool, decltype(M::mp), typename M::T&, const typename M::E&>, "永続 lazy は Beats の作用 (bool を返す mp) に未対応");
+ static_assert(!ActionMayFail<M>, "PersistentLazySegmentTree does not take an action whose mp returns bool (Segment Tree Beats)");
  using T= typename M::T;
  using E= typename M::E;
  using Node= persistent_lazy_segment_tree_internal::Node<M>;

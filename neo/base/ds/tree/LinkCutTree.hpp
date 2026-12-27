@@ -1,7 +1,8 @@
 #pragma once
 // 動的木 (Link-Cut Tree)。森の辺を切り貼りしながら、道の積と道への作用を O(log N) で答える。
 //   LinkCutTree<M>: 道の積 (u から v への順、可換でなくてよい)。M は SegmentTree と同じモノイド
-//     (using T、static T ti()、static T op(T, T))。作用 (using E、mp(T&, E)、cp(E&, E)) があれば道への作用も使える。
+//     (using T、static T ti()、static T op(T, T))。作用 (using E、mp(T&, E) か mp(T&, E, int)、cp(E&, E)) があれば
+//     道への作用も使える。mp の int は道の頂点の数。
 //   SubtreeLinkCutTree<M>: 可換群 (using commute、static T inv(T)) を受け、辺 (v, p) について p を親とした
 //     v の部分木の積を答える。
 // 初めの森の辺が分かっているなら、コンストラクタに (n, 辺の列, 頂点の値の列) を渡すと O(N) で組める。
@@ -68,6 +69,13 @@ template <class Nodes>
  return {p, g, b, c};
 }
 
+// 作用が頂点の数を受けるときだけ持つ、splay の部分木の節の数。
+template <class M, bool = ActionLen<M>>
+struct Count {};
+template <class M>
+struct Count<M, true> {
+ int cnt = 1;
+};
 // 要る枚だけを持つ。使わないときは空になる。空のメンバを同じ型で 3 個並べると、同じ型の部分オブジェクトは
 // 同じ番地を持てないので、節が 40 byte に膨らむ。1 個の構造体にまとめて 32 byte に収める。
 template <class M, bool NC, bool AC>
@@ -80,12 +88,14 @@ template <class M>
 struct Extra<M, false, true> {
  typename ActionOf<M>::type laz{};
  bool lazf = false;
+ [[no_unique_address]] Count<M> len;
 };
 template <class M>
 struct Extra<M, true, true> {
  typename M::T rsum = M::ti();
  typename ActionOf<M>::type laz{};
  bool lazf = false;
+ [[no_unique_address]] Count<M> len;
 };
 template <class M>
 struct Node {
@@ -108,6 +118,8 @@ class LinkCutTree {
  using Node = link_cut_tree_internal::Node<M>;
  static constexpr bool NC = !Commutative<M>;
  static constexpr bool AC = Action<M>;
+ static constexpr bool LEN = ActionLen<M>;
+ static_assert(!ActionMayFail<M>, "LinkCutTree does not take an action whose mp returns bool (Segment Tree Beats)");
  link_cut_tree_internal::Vec<Node> t;
  int n;
  [[gnu::always_inline]] void pull(int x) {
@@ -121,6 +133,7 @@ class LinkCutTree {
    return M::op(M::op(sum(l), a.val), sum(r));
   };
   a.sum = fold(a.ch[0], a.ch[1], [&](int c) -> const T& { return t[c].sum; });
+  if constexpr (LEN) a.ex.len.cnt = t[a.ch[0]].ex.len.cnt + 1 + t[a.ch[1]].ex.len.cnt;
   if constexpr (NC) a.ex.rsum = fold(a.ch[1], a.ch[0], [&](int c) -> const T& { return t[c].ex.rsum; });
  }
  // 反転は旗だけ立て、ch の入れ替えは push で行う。
@@ -133,8 +146,10 @@ class LinkCutTree {
   if constexpr (A) {
    if (!x) return;
    Node& a = t[x];
-   M::mp(a.val, e), M::mp(a.sum, e);
-   if constexpr (NC) M::mp(a.ex.rsum, e);
+   int len = 1;
+   if constexpr (LEN) len = a.ex.len.cnt;
+   apply_action<M>(a.val, e, 1), apply_action<M>(a.sum, e, len);
+   if constexpr (NC) apply_action<M>(a.ex.rsum, e, len);
    if (a.ex.lazf) M::cp(a.ex.laz, e);
    else a.ex.laz = e, a.ex.lazf = true;
   }
@@ -149,6 +164,12 @@ class LinkCutTree {
   if constexpr (AC)
    if (a.ex.lazf) apply_to(a.ch[0], a.ex.laz), apply_to(a.ch[1], a.ex.laz), a.ex.lazf = false;
  }
+ // x が y のあった所に上がるときに、y の集約を写す。
+ [[gnu::always_inline]] void take(int x, int y) {
+  t[x].sum = std::move(t[y].sum);
+  if constexpr (NC) t[x].ex.rsum = std::move(t[y].ex.rsum);
+  if constexpr (LEN) t[x].ex.len = t[y].ex.len;
+ }
  // x は splay の親を持つ。回転しても x の部分木の区間は p の前の部分木と同じなので、集約は p から移す (p はすぐ作り直す)。
  [[gnu::always_inline]] void rotate(int x) {
   Node& a = t[x];
@@ -157,9 +178,7 @@ class LinkCutTree {
   t[a.ch[d ^ 1]].par = p;
   a.ch[d ^ 1] = p, t[p].par = x, a.par = g;
   if (g > 0) t[g].ch[t[g].ch[1] == p] = x;
-  a.sum = std::move(t[p].sum);
-  if constexpr (NC) a.ex.rsum = std::move(t[p].ex.rsum);
-  pull(p);
+  take(x, p), pull(p);
  }
  [[gnu::always_inline]] void splay(int x) {
   for (int p; (p = t[x].par) > 0;) {
@@ -170,9 +189,7 @@ class LinkCutTree {
    }
    push(g), push(p), push(x);
    const auto [i, j, b, c] = link_cut_tree_internal::double_rotate(t, x, p, g);
-   t[x].sum = std::move(t[g].sum);
-   if constexpr (NC) t[x].ex.rsum = std::move(t[g].ex.rsum);
-   pull(i), pull(j);
+   take(x, g), pull(i), pull(j);
   }
   push(x);
  }
@@ -219,7 +236,9 @@ class LinkCutTree {
  }
 
 public:
- explicit LinkCutTree(int n_): t(std::size_t(n_) + 2), n(n_) {}
+ explicit LinkCutTree(int n_): t(std::size_t(n_) + 2), n(n_) {
+  if constexpr (LEN) t[0].ex.len.cnt = 0;
+ }
  // 森の辺の列 edges と頂点の値 a から組む。
  template <EdgeRange Edges>
  LinkCutTree(int n_, const Edges& edges, const std::vector<T>& a): LinkCutTree(n_) {

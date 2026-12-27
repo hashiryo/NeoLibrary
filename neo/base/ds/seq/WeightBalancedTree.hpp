@@ -33,6 +33,7 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
  using T= typename ValueOf<M>::type;
  using E= typename ActionOf<M>::type;
  static constexpr bool MO= Monoid<M>, AC= Action<M>;
+ static_assert(!ActionMayFail<M>, "WeightBalancedTree does not take an action whose mp returns bool (Segment Tree Beats)");
  static constexpr bool RS= MO && REV && !Commutative<M>;  // 逆順の積も持つ
  static constexpr bool FL= AC || REV;  // 葉の数の上位 bit に遅延の印を置く
  static constexpr unsigned LZ= 0x80000000u, TG= 0x40000000u, SZ= 0x3fffffffu;

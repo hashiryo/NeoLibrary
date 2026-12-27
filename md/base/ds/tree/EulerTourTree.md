@@ -26,7 +26,7 @@ template <EdgeRange Es>
 };
 ```
 
-`M` はモノイド (`using T`、`static T ti()`、`static T op(T, T)`) です。作用は `using E`、`cp(E&, E)` と、区間の頂点の数を受ける `mp(T&, E, int)` で受けます。辺の節は頂点として数えないので、区間の長さを受ける形が要ります。
+`M` はモノイド (`using T`、`static T ti()`、`static T op(T, T)`) です。作用は `using E`、`mp(T&, E)` か `mp(T&, E, int)`、`cp(E&, E)` で受けます。`int` は積に入っている頂点の数で、0 のときは値を変えないようにしてください (辺の節は頂点として数えません)。部分木への加算と最小値なら [monoid::AddMin](../../core/algebra/monoid/AddMin.md)、和なら [monoid::AddSum](../../core/algebra/monoid/AddSum.md) を渡せます。
 
 `prod_subtree(v, p)` と `apply_subtree(v, p, e)` は、v と p が辺で結ばれていることを前提にします。p を親とした v の部分木は、p から v へ向かう節の直後から、v から p へ向かう節の直前までの区間です。
 

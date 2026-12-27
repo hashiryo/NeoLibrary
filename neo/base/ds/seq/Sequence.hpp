@@ -148,6 +148,7 @@ template <class M, bool REV= false, int B= 0> class Sequence {
  using T= typename ValueOf<M>::type;
  using E= typename ActionOf<M>::type;
  static constexpr bool MO= Monoid<M>, AC= Action<M>;
+ static_assert(!ActionMayFail<M>, "Sequence does not take an action whose mp returns bool (Segment Tree Beats)");
  static constexpr bool FA= sequence_internal::fast_affine<M>::value;  // 塊の中を AVX2 の核で回す
  using K= typename sequence_internal::kern_of<M>::type;
  static constexpr bool CM= FA || Commutative<M>;  // 塊の積に値を順を問わずに足せる

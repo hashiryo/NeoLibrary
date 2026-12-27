@@ -8,7 +8,7 @@ documentation_of: ../../neo/base/ds/seq/WeightBalancedTree.hpp
 - モノイド: `using T`、`static T ti()`、`static T op(T a, T b)`
 - 作用: `using E`、`static void mp(T& v, E x)` か `mp(T& v, E x, int len)` (len は区間の長さ)、`static void cp(E& pre, E suf)`
 
-`M` の代わりに `int` などの型を渡すと、値を並べるだけの列になります。可換でないモノイドを反転するときは逆順の積も持ちます。`M` に `using commute = void;` を書くと、それを省きます。
+`mp` が `bool` を返す作用 (Segment Tree Beats) は受けません。`M` の代わりに `int` などの型を渡すと、値を並べるだけの列になります。可換でないモノイドを反転するときは逆順の積も持ちます。`M` に `using commute = void;` を書くと、それを省きます。
 
 ```cpp
 template <class M, bool REV = false, bool PERSIST = false> class WeightBalancedTree;

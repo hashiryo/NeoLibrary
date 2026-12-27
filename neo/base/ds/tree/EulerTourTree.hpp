@@ -3,8 +3,9 @@
 // 木を、頂点の節と辺ごとの 2 つの向きの節を並べた巡回列にして、splay 木で持つ。部分木は p->v の節から v->p の節までで、その
 // 区間に作用を遅延で当てる。辺を張るときは、根を付け替えずに、u の列の u の直後へ v の列を割り込ませる (splay 3 回)。
 // 頂点の数は、回転では差で直す。2 段の回転はまとめて行う。
-// M はモノイド (using T、static T ti()、static T op(T, T)) で、作用は区間の頂点の数を受ける mp(T&, E, int) と
-// cp(E&, E) を持つもの (部分木への加算のような使い方)。操作は償却 O(log N)。記録は algo-notes の notes/dynamic-tree.md。
+// M はモノイド (using T、static T ti()、static T op(T, T)) で、作用 (using E、mp(T&, E) か mp(T&, E, int)、cp(E&, E)) が
+// あれば部分木への作用も使える。mp の int は頂点の数で、0 のときは値を変えないこと。操作は償却 O(log N)。
+// 記録は algo-notes の notes/dynamic-tree.md。
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -73,7 +74,7 @@ class OpenTable {
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。
 template <class T>
 using Vec = std::vector<T, alloc_internal::AllocNoInit<T>>;
-template <class M, bool AC= ActionLen<M>> struct Lazy {};
+template <class M, bool AC= Action<M>> struct Lazy {};
 template <class M> struct Lazy<M, true> {
  typename M::E laz{};
 };
@@ -97,7 +98,8 @@ template <class M> class EulerTourTree {
  using T= typename M::T;
  using E= typename ActionOf<M>::type;
  using Node= euler_tour_tree_internal::Node<M>;
- static constexpr bool AC= ActionLen<M>;
+ static constexpr bool AC= Action<M>;
+ static_assert(!ActionMayFail<M>, "EulerTourTree does not take an action whose mp returns bool (Segment Tree Beats)");
  int n;
  euler_tour_tree_internal::Vec<Node> t;  // 頂点の節は 1 .. n、そのあとに辺の節
  std::vector<int> free_nodes;
@@ -114,8 +116,8 @@ template <class M> class EulerTourTree {
   if constexpr(AC) {
    if(!x) return;
    Node& a= t[x];
-   if(x <= n) M::mp(a.val, e, 1);
-   M::mp(a.sum, e, a.cnt);
+   if(x <= n) apply_action<M>(a.val, e, 1);
+   apply_action_nonempty<M>(a.sum, e, a.cnt);
    if(a.lazf) M::cp(a.ex.laz, e);
    else a.ex.laz= e, a.lazf= true;
   }

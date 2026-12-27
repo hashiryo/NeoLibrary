@@ -3,8 +3,8 @@
 // 道への作用と道の積を O(log N) で扱う。道の splay (l, r) と rake の splay (h) を 1 つの節で持ち、
 // len/sum が道、cap/sub が部分木 (rake の道も含む)。lzy は道へ、hzy は部分木へ。
 // expose で x を根のクラスタにし、x->h が x の子の部分木 (rake) になる。
-// M は可換モノイド (using T、static T ti()、static T op(T, T)、using commute) で、作用は長さを受ける
-// mp(T&, E, int) と cp(E&, E) を持つ。作用の逆元は要らない (構造を変える前に遅延を降ろすため)。
+// M は可換モノイド (using T、static T ti()、static T op(T, T)、using commute) で、作用 (using E、mp(T&, E) か
+// mp(T&, E, int)、cp(E&, E)) があれば作用も使える。作用の逆元は要らない (構造を変える前に遅延を降ろすため)。
 // 可換でないモノイドは commute を書かずに rake(T, T) を足す。道の向きは、節が前向きの積と後ろ向きの積を
 // 両方持つことで扱う (反転はその 2 つを入れ替えるだけ)。rake は同じ頂点にぶら下がる独立な 2 つの部分を
 // 合わせる演算で、和の側を足し、道の積の側は ti() の値にする。作用は可換のときだけ受ける。
@@ -23,20 +23,15 @@
 template <class M>
 concept RakeMonoid= Monoid<M> && requires { &M::rake; };
 
-// 可換なモノイドなら作用を持ってよいが、可換でないなら作用を持てない。
-template <class M>
-concept commutative_or_no_action= Commutative<M> || !ActionLen<M>;
-
 template <class M>
 class TopTree {
  using T = typename M::T;
- using E = typename ActionOf<M>::type;
  static constexpr bool CMT= Commutative<M>;
- static constexpr bool ACT= ActionLen<M>;
+ static constexpr bool ACT= CMT && Action<M>;
+ using E = std::conditional_t<ACT, typename ActionOf<M>::type, char>;
  static_assert(Monoid<M>, "TopTree requires a monoid (using T, static T ti(), static T op(T, T))");
- static_assert(CMT ? ACT : RakeMonoid<M>,
-               "TopTree requires commute and a length action, or rake for a non-commutative monoid");
- static_assert(commutative_or_no_action<M>, "TopTree does not support actions for a non-commutative monoid");
+ static_assert(CMT || RakeMonoid<M>, "TopTree requires commute, or rake for a non-commutative monoid");
+ static_assert(!ActionMayFail<M>, "TopTree does not take an action whose mp returns bool (Segment Tree Beats)");
 
  // 可換でないときだけ持つ値 (前向きと後ろ向きの道の積と、クラスタ全体の和)。可換のときは空にして、
  // 節の大きさと並びを変えない (可換の道の機械語を変えないため)。
@@ -115,13 +110,13 @@ class TopTree {
  static void apply_at(Node *x, const E &e) {
   if (x->lazf) M::cp(x->lz, e);
   else x->lz = e, x->lazf = true;
-  M::mp(x->val, e, 1);
-  M::mp(x->sum, e, x->len);
+  apply_action<M>(x->val, e, 1);
+  apply_action<M>(x->sum, e, x->len);
  }
  static void apply_sub(Node *x, const E &e) {
   if (x->hzyf) M::cp(x->hzy, e);
   else x->hzy = e, x->hzyf = true;
-  M::mp(x->sub, e, x->cap);
+  apply_action_nonempty<M>(x->sub, e, x->cap);
  }
  static void flip(Node *x) {
   std::swap(x->l, x->r);
@@ -285,7 +280,7 @@ class TopTree {
  }
  void apply_subtree_(Node *x, const E &e) {
   expose_(x);
-  M::mp(x->val, e, 1);
+  apply_action<M>(x->val, e, 1);
   // 部分木の側を先に足してから pull する。逆にすると pull が古い sub(x->h) を読んで、
   // 根の節の sub が作用のぶんだけずれたまま残る。
   if (x->h) apply_sub(x->h, e);
@@ -329,6 +324,13 @@ class TopTree {
   buf.resize(n);
   for (int i = 0; i < n; ++i) buf[i] = Node(a[i]);
  }
+ int size() const { return n; }
+ // u と v が同じ木にあるか。u を根のクラスタにしたあとに v を根のクラスタにすると、同じ木なら u に親ができる。
+ bool connected(int u, int v) {
+  if (u == v) return true;
+  expose_(&buf[u]), expose_(&buf[v]);
+  return buf[u].p != nullptr;
+ }
  // 辺 (u, v) を張る。u と v は別の木にあること。
  void link(int u, int v) { link_(&buf[u], &buf[v]); }
  // 辺 (u, v) を切る。
@@ -337,20 +339,20 @@ class TopTree {
   cut_(&buf[u]);
  }
  void evert(int v) { evert_(&buf[v]); }
- // 辺 (v, p) について、p を親とした v の部分木に e を当てる。
+ // p を根としたときの v の部分木に e を当てる。p は v の隣でなくてもよい (v 自身なら木の全体)。
  void apply_subtree(int v, int p, const E &e) {
-  static_assert(ACT, "apply_subtree requires a length action");
+  static_assert(ACT, "apply_subtree requires a commutative monoid with an action");
   evert_(&buf[p]);
   apply_subtree_(&buf[v], e);
  }
- // 辺 (v, p) について、p を親とした v の部分木の積。
+ // p を根としたときの v の部分木の積。
  T prod_subtree(int v, int p) {
   evert_(&buf[p]);
   return fold_subtree_(&buf[v]);
  }
  // u から v への道に e を当てる。
  void apply_path(int u, int v, const E &e) {
-  static_assert(ACT, "apply_path requires a length action");
+  static_assert(ACT, "apply_path requires a commutative monoid with an action");
   evert_(&buf[u]);
   apply_path_(&buf[v], e);
  }

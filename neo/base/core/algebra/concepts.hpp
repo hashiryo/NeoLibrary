@@ -1,11 +1,13 @@
 #pragma once
+#include <concepts>
 #include <type_traits>
 // ライブラリが受ける構造 (値の型と static 関数を並べた struct) の判定。名前は族ごとに決める。
 //   Semigroup:    using T と op(T, T) (単位元の要らない族。SparseTable など)
 //   Monoid:       Semigroup と ti() (演算が 1 つの族)
 //   Evaluable:    static eval(const T&, const X&) (T の値 f を X の値 x に当てる。SegmentTree と PathProduct の prod_eval)
 //   Action:       using T、using E、mp(T&, E)、cp(E&, E) (遅延セグメント木の作用)
-//   ActionLen:    mp(T&, E, int) の形 (作用が区間の長さを受ける。Euler Tour Tree と部分木の遅延用)
+//   ActionLen:    mp(T&, E, int) の形 (作用が区間の長さを受ける)
+//   ActionMayFail: mp が bool を返す形 (作用が節に収まらなかったら偽。Segment Tree Beats)
 //   Commutative:  using commute (可換であることの印)
 //   CpCommutative: using cp_commute (作用の合成 cp が可換であることの印)
 //   Idempotent:   using idempotent (冪等であることの印。op(a, a) = a)
@@ -57,14 +59,30 @@ template <class M>
 struct ActionLenV<M, true>: std::integral_constant<bool, requires(typename M::T& v, const typename M::E& e, int len) { M::mp(v, e, len); }> {};
 template <class M>
 concept ActionLen= ActionLenV<M>::value;
+template <class M>
+concept ActionMayFail= Action<M> && (
+    requires(typename M::T& v, const typename M::E& e) { { M::mp(v, e) } -> std::same_as<bool>; } ||
+    requires(typename M::T& v, const typename M::E& e, int len) { { M::mp(v, e, len) } -> std::same_as<bool>; });
 // 作用 mp の 4 つの形 (bool を返す Beats の 2 つと void の 2 つ、長さつきと長さなし) をそろえて呼ぶ。偽を返したら
 // 作用が節に収まらなかったので、呼ぶ側は子へ下りて作り直す (葉では必ず真を返すこと)。Len は区間の長さの型。
 template <class M, class Len= int>
 bool apply_action(typename M::T& v, const typename M::E& x, Len len) {
- if constexpr(std::is_invocable_r_v<bool, decltype(M::mp), typename M::T&, const typename M::E&, Len>) return M::mp(v, x, len);
- else if constexpr(std::is_invocable_r_v<bool, decltype(M::mp), typename M::T&, const typename M::E&>) return M::mp(v, x);
- else if constexpr(std::is_invocable_v<decltype(M::mp), typename M::T&, const typename M::E&, Len>) return M::mp(v, x, len), true;
- else return M::mp(v, x), true;
+ if constexpr(ActionMayFail<M>) {
+  if constexpr(ActionLen<M>) return M::mp(v, x, len);
+  else return M::mp(v, x);
+ } else {
+  if constexpr(ActionLen<M>) M::mp(v, x, len);
+  else M::mp(v, x);
+  return true;
+ }
+}
+// 要素が 1 つも無いかもしれない節 (木の辺だけを持つ節など) に作用を当てる。長さを受けない作用は、要素が無ければ当てない
+// (最小値の ti() に加算すると、桁あふれするか、ti() でなくなる)。長さを受ける作用は、長さ 0 で値を変えないこと。
+template <class M>
+void apply_action_nonempty(typename M::T& v, const typename M::E& x, int len) {
+ if constexpr(!ActionLen<M>)
+  if(!len) return;
+ apply_action<M>(v, x, len);
 }
 template <class M>
 concept Commutative= requires { typename M::commute; };

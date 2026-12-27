@@ -10,10 +10,12 @@ template <class M>
 class TopTree {
  public:
   explicit TopTree(const std::vector<T>& a);
+  int size() const;
+  bool connected(int u, int v);
   void link(int u, int v);
   void cut(int u, int v);
   void evert(int v);
-  void apply_subtree(int v, int p, const E& e);
+  void apply_subtree(int v, int p, const E& e);  // p を根としたときの v の部分木
   T prod_subtree(int v, int p);
   void apply_path(int u, int v, const E& e);
   T prod_path(int u, int v);
@@ -27,7 +29,7 @@ class TopTree {
 
 ## 受けるモノイド
 
-**可換のとき**は、`using T`、`ti()`、`op(T, T)`、`using commute` を持ち、作用は長さを受ける `mp(T&, E, int)` と `cp(E&, E)` を持ちます。作用の逆元は要りません (構造を変える前に遅延を降ろして子から再計算するため)。値の逆元も要りません。`apply_subtree` と `apply_path` はこの形のときだけ使えます。
+**可換のとき**は、`using T`、`ti()`、`op(T, T)`、`using commute` を持ちます。作用 (`using E`、`mp(T&, E)` か `mp(T&, E, int)`、`cp(E&, E)`) があれば、`apply_subtree` と `apply_path` も使えます。`mp` の `int` は頂点の数で、0 のときは値を変えないようにしてください。作用の逆元は要りません (構造を変える前に遅延を降ろして子から再計算するため)。値の逆元も要りません。
 
 **可換でないとき**は `commute` を書かず、和の側だけを足す `static T rake(T, T)` を足します。`op(a, b)` は a の後ろに b を並べた積です。作用は受けません。
 
@@ -53,7 +55,7 @@ static T rake(const T& x, const T& y) { return {1, 0, x[2] + y[2], x[3] + y[3]};
 
 ## 使い方
 
-部分木の 2 引数形は、辺 (v, p) を親子として見たときの v の側を扱います。`prod_all(v)` は v を根とした木全体の積で、可換のときも可換でないときも使えます。根を変えながら全体の積を知りたいときに使います。
+`apply_subtree(v, p, e)` と `prod_subtree(v, p)` は、p を根としたときの v の部分木を扱います。p は v の隣でなくてもかまいません。p が v のときは木の全体です。`prod_all(v)` は v を根とした木全体の積で、可換のときも可換でないときも使えます。根を変えながら全体の積を知りたいときに使います。
 
 辺に値がある問題は、辺を頂点にして木を分割します。元の頂点 v の値は `(1, 0, A[v], 1)`、辺 e の値は `(B[e], C[e], 0, 0)` です。辺の頂点を両端の元の頂点につなぐと、`prod_all(R)` の和の側が Σ_v P(R, v) になります。
 
