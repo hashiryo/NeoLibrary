@@ -217,31 +217,61 @@ template <class T= long long> class PiecewiseLinearConvex {
   auto [a, b, c]= split(r, n_[l].x);
   return n_[l].d+= n_[b].d, join<0>(unite(a, n_[l].ch[0]), l, unite(n_[l].ch[1], c));
  }
+ // 根から下りた道。k 段目の節 v[k] から、向き r[k] の子へ進んだ。釣り合いの条件から、深さは節の数の対数の 3.2 倍ほどまでになる。
+ struct Path {
+  int v[128];
+  bool r[128];
+  int k= 0;
+  void add(int t, bool b) { v[k]= t, r[k++]= b; }
+ };
+ // 道の下の端の子を c に替え、道の節の集約に、増えた分 (節の数 dn、d の和 dd、d x の和 ds) を足して、新しい根を返す。
+ // 兄弟の節の数は親との差で分かるので、釣り合いが崩れた節でしか兄弟を読まない。
+ int climb(const Path& q, int c, int dn, T dd, D ds) {
+  for(int k= q.k; k--;) {
+   const int u= q.v[k];
+   Node& e= n_[u];
+   e.ch[q.r[k]]= c, e.sz+= dn;
+   if constexpr(std::is_integral_v<T>) e.a+= dd, e.s+= ds;
+   else update(u);
+   const unsigned w= wt(c);
+   c= like(w, unsigned(e.sz) + 1 - w) ? u : join(e.ch[0], u, e.ch[1]);
+  }
+  return c;
+ }
+ // x の折れ点まで下りる。無ければ 0。
+ int find(int t, T x, Path& q) {
+  while(t) {
+   push(t);
+   const bool r= lt(n_[t].x, x);
+   if(!r && !lt(x, n_[t].x)) break;
+   q.add(t, r), t= n_[t].ch[r];
+  }
+  return t;
+ }
  int insert(int t, T x, T d) {
-  if(!t) return create(d, x);
-  push(t);
-  if(lt(x, n_[t].x)) return join<0>(insert(n_[t].ch[0], x, d), t, n_[t].ch[1]);
-  if(lt(n_[t].x, x)) return join<0>(n_[t].ch[0], t, insert(n_[t].ch[1], x, d));
-  return n_[t].d+= d, update(t), t;
+  Path q;
+  if(const int v= find(t, x, q)) return n_[v].d+= d, update(v), climb(q, v, 0, d, D(n_[v].x) * d);
+  return climb(q, create(d, x), 1, d, D(x) * d);
  }
  int erase(int t, T x, T d) {
-  assert(t);
-  push(t);
-  if(lt(x, n_[t].x)) return join(erase(n_[t].ch[0], x, d), t, n_[t].ch[1]);
-  if(lt(n_[t].x, x)) return join(n_[t].ch[0], t, erase(n_[t].ch[1], x, d));
-  assert(!lt(n_[t].d, d));
-  if(lt(d, n_[t].d)) return n_[t].d-= d, update(t), t;
-  if(n_[t].ch[1]) {
-   auto [a, s]= pop<0>(n_[t].ch[1]);
-   return join(n_[t].ch[0], s, a);
+  Path q;
+  const int v= find(t, x, q);
+  assert(v);
+  assert(!lt(n_[v].d, d));
+  const D ds= D(n_[v].x) * d;
+  if(lt(d, n_[v].d)) return n_[v].d-= d, update(v), climb(q, v, 0, -d, -ds);
+  int c= n_[v].ch[0];
+  if(n_[v].ch[1]) {
+   auto [a, s]= pop<0>(n_[v].ch[1]);
+   c= join(c, s, a);
   }
-  return n_[t].ch[0];
+  return climb(q, c, -1, -d, -ds);
  }
+ // 左端 (r が真なら右端) の節を外す。{残りの根, 外した節}
  template <bool r> std::pair<int, int> pop(int t) {
-  if(push(t); !n_[t].ch[r]) return {n_[t].ch[!r], t};
-  auto [a, s]= pop<r>(n_[t].ch[r]);
-  if constexpr(r) return {join(n_[t].ch[!r], t, a), s};
-  else return {join(a, t, n_[t].ch[!r]), s};
+  Path q;
+  for(; push(t), n_[t].ch[r]; t= n_[t].ch[r]) q.add(t, r);
+  return {climb(q, n_[t].ch[!r], -1, -n_[t].d, -D(n_[t].x) * n_[t].d), t};
  }
  template <bool r> static std::pair<int, int> pop_a(Store& v, int t) {
   if(push_a(v, t); !v[t].ch[r]) return {v[t].ch[!r], t};
@@ -468,7 +498,7 @@ public:
       o[!r]= u, rem= 0, mn= create(u, bx[r]), lr[!rev]= 0, o[!rev]= 0;
      }
     } else {
-     assert(bf[r]);
+     assert(bf[r] || !lt(0, u));  // 端の傾きがちょうど 0 なら、定義域は無限でよい
      D q= n_[lr[r]].s + D(n_[mn].x) * o[r] + D(u) * bx[r];
      (r ? y-= q : y+= q), rem= 0, mn= lr[0]= lr[1]= 0, o[0]= o[1]= 0;
     }
