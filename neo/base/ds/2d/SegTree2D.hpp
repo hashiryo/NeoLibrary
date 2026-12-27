@@ -23,6 +23,7 @@
 #include <vector>
 #include "neo/base/core/util/argsort.hpp"
 #include "neo/base/core/util/compress.hpp"
+#include "neo/base/core/util/sort_unique.hpp"
 
 namespace seg_tree_2d_internal {
 // 写しと演算が軽いとみなす値の型。
@@ -52,8 +53,15 @@ template <class M, class X= int, bool LIGHT= seg_tree_2d_internal::light<typenam
  static int below(const std::vector<X>& a, X x) { return int(std::lower_bound(a.begin(), a.end(), x) - a.begin()); }
  // a の順位を r に入れ、値の種類を返す。
  static std::vector<X> ranks(std::vector<X> a, std::vector<int>& r) {
-  std::vector<X> u= compress(a);
-  return r.assign(a.begin(), a.end()), u;
+  if constexpr(std::is_integral_v<X>) {
+   std::vector<X> u= compress(a);
+   return r.assign(a.begin(), a.end()), u;
+  } else {
+   std::vector<X> u= a;
+   sort_unique(u), r.resize(a.size());
+   for(std::size_t i= 0; i < a.size(); ++i) r[i]= below(u, a[i]);
+   return u;
+  }
  }
  // u[0, B) のうち [l, r) を acc に畳む。0 <= l < r <= B。
  [[gnu::always_inline]] static void part(const T* u, int l, int r, T& acc) {

@@ -23,7 +23,7 @@ void set(X x, X y, T v);           // 無ければ何もしない
 void mul(X x, X y, T v);
 ```
 
-モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op(T, T)`)。`op` は可換とします。座標の型 `X` は整数で、`int` に収まらないときは `SegTree2D<M, long long>` のように渡します。
+モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op(T, T)`)。`op` は可換とします。座標の型 `X` は、大小を比べられる型なら何でもよく、`int` に収まらないときは `SegTree2D<M, long long>` のように渡します。
 
 `LIGHT` は、演算が軽いとみなすかどうかです。既定では値の型の大きさで決めます。値が整数でも演算が重いとき (最大公約数など) は、`SegTree2D<M, int, false>` のように `false` を渡すと、演算の回数が少ない形になります。手元で、`long long` の最大公約数の `prod` と `set` が 1.5〜1.8 倍速くなりました。
 
