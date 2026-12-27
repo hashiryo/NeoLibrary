@@ -14,22 +14,55 @@ int size() const;                           // 状態の数
 int initial_state() const;                  // 根 (0)
 int transition(int s, symbol_t c) const;    // 状態 s から記号 c を読んだ先
 int link(int s) const;                      // suffix link
+int state(int i) const;                     // i 番目のパターンの状態
 bool is_accept(int s) const;                // パターンで終わるか
-int matched_count(int s) const;             // s で終わるパターンの数 (列を作らない)
-std::span<const int> matched(int s) const;  // s で終わるパターンの番号
+int matched_count(int s) const;             // s で終わるパターンの数
+Matched matched(int s) const;               // s で終わるパターンの番号の列。範囲 for で回せる
 ```
 
-パターンは `std::vector<std::string>` でも、記号の列の列 (`std::vector<std::vector<int>>` など) でも渡せます。記号の型は整数です。文字列を渡したときは、文字を unsigned char の値として扱います。状態 0 が根で、状態の番号は文字列を 0 番から順にトライへ入れたときにできる順です。
+パターンは `std::vector<std::string>` でも、記号の列の列 (`std::vector<std::vector<int>>` など) でも渡せます。記号の型は整数です。文字列を渡したときは、文字を unsigned char の値として扱います。`transition` にパターンに無い記号を渡すと、根へ移ります。
 
-遷移の表は、状態の数 × (使う記号の種類 + 1) の大きさで全部の状態に持ちます。欄 0 はパターンに出てこない記号の行き先で、どの状態からも根です。`transition` は記号を構築のときに詰めた番号に直して表を 1 回引くだけで、$O(1)$ です。パターンに無い記号は根へ移ります。記号の値の幅が狭いときは、記号から欄への対応を密な表で持ちます。広いときは昇順に並べた記号の二分探索にするので、1 回の遷移は $O(\log k)$ になります ($k$ は記号の種類)。
+状態 0 が根で、番号は浅い順です。同じ深さでは、列の辞書順になります。**`link(s)` は必ず `s` より小さい** ので、suffix link に沿った集計は番号の順のループで書けます。根の link は 0 です。
 
-`link(s)` は、状態 s の表す列の真の接尾辞のうち、トライにある最長のものの状態です。根の link は 0 です。
+`matched(s)` は、状態 `s` で終わるパターンの番号を、長いパターンから順に並べます。同じパターンが重複していれば、その数だけ、番号の小さい順に入ります。列を作らず、パターンの番号の連結リストをたどるので、`a`, `aa`, ..., `a^k` のような重なるパターンがあっても記憶は増えません。1 回の呼び出しで全部をたどる時間は、列の長さに比例します。
 
-`matched(s)` は、状態 s で終わるパターンの番号を、自分の分を先に、次に suffix link をたどった分を並べて返します。同じパターンが重複していれば、その数だけ入ります。番号の列は CSR で持ちますが、作るのは `matched` を初めて呼んだときです。状態ごとの一致の数は構築で求めるので、`is_accept` と `matched_count` だけを使う問題では列を作りません。`a`, `aa`, ..., `a^k` のような重なるパターンがあると、列の長さの合計が状態の数よりずっと大きくなります。
+## 例：パターンごとの出現回数
 
-構築は、記号の数の和を $L$、使う記号の種類を $k$ として $O(Lk)$ の時間と $O(Lk)$ の記憶です。記号の幅が広くて二分探索にしたときは、記号を詰める分が $O(L \log L)$ になります。`matched` の列は、初めて呼んだときに列の長さの合計の分だけ作ります。
+テキストを流しながら着いた状態を数え、深い状態から suffix link の先へ足していきます。重なる出現がいくつあっても、テキストの長さと状態の数に比例する時間で済みます。
 
-トライと suffix link の求め方は、[aho_corasick](aho_corasick.md) の遷移の表を全部持つ作りと同じ関数 (`dense`) です。この型は欄を 1 つ空けた幅で呼ぶので、遷移の表がそのまま残ります。
+```cpp
+std::vector<std::string> patterns = {"a", "ab", "bab"};
+AhoCorasickAutomaton<char> ac(patterns);
+std::vector<int> cnt(ac.size());
+int s = ac.initial_state();
+for (char c : std::string("ababab")) s = ac.transition(s, c), ++cnt[s];
+for (int v = ac.size() - 1; v > 0; --v) cnt[ac.link(v)] += cnt[v];
+for (int i = 0; i < 3; ++i) std::cout << cnt[ac.state(i)] << '\n';  // 3, 3, 2
+```
+
+## 計算量
+
+記号の数の和を $L$、使う記号の種類を $k$ とします。
+
+- 組み立ては $O(L)$ に、遷移の行を写す分 (int で $2^{20}$ 個ほどまで) が加わります。記号が 64 種類以上のときは、並べ替えの分で $O(L \log L)$ になります。
+- 記憶は、記号 1 つあたり 30 byte ほどと、遷移の行の分です。$k$ に比例して増えるのは、行の分だけです。
+- `transition` は、状態の数が $2^{20} / (k + 1)$ (小文字の英字だけなら 38000) 以下なら、表を 1 回引くだけの $O(1)$ です。
+- 状態がそれより多いと、深い状態では suffix link をたどります。根から始めて列を流すなら、1 文字あたりならし $O(1)$ です。記号が 64 種類以上なら、たどるたびに二分探索が入ります。
+
+## 中身
+
+番号の小さい状態、つまり浅い状態にだけ、遷移の行を持ちます。文字列を流すときにいるのは、ほとんどが浅い状態だからです。深い状態は、子の記号の集合を 64 bit で持ち、子の番号を集合の中の順位から計算します。子が無ければ、自分に無い記号の子を持つ状態まで suffix link を飛ばして進みます。
+
+組み立ては、トライへ 1 文字ずつ入れるのではなく、深さごとに進めます。状態を通るパターンの番号を並べて持ち、次の記号で分けていくので、できた順がそのまま番号になります。同じ文字で始まる状態の suffix link の先は番号の順に並ぶので、大きいトライでも離れた場所を読みに行きません。
+
+全部の状態に遷移の行を持っていた前の作りと、手元の Mac で比べた時間です。
+
+| 入力 | 組み立て | 長さ $10^6$ の列を流す |
+| --- | ---: | ---: |
+| 26 文字の長さ 10 を 2 万本 | 18.1 → 2.5 ms | 16.5 → 9.7 ms |
+| 26 文字の長さ 5 を 20 万本 | 59.5 → 13.1 ms | 42.7 → 19.7 ms |
+| 2 文字の長さ 50 を 2 万本 | 16.5 → 12.5 ms | 11.9 → 9.8 ms |
+| 4 文字の長さ 1000 を 1000 本 | 35.1 → 9.6 ms | 8.1 → 3.5 ms |
 
 ## 今の Library の AhoCorasick との対応
 
@@ -38,11 +71,11 @@ std::span<const int> matched(int s) const;  // s で終わるパターンの番�
 | `AhoCorasick(ps)` | コンストラクタ |
 | `state_size()` | `size()` |
 | `initial_state()` | `initial_state()` |
-| `transition(s, c)` | `transition(s, c)` (Library は suffix link をたどるので $O(\text{深さ})$、こちらは表を 1 回引く) |
+| `transition(s, c)` | `transition(s, c)` |
 | `is_accept(s)` | `is_accept(s)` |
-| `matched_patterns(s)` | `matched(s)` (Library は `std::vector<int>` を返し、こちらは `std::span<const int>` を返す。並びは同じ) |
+| `matched_patterns(s)` | `matched(s)` (Library は `std::vector<int>` を返す。こちらは順にだけ読める列を返す。並びは同じ) |
 | `matched_patterns(s).size()` | `matched_count(s)` |
-| なし | `link(s)` (Library は失敗のリンクを公開していない) |
+| なし | `link(s)`、`state(i)` (Library は失敗のリンクもパターンの状態も公開していない) |
 
 ## DFA に渡す
 

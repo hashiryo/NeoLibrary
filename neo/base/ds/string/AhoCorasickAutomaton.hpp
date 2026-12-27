@@ -1,18 +1,21 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
-#include <span>
+#include <iterator>
+#include <numeric>
 #include <type_traits>
 #include <vector>
-#include "neo/base/ds/string/aho_corasick.hpp"
 #include "neo/base/core/util/mmap_alloc.hpp"
-// パターンの列から作る Aho–Corasick のオートマトン。状態 0 が根で、状態の番号は文字列を 0 番から順にトライへ入れたときにできる順。
-// 遷移の表は幅 (使う記号の種類 + 1) で全部の状態に持ち、欄 0 はパターンに出てこない記号の行き先 (根) に使う。記号は構築のときに
-// 詰めた番号へ直し、遷移は表を 1 回引くだけで、パターンに無い記号は根へ移る。トライと suffix link と表の埋め方は aho_corasick.hpp の
-// dense が作る (関数 aho_corasick の遷移の表を全部持つ作りと同じで、この型は表を残す)。状態ごとの一致の数 (自分の分と suffix link を
-// たどった分) は構築で求める。一致したパターンの番号の列 (CSR) は、matched を初めて呼んだときに作る。is_accept と matched の長さだけを
-// 使う問題 (a, aa, ..., a^k のような重なるパターンを持つと列の長さの合計が状態の数よりずっと大きくなる) で、列を作らずに済ませるため。
+// パターンの列から作る Aho–Corasick のオートマトン。状態 0 が根で、番号は幅優先の順 (浅い順、同じ深さでは辞書順)。
+// 1 つの状態の子は番号が続き、suffix link の先は自分より小さい番号になる。
+// 番号の小さい状態には遷移の行 (幅は記号の種類 + 1) を持つ。行に使うのは int で 2^20 個ほどまでなので、小さいトライでは全部の状態が
+// 行を持つ。残りの状態は、子の記号の集合 (64 bit) と最初の子の番号だけを持ち、子が無ければ、自分に無い記号の子を持つ状態へ
+// suffix link を飛ばして進む。記号が 64 種類以上なら、集合の代わりに子の記号を二分探索する。
+// 組み立ては、深さごとに、状態を通るパターンの番号を並べて持ち、次の記号で分けていく。1 文字ずつトライへ入れる形と違い、
+// できた順がそのまま幅優先の順になり、リンクの先も順に読むので、大きいトライでも離れた場所を読まない。
+// 一致するパターンは、パターンの番号の連結リストで持つ。同じ状態で終わる次のパターンか、最後なら suffix link の先のリストへ続く。
 namespace aho_corasick_automaton_internal {
 // 使う記号の集まりと、記号を欄の番号 (1 から) へ直す表。記号の値の幅が狭ければ密な表 (O(1))、広ければ昇順の列を二分探索する。
 template <class symbol_t> struct Alphabet {
@@ -59,85 +62,164 @@ template <class symbol_t> struct Alphabet {
 // 記号の型は整数 (char を含む)。パターンは文字列の列でも、記号の列の列でもよい。
 template <class symbol_t> class AhoCorasickAutomaton {
  static_assert(std::is_integral_v<symbol_t>, "記号の型は整数にする");
- using Alphabet= aho_corasick_automaton_internal::Alphabet<symbol_t>;
- int n_= 0, w_= 1;  // 状態の数、遷移の表の行の幅 (記号の種類 + 1)
- Alphabet ab;
- std::vector<int> tab, lnk, ord, off, own_off, own_lst;
- mutable std::vector<int> lst;  // matched の CSR の列 (初めて呼んだときに作る)
- mutable bool lst_built_= false;
- template <class Seq> void build(const std::vector<Seq>& ps) {
-  using namespace aho_corasick_internal;
-  ab.build(ps);
-  w_= int(ab.alpha.size()) + 1;
-  std::size_t total= 0;
-  for(const Seq& p: ps) total+= p.size();
-  const std::size_t cap= total + 1;
-  tab.clear(), alloc_internal::reserve_huge(tab, cap * std::size_t(w_)), tab.assign(cap * std::size_t(w_), 0);
-  ord.assign(cap, 0);
-  std::vector<int> par;  // 使わない
-  std::vector<int> term(ps.size());
-  // トライと suffix link は aho_corasick.hpp の dense が作る。欄 0 はパターンに出てこない記号の行き先 (根) なので、
-  // 記号の欄は 1 からにする (幅 w_)。待ち行列は ord に置き、幅優先の順の頂点だけが前から詰まる。
-  const int tail= dense(ps, total, w_, ab, tab.data(), ord.data(), par, lnk, term);
-  n_= int(par.size());
-  ord.resize(std::size_t(tail));
-  if(cap != std::size_t(n_)) {  // 上界の分をそのまま持たないよう、実際の状態の数に切り詰める
-   std::vector<int> t;
-   alloc_internal::reserve_huge(t, std::size_t(n_) * w_), t.assign(tab.begin(), tab.begin() + std::size_t(n_) * w_), tab.swap(t);
+ using u64= unsigned long long;
+ template <class T> using vec= std::vector<T, alloc_internal::MmapAllocNoInit<T>>;
+ static constexpr int ROWS= 1 << 20;
+ struct Node {
+  u64 mask;   // 子の記号の集合。wide_ なら子の数
+  int first;  // 最初の子
+  int skip;   // 子が無いときに次に見る状態
+ };
+ int n_= 0, w_= 1, rows_= 0;  // 状態の数、行の幅、行を持つ状態の数
+ bool wide_= false;           // 記号が 64 種類以上
+ aho_corasick_automaton_internal::Alphabet<symbol_t> ab;
+ vec<int> tab, lnk, sym, head, cnt;  // sym は状態へ入る記号の欄 (wide_ のときだけ)。head は一致のリストの先頭、cnt はその長さ
+ vec<Node> nd;                       // 状態 s >= rows_ の分は nd[s - rows_]
+ std::vector<int> nxt, fin;          // 一致のリストの次のパターンと、パターンの終わる状態
+ // 状態 s から欄 c の記号を読んだ先。
+ [[gnu::always_inline]] int step(int s, int c) const {
+  if(s >= rows_) [[unlikely]] {
+   do {
+    const Node& e= nd[s - rows_];
+    if(wide_) {
+     const auto b= sym.begin() + e.first, t= b + e.mask, i= std::lower_bound(b, t, c);
+     if(i != t && *i == c) return int(i - sym.begin());
+    } else if(e.mask >> c & 1) return e.first + std::popcount(e.mask & ((u64(1) << c) - 1));
+    s= e.skip;
+   } while(s >= rows_);
   }
-  // 各状態で終わるパターンの番号 (CSR) と、状態ごとの一致の数 (suffix link をたどった分を含む)。
-  own_off.assign(n_ + 1, 0);
-  for(std::size_t i= 0; i < ps.size(); ++i) ++own_off[std::size_t(term[i]) + 1];
-  for(int s= 0; s < n_; ++s) own_off[s + 1]+= own_off[s];
-  own_lst.resize(ps.size());
-  {
-   std::vector<int> cur(own_off.begin(), own_off.end() - 1);
-   for(std::size_t i= 0; i < ps.size(); ++i) own_lst[cur[term[i]]++]= int(i);
-  }
-  std::vector<int> cnt(n_, 0);
-  cnt[0]= own_off[1] - own_off[0];
-  for(const int v: ord) cnt[v]= (own_off[v + 1] - own_off[v]) + cnt[lnk[v]];
-  off.assign(n_ + 1, 0);
-  for(int s= 0; s < n_; ++s) off[s + 1]= off[s] + cnt[s];
-  lst.clear(), lst_built_= false;
+  return tab[std::size_t(s) * w_ + c];
  }
- // matched の列を、suffix link の木の親 (link) が先に来る幅優先の順に作る。
- void build_lists() const {
-  lst.assign(std::size_t(off.empty() ? 0 : off.back()), 0);
-  if(n_ == 0) {
-   lst_built_= true;
-   return;
+ template <bool WIDE, class Seq> void build(const std::vector<Seq>& ps) {
+  using C= std::conditional_t<WIDE, int, unsigned char>;
+  const int m= int(ps.size());
+  std::vector<int> at(m + 1);  // パターン i の記号は txt[at[i]..at[i + 1])
+  for(int i= 0; i < m; ++i) at[i + 1]= at[i] + int(ps[i].size());
+  const int cap= at[m] + 1;
+  vec<C> txt(cap);
+  for(int i= 0, k= 0; i < m; ++i)
+   for(const auto& x: ps[i]) txt[k++]= C(ab.column(symbol_t(x)));
+  rows_= std::min(cap, std::max(1, ROWS / w_));
+  tab.resize(std::size_t(rows_) * w_), nd.resize(cap - rows_), lnk.resize(cap), head.resize(cap), cnt.resize(cap), sym.resize(WIDE ? cap : 0);
+  nxt.resize(m), fin.resize(m), std::fill_n(tab.begin(), w_, 0), lnk[0]= 0;
+  // 深さ d の状態 [lo, up) を通るパターンを cur に並べ、状態 s の分は cur[st[s - lo]..st[s - lo + 1])。次の深さの分を to と su に書く。
+  std::vector<int> cur(m), to(m), st(m + 2), su(m + 2);
+  std::vector<u64> key;
+  std::iota(cur.begin(), cur.end(), 0), st[1]= m;
+  int hi= 1;
+  for(int lo= 0, d= 0; lo < hi; ++d) {
+   const int up= hi;
+   int out= 0;
+   const auto child= [&](int l, int c) __attribute__((always_inline)) {
+    if constexpr(WIDE) sym[hi]= c;
+    lnk[hi]= d ? step(l, c) : 0, su[hi++ - up]= out;
+   };
+   for(int s= lo; s < up; ++s) {
+    const int a= st[s - lo], b= st[s - lo + 1], l= lnk[s], first= hi;
+    int h= d ? head[l] : -1, own= 0;
+    u64 mask= 0;
+    for(int j= b; j-- > a;) {  // 後ろからつなぐと、リストは番号の小さい順になる
+     const int i= cur[j], p= at[i] + d;
+     if(p == at[i + 1]) nxt[i]= h, h= i, fin[i]= s, ++own;
+     else if constexpr(!WIDE) mask|= u64(1) << txt[p];
+    }
+    head[s]= h, cnt[s]= own + (d ? cnt[l] : 0);
+    if constexpr(WIDE) {
+     key.clear();
+     for(int j= a; j < b; ++j)
+      if(const int i= cur[j], p= at[i] + d; p < at[i + 1]) key.push_back(u64(txt[p]) << 32 | unsigned(i));
+     if(!std::is_sorted(key.begin(), key.end())) std::sort(key.begin(), key.end());
+     for(std::size_t j= 0; j < key.size(); ++j) {
+      const int c= int(key[j] >> 32);
+      if(!j || int(key[j - 1] >> 32) != c) child(l, c);
+      to[out++]= int(unsigned(key[j]));
+     }
+     mask= u64(hi - first);
+    } else if(mask & (mask - 1)) {
+     int pos[64]= {};  // 子ごとの、to での書き込み位置
+     const auto rank= [&](int c) { return std::popcount(mask & ((u64(1) << c) - 1)); };
+     for(int j= a; j < b; ++j)
+      if(const int i= cur[j], p= at[i] + d; p < at[i + 1]) ++pos[rank(txt[p])];
+     for(u64 t= mask; t; t&= t - 1) {
+      const int q= hi - first, k= pos[q];
+      pos[q]= out, child(l, std::countr_zero(t)), out+= k;
+     }
+     for(int j= a; j < b; ++j)
+      if(const int i= cur[j], p= at[i] + d; p < at[i + 1]) to[pos[rank(txt[p])]++]= i;
+    } else if(mask) {
+     child(l, std::countr_zero(mask));
+     for(int j= a; j < b; ++j)
+      if(const int i= cur[j]; at[i] + d < at[i + 1]) to[out++]= i;
+    }
+    if(s < rows_) {
+     int* r= &tab[std::size_t(s) * w_];
+     if(d) std::copy_n(&tab[std::size_t(l) * w_], w_, r);
+     if constexpr(WIDE)
+      for(int v= first; v < hi; ++v) r[sym[v]]= v;
+     else {
+      int v= first;
+      for(u64 t= mask; t; t&= t - 1) r[std::countr_zero(t)]= v++;
+     }
+    } else {
+     int k= l;
+     while(k >= rows_ && !(WIDE ? nd[k - rows_].mask : nd[k - rows_].mask & ~mask)) k= nd[k - rows_].skip;
+     nd[s - rows_]= {mask, first, k};
+    }
+   }
+   su[hi - up]= out, lo= up, cur.swap(to), st.swap(su);
   }
-  std::copy(own_lst.begin() + own_off[0], own_lst.begin() + own_off[1], lst.begin());
-  for(const int v: ord) {
-   const int l= lnk[v], c= off[v + 1] - off[v] - (off[l + 1] - off[l]);  // 自分の分の長さ
-   int* dst= lst.data() + off[v];
-   std::copy(own_lst.begin() + own_off[v], own_lst.begin() + own_off[v + 1], dst);
-   std::copy(lst.data() + off[l], lst.data() + off[l + 1], dst + c);
-  }
-  lst_built_= true;
+  n_= hi;
  }
+ // 一致したパターンの番号の列。size() は長さで、要素は順にだけ読める。
+ class Matched {
+  const int* nx;
+  int h, len;
+ public:
+  struct iterator {
+   using iterator_category= std::forward_iterator_tag;
+   using value_type= int;
+   using difference_type= std::ptrdiff_t;
+   using pointer= const int*;
+   using reference= int;
+   const int* nx= nullptr;
+   int i= -1;
+   int operator*() const { return i; }
+   iterator& operator++() { return i= nx[i], *this; }
+   iterator operator++(int) {
+    iterator r= *this;
+    return ++*this, r;
+   }
+   bool operator==(const iterator& r) const { return i == r.i; }
+  };
+  Matched(const int* nx, int h, int len): nx(nx), h(h), len(len) {}
+  iterator begin() const { return {nx, h}; }
+  iterator end() const { return {nx, -1}; }
+  int size() const { return len; }
+  bool empty() const { return !len; }
+ };
 public:
  AhoCorasickAutomaton()= default;
  // ps のパターンから作る。
- template <class Seq> explicit AhoCorasickAutomaton(const std::vector<Seq>& ps) { build(ps); }
+ template <class Seq> explicit AhoCorasickAutomaton(const std::vector<Seq>& ps) {
+  ab.build(ps), w_= int(ab.alpha.size()) + 1, wide_= w_ > 64;
+  if(wide_) build<true>(ps);
+  else build<false>(ps);
+ }
  // 状態の数
  [[gnu::always_inline]] int size() const { return n_; }
  // 根。どの列を読んでも、ここから始める。
  [[gnu::always_inline]] int initial_state() const { return 0; }
  // 状態 s から記号 c を読んだ先。パターンに c が無ければ根。
- [[gnu::always_inline]] int transition(int s, symbol_t c) const { return tab[std::size_t(s) * w_ + ab.column(c)]; }
- // 状態 s の suffix link (s の表す列の真の接尾辞のうち、トライにある最長のものの状態)。根は 0。
+ [[gnu::always_inline]] int transition(int s, symbol_t c) const { return step(s, ab.column(c)); }
+ // 状態 s の suffix link (s の表す列の真の接尾辞のうち、トライにある最長のものの状態)。根は 0 で、ほかは link(s) < s。
  [[gnu::always_inline]] int link(int s) const { return lnk[s]; }
- // 状態 s がパターンで終わるか。
- [[gnu::always_inline]] bool is_accept(int s) const { return off[s] != off[s + 1]; }
- // s で終わるパターンの数 (matched(s).size() と同じだが、番号の列を作らない)。
- [[gnu::always_inline]] int matched_count(int s) const { return off[s + 1] - off[s]; }
- // s で終わるパターンの番号 (suffix link をたどった分を含む。同じパターンが重複していれば、その数だけ入る)。
- // 初めて呼んだときに列を作る。返り値はこのオートマトンの中を見る。
- std::span<const int> matched(int s) const {
-  if(!lst_built_) build_lists();
-  return {lst.data() + off[s], std::size_t(off[s + 1] - off[s])};
- }
+ // i 番目のパターンの状態。
+ [[gnu::always_inline]] int state(int i) const { return fin[i]; }
+ // 状態 s で終わるパターンがあるか (suffix link をたどった分を含む)。
+ [[gnu::always_inline]] bool is_accept(int s) const { return head[s] >= 0; }
+ // s で終わるパターンの数。
+ [[gnu::always_inline]] int matched_count(int s) const { return cnt[s]; }
+ // s で終わるパターンの番号。長い順で、同じパターンが重複していれば、その数だけ番号の小さい順に入る。
+ Matched matched(int s) const { return {nxt.data(), head[s], cnt[s]}; }
 };
 template <class Seq> AhoCorasickAutomaton(const std::vector<Seq>&) -> AhoCorasickAutomaton<typename Seq::value_type>;
