@@ -51,7 +51,10 @@ template <class Int> struct GaussianInteger {
  }
 };
 // x と y の最大公約数。0 との gcd は 0 でないほう、両方 0 なら 0。単位 ±1、±i 倍の不定性がある。
-template <class Int> [[gnu::always_inline]] GaussianInteger<Int> gcd(const GaussianInteger<Int>& x, const GaussianInteger<Int>& y) {
+// 符号つきの型に限るのは、整数の gcd を gcd<unsigned long long>(a, b) と型を書いて呼んだときに、この型が作られてエラーになるのを防ぐため。
+template <class Int>
+ requires(std::is_signed_v<Int>)
+[[gnu::always_inline]] inline GaussianInteger<Int> gcd(const GaussianInteger<Int>& x, const GaussianInteger<Int>& y) {
  if constexpr(sizeof(Int) <= 8) {
   double a= (double)x.a, b= (double)x.b, c= (double)y.a, d= (double)y.b;
   while(c != 0 || d != 0) {
