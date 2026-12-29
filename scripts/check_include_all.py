@@ -16,6 +16,7 @@
 6、7 通り目は、G、V、MOD のようなグローバル変数や、Node、Big のような型を利用者が先に宣言した形。
 関数の中で `using namespace` をしたヘッダが内部の同じ名前を使うと、利用者の名前とあいまいになって組めない (2026-12-29 に two_squares、NTT の核、chromatic_number などで見つけた)。
 ライブラリが公開している名前 (dist、Edge、Tree、Point など) は、ぶつかって当然なので入れない。
+8 通り目は C++20 で組む形。ARCHITECTURE.md の決まりは、ヘッダを C++20 で組めるように書くこと (2026-12-29 に std::unreachable が混ざっていた)。
 構文だけの検査 (-fsyntax-only) なので、1 通りは 10 秒から 30 秒で終わる。
 テンプレートの中の、実体化して初めて出る誤りは見つからない。
 NTT の核は 1 つの翻訳単位に 1 本と決めてあるので、既定の ntt.hpp だけを残し、ほかの核と、それを読むヘッダは除く。
@@ -81,6 +82,7 @@ def sources(headers: list[str]) -> dict[str, str]:
     std = "".join(f"#include <{h}>\n" for h in STD.split()) + "using namespace std;\n"
     result["利用者の変数と関数のあと"] = std + "".join(f"int {x};\n" for x in VARS) + "".join(f"void {x}() {{}}\n" for x in FUNCS) + text(headers)
     result["利用者の型のあと"] = std + "".join(f"struct {x} {{}};\n" for x in TYPES) + text(headers)
+    result["C++20"] = text(headers)
     return result
 
 
@@ -100,7 +102,8 @@ def main() -> int:
         with tempfile.NamedTemporaryFile("w", suffix=".cpp") as f:
             f.write(source)
             f.flush()
-            cmd = [args.cxx, *flags, "-w", "-fsyntax-only", f.name]
+            std = ["-std=gnu++20"] if name == "C++20" else []  # 後に書いた -std が勝つ。ヘッダは C++20 で組めるように書く
+            cmd = [args.cxx, *flags, *std, "-w", "-fsyntax-only", f.name]
             proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         return name, proc.returncode, proc.stderr
 

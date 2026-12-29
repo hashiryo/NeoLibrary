@@ -401,7 +401,7 @@ class SegmentTree {
 #endif
     }
     static unsigned aligned_node(unsigned value) {
-        if (value == 0) std::unreachable();
+        if (value == 0) __builtin_unreachable();
         return value >> std::countr_zero(value);
     }
     void rebuild() {
