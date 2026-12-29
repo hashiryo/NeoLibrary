@@ -9,6 +9,7 @@
 
 namespace ntt_graeffe_internal {
 using namespace neo_ntt_avx2_internal;
+using neo_ntt_avx2_internal::V;  // 利用者が先にグローバルに V を宣言していても、あいまいにしない
 // P - x。x <= P。
 template <unsigned P> V vneg(V x) { return _mm256_sub_epi32(vsplat<P>(P), x); }
 // 定数倍の -c。(P - w) 2^32 / P は整数にならないので、切り捨てた商は 2^32 - 1 - q になる。c.w は 0 でないこと。

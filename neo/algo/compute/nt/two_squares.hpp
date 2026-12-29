@@ -35,7 +35,7 @@ inline std::pair<u64, u64> cornacchia(u64 p) {
 // n = a^2 + b^2 (0 <= a <= b) の 1 組を返す。表せなければ std::nullopt。
 inline std::optional<std::pair<unsigned long long, unsigned long long>> two_squares(unsigned long long n) {
  using namespace two_squares_internal;
- using two_squares_internal::i64, two_squares_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
+ using two_squares_internal::i64, two_squares_internal::u64, two_squares_internal::G;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
  assert(n <= 1000000000000000000ull);
  if(n == 0) return std::pair<u64, u64>{0, 0};
  G acc(1, 0);
@@ -58,7 +58,7 @@ inline std::optional<std::pair<unsigned long long, unsigned long long>> two_squa
 // n = a^2 + b^2 (0 <= a <= b) の組を、1 回ずつ全部返す。順は決めていない。
 inline std::vector<std::pair<unsigned long long, unsigned long long>> two_squares_all(unsigned long long n) {
  using namespace two_squares_internal;
- using two_squares_internal::i64, two_squares_internal::u64;
+ using two_squares_internal::i64, two_squares_internal::u64, two_squares_internal::G;
  assert(n <= 1000000000000000000ull);
  std::vector<std::pair<u64, u64>> ret;
  if(n == 0) {

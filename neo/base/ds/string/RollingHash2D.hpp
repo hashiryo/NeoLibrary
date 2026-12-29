@@ -34,6 +34,7 @@ class RollingHash2D {
  std::vector<std::uint64_t> a, pw1, pw2;
  template <class F> void build(int h_, int w_, F&& val) {
   using namespace rolling_hash_2d_internal;
+  using rolling_hash_2d_internal::M, rolling_hash_2d_internal::add, rolling_hash_2d_internal::mul, rolling_hash_2d_internal::sub;
   h= h_, w= w_, stride= w + 1;
   const auto [b1, b2]= bases();
   pw1.resize(h + 1), pw2.resize(w + 1);
@@ -65,6 +66,7 @@ class RollingHash2D {
  // [xl, xr) x [yl, yr) のハッシュ。0 <= xl <= xr <= h、0 <= yl <= yr <= w。
  [[gnu::always_inline]] std::uint64_t get(int xl, int xr, int yl, int yr) const {
   using namespace rolling_hash_2d_internal;
+  using rolling_hash_2d_internal::M, rolling_hash_2d_internal::add, rolling_hash_2d_internal::mul, rolling_hash_2d_internal::sub;
   assert(0 <= xl && xl <= xr && xr <= h);
   assert(0 <= yl && yl <= yr && yr <= w);
   const std::uint64_t p1= pw1[xr - xl], p2= pw2[yr - yl];

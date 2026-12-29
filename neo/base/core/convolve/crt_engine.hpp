@@ -160,7 +160,7 @@ template <class Kern> struct CrtEngine {
  // 覆えなければ 0。k = 0 は全体の畳み込み (上界 min(n, m) M^2)、k = |S| は Hurwitz 級数環の積。
  static int count_for(int bound_len, int sz, int k, u32 M) {
   using namespace crt_internal;
-  using crt_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
+  using crt_internal::u64, crt_internal::Big;  // 利用者が先に書いた同じ名前の別名や型と、あいまいにしない
   Big b(1);
   for (int i= 0; i <= k; ++i) b.mul_small(u64(bound_len));
   b.mul_small(M), b.mul_small(M);

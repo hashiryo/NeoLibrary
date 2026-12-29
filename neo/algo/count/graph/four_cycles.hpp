@@ -118,7 +118,7 @@ template <bool Simple> void count_by_walk(const Graph& g, long long* ans) {
 }  // namespace four_cycles_internal
 template <EdgeRange Es> std::vector<long long> four_cycles_per_edge(int n, const Es& es) {
  using namespace four_cycles_internal;
- using four_cycles_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
+ using four_cycles_internal::u32, four_cycles_internal::Graph;  // 利用者が先に書いた同じ名前の別名や型と、あいまいにしない
  const u32 N= n, m= u32(es.size());
  std::vector<long long> ans(m);
  // (次数, 番号) の順位。次数は多重辺も数える。

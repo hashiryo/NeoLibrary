@@ -148,7 +148,7 @@ inline int greedy_colors(int n, const int* adj) {
 template <EdgeRange Es>
 inline int chromatic_number(int n, const Es& es) {
  using namespace chromatic_number_internal;
- using chromatic_number_internal::u64;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
+ using chromatic_number_internal::u64, chromatic_number_internal::MOD;  // 利用者が先に書いた同じ名前の別名や定数と、あいまいにしない
  assert(0 <= n && n <= 25);  // 記憶域が 2^n なので、使うのは n <= 20 ほどまで
  if(n == 0) return 0;
  int adj[25]= {};

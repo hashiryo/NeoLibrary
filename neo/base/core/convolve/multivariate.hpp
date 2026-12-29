@@ -154,6 +154,7 @@ template <unsigned P> struct Rows {
  // dst = a w (add なら dst += a w)。
  template <bool add> static void mul(Z* dst, const Z* a, const Z* w, int n) {
   using namespace neo_ntt_avx2_internal;
+  using neo_ntt_avx2_internal::V;
   int i= 0;
   for (; i + 8 <= n; i+= 8) {
    V x= vmul<P>(vload<P>(words(a + i)), vload<P>(words(w + i)));
@@ -177,6 +178,7 @@ template <unsigned P> struct Rows {
  // 偶数と奇数のレーンの和 e と o を 2^32 で割り、2P 未満にして 1 本に戻す。和は 2^34 P 近くまであるので、P の倍数を足す還元では溢れる。2^32 で割った商どうしの差で求める。
  [[gnu::always_inline]] static __m256i reduce(__m256i e, __m256i o) {
   using namespace neo_ntt_avx2_internal;
+  using neo_ntt_avx2_internal::V;
   const V pv= vsplat<P>(P), inv= vsplat<P>(0u - mc<P>::ni);
   const V p= _mm256_mul_epu32(_mm256_mul_epu32(e, inv), pv), q= _mm256_mul_epu32(_mm256_mul_epu32(o, inv), pv);
   const V t= _mm256_sub_epi32(vlow<P>(_mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xAA)), _mm256_blend_epi32(_mm256_srli_epi64(p, 32), q, 0xAA));
@@ -186,6 +188,7 @@ template <unsigned P> struct Rows {
  // 積は 64 bit のまま足し、還元は最後の 1 回だけにする。組ごとに還元する形より、掛け算が 3 分の 1 になる。
  static void dot(Z* h, const Z* f, const Z* g, const u32* x, const u32* y, int count) {
   using namespace neo_ntt_avx2_internal;
+  using neo_ntt_avx2_internal::V;
   const V zero= _mm256_setzero_si256();
   const auto step= [&](V& e, V& o, const u32* a, const u32* b) __attribute__((always_inline)) {
    const V u= vload<P>(a), v= vload<P>(b);

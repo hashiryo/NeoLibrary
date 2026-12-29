@@ -49,6 +49,7 @@ template <class K> Mat<K> mul(const Mat<K>& a, const Mat<K>& b) {
 template <class Conv= convolve_internal::Auto, class K>
 std::vector<std::vector<K>> polynomial_matrix_prod(const std::vector<std::vector<std::vector<K>>>& m, unsigned long long k) {
  using namespace polynomial_matrix_internal;
+ using polynomial_matrix_internal::Mat, polynomial_matrix_internal::mul;  // 利用者が先に書いた同じ名前と、あいまいにしない
  const int d= int(m.size());
  assert((d == 0 || int(m[0].size()) == d));
  for (int i= 0; i < d; ++i) assert(int(m[i].size()) == d);
