@@ -247,3 +247,31 @@ inline std::array<unsigned, 4> sb_approx(unsigned n, unsigned x, unsigned y) {
   if(approx_div<false>(a, b, rx, ry, lx, ly, n, sw, out)) return res;
  }
 }
+namespace stern_brocot_internal {
+// sb_search の端 (a, b) を (c, d) ずつ進める dfs。(a, b) に (c, d) を足した分数が pred で side と同じ真偽になる間、
+// (c, d) を 2 倍して深く試し、戻ってきたら 1 倍を足せるかを見る。上限は割り算を使わず c <= n - a と d <= n - b で見る。
+template <class Pred>
+inline bool search_dfs(bool side, u64& a, u64& b, u64 c, u64 d, u64 n, const Pred& pred) {
+ auto ok= [&]() {
+  if(c > n - a || d > n - b) return false;
+  return pred(a + c, b + d) == side;
+ };
+ if(!ok()) return false;
+ if(!search_dfs(side, a, b, c + c, d + d, n, pred) || ok()) a+= c, b+= d;
+ return true;
+}
+}
+// 分子と分母がどちらも n 以下の既約分数のうち、pred(a, b) が真 (a/b が境目以下) となる最大のもの a/b と、
+// 偽となる最小のもの c/d を {a, b, c, d} で返す。無ければ 0/1 と 1/0 を返す。pred に渡すのは既約分数だけで、
+// pred(0, 1) と pred(1, 0) は呼ばない。1 <= n < 2^63 を受け、途中の計算は 64 bit で収まる。
+// 端 L= a/b (真側、初めは 0/1) と R= c/d (偽側、初めは 1/0) を持ち、中間数 (a+c)/(b+d) が真なら (a, b) を、
+// 偽なら (c, d) を動く端にして、歩数を倍々に伸ばして上限か真偽が変わるまで進める。pred の呼び出しは O(log n) 回。
+// procon-judge の atcoder-abc333-g で 5 通りの形を比べ、x64-gcc の CI のランナーで最も速かった形。
+template <class Pred>
+inline std::array<unsigned long long, 4> sb_search(unsigned long long n, const Pred& pred) {
+ using namespace stern_brocot_internal;
+ using stern_brocot_internal::u64;
+ u64 a= 0, b= 1, c= 1, d= 0;
+ while(search_dfs(true, a, b, c, d, n, pred) || search_dfs(false, c, d, a, b, n, pred));
+ return {a, b, c, d};
+}
