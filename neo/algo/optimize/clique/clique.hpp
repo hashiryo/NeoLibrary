@@ -9,11 +9,13 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "neo/algo/optimize/clique/sparse_independent_set.hpp"
 #include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフの最大クリーク、最大独立集合、最小頂点被覆、クリークの列挙。
 // 頂点は 0 から n - 1 の番号で、es は辺 {u, v} の並び (EdgeRange)。自己ループは無視し、多重辺は 1 本として扱う。
 // - max_clique(n, es): 最大クリークを 1 つ返す。
-// - max_independent_set(n, es): 最大独立集合を 1 つ返す (補グラフの最大クリーク)。
+// - max_independent_set(n, es): 最大独立集合を 1 つ返す。補グラフの最大クリークと、sparse_independent_set.hpp の
+//   branch-and-reduce (max_independent_set_sparse) のうち、n と辺の本数から選んだほうで解く。
 // - min_vertex_cover(n, es): 最小頂点被覆を 1 つ返す (最大独立集合の補集合)。
 // - enumerate_cliques(n, es, out): 空でないクリークを 1 つずつ out(clique) に渡す。
 // 返す頂点の並びは探索で選んだ順で、番号の昇順ではない。最大のものは複数あることがあり、そのうちの 1 つを返す。
@@ -386,6 +388,14 @@ template <bool COMP, EdgeRange Es, class Wt> std::vector<int> solve(int n, const
   if(vs.size() > 512) return solve_split(es, w, vs, id);
  return with_words(int(vs.size()), [&]<int W>() { return solve_whole<W, COMP>(es, w, vs, id); });
 }
+// 最大独立集合を sparse_independent_set.hpp の branch-and-reduce で解くかどうか。m は es の長さ。
+// n が補グラフのビット列の上限 (512 * 64 語) を超えるとき、平均次数 2m/n が 4 以下のとき、
+// n が 4096 以上で辺の密度 m / (n(n - 1) / 2) が 1% 以下のときに使う。測った表は md/algo/optimize/clique/clique.md にある。
+[[gnu::always_inline]] inline bool use_sparse_independent_set(int n, std::size_t m) {
+ if(n > 512 * 64) return true;
+ if(m <= 2 * std::size_t(n)) return true;
+ return n >= 4096 && 200ull * m <= 1ull * n * (n - 1);
+}
 // 1 行 w 語の bitset a の、頂点 v の行の先頭。
 [[gnu::always_inline]] inline const u128* row(const std::vector<u128>& a, int w, int v) { return a.data() + std::size_t(v) * w; }
 // 1 行の 1 の数。
@@ -411,8 +421,12 @@ template <EdgeRange Es> inline std::vector<u128> build(int n, const Es& es) {
 }  // namespace clique_internal
 // 最大クリークを 1 つ返す。頂点の並びは選んだ順で、番号の昇順ではない。
 template <EdgeRange Es> inline std::vector<int> max_clique(int n, const Es& es) { return clique_internal::solve<false>(n, es, clique_internal::Unit()); }
-// 最大独立集合を 1 つ返す。補グラフの最大クリーク。頂点の並びは選んだ順で、番号の昇順ではない。
-template <EdgeRange Es> inline std::vector<int> max_independent_set(int n, const Es& es) { return clique_internal::solve<true>(n, es, clique_internal::Unit()); }
+// 最大独立集合を 1 つ返す。n が大きいときと辺が少ないときは branch-and-reduce、それ以外は補グラフの最大クリークで解く。
+// 頂点の並びは選んだ順で、番号の昇順ではない。
+template <EdgeRange Es> inline std::vector<int> max_independent_set(int n, const Es& es) {
+ if(clique_internal::use_sparse_independent_set(n, es.size())) return max_independent_set_sparse(n, es);
+ return clique_internal::solve<true>(n, es, clique_internal::Unit());
+}
 // 最小頂点被覆を 1 つ返す。番号の昇順。大きさは n - (最大独立集合の大きさ) で、補集合が最大独立集合になる。
 template <EdgeRange Es> inline std::vector<int> min_vertex_cover(int n, const Es& es) {
  std::vector<char> in(n, 0);
