@@ -14,8 +14,9 @@
 // 引いたあとに 1 + i を割れるだけ割る。共通に持っていた 1 + i は最後に掛け戻す。引くときは 4 つの単位 (±1、±i) の
 // うち差のノルムが最小になるものを選ぶ (単位を掛けないと、x = 1、y = i のようなノルムの等しい組で回り続ける)。
 // ノルムは Int で計算するので、|a| と |b| が 3 × 10^9 未満なら long long に収まる。
-template <class Int> struct GaussianInteger {
- static_assert(std::is_signed_v<Int>, "GaussianInteger は符号つきの整数の型で使う");
+// 整数の型は符号つきに限る。制約をクラスに付けるのは、整数の gcd を gcd<unsigned long long>(a, b) と型を書いて呼んだときに、
+// ガウス整数の gcd の候補が黙って外れるようにするため (関数の側の制約では、clang がこの型を作ってエラーにする)。
+template <class Int> requires std::is_signed_v<Int> struct GaussianInteger {
  using T= Int;
  T a= T(), b= T();
  constexpr GaussianInteger()= default;
@@ -51,9 +52,7 @@ template <class Int> struct GaussianInteger {
  }
 };
 // x と y の最大公約数。0 との gcd は 0 でないほう、両方 0 なら 0。単位 ±1、±i 倍の不定性がある。
-// 符号つきの型に限るのは、整数の gcd を gcd<unsigned long long>(a, b) と型を書いて呼んだときに、この型が作られてエラーになるのを防ぐため。
 template <class Int>
- requires(std::is_signed_v<Int>)
 [[gnu::always_inline]] inline GaussianInteger<Int> gcd(const GaussianInteger<Int>& x, const GaussianInteger<Int>& y) {
  if constexpr(sizeof(Int) <= 8) {
   double a= (double)x.a, b= (double)x.b, c= (double)y.a, d= (double)y.b;
