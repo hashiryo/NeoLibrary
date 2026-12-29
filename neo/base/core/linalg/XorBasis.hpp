@@ -357,19 +357,20 @@ template <class U, class Range> XorBasis<U> intersection(const XorBasis<U>& a, c
 // 列 a の区間 [l, r) の元の張る空間を問う。接頭辞 a[0..r) ごとに、要 h ごとに最も右の元を残す基底 (欄 h の元 b[h] と、それを
 // 作った元の位置 p[h]) を考える。新しい元を入れるときは、上の bit から見て、その欄の元より新しいほうを欄に残し、2 つの xor を
 // 古いほうの位置で下へ流す。こうすると、位置が l 以上の欄の元が a[l..r) の張る空間の基底になる。
-// 写しは 16 個おきにだけ持つ。問い合わせでは r を 16 の倍数 kB に切り下げた写しの、位置が l 以上の欄 (a[l..kB) の基底) で、
-// x と残りの元 a[max(kB, l)..r) (15 個以下) を上の bit から min の形で消す。消したあとの x と残りの元は写しの要をどれも
-// 持たないので、残りの元を入れた順に互いに消してから x に当てれば、x が区間の元の和で書けるかが分かる。写しは欄が
-// L = (a の元の最上位の bit の位置の最大) + 1 個で、(N / 16 + 1) L 個の (U, int) と a の写しを持つ (U = u64、N = 4 × 10^5、
-// L = 60 で 21 MB ほど)。procon-judge の atcoder-abc223-h で書き比べた snap16_red の形。
+// 写しは B 個おき (U が 64 bit なら 16、ほかは 8) にだけ持つ。問い合わせでは r を B の倍数 kB に切り下げた写しの、位置が
+// l 以上の欄 (a[l..kB) の基底) で、x と残りの元 a[max(kB, l)..r) (B - 1 個以下) を上の bit から min の形で消す。消したあとの
+// x と残りの元は写しの要をどれも持たないので、残りの元を入れた順に互いに消してから x に当てれば、x が区間の元の和で書けるかが
+// 分かる。残りの元は、64 bit なら AVX2 の 4 本、32 bit なら 1 本に持って欄ごとに消す。写しは欄が L = (a の元の最上位の bit の
+// 位置の最大) + 1 個で、(N / B + 1) L 個の (U, int) と a の写しを持つ (U = u64、N = 4 × 10^5、L = 60 で 21 MB ほど)。
+// procon-judge の atcoder-abc223-h (64 bit) と cf-1100-f (32 bit) の書き比べで選んだ形。
 template <class U= std::uint64_t> class RangeXorBasis {
- static constexpr int W= int(sizeof(U)) * 8, B= 16;
+ static constexpr int W= int(sizeof(U)) * 8, B= sizeof(U) == 8 ? 16 : 8;
  int n= 0, L= 0;
  std::vector<U> a, sb;  // sb[k L + h] は a[0..kB) の基底の欄 h の元 (無ければ 0)
  std::vector<int> sp;   // sp[k L + h] はその位置 (無ければ -1)
- // e[0..16) に a[max(kB, l)..r) を置き、f(m) を写し k の位置が l 以上の欄の元 m (上の bit から順、ほかの欄は 0) で呼び
- // ながら e を消し、e を入れた順に互いに消す。e の数を返す。U が 64 bit なら、e を AVX2 の 4 本に持って欄ごとに消す。欄 h の
- // 元は最上位の bit が h なので、e の bit h を符号の位置へずらし、それが立っている lane だけ m との xor に取り替える。
+ // e[0..B) に a[max(kB, l)..r) を置き、f(m) を写し k の位置が l 以上の欄の元 m (上の bit から順、ほかの欄は 0) で呼び
+ // ながら e を消し、e を入れた順に互いに消す。e の数を返す。U が 64 bit か 32 bit なら、e を AVX2 の 4 本か 1 本に持って欄ごとに
+ // 消す。欄 h の元は最上位の bit が h なので、e の bit h を符号の位置へずらし、それが立っている lane だけ m との xor に取り替える。
  template <class F> int run(int l, int r, U* e, F&& f) const {
   const int k= r / B, s= std::max(k * B, l), ne= std::max(r - s, 0);
   for(int t= 0; t < ne; ++t) e[t]= a[s + t];
@@ -400,6 +401,22 @@ template <class U= std::uint64_t> class RangeXorBasis {
       }
      }
      _mm256_storeu_si256((__m256i*)e, E0), _mm256_storeu_si256((__m256i*)(e + 4), E1), _mm256_storeu_si256((__m256i*)(e + 8), E2), _mm256_storeu_si256((__m256i*)(e + 12), E3);
+    }
+   if constexpr(sizeof(U) == 4)
+    if(ne) {
+     done= true;
+     for(int t= ne; t < B; ++t) e[t]= 0;
+     __m256i E= _mm256_loadu_si256((const __m256i*)e);
+     __m256i C= _mm256_set1_epi32(31 - L);
+     const __m256i one= _mm256_set1_epi32(1);
+     for(int h= L; h--;) {
+      const U m= b[h] & (U(0) - U(p[h] >= l));
+      f(m);
+      const __m256i M= _mm256_set1_epi32(int(m));
+      C= _mm256_add_epi32(C, one);
+      E= _mm256_castps_si256(_mm256_blendv_ps(_mm256_castsi256_ps(E), _mm256_castsi256_ps(_mm256_xor_si256(E, M)), _mm256_castsi256_ps(_mm256_sllv_epi32(E, C))));
+     }
+     _mm256_storeu_si256((__m256i*)e, E);
     }
    if(!done) {
     for(int h= L; h--;) {
