@@ -8,9 +8,10 @@
 #include "neo/base/core/nt/inv_gcd.hpp"
 // 1 <= M < 2^63 の任意の法 (偶数も合成数もよい) の掛け算 mul_mod と累乗 pow_mod、と実行時に法を決める薄い型。
 // 法の上限 2^63 は、値どうしの和 (2M - 2) が u64 に収まり、値が i64 にも収まることから来る。
-// mul_mod は 128 bit の積を 1 回の割り算で還元する。速さはほぼ効かない場面 (行列の累乗、CRT の合成、乱択) 向けで、
-// 速さが要る所では法ごとの部品 (ZMod、Montgomery、Barrett) を使う。
+// mul_mod は 128 bit の積の剰余を取る。割り算は libgcc の呼び出しになって遅いので、速さがほぼ効かない場面 (CRT の合成、乱択)
+// 向けで、速さが要る所では法ごとの部品 (ZMod、Montgomery、Barrett) を使う。
 // RuntimeMod64 は ZMod<0> の 64 bit 版で、使う側の形 (演算子、pow、inv、val、mod、read、write) を ZMod にそろえてある。
+// 掛け算は set_mod で作った Div2By1Mod64 で還元するので、128 bit の割り算はしない。
 // 逆元は法と互いに素のときだけ求まり (inv_gcd の拡張ユークリッド)、そうでなければ assert で止まる。
 // 速く回す所には、法を固定して前計算を持つ還元の道具 Montgomery64 (奇数の法 < 2^62) と Div2By1Mod64 (2^64 未満の任意の法) を使う。
 // 値は u64 のまま持ち、to で表現に移り、from で戻す。どちらも今の Library の MP_Mo64 と MP_D2B1 と同じ式で、
@@ -34,6 +35,71 @@ inline constexpr unsigned long long pow_mod(unsigned long long a, unsigned long 
   if (e & 1) r= mul_mod(r, a, m);
  return r;
 }
+// 1 <= M < 2^64 の任意の法 (偶数も合成数もよい) M の div2by1 (Granlund–Montgomery)。値は 0 以上 M 未満で持つ。
+// 法を D = M 2^s (最上位の bit を立てたもの) に直し、v = floor((2^128 - 1) / D) の下 64 bit を使う。
+// 法が 2^63 以上なら s = 0 で、積をそのまま還元できる (今の首位の div2by164 と同じ式)。2^63 未満のときだけ積を
+// s だけずらしてから還元する。mul は s = 0 かどうかで 1 回分岐するが、法が定数のときはコンパイラが畳む。
+// 今の Library の MP_D2B1_1 と MP_D2B1_2 の 2 つを、この 1 つでまかなう。
+class Div2By1Mod64 {
+ using u64= mod64_internal::u64;
+ using u128= mod64_internal::u128;
+ u64 m_, d_, v_;
+ int s_;
+ // 法の約束を、シフトと割り算の前に確かめる。
+ static constexpr u64 normalized(u64 m) {
+  assert(1 <= m);
+  return m << std::countl_zero(m);
+ }
+ public:
+ constexpr Div2By1Mod64(u64 m): m_(m), d_(normalized(m)), v_(u64(u128(-1) / d_)), s_(std::countl_zero(m)) {}
+ constexpr u64 mod() const { return m_; }
+ // n を 0 以上 M 未満に直す。値はそのままの数で持つので、from は恒等にある。
+ [[gnu::always_inline]] constexpr u64 to(u64 n) const { return n % m_; }
+ [[gnu::always_inline]] constexpr u64 from(u64 a) const { return a; }
+ // M 未満の値どうしの積。l と r は M 未満で、結果も M 未満。
+ [[gnu::always_inline]] constexpr u64 mul(u64 l, u64 r) const {
+  const u128 n= u128(l) * r;
+  return s_ ? rem_shift(n) : rem_top(n);
+ }
+ // M 未満の値どうしの和と差。結果も M 未満。和は u64 からあふれうるので、あふれたら先に M を引く。
+ // 繰り上がりの判定はマスクで書く。if にすると、法が定数のときに GCC が積のたびの分岐を残し、
+ // 一様な入力で当たり外れが半々になる (self/modulo-test/static-2pow64-1 の 1.49 倍の差はこれと見ている)。
+ [[gnu::always_inline]] constexpr u64 plus(u64 l, u64 r) const {
+  u64 s= l + r;
+  s-= m_ & (0 - u64(s < l));
+  s-= m_ & (0 - u64(s >= m_));
+  return s;
+ }
+ [[gnu::always_inline]] constexpr u64 diff(u64 l, u64 r) const { return plus(l, m_ - r); }
+ // 2M 未満の n を M 未満に直す。
+ [[gnu::always_inline]] constexpr u64 norm(u64 n) const { return n >= m_ ? n - m_ : n; }
+ constexpr u64 pow(u64 a, u64 e) const {
+  u64 r= to(1), b= a;
+  for(; e; e>>= 1, b= mul(b, b))
+   if(e & 1) r= mul(r, b);
+  return r;
+ }
+ private:
+ // 0 <= n < D 2^64 の n の剰余 (D 未満)。s = 0 のとき (法が 2^63 以上)。
+ [[gnu::always_inline]] constexpr u64 rem_top(u128 n) const {
+  const u128 q= u128(v_) * u64(n >> 64) + n;
+  const u64 q1= u64(q >> 64) + 1;
+  u64 r= u64(n) - q1 * d_;
+  if(r > u64(q)) r+= d_;
+  if(r >= d_) r-= d_;
+  return r;
+ }
+ // 一般の s。n を s だけずらしてから同じ還元をし、戻す。0 <= n < M 2^64。
+ [[gnu::always_inline]] constexpr u64 rem_shift(u128 n) const {
+  n<<= s_;
+  const u128 q= u128(v_) * u64(n >> 64) + n;
+  const u64 q1= u64(q >> 64) + 1;
+  u64 r= u64(n) - q1 * d_;
+  if(r > u64(q)) r+= d_;
+  if(r >= d_) r-= d_;
+  return r >> s_;
+ }
+};
 class RuntimeMod64 {
  using u64= mod64_internal::u64;
  using u128= mod64_internal::u128;
@@ -41,6 +107,7 @@ class RuntimeMod64 {
  using i64= mod64_internal::i64;
  // 法。ZMod<0> と同じく、u32 で持つと配列への書き込みのたびに GCC が読み直すので、u64 で持つ。
  static inline u64 m_= 1;
+ static inline Div2By1Mod64 br_{1};  // 掛け算の還元。set_mod のたびに作り直す
  u64 v;  // m_ 未満
  template <class T> static u64 conv(T n) {
   if constexpr (sizeof(T) > 8) {
@@ -58,7 +125,7 @@ class RuntimeMod64 {
  // 法を決める。1 <= m < 2^63。それまでに作った値は使えなくなる。
  static void set_mod(u64 m) {
   assert(1 <= m && m < (u64(1) << 63));
-  m_= m;
+  m_= m, br_= Div2By1Mod64(m);
  }
  constexpr RuntimeMod64(): v(0) {}
  template <class T, std::enable_if_t<std::is_integral_v<T>, int> = 0> RuntimeMod64(T n): v(conv(n)) {}
@@ -71,7 +138,7 @@ class RuntimeMod64 {
  constexpr u64 val() const { return v; }
  [[gnu::always_inline]] RuntimeMod64& operator+=(RuntimeMod64 r) { return v+= r.v, v= v >= m_ ? v - m_ : v, *this; }
  [[gnu::always_inline]] RuntimeMod64& operator-=(RuntimeMod64 r) { return v= v < r.v ? v + (m_ - r.v) : v - r.v, *this; }
- [[gnu::always_inline]] RuntimeMod64& operator*=(RuntimeMod64 r) { return v= mul_mod(v, r.v, m_), *this; }
+ [[gnu::always_inline]] RuntimeMod64& operator*=(RuntimeMod64 r) { return v= br_.mul(v, r.v), *this; }
  [[gnu::always_inline]] RuntimeMod64& operator/=(RuntimeMod64 r) { return *this*= r.inv(); }
  [[gnu::always_inline]] RuntimeMod64 operator-() const { return RuntimeMod64() - *this; }
  friend RuntimeMod64 operator+(RuntimeMod64 l, RuntimeMod64 r) { return l+= r; }
@@ -164,71 +231,6 @@ class Montgomery64 {
  private:
  // 0 <= w < M 2^64 の w の還元。結果は 2M 未満。
  [[gnu::always_inline]] constexpr u64 reduce(u128 w) const { return u64(w >> 64) + m_ - u64((u128(u64(w) * iv_) * m_) >> 64); }
-};
-// 1 <= M < 2^64 の任意の法 (偶数も合成数もよい) M の div2by1 (Granlund–Montgomery)。値は 0 以上 M 未満で持つ。
-// 法を D = M 2^s (最上位の bit を立てたもの) に直し、v = floor((2^128 - 1) / D) の下 64 bit を使う。
-// 法が 2^63 以上なら s = 0 で、積をそのまま還元できる (今の首位の div2by164 と同じ式)。2^63 未満のときだけ積を
-// s だけずらしてから還元する。mul は s = 0 かどうかで 1 回分岐するが、法が定数のときはコンパイラが畳む。
-// 今の Library の MP_D2B1_1 と MP_D2B1_2 の 2 つを、この 1 つでまかなう。
-class Div2By1Mod64 {
- using u64= mod64_internal::u64;
- using u128= mod64_internal::u128;
- u64 m_, d_, v_;
- int s_;
- // 法の約束を、シフトと割り算の前に確かめる。
- static constexpr u64 normalized(u64 m) {
-  assert(1 <= m);
-  return m << std::countl_zero(m);
- }
- public:
- constexpr Div2By1Mod64(u64 m): m_(m), d_(normalized(m)), v_(u64(u128(-1) / d_)), s_(std::countl_zero(m)) {}
- constexpr u64 mod() const { return m_; }
- // n を 0 以上 M 未満に直す。値はそのままの数で持つので、from は恒等にある。
- [[gnu::always_inline]] constexpr u64 to(u64 n) const { return n % m_; }
- [[gnu::always_inline]] constexpr u64 from(u64 a) const { return a; }
- // M 未満の値どうしの積。l と r は M 未満で、結果も M 未満。
- [[gnu::always_inline]] constexpr u64 mul(u64 l, u64 r) const {
-  const u128 n= u128(l) * r;
-  return s_ ? rem_shift(n) : rem_top(n);
- }
- // M 未満の値どうしの和と差。結果も M 未満。和は u64 からあふれうるので、あふれたら先に M を引く。
- // 繰り上がりの判定はマスクで書く。if にすると、法が定数のときに GCC が積のたびの分岐を残し、
- // 一様な入力で当たり外れが半々になる (self/modulo-test/static-2pow64-1 の 1.49 倍の差はこれと見ている)。
- [[gnu::always_inline]] constexpr u64 plus(u64 l, u64 r) const {
-  u64 s= l + r;
-  s-= m_ & (0 - u64(s < l));
-  s-= m_ & (0 - u64(s >= m_));
-  return s;
- }
- [[gnu::always_inline]] constexpr u64 diff(u64 l, u64 r) const { return plus(l, m_ - r); }
- // 2M 未満の n を M 未満に直す。
- [[gnu::always_inline]] constexpr u64 norm(u64 n) const { return n >= m_ ? n - m_ : n; }
- constexpr u64 pow(u64 a, u64 e) const {
-  u64 r= to(1), b= a;
-  for(; e; e>>= 1, b= mul(b, b))
-   if(e & 1) r= mul(r, b);
-  return r;
- }
- private:
- // 0 <= n < D 2^64 の n の剰余 (D 未満)。s = 0 のとき (法が 2^63 以上)。
- [[gnu::always_inline]] constexpr u64 rem_top(u128 n) const {
-  const u128 q= u128(v_) * u64(n >> 64) + n;
-  const u64 q1= u64(q >> 64) + 1;
-  u64 r= u64(n) - q1 * d_;
-  if(r > u64(q)) r+= d_;
-  if(r >= d_) r-= d_;
-  return r;
- }
- // 一般の s。n を s だけずらしてから同じ還元をし、戻す。0 <= n < M 2^64。
- [[gnu::always_inline]] constexpr u64 rem_shift(u128 n) const {
-  n<<= s_;
-  const u128 q= u128(v_) * u64(n >> 64) + n;
-  const u64 q1= u64(q >> 64) + 1;
-  u64 r= u64(n) - q1 * d_;
-  if(r > u64(q)) r+= d_;
-  if(r >= d_) r-= d_;
-  return r >> s_;
- }
 };
 // 旧い名前。置いたときからある提出が書き換えなしで組めるように別名で残す。
 using Div2By164= Div2By1Mod64;
