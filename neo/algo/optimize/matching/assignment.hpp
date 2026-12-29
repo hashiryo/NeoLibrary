@@ -22,11 +22,14 @@
 // だけ、列のポテンシャルを列ごとの最小で始める (n < m で使うと、割り当てない列のポテンシャルがそろわず正しくない)。
 // 縮約費用が同じ列のうちでは、空いている列を選ぶ。行が列より多ければ転置して解く。整数の費用は、(n + m) A < 2^56 で
 // あること (i64 の鍵に、2 倍した縮約費用とポテンシャルの和を持つため)。
+// 和と双対は、64 bit より小さい整数の型の費用でも long long で返す。
+// 和は行の数に比例し、双対は費用の 3 倍ほどになるので、費用の型 (int) に収まらないことがある。
 // 方式は procon-judge の yosupo-assignment で比べて選んだ (hungarian_avx2_cr)。記録は algo-notes の notes/network-flow.md。
 template <class Cost> struct Assignment {
- Cost cost;
- std::vector<int> col;    // 行 i の列。割り当てられない行は -1
- std::vector<Cost> u, v;  // 行と列の双対
+ using Value= std::conditional_t<std::is_integral_v<Cost> && (sizeof(Cost) < sizeof(long long)), long long, Cost>;
+ Value cost;
+ std::vector<int> col;     // 行 i の列。割り当てられない行は -1
+ std::vector<Value> u, v;  // 行と列の双対
 };
 namespace assignment_internal {
 using i64= long long;
@@ -267,7 +270,8 @@ template <class Cost> Assignment<Cost> assignment(int n, int m, const std::vecto
  assert((long long)a.size() == (long long)n * m);
  const bool tr= n > m;
  const int N= tr ? m : n, M= tr ? n : m;
- Assignment<Cost> ret{0, std::vector<int>(n, -1), std::vector<Cost>(n), std::vector<Cost>(m)};
+ using V= typename Assignment<Cost>::Value;
+ Assignment<Cost> ret{0, std::vector<int>(n, -1), std::vector<V>(n), std::vector<V>(m)};
  std::vector<int> p;
  // 解く向きの (i, j)。perfect でなければ 0 で切り詰める。
  auto at= [&](int i, int j) {
@@ -277,15 +281,15 @@ template <class Cost> Assignment<Cost> assignment(int n, int m, const std::vecto
  };
  auto finish= [&](const auto& u, const auto& v) {
   // p[j] は解く向きの列 j の行 (1 始まり)。元の向きに戻し、最大化なら双対の符号を戻す。
-  const Cost sg= maximize ? -1 : 1;
+  const V sg= maximize ? -1 : 1;
   for(int j= 1; j <= M; ++j)
    if(p[j]) {
     const int i= p[j] - 1, jj= j - 1;
     if(tr) ret.col[jj]= i;
     else ret.col[i]= jj;
    }
-  for(int i= 0; i < N; ++i) (tr ? ret.v : ret.u)[i]= sg * Cost(u[i + 1]);
-  for(int j= 0; j < M; ++j) (tr ? ret.u : ret.v)[j]= sg * Cost(v[j + 1]);
+  for(int i= 0; i < N; ++i) (tr ? ret.v : ret.u)[i]= sg * V(u[i + 1]);
+  for(int j= 0; j < M; ++j) (tr ? ret.u : ret.v)[j]= sg * V(v[j + 1]);
   for(int i= 0; i < n; ++i)
    if(const int j= ret.col[i]; j >= 0) {
     const Cost x= a[(size_t)i * m + j];
