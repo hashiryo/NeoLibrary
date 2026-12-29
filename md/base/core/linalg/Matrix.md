@@ -57,9 +57,9 @@ bool operator==(const Matrix& l, const Matrix& r);
 
 `BitMatrix` にしか無い口 (各行を文字列で与えるコンストラクタ、`transposed_from`、`to_strings`、`get`、`set`、`flip`、`row_words`、`words`) は、`Matrix<ZMod<2>>` からも使えます。`transitive_closure` は or と and の推移閉包で GF(2) の演算ではないので、`Matrix<ZMod<2>>` にはありません。
 
-行列式、階数、連立方程式、核、逆行列は、[det](../../../algo/compute/linalg/det.md)、[matrix_rank](../../../algo/compute/linalg/matrix_rank.md)、[solve](../../../algo/compute/linalg/solve.md) (`solve`、`solve_with_kernel`、`kernel`)、[inverse](../../../algo/compute/linalg/inverse.md) と同名の自由関数を `Matrix<ZMod<2>>` に対して呼べます。中は `BitMatrix` の同じ名前の関数で、これらの多重定義は [gf2_matrix](gf2_matrix.md) が置きます。これらのヘッダと一緒に include したときも、template の汎用の版ではなく `Matrix<ZMod<2>>` を受ける版が選ばれます。
+行列式、階数、連立方程式、核、逆行列、余因子行列、パフィアン、上 Hessenberg 形、特性多項式は、[det](../../../algo/compute/linalg/det.md)、[matrix_rank](../../../algo/compute/linalg/matrix_rank.md)、[solve](../../../algo/compute/linalg/solve.md) (`solve`、`solve_with_kernel`、`kernel`)、[inverse](../../../algo/compute/linalg/inverse.md)、[adjugate](../../../algo/compute/linalg/adjugate.md)、[pfaffian](../../../algo/compute/linalg/pfaffian.md)、[characteristic_polynomial](../../../algo/compute/linalg/characteristic_polynomial.md) (`hessenberg`、`characteristic_polynomial`) と同名の自由関数を `Matrix<ZMod<2>>` に対して呼べます。これらの多重定義は [gf2_matrix](gf2_matrix.md) が置きます。これらのヘッダと一緒に include したときも、template の汎用の版ではなく `Matrix<ZMod<2>>` を受ける版が選ばれます。
 
-`characteristic_polynomial`、`adjugate`、`det_of_first_degree_poly_mat`、`pfaffian`、[matrix_closure](matrix_closure.md) の `closure` と `closure_with_cycle` は `Matrix<ZMod<2>>` では組めません (行列の中身の配列 `a` や `h` を直に読むためです)。`MinimalPolynomial` は行列を直接は受けませんが、`[&](std::vector<ZMod<2>> v) { return a * v; }` のようなラムダを渡せば使えます。
+`det_of_first_degree_poly_mat` と、[matrix_closure](matrix_closure.md) の `closure`、`closure_with_cycle` は `Matrix<ZMod<2>>` では組めません (行列の中身の配列 `a` や `h` を直に読むためです)。`MinimalPolynomial` は行列を直接は受けませんが、`[&](std::vector<ZMod<2>> v) { return a * v; }` のようなラムダを渡せば使えます。
 
 `SquareMatrix<ZMod<2>, N>` は、これまでどおり要素ごとの実装です。
 
