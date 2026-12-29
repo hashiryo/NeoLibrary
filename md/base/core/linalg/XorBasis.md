@@ -36,7 +36,7 @@ template <class Queries, class F> static void offline(const std::vector<U>& a, c
 
 `RangeXorBasis` の区間は半開区間で、$0 \le l \le r \le N$ です。$l = r$ の空の区間は {0} を張るとみます。構築は $O(N L)$、1 回の問い合わせは $O(B L)$ ほどです (L は列の値の最上位の bit の位置の最大に 1 を足したもの、B は写しの間隔で、U が 64 bit なら 16、ほかは 8)。64 bit と 32 bit の値では、区間の端の残りの元を AVX2 でまとめて消します。メモリは $(N / B + 1) L$ 組の (U, int) と列の写しで、U = u64、$N = 4 \times 10^5$、$L = 60$ で 21 MB ほどです。区間の問いを全部先に受け取れるなら、下の `offline` のほうが速くなります。
 
-`offline` は、問いを全部先に渡せるときの版です。`queries` は (l, r) の組の並び (`std::vector<std::pair<int, int>>` など) で、問いごとに `f(i, basis)` を呼びます。`basis` は `a[l..r)` の元が張る空間の `XorBasis` で、最大なら `basis.max_xor(x)`、xor で作れるかなら `basis.contains(x)`、次元なら `basis.size()` を使います。呼ぶ順は r の小さい順 (同じ r なら i の小さい順) で、`basis` は呼び出しのあいだだけ使えます。時間は $O((N + Q) L)$ で、写しを持たないので、メモリは列の長さと問いの数に比例する分だけです。
+`offline` は、問いを全部先に渡せるときの版です。`queries` は (l, r) の組の並び (`std::vector<std::pair<int, int>>` など) で、問いごとに `f(i, basis)` を呼びます。`basis` は `a[l..r)` の元が張る空間の `XorBasis` で、最大なら `basis.max_xor(x)`、xor で作れるかなら `basis.contains(x)`、次元なら `basis.size()` を使います。呼ぶ順は r の小さい順 (同じ r なら i の小さい順) で、`basis` は呼び出しのあいだだけ使えます。時間は $O((N + Q) L)$ で、写しを持たないので、メモリは列の長さと問いの数に比例する分だけです。procon-judge の cf-1100-f ($n = q = 5 \times 10^5$) の CI の x64 では、algo の合計が gcc で 289 ms、clang で 290 ms でした。1 問ずつ答える使い方は 484 ms と 491 ms です。
 
 ```cpp
 std::vector<std::uint32_t> ans(queries.size());
