@@ -20,10 +20,10 @@ int size() const;
 bool empty() const;
 void clear();
 static void reset();                 // この型の木を全部捨てて、置き場を空にする
-std::pair<Sequence, Sequence> split(int k);              // 先頭の k 個と残り
-std::tuple<Sequence, Sequence, Sequence> split3(int a, int b);  // [0, a)、[a, b)、[b, n)
-Sequence operator+(Sequence rhs) const;                  // つなげた列
-Sequence& operator+=(Sequence rhs);
+std::pair<Sequence, Sequence> split(int k);              // 先頭の k 個と残り (この列は空になる)
+std::tuple<Sequence, Sequence, Sequence> split3(int a, int b);  // [0, a)、[a, b)、[b, n) (この列は空になる)
+Sequence operator+(R&& rhs);                             // つなげた列 (両方とも空になる。const の側は写す)
+Sequence& operator+=(R&& rhs);                           // rhs は空になる (const なら写す)
 void insert(int k, const T& v);
 T erase(int k);                      // k 番目を消して返す
 void push_back(const T& v);
@@ -42,9 +42,11 @@ void reverse(int l, int r);          // [l, r) を反転 (REV のとき)
 std::vector<T> dump();
 ```
 
-どの操作も、木の深さと塊の大きさの和に比例する手間です。同じ型の木は節と塊の置き場を共有するので、別の木どうしで切り貼りできます。木の値を写すと同じ木を指すだけになります。写した値を `set` などで書き換えると元の値にも見えるので、`std::vector` のような写しにはなりません。切ったりつなげたりしたあとは、元の値を使わないでください。
+どの操作も、木の深さと塊の大きさの和に比例する手間です。同じ型の木は節と塊の置き場を共有するので、別の木どうしで切り貼りできます。
 
-木を捨てても、節は置き場に残ります。テストケースごとに列を作り直すときや、短い列をたくさん作っては捨てるときは、切れ目で `Sequence<M>::reset()` を呼んで置き場を空にしてください。塊は値が 1 個でも決まった大きさを取るので、20 個の `long long` の列で 1 本 1 KB ほど残ります。`clear()` は、その値を空の列にするだけです。
+列をコピーすると中身ごと写すので、写した列を書き換えても元は変わりません (`std::vector` と同じで、$O(n)$ かかります)。ムーブすると元は空になります。`split`、`split3`、`+`、`+=` は、毎回写さないように中身を移すので、元の列は空になります。`const` の列を渡したときだけ写します。元を残したいときは、先にコピーしてから使ってください。`a + a` や `a += a` のように同じ列をつなぐと、片方を写します。
+
+列を捨てても (スコープを抜けても)、節は置き場に残ります。代入で上書きした中身と、`clear()` で空にした中身の節は、置き場に戻して使い回します。テストケースごとに列を作り直すときや、短い列をたくさん作っては捨てるときは、切れ目で `Sequence<M>::reset()` を呼んで置き場を空にしてください。塊は値が 1 個でも決まった大きさを取るので、20 個の `long long` の列で 1 本 1 KB ほど残ります。
 
 `monoid::AffineSum<ZMod<P>>` (法が定数の 1 次関数と区間和、[monoid/Affine](../../core/algebra/monoid/Affine.md)) を渡すと、塊の大きさが 512 になり、塊の中の和と作用を AVX2 で回します。
 

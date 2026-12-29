@@ -21,10 +21,10 @@ int size() const;
 bool empty() const;
 void clear();
 static void reset();                 // この型の木を全部捨てて、置き場を空にする
-std::pair<WeightBalancedTree, WeightBalancedTree> split(int k) const;                         // 先頭の k 個と残り
-std::tuple<WeightBalancedTree, WeightBalancedTree, WeightBalancedTree> split3(int a, int b) const;  // [0, a)、[a, b)、[b, n)
-WeightBalancedTree operator+(const WeightBalancedTree& rhs) const;  // つなげた列
-WeightBalancedTree& operator+=(const WeightBalancedTree& rhs);
+std::pair<WeightBalancedTree, WeightBalancedTree> split(int k);                         // 先頭の k 個と残り
+std::tuple<WeightBalancedTree, WeightBalancedTree, WeightBalancedTree> split3(int a, int b);  // [0, a)、[a, b)、[b, n)
+WeightBalancedTree operator+(R&& rhs);                  // つなげた列
+WeightBalancedTree& operator+=(R&& rhs);
 void insert(int k, const T& v);
 T erase(int k);                      // k 番目を消して返す
 void push_back(const T& v);
@@ -48,6 +48,8 @@ static void gc(WeightBalancedTree& v, ...);           // 版を並べて渡す�
 
 どの操作も $O(\log n)$ です。同じ型の木は節の置き場を共有するので、別の木どうしで切り貼りできます。
 
+永続でない木 (`PERSIST` が偽) をコピーすると中身ごと写すので、写した木を書き換えても元は変わりません (`std::vector` と同じで、$O(n)$ かかります)。ムーブすると元は空になります。`split`、`split3`、`+`、`+=` は、毎回写さないように中身を移すので、元の木は空になります。`const` の木を渡したときだけ写します。元を残したいときは、先にコピーしてから使ってください。永続の木では、どの操作のあとも元の版が残ります。
+
 ## 永続にする
 
 `PERSIST` を真にすると、どの操作も道の上の節を写して新しい根を作るので、木の値を写せば版の写しになります ($O(1)$)。永続では操作のたびに節が増えるので、置き場が伸びたら、生きている版を渡して `gc` を呼びます。
@@ -64,7 +66,7 @@ if (P::pool_empty()) P::gc(ver);
 
 永続では操作のたびに節を新しく作るので、全体の大きさの見当がつくなら、先に `reserve` で置き場を取ると速くなります。配列が伸びるたびに作り直して写す分を省けるためです。
 
-永続しないとき (`PERSIST` が偽) は、節をその場で書き換え、split で外れた節と消した葉を使い回すので、`gc` は要りません (`pool_empty()` は偽を返す)。木を捨てても節は置き場に残るので、テストケースごとに作り直すときは、切れ目で `reset()` を呼んでください。永続でない木の値を写すと同じ木を指すだけになります。写した値を `set` などで書き換えると元の値にも見えるので、`std::vector` のような写しにはなりません。切ったりつなげたりしたあとは、元の値を使わないでください。
+永続しないとき (`PERSIST` が偽) は、節をその場で書き換え、split で外れた節と消した葉を使い回すので、`gc` は要りません (`pool_empty()` は偽を返す)。代入で上書きした中身と `clear()` で空にした中身の節は置き場に戻しますが、木を捨てても (スコープを抜けても) 節は置き場に残るので、テストケースごとに作り直すときは、切れ目で `reset()` を呼んでください。
 
 ## 中身
 

@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <memory>
 #include <new>
 #include <tuple>
 #include <type_traits>
@@ -17,8 +18,8 @@
 // 下りる段数を減らす。構造体 M の決まりは SegmentTree と同じで、モノイドは T、ti、op、作用は E、mp、cp (mp は区間の長さを受けて
 // もよい)。M の代わりに int などの型を渡すと値を並べるだけの列になる。REV で反転を選び、可換でないモノイドを反転するときは逆順の
 // 積も持つ (M に using commute = void を書くと省く)。永続にはできない (永続は WeightBalancedTree)。
-// - 同じ型の木は節と塊の置き場を共有するので、別の木どうしで切り貼りできる。木の値を写すと同じ木を指すだけなので、切ったり
-//   つなげたりしたあとは元の値を使わない。
+// - 同じ型の木は節と塊の置き場を共有するので、別の木どうしで切り貼りできる。木を写すと中身ごと写す (std::vector と同じ)。split、
+//   split3、+、+= は中身を移すので、元の木は空になる (const の木から作るときは写す)。同じ木をつなぐときは、右の側を写す。
 // - 塊の長さは、列の両端を除いて MIN 以上に保つ。併合では、境目の短い塊を MIN 以上になるまで続けてまとめ、1 つに収まらなければ
 //   2 つの塊で半分ずつに分け直す (各節に部分木の左端と右端の塊の長さを持つ)。満杯の塊への挿入は塊を半分ずつに割り、空になった
 //   節は外す。
@@ -617,6 +618,57 @@ template <class M, bool REV= false, int B= 0> class Sequence {
   constexpr int H= FILL;
   return build(at, n, 0, (n + H - 1) / H, 0);
  }
+ // 根 x の部分木の塊を、遅延を当てて列の順に並べてから、新しい節に写して順に ns に足す。写し元の列は変わらない。
+ static void copy_blocks(int x, std::vector<int>& ns) {
+  if(!x) return;
+  push(x), forward(x);
+  copy_blocks(nd[x].l, ns);
+  const int y= make(0);
+  const int len= nd[x].len;
+  std::copy(arr(x), arr(x) + len, arr(y));
+  nd[y].len= len;
+  if constexpr(MO) nd[y].cf= nd[x].cf;
+  if constexpr(RS) nd[y].cb= nd[x].cb;
+  ns.push_back(y);
+  copy_blocks(nd[x].r, ns);
+ }
+ // 節の列 ns[lo, hi) を、build と同じ決め方の優先度で釣り合った木にする。写し元の優先度を写すと、写しを何度もつないだとき
+ // に同じ優先度が並んで木が偏る。
+ static int link_blocks(const std::vector<int>& ns, int lo, int hi, int depth) {
+  if(lo >= hi) return 0;
+  const int m= (lo + hi) / 2, x= ns[m];
+  nd[x].pri= ~0u - (unsigned(depth) << 24) - (rnd() & 0xffffffu);
+  const int l= link_blocks(ns, lo, m, depth + 1), r= link_blocks(ns, m + 1, hi, depth + 1);
+  nd[x].l= l, nd[x].r= r, pull(x);
+  return x;
+ }
+ static int clone(int x) {
+  if(!x) return 0;
+  std::vector<int> ns;
+  copy_blocks(x, ns);
+  return link_blocks(ns, 0, (int)ns.size(), 0);
+ }
+ // 部分木の節を置き場に戻す。
+ static void drop(int x) {
+  if(!x) return;
+  drop(nd[x].l), drop(nd[x].r), release(x);
+ }
+ // 中身を取り出して、s を空にする。const の左辺値は写す。ほかの型 (std::vector など) は木にしてから取り出す。
+ template <class X> static int take(X&& s) {
+  if constexpr(!std::is_same_v<std::remove_cvref_t<X>, Sequence>) {
+   Sequence t(std::forward<X>(s));
+   return std::exchange(t.root, 0);
+  } else if constexpr(std::is_const_v<std::remove_reference_t<X>>) return clone(s.root);
+  else return std::exchange(s.root, 0);
+ }
+ // a の中身のあとに b の中身をつないだ木の根。a と b が同じ木なら b の側は写す。
+ template <class X, class Y> static int joined(X&& a, Y&& b) {
+  bool same= false;
+  if constexpr(std::is_same_v<std::remove_cvref_t<Y>, Sequence>) same= std::addressof(a) == std::addressof(b);
+  const int x= take(std::forward<X>(a));
+  const int y= same ? clone(x) : take(std::forward<Y>(b));
+  return merge(x, y);
+ }
  int root= 0;
  static Sequence of(int rt) {
   Sequence s;
@@ -625,6 +677,17 @@ template <class M, bool REV= false, int B= 0> class Sequence {
  }
 public:
  Sequence()= default;
+ // 写すと中身ごと写し、移すと元は空になる。代入で上書きした中身の節は置き場に戻す。
+ Sequence(const Sequence& o): root(clone(o.root)) {}
+ Sequence(Sequence&& o) noexcept: root(std::exchange(o.root, 0)) {}
+ Sequence& operator=(const Sequence& o) {
+  if(this != &o) drop(root), root= clone(o.root);
+  return *this;
+ }
+ Sequence& operator=(Sequence&& o) noexcept {
+  if(this != &o) drop(root), root= std::exchange(o.root, 0);
+  return *this;
+ }
  explicit Sequence(int n, const T& v= T()) { root= build([&](int) { return v; }, n); }
  Sequence(const std::vector<T>& v) { root= build([&](int i) { return v[i]; }, (int)v.size()); }
  template <class It, std::enable_if_t<!std::is_integral_v<It>, int> = 0> Sequence(It bg, It ed) {
@@ -633,23 +696,30 @@ public:
  }
  int size() const { return nd[root].cnt; }
  bool empty() const { return !root; }
- // 空の列にする。節は置き場に返さない (つなげたあとの列は、別の木がその節を使っているため)。
- void clear() { root= 0; }
+ // 空の列にする。節は置き場に戻す。
+ void clear() { drop(root), root= 0; }
  // この型の木を全部捨て、置き場を空にする。前に作った木は使えなくなる。
  static void reset() { nd.resize(1), freed.clear(); }
+ // split、split3、+、+= は中身を移すので、この列 (+ と += は右の列も) は空になる。const の列は写してから使う。
  std::pair<Sequence, Sequence> split(int k) {
   int a, b;
-  split(root, k, a, b);
+  split(take(*this), k, a, b);
   return {of(a), of(b)};
  }
  std::tuple<Sequence, Sequence, Sequence> split3(int l, int r) {
   int a, b, c;
-  split(root, r, b, c);
+  split(take(*this), r, b, c);
   split(b, l, a, b);
   return {of(a), of(b), of(c)};
  }
- Sequence& operator+=(Sequence rhs) { return root= merge(root, rhs.root), *this; }
- Sequence operator+(Sequence rhs) const { return of(merge(root, rhs.root)); }
+ template <class Y> requires std::is_convertible_v<Y&&, Sequence>
+ Sequence& operator+=(Y&& rhs) { return root= joined(*this, std::forward<Y>(rhs)), *this; }
+ template <class Y> requires std::is_convertible_v<Y&&, Sequence>
+ Sequence operator+(Y&& rhs) & { return of(joined(*this, std::forward<Y>(rhs))); }
+ template <class Y> requires std::is_convertible_v<Y&&, Sequence>
+ Sequence operator+(Y&& rhs) && { return of(joined(*this, std::forward<Y>(rhs))); }
+ template <class Y> requires std::is_convertible_v<Y&&, Sequence>
+ Sequence operator+(Y&& rhs) const& { return of(joined(std::as_const(*this), std::forward<Y>(rhs))); }
  void insert(int k, const T& v) {
   if(!root) {
    root= make(rnd());

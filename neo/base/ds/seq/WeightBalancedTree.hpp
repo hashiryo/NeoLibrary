@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <new>
 #include <tuple>
 #include <type_traits>
@@ -14,7 +15,8 @@
 // 作用は E、mp、cp (mp は区間の長さを受けてもよい)。M の代わりに int などの型を渡すと値を並べるだけの列になる。REV で反転を
 // 選び、可換でないモノイドを反転するときは逆順の積も持つ (M に using commute = void を書くと省く)。
 // PERSIST が真なら永続で、どの操作も道の上の節を写して新しい根を作るので、木の値を写せば版の写しになる。永続しないときは節を
-// その場で書き換え、木の値を写すと同じ木を指すだけになる (切ったり併合したりしたあとは元の値を使わない)。
+// その場で書き換え、木を写すと中身ごと写す (std::vector と同じ)。split、split3、+、+= は中身を移すので、元の木は空になる
+// (const の木から作るときは写す)。同じ木をつなぐときは、右の側を写す。
 // - 同じ型の木は節の置き場を共有するので、別の木どうしで切り貼りできる。置き場は伸びる配列で、1 MB 以上は 2 MB 境界に置いて
 //   huge page を頼む (Linux のみ)。永続では操作のたびに節を新しく作るので、全体の大きさが分かれば reserve で先に取ると、配列を
 //   作り直して写す分を省ける (procon-judge の aoj-3024 で、先に取らないと今の Library の 1.17 倍、取ると並んだ)。
@@ -360,6 +362,54 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
   const std::size_t live= nm.size() + nl.size();
   gc_at= std::max<std::size_t>(std::size_t(1) << 22, (2 * live > before ? 4 : 2) * live);
  }
+ // 部分木を写す (永続しないとき)。
+ static int clone(int c) {
+  if(!c) return 0;
+  if(c < 0) return new_leaf(nl[-c]);
+  const int j= new_node();
+  nm[j]= nm[c];
+  const int a= clone(nm[c].ch[0]), b= clone(nm[c].ch[1]);
+  nm[j].ch[0]= a, nm[j].ch[1]= b;
+  return j;
+ }
+ static int clone_tree(int c) {
+  if(c) make_room(nm, size(c)), make_room(nl, size(c));
+  return clone(c);
+ }
+ // 部分木の節と葉を置き場に戻す (永続では何もしない。版どうしで節を共有するため)。
+ static void drop(int c) {
+  if constexpr(!PERSIST) {
+   if(c > 0) drop(nm[c].ch[0]), drop(nm[c].ch[1]);
+   release(c);
+  }
+ }
+ // 中身を取り出す。永続なら版は残る。永続しないなら s は空になる (const の左辺値は写す)。ほかの型 (std::vector など) は
+ // 木にしてから取り出す。
+ template <class X> static int take(X&& s) {
+  if constexpr(!std::is_same_v<std::remove_cvref_t<X>, WeightBalancedTree>) {
+   WeightBalancedTree t(std::forward<X>(s));
+   return std::exchange(t.root, 0);
+  } else if constexpr(PERSIST) return s.root;
+  else if constexpr(std::is_const_v<std::remove_reference_t<X>>) return clone_tree(s.root);
+  else return std::exchange(s.root, 0);
+ }
+ // a の中身のあとに b の中身をつないだ木の根。永続しないとき、a と b が同じ木なら b の側は写す。
+ template <class X, class Y> static int joined(X&& a, Y&& b) {
+  bool same= false;
+  if constexpr(!PERSIST && std::is_same_v<std::remove_cvref_t<Y>, WeightBalancedTree>) same= std::addressof(a) == std::addressof(b);
+  const int x= take(std::forward<X>(a));
+  const int y= same ? clone_tree(x) : take(std::forward<Y>(b));
+  return merge(x, y);
+ }
+ static std::pair<WeightBalancedTree, WeightBalancedTree> split_of(int rt, int k) {
+  const auto [l, r]= split(rt, k);
+  return {of(l), of(r)};
+ }
+ static std::tuple<WeightBalancedTree, WeightBalancedTree, WeightBalancedTree> split3_of(int rt, int a, int b) {
+  const auto [tmp, r]= split(rt, b);
+  const auto [l, c]= split(tmp, a);
+  return {of(l), of(c), of(r)};
+ }
  int root= 0;
  static WeightBalancedTree of(int rt) {
   WeightBalancedTree s;
@@ -368,6 +418,22 @@ template <class M, bool REV= false, bool PERSIST= false> class WeightBalancedTre
  }
 public:
  WeightBalancedTree()= default;
+ // 永続の木は、根の番号を写すだけで版の写しになる。永続しない木は、写すと中身ごと写し、移すと元は空になる。代入で上書きした
+ // 中身の節は置き場に戻す。
+ WeightBalancedTree(const WeightBalancedTree&) requires PERSIST= default;
+ WeightBalancedTree(WeightBalancedTree&&) requires PERSIST= default;
+ WeightBalancedTree& operator=(const WeightBalancedTree&) requires PERSIST= default;
+ WeightBalancedTree& operator=(WeightBalancedTree&&) requires PERSIST= default;
+ WeightBalancedTree(const WeightBalancedTree& o) requires(!PERSIST): root(clone_tree(o.root)) {}
+ WeightBalancedTree(WeightBalancedTree&& o) noexcept requires(!PERSIST): root(std::exchange(o.root, 0)) {}
+ WeightBalancedTree& operator=(const WeightBalancedTree& o) requires(!PERSIST) {
+  if(this != &o) drop(root), root= clone_tree(o.root);
+  return *this;
+ }
+ WeightBalancedTree& operator=(WeightBalancedTree&& o) noexcept requires(!PERSIST) {
+  if(this != &o) drop(root), root= std::exchange(o.root, 0);
+  return *this;
+ }
  explicit WeightBalancedTree(int n, const T& v= T()) { root= build([&](int) { return v; }, n); }
  WeightBalancedTree(const std::vector<T>& v) { root= build([&](int i) { return v[i]; }, (int)v.size()); }
  template <class It, std::enable_if_t<!std::is_integral_v<It>, int> = 0> WeightBalancedTree(It bg, It ed) {
@@ -378,21 +444,26 @@ public:
  static void reserve(std::size_t n) { nm.reserve(n), nl.reserve(n); }
  int size() const { return root ? (int)size(root) : 0; }
  bool empty() const { return !root; }
- // 空の列にする。節は置き場に返さない (つなげたあとの列や写した版は、別の木がその節を使っているため)。
- void clear() { root= 0; }
+ // 空の列にする。永続しないときは節を置き場に戻す。
+ void clear() { drop(root), root= 0; }
  // この型の木を全部捨て、置き場を空にする。前に作った木は使えなくなる。
  static void reset() { nm.resize(1), nl.resize(1), free_nm.clear(), free_nl.clear(), gc_at= std::size_t(1) << 22; }
- std::pair<WeightBalancedTree, WeightBalancedTree> split(int k) const {
-  const auto [l, r]= split(root, k);
-  return {of(l), of(r)};
- }
- std::tuple<WeightBalancedTree, WeightBalancedTree, WeightBalancedTree> split3(int a, int b) const {
-  const auto [tmp, r]= split(root, b);
-  const auto [l, c]= split(tmp, a);
-  return {of(l), of(c), of(r)};
- }
- WeightBalancedTree& operator+=(const WeightBalancedTree& rhs) { return root= merge(root, rhs.root), *this; }
- WeightBalancedTree operator+(const WeightBalancedTree& rhs) const { return of(merge(root, rhs.root)); }
+ // split、split3、+、+= は、永続しないときは中身を移すので、この列 (+ と += は右の列も) は空になる。const の列は写してから
+ // 使う。永続の版はどれも残る。
+ std::pair<WeightBalancedTree, WeightBalancedTree> split(int k) & { return split_of(take(*this), k); }
+ std::pair<WeightBalancedTree, WeightBalancedTree> split(int k) && { return split_of(take(*this), k); }
+ std::pair<WeightBalancedTree, WeightBalancedTree> split(int k) const& { return split_of(take(*this), k); }
+ std::tuple<WeightBalancedTree, WeightBalancedTree, WeightBalancedTree> split3(int a, int b) & { return split3_of(take(*this), a, b); }
+ std::tuple<WeightBalancedTree, WeightBalancedTree, WeightBalancedTree> split3(int a, int b) && { return split3_of(take(*this), a, b); }
+ std::tuple<WeightBalancedTree, WeightBalancedTree, WeightBalancedTree> split3(int a, int b) const& { return split3_of(take(*this), a, b); }
+ template <class Y> requires std::is_convertible_v<Y&&, WeightBalancedTree>
+ WeightBalancedTree& operator+=(Y&& rhs) { return root= joined(*this, std::forward<Y>(rhs)), *this; }
+ template <class Y> requires std::is_convertible_v<Y&&, WeightBalancedTree>
+ WeightBalancedTree operator+(Y&& rhs) & { return of(joined(*this, std::forward<Y>(rhs))); }
+ template <class Y> requires std::is_convertible_v<Y&&, WeightBalancedTree>
+ WeightBalancedTree operator+(Y&& rhs) && { return of(joined(*this, std::forward<Y>(rhs))); }
+ template <class Y> requires std::is_convertible_v<Y&&, WeightBalancedTree>
+ WeightBalancedTree operator+(Y&& rhs) const& { return of(joined(std::as_const(*this), std::forward<Y>(rhs))); }
  void insert(int k, const T& v) {
   const auto [l, r]= split(root, k);
   root= merge(merge(l, new_leaf(v)), r);
