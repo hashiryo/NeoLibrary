@@ -31,10 +31,12 @@
 // Cap は 64 bit までの整数の型。各頂点に接する辺の容量の和が Cap と long long に収まること (最小カットの値はこれを超えない)。
 namespace gomory_hu_internal {
 using i64= long long;
+using u64= unsigned long long;
 class Flow {
  int n, m2= 0, s_= 0, t_= 0, cut_= 0, amax= -1, bmax= -1, dist_t= -1, dqh= 0, dqt= 0;
  std::vector<int> st, to, rv, h, cur, anext, bnext, bprev, ahead, bhead, q, touched, dist, dq;
- std::vector<i64> cap0, cap, ex, deg;
+ std::vector<u64> cap0, cap;  // 弧の残余。無向の辺の残余は容量の 2 倍まで増えるので、符号なしで持つ
+ std::vector<i64> ex, deg;
  std::vector<char> mark, in_s;
  void touch(int k) {
   if(!mark[k]) mark[k]= 1, touched.push_back(k);
@@ -97,7 +99,7 @@ class Flow {
     int k= cur[u];
     for(; k < end; ++k)
      if(const int w= to[k]; cap[k] > 0 && h[w] == hu - 1) {
-      const i64 d= std::min(ex[u], cap[k]);
+      const i64 d= i64(std::min(u64(ex[u]), cap[k]));
       if(ex[w] == 0 && w != sink) a_push(w, h[w]);
       touch(k), cap[k]-= d, cap[rv[k]]+= d, ex[u]-= d, ex[w]+= d;
       if(ex[u] == 0) break;
