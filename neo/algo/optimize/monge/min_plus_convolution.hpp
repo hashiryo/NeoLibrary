@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <limits>
 #include <type_traits>
+#include <utility>
 #include <vector>
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/monotone_minima.hpp"
 #include "neo/base/core/util/simd.hpp"
 // 凸な列どうしの min-plus convolution。c[k] = min_{i+j=k} a[i] + b[j]。
@@ -320,13 +322,22 @@ template <class T> std::vector<T> min_plus_convolution_concave(const std::vector
  using namespace min_plus_convolution_internal;
  if constexpr(std::is_integral_v<T>) {
   // 値の幅を O(n + m) で見て、最小値で 0 に寄せた値を 32 bit の道に載せられるかを確かめる。
-  const T amin= *std::min_element(a.begin(), a.end()), amax= *std::max_element(a.begin(), a.end());
-  const T bmin= *std::min_element(b.begin(), b.end()), bmax= *std::max_element(b.begin(), b.end());
+  // 最小と最大は 1 回のループで取る (min_element は添字を返すのでベクトル化されない)。
+  const auto range= [](const std::vector<T>& v) {
+   T lo= v[0], hi= v[0];
+   for(const T x: v) lo= std::min(lo, x), hi= std::max(hi, x);
+   return std::pair<T, T>(lo, hi);
+  };
+  const auto [amin, amax]= range(a);
+  const auto [bmin, bmax]= range(b);
   if(fits_32bit(amin, amax, bmin, bmax, n, m)) {
-   std::vector<std::uint32_t> abuf((size_t)n + 16, 0), bbuf((size_t)m);
+   // 大きい作業の配列は huge page に置き、0 で埋めずに確保する (ページフォルトと二度書きを減らす)。余白だけ 0 にする。
+   std::vector<std::uint32_t, alloc_internal::AllocNoInit<std::uint32_t>> abuf((size_t)n + 16), bbuf((size_t)m);
    std::uint32_t* ap= abuf.data() + 8;
-   for(int i= 0; i < n; ++i) ap[i]= std::uint32_t((__int128)a[i] - amin);
-   for(int j= 0; j < m; ++j) bbuf[j]= std::uint32_t((__int128)b[j] - bmin);
+   std::fill_n(abuf.data(), 8, 0u), std::fill_n(ap + n, 8, 0u);
+   // 幅は 2^30 未満なので、64 bit の引き算を法 2^64 で行えば下の 32 bit が差になる (128 bit の引き算はベクトル化されない)。
+   for(int i= 0; i < n; ++i) ap[i]= std::uint32_t(std::uint64_t(a[i]) - std::uint64_t(amin));
+   for(int j= 0; j < m; ++j) bbuf[j]= std::uint32_t(std::uint64_t(b[j]) - std::uint64_t(bmin));
    const std::vector<std::uint32_t> cv= sweeper<std::uint32_t, std::int32_t>(ap, bbuf.data(), n, m);
    // 答えは amin + bmin に cv[i] を足したもの。amin + bmin は a[imin] + b[jmin] なので T に収まり、
    // 足した値も T に収まる (a[i] + b[j] が T に収まるという前提)。ここを 128 bit にすると写す値が
