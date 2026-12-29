@@ -33,11 +33,11 @@ template <class T> void shuffle(std::vector<T>& a, u64 seed= shuffle_seed) {
 inline constexpr u64 make_handle(int id, int gen) { return (u64((unsigned)gen) << 32) | u64((unsigned)id); }
 inline constexpr int handle_id(u64 h) { return (int)(unsigned)h; }
 inline constexpr int handle_gen(u64 h) { return (int)(unsigned)(h >> 32); }
-// orient3d の符号。int 以下の座標では値が wide_t<K> (long long) に収まらないので、法線は long long、内積は __int128 で計算する。
+// orient3d の符号を持つ値 (呼ぶ側は 0 との大小だけを見る)。int 以下の座標では値が wide_t<K> (long long) に収まらないので、法線は long long、内積は __int128 で計算する。
 // 座標の絶対値が 10^9 以下なら、差は 2 × 10^9 以下で、法線の成分は 8 × 10^18 以下。
 // narrow は座標の絶対値がすべて NARROW 以下の印で、そのときは値が long long に収まる (48 B^3 以下) ので orient3d をそのまま使う。
 inline constexpr long long NARROW= 500000;
-template <class K> [[gnu::always_inline]] inline int orient(bool narrow, const Point3D<K>& a, const Point3D<K>& b, const Point3D<K>& c, const Point3D<K>& d) {
+template <class K> [[gnu::always_inline]] inline auto orient(bool narrow, const Point3D<K>& a, const Point3D<K>& b, const Point3D<K>& c, const Point3D<K>& d) {
  if constexpr(std::is_integral_v<K> && (sizeof(K) <= 4)) {
   if(narrow) {
    const auto v= orient3d(a, b, c, d);
@@ -49,10 +49,7 @@ template <class K> [[gnu::always_inline]] inline int orient(bool narrow, const P
   const L nx= aby * acz - abz * acy, ny= abz * acx - abx * acz, nz= abx * acy - aby * acx;
   const __int128 v= __int128(nx) * (L(d.x) - a.x) + __int128(ny) * (L(d.y) - a.y) + __int128(nz) * (L(d.z) - a.z);
   return (v > 0) - (v < 0);
- } else {
-  const auto v= orient3d(a, b, c, d);
-  return (v > 0) - (v < 0);
- }
+ } else return orient3d(a, b, c, d);  // 値をそのまま返し、呼ぶ側の比較を直接の orient3d と同じ命令にする
 }
 // 境界の辺 (u, v) の向きは、可視の面が持つ向きと同じ。外の面は (v, u) を持つ。
 struct HorizonEdge {
