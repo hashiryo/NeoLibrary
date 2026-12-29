@@ -175,12 +175,14 @@ template <class Z> struct GeometricFloorSum {
 // 選ぶと余りは m - 1 - ((m y - b - 1) mod a) になる。どちらも法が m から a に下がるので、Euclid と同じ段数で終わる。
 // 最小は x = 0 のときの b と、n - 1 のときの (a (n - 1) + b) mod m と比べる。
 namespace floor_sum_internal {
-// floor(u / m)。m > 1024 なら double の商の誤差が 0.11 未満なので、1 回の補正で厳密になる。
+// floor(u / m)。m < 2^32。m > 1024 なら double の商の誤差は、u < 2^53 で 1 未満、u < 2^64 でも数個なので、余りを見て直す。
+// 商が大きく出ると q m が 2^64 を超えて巻き戻ることがあるので、余りは符号つきで見る (大きさは 2^35 ほどまで)。
 inline u64 div_floor(u64 u, u64 m) {
  if(m > 1024) {
   u64 q= (u64)((double)u / (double)m);
-  while(q * m > u) --q;
-  while(u - q * m >= m) ++q;
+  long long r= (long long)(u - q * m);
+  while(r < 0) --q, r+= (long long)m;
+  while(r >= (long long)m) ++q, r-= (long long)m;
   return q;
  }
  return u / m;
