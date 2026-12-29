@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <iterator>
 #include <set>
+#include <type_traits>
 #include <vector>
 #include "neo/base/core/geo/Point.hpp"
 // 点を足すだけの動的凸包。下側の鎖を std::set で持ち、点を足したときに要らなくなった点を左右から消す。
@@ -46,6 +47,14 @@ template <class K> class IncrementalConvexHull {
  } L, U;
  std::size_t m;
  wide_t<K> a;
+ // 面積の 2 倍の途中の和は、閉じていない折れ線の和なので wide_t<K> を超えうる (閉じた後の値は収まる)。整数は符号なしで足し引きする。
+ template <class W> static W add_wrap(W x, W y) {
+  if constexpr(std::is_floating_point_v<W>) return x + y;
+  else {
+   using U= std::make_unsigned_t<W>;
+   return W(U(x) + U(y));
+  }
+ }
 public:
  IncrementalConvexHull(): m(0), a(0) {}
  std::size_t edge_size() const { return m; }
@@ -58,8 +67,8 @@ public:
   return !l || !u ? 0 : std::min(l, u);
  }
  void insert(const P& p) {
-  auto ad= [&](const P& q, const P& r) { a+= cross(q, r), ++m; };
-  auto rm= [&](const P& q, const P& r) { a-= cross(q, r), --m; };
+  auto ad= [&](const P& q, const P& r) { a= add_wrap(a, cross(q, r)), ++m; };
+  auto rm= [&](const P& q, const P& r) { a= add_wrap(a, -cross(q, r)), --m; };
   L.insert(p, ad, rm), U.insert(-p, ad, rm);
  }
 };
