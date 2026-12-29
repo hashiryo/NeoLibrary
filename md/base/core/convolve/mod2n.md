@@ -15,6 +15,8 @@ $c_k = \sum_{i+j=k} a_i b_j \bmod 2^{64}$ です。ほかの核と同じく、`c
 
 `unsigned long long` は基本型なので既定の核にはできません (`default_kernel` を引数の型から ADL で見つけられないため)。使うときは `convolve<Mod2N>(a, b)` のように核を書きます。
 
+負の値を含む `long long` の列は、`unsigned long long` に直して掛け、結果を `long long` に直します。真の係数が `long long` に収まれば、そのまま正しい値です (AtCoder Library の `convolution_ll` に当たります)。
+
 ## 中身
 
 値の上界 $\min(n, m) (2^{64} - 1)^2 < \min(n, m) 2^{128}$ を覆う本数の NTT 素数 ([crt.hpp](crt.md) と同じ $2^{30}$ 前後の素数) で畳み込み、Garner の方法で $2^{64}$ に戻します。必要なのは 5 本までです (積は $2^{149}$ ほど)。
