@@ -28,7 +28,7 @@ const char* ccw_name(Ccw c);
 template <class K> Ccw ccw(const Point<K>& p0, const Point<K>& p1, const Point<K>& p2);
 ```
 
-`dot` と `cross` は、`K` より 1 段広い型 `wide_t<K>` で計算します。`int` なら `long long`、`long long` なら `__int128`、`float` なら `double`、`double` なら `long double` です。座標が 32 bit に収まる整数なら、外積は 64 bit で足ります。64 bit の座標でも、外積と三角形の面積の符号は `__int128` で exact に決まります。
+`dot` と `cross` は、`K` より 1 段広い型 `wide_t<K>` で計算します。`int` なら `long long`、`long long` なら `__int128`、`float` なら `double`、`double` なら `long double` です。`int` の座標では点の引き算が `int` のままなので、座標の差が `int` に収まる範囲で使います (絶対値が $10^9$ 以下なら収まります)。その範囲なら外積は 64 bit で足ります。64 bit の座標でも、外積と三角形の面積の符号は `__int128` で exact に決まります。
 
 ## 文字との変換
 
