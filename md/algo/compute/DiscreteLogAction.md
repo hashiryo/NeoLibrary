@@ -11,7 +11,7 @@ explicit DiscreteLogAction(Act act, Op op, Hash hash, long long lim = 1ll << 50)
 long long operator()(const X& x, S s, const S& t, long long N = -1) const;
 ```
 
-`act` は作用 $X \times S \to S$、`op` は $X$ の合成 $X \times X \to X$、`hash` は $S$ から整数への写像です。等しい値には等しいハッシュが返るようにしてください。`X` と `S` は `act` の引数と戻り値の型から取るので、`Mint` のところへ `int` を渡す呼び方も `{a, b}` もそのまま通ります。
+`act` は作用 $X \times S \to S$、`op` は $X$ の合成 $X \times X \to X$、`hash` は $S$ から整数への写像です。等しい値には等しいハッシュが返るようにしてください。違う値にはなるべく違うハッシュが返るように、値の全部の成分を混ぜて作ります。同じハッシュの値が多いと、照合のたびにその全部と比べるので、比較の回数が全体で $O(N)$ 回まで増えます。`X` と `S` は `act` の引数と戻り値の型から取るので、`Mint` のところへ `int` を渡す呼び方も `{a, b}` もそのまま通ります。
 
 `dlog(x, s, t)` は既定の上限 `lim` まで探し、4 番目の引数 `N` を渡すと上限が `N` になります。`s == t` なら 0 を返します。$N \le 64$ のときは表を作らずに総当たりします。
 
@@ -23,7 +23,7 @@ auto op= [](Aff f, Aff g) { return Aff{f.a * g.a, f.a * g.b + f.b}; };
 auto hash= [](Mint x) { return x.val(); };
 DiscreteLogAction dlog(act, op, hash, 1000000000);
 long long n= dlog(x, s, t);     // 0 <= n < 1000000000
-long long n= dlog(x, s, t, N);  // 0 <= n < N
+long long n2= dlog(x, s, t, N);  // 0 <= n2 < N
 ```
 
 ## 使いどころ
