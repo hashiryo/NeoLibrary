@@ -1,21 +1,21 @@
 #pragma once
 // H 行 W 列の格子の全部のマスに値を置く、密な 2 次元セグメント木。M は可換なモノイド (using T、static T ti()、static T op(T, T))。
-//   SegmentTree2D<M> t(h, w);       // 全部のマスが ti()
-//   SegmentTree2D<M> t(h, w, f);    // マス (i, j) の値が f(i, j)
-//   SegmentTree2D<M> t(a);          // マス (i, j) の値が a[i][j]
+//   GridSegmentTree2D<M> t(h, w);       // 全部のマスが ti()
+//   GridSegmentTree2D<M> t(h, w, f);    // マス (i, j) の値が f(i, j)
+//   GridSegmentTree2D<M> t(a);          // マス (i, j) の値が a[i][j]
 //   t.set(i, j, x);  t.mul(i, j, x);  t.get(i, j);
 //   t.prod(u, l, d, r);             // 行 [u, d)、列 [l, r) の長方形の積
 //   t.all_prod();                   // 全体の積
 // 行のセグメント木の節ごとに、列のセグメント木を 1 本の配列で持つ (値は 4 H W 個)。長方形の列を覆う節の番号は、どの行の節でも
 // 同じなので、行と列を覆う節の番号を先に集めて、2 重のループで畳む。1 点の更新は、行の節を上がりながら、列の木の道を作り直す。
-// 構築 O(HW)、更新と積は O(log H log W)。点を先に決めて圧縮する形は SegTree2D (SegTree2D.hpp)。
+// 構築 O(HW)、更新と積は O(log H log W)。点を先に決めて圧縮する形は PointSegmentTree2D (PointSegmentTree2D.hpp)。
 #include <cassert>
 #include <cstddef>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
-template <class M> class SegmentTree2D {
+template <class M> class GridSegmentTree2D {
  using T= typename M::T;
  int h, w;
  std::vector<T> d;  // 行の節 r と列の節 c の値が d[r * 2w + c]。葉は r = i + h、c = j + w
@@ -32,8 +32,8 @@ template <class M> class SegmentTree2D {
  }
 
 public:
- explicit SegmentTree2D(int h= 0, int w= 0): h(h), w(w), d(std::size_t(h) * w * 4, M::ti()) {}
- template <class F, std::enable_if_t<std::is_invocable_r_v<T, const F&, int, int>, int> = 0> SegmentTree2D(int h, int w, const F& f): SegmentTree2D(h, w) {
+ explicit GridSegmentTree2D(int h= 0, int w= 0): h(h), w(w), d(std::size_t(h) * w * 4, M::ti()) {}
+ template <class F, std::enable_if_t<std::is_invocable_r_v<T, const F&, int, int>, int> = 0> GridSegmentTree2D(int h, int w, const F& f): GridSegmentTree2D(h, w) {
   if(d.empty()) return;
   for(int i= 0; i < h; ++i) {
    T* a= row(i + h);
@@ -46,7 +46,7 @@ public:
    for(int k= 1; k < 2 * w; ++k) a[k]= M::op(x[k], y[k]);
   }
  }
- explicit SegmentTree2D(const std::vector<std::vector<T>>& a): SegmentTree2D(int(a.size()), a.empty() ? 0 : int(a[0].size()), [&](int i, int j) { return a[i][j]; }) {}
+ explicit GridSegmentTree2D(const std::vector<std::vector<T>>& a): GridSegmentTree2D(int(a.size()), a.empty() ? 0 : int(a[0].size()), [&](int i, int j) { return a[i][j]; }) {}
  int height() const { return h; }
  int width() const { return w; }
  T get(int i, int j) const { return row(i + h)[j + w]; }

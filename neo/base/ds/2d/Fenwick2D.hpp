@@ -13,7 +13,7 @@
 // W は既定の構築 (0)、+=、-= を持つ可換な群の型 (整数、ZMod、いくつかの和を組にした型など)。
 //
 // 区間 [l, r) の和は、r から下の bit を落としながら足し、l から落としながら引く。2 つが同じ番号になった所から先は打ち消し合うので
-// 見ない。長方形が小さいほど触る節が減る。格子を全部持つので、点が少ないときは PointAddRectangleSum か SegTree2D を使う。
+// 見ない。長方形が小さいほど触る節が減る。格子を全部持つので、点が少ないときは PointAddRectangleSum か PointSegmentTree2D を使う。
 template <class W> class Fenwick2D {
  int h_= 0, w_= 0;
  std::vector<W> d_;  // 節 (i, j) (1 始まり) を (i - 1) w + (j - 1) に置く

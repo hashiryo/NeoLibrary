@@ -1,10 +1,10 @@
 #pragma once
 // 2 次元の点の集合に対する可換モノイドの範囲積。点は初めに全部渡し、値はあとから 1 点ずつ変えられる。
-//   SegTree2D<M> t(x, y, v);         // 点 (x[i], y[i]) に値 v[i]。M は T、ti、op を持つ
+//   PointSegmentTree2D<M> t(x, y, v);         // 点 (x[i], y[i]) に値 v[i]。M は T、ti、op を持つ
 //   t.prod(l, d, r, u);              // [l, r) x [d, u) に入る点の値の積
 //   t.set(i, a);  t.mul(i, a);       // 点 i の値を a に、op(今の値, a) にする
 //   t.set(x, y, a);  t.mul(x, y, a); // 座標で点を指す形。その座標に点が無ければ何もしない
-// 座標の型は SegTree2D<M, long long> のように 2 番目の引数で渡す。
+// 座標の型は PointSegmentTree2D<M, long long> のように 2 番目の引数で渡す。
 //
 // x の順位 (値の種類の中での順位) の bit を上から見て、点を振り分ける (wavelet matrix と同じ並べ方)。段 s の節は順位の 2^s 個ずつの
 // 区間で、段の配列の中で連続し、その中は y の順に並ぶ。左右への振り分けは bit の列と popcount で数える。段の配列 1 本の上に木を
@@ -25,11 +25,11 @@
 #include "neo/base/core/util/compress.hpp"
 #include "neo/base/core/util/sort_unique.hpp"
 
-namespace seg_tree_2d_internal {
+namespace point_segment_tree_2d_internal {
 // 写しと演算が軽いとみなす値の型。
 template <class T> inline constexpr bool light= std::is_trivially_copy_constructible_v<T> && std::is_trivially_destructible_v<T> && sizeof(T) <= 8;
-}  // namespace seg_tree_2d_internal
-template <class M, class X= int, bool LIGHT= seg_tree_2d_internal::light<typename M::T>> class SegTree2D {
+}  // namespace point_segment_tree_2d_internal
+template <class M, class X= int, bool LIGHT= point_segment_tree_2d_internal::light<typename M::T>> class PointSegmentTree2D {
  using T= typename M::T;
  using u64= unsigned long long;
  static constexpr bool fixed= LIGHT && std::is_arithmetic_v<T>;            // 端の組を決まった回数で回すか
@@ -117,8 +117,8 @@ template <class M, class X= int, bool LIGHT= seg_tree_2d_internal::light<typenam
  }
 
 public:
- SegTree2D() {}
- SegTree2D(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v): n(x.size()), ys(n), at(n), id(n), rx(n), lo(n) {
+ PointSegmentTree2D() {}
+ PointSegmentTree2D(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v): n(x.size()), ys(n), at(n), id(n), rx(n), lo(n) {
   if(!n) return;
   std::vector<int> cur, yr, nxt(n);
   xs= ranks(x, cur);

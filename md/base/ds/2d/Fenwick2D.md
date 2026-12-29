@@ -33,7 +33,7 @@ fw.sum(3, 4);        // 12
 格子の全部のマスを配列に持つので、$h w$ が $10^7$ くらいまでの密な格子に使います。
 
 - 点の座標が大きいか、使うマスが少なく、点を全部先に渡せるなら [PointAddRectangleSum](PointAddRectangleSum.md)
-- 和でなく最大値のように逆元の無い演算なら、密な格子は [SegmentTree2D](SegmentTree2D.md)、点を先に渡せるなら [SegTree2D](SegTree2D.md)
+- 和でなく最大値のように逆元の無い演算なら、密な格子は [GridSegmentTree2D](GridSegmentTree2D.md)、点を先に渡せるなら [PointSegmentTree2D](PointSegmentTree2D.md)
 - 加算が無いなら、累積和か [RectangleSum](RectangleSum.md)
 
 ## 速さ
@@ -45,7 +45,7 @@ procon-judge の aoj-2842 (最大 2000 行 2000 列の格子で、1 点の更新
 | `Fenwick2D` | 48.9 ms | 684 ms |
 | 今の Library の BinaryIndexedTree_2D (4 つの隅の接頭辞の和) | 138.4 ms | 1752 ms |
 | [PointAddRectangleSum](PointAddRectangleSum.md) | 218.5 ms | 1705 ms |
-| [SegTree2D](SegTree2D.md) | 355.8 ms | 3002 ms |
+| [PointSegmentTree2D](PointSegmentTree2D.md) | 355.8 ms | 3002 ms |
 
 ## 中身
 

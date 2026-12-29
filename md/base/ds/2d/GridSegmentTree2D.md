@@ -1,15 +1,15 @@
 ---
 title: 格子の密な 2 次元セグメント木
-documentation_of: ../../neo/base/ds/2d/SegmentTree2D.hpp
+documentation_of: ../../neo/base/ds/2d/GridSegmentTree2D.hpp
 ---
 
 $H$ 行 $W$ 列の格子の全部のマスに値を置き、1 点の代入と長方形の積を $O(\log H \log W)$ で行います。
 
 ```cpp
-template <class M> class SegmentTree2D;
-SegmentTree2D(int h = 0, int w = 0);                    // 全部のマスが ti()
-SegmentTree2D(int h, int w, const F& f);                // マス (i, j) の値が f(i, j)
-SegmentTree2D(const std::vector<std::vector<T>>& a);    // マス (i, j) の値が a[i][j]
+template <class M> class GridSegmentTree2D;
+GridSegmentTree2D(int h = 0, int w = 0);                    // 全部のマスが ti()
+GridSegmentTree2D(int h, int w, const F& f);                // マス (i, j) の値が f(i, j)
+GridSegmentTree2D(const std::vector<std::vector<T>>& a);    // マス (i, j) の値が a[i][j]
 int height() const;
 int width() const;
 T get(int i, int j) const;
@@ -28,7 +28,7 @@ struct Min {
  static T op(T a, T b) { return a < b ? a : b; }
 };
 std::vector<std::vector<int>> a = {{5, 2, 7}, {4, 9, 1}};
-SegmentTree2D<Min> t(a);
+GridSegmentTree2D<Min> t(a);
 t.prod(0, 0, 2, 2);  // 2。左上の 2 × 2
 t.set(1, 2, 8);
 t.prod(1, 0, 2, 3);  // 4。下の行
@@ -39,7 +39,7 @@ t.all_prod();        // 2
 
 ## 使い分け
 
-- マスの一部にしか値が無いなら、点を先に渡して圧縮する [SegTree2D](SegTree2D.md) を使います。
+- マスの一部にしか値が無いなら、点を先に渡して圧縮する [PointSegmentTree2D](PointSegmentTree2D.md) を使います。
 - 値が足し引きできて、1 点の加算と長方形の和だけなら、[Fenwick2D](Fenwick2D.md) のほうが速く、メモリも少なく済みます。
 
 ## 中身

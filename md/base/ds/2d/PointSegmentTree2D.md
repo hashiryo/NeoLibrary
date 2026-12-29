@@ -1,13 +1,13 @@
 ---
 title: 2 次元のセグメント木 (長方形の積)
-documentation_of: ../../neo/base/ds/2d/SegTree2D.hpp
+documentation_of: ../../neo/base/ds/2d/PointSegmentTree2D.hpp
 ---
 
 2 次元の点の集合について、長方形 `[l, r) × [d, u)` に入る点の値の積を答えます。点は初めに全部渡し、値はあとから 1 点ずつ書き換えられます。座標は大きくても負でもかまいません。
 
 ```cpp
-template <class M, class X = int, bool LIGHT = /* T が 8 byte 以下の軽い型か */> class SegTree2D;
-SegTree2D(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v);  // 点 (x[i], y[i]) に値 v[i]
+template <class M, class X = int, bool LIGHT = /* T が 8 byte 以下の軽い型か */> class PointSegmentTree2D;
+PointSegmentTree2D(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v);  // 点 (x[i], y[i]) に値 v[i]
 int size() const;
 T prod(X l, X d, X r, X u) const;  // [l, r) × [d, u) に入る点の値の積。空なら ti()
 
@@ -23,9 +23,9 @@ void set(X x, X y, T v);           // 無ければ何もしない
 void mul(X x, X y, T v);
 ```
 
-モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op(T, T)`)。`op` は可換とします。座標の型 `X` は、大小を比べられる型なら何でもよく、`int` に収まらないときは `SegTree2D<M, long long>` のように渡します。
+モノイドは構造体 `M` で渡します (`using T`、`static T ti()`、`static T op(T, T)`)。`op` は可換とします。座標の型 `X` は、大小を比べられる型なら何でもよく、`int` に収まらないときは `PointSegmentTree2D<M, long long>` のように渡します。
 
-`LIGHT` は、演算が軽いとみなすかどうかです。既定では値の型の大きさで決めます。値が整数でも演算が重いとき (最大公約数など) は、`SegTree2D<M, int, false>` のように `false` を渡すと、演算の回数が少ない形になります。手元で、`long long` の最大公約数の `prod` と `set` が 1.5〜1.8 倍速くなりました。
+`LIGHT` は、演算が軽いとみなすかどうかです。既定では値の型の大きさで決めます。値が整数でも演算が重いとき (最大公約数など) は、`PointSegmentTree2D<M, int, false>` のように `false` を渡すと、演算の回数が少ない形になります。手元で、`long long` の最大公約数の `prod` と `set` が 1.5〜1.8 倍速くなりました。
 
 ```cpp
 struct Sum {
@@ -34,7 +34,7 @@ struct Sum {
  static T op(T a, T b) { return a + b; }
 };
 std::vector<long long> x = {-3, 5, -3}, y = {1, 2, 1}, v = {10, 20, 30};
-SegTree2D<Sum, long long> t(x, y, v);
+PointSegmentTree2D<Sum, long long> t(x, y, v);
 t.prod(-4, 0, 4, 3);  // 40。点 0 と点 2
 t.set(1, 7);          // 点 1、つまり (5, 2) の値を 7 にする
 t.mul(-3, 1, 5);      // (-3, 1) の点のうち、番号の小さい点 0 の値が 15 になる
@@ -51,7 +51,7 @@ t.prod(-4, 0, 6, 3);  // 52
 
 - 値が群 (足し引きできるもの) で、1 点の加算と長方形の和だけなら、[PointAddRectangleSum](PointAddRectangleSum.md) と [Fenwick2D](Fenwick2D.md) のほうが速く動きます。
 - 値を変えないなら、[RectangleSum](RectangleSum.md) と [RectangleCount](RectangleCount.md) を使います。
-- 格子の全部のマスに値があるなら、[SegmentTree2D](SegmentTree2D.md) を使います。
+- 格子の全部のマスに値があるなら、[GridSegmentTree2D](GridSegmentTree2D.md) を使います。
 
 ## 中身
 
