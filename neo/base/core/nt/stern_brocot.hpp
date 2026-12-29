@@ -248,30 +248,49 @@ inline std::array<unsigned, 4> sb_approx(unsigned n, unsigned x, unsigned y) {
  }
 }
 namespace stern_brocot_internal {
-// sb_search の端 (a, b) を (c, d) ずつ進める dfs。(a, b) に (c, d) を足した分数が pred で side と同じ真偽になる間、
-// (c, d) を 2 倍して深く試し、戻ってきたら 1 倍を足せるかを見る。上限は割り算を使わず c <= n - a と d <= n - b で見る。
+// sb_search の 1 つの連。端 (x, y) を止まった端 (p, q) の t 倍だけ進め、pred の値が side である最大の t を返す (t = 1 は
+// side と分かっている)。t を倍々に伸ばしてから二分し、上限は割り算を使わず t p <= n - x と t q <= n - y で見る。
+// t + 1 の分数が上限に収まって side でないと分かったら、その分数を (cx, cy) に入れて cached を真にする。向きを変えた
+// 次の連の最初の中間数はこの分数なので、呼び直さない。
 template <class Pred>
-inline bool search_dfs(bool side, u64& a, u64& b, u64 c, u64 d, u64 n, const Pred& pred) {
- auto ok= [&]() {
-  if(c > n - a || d > n - b) return false;
-  return pred(a + c, b + d) == side;
- };
- if(!ok()) return false;
- if(!search_dfs(side, a, b, c + c, d + d, n, pred) || ok()) a+= c, b+= d;
- return true;
+inline u64 search_run(bool side, u64 x, u64 y, u64 p, u64 q, u64 n, const Pred& pred, u64& cx, u64& cy, bool& cached) {
+ const u64 lx= n - x, ly= n - y;
+ auto fits= [&](u64 t) { return t * p <= lx && t * q <= ly; };
+ auto ok= [&](u64 t) { return pred(x + t * p, y + t * q) == side; };
+ u64 lo= 1, hi= 2;
+ while(fits(hi) && ok(hi)) lo= hi, hi+= hi;
+ while(hi - lo > 1) {
+  const u64 mid= (lo + hi) >> 1;
+  if(fits(mid) && ok(mid)) lo= mid;
+  else hi= mid;
+ }
+ cached= fits(hi), cx= x + hi * p, cy= y + hi * q;
+ return lo;
 }
 }
 // 分子と分母がどちらも n 以下の既約分数のうち、pred(a, b) が真 (a/b が境目以下) となる最大のもの a/b と、
 // 偽となる最小のもの c/d を {a, b, c, d} で返す。無ければ 0/1 と 1/0 を返す。pred に渡すのは既約分数だけで、
 // pred(0, 1) と pred(1, 0) は呼ばない。1 <= n < 2^63 を受け、途中の計算は 64 bit で収まる。
 // 端 L= a/b (真側、初めは 0/1) と R= c/d (偽側、初めは 1/0) を持ち、中間数 (a+c)/(b+d) が真なら (a, b) を、
-// 偽なら (c, d) を動く端にして、歩数を倍々に伸ばして上限か真偽が変わるまで進める。pred の呼び出しは O(log n) 回。
-// procon-judge の atcoder-abc333-g で 5 通りの形を比べ、x64-gcc の CI のランナーで最も速かった形。
+// 偽なら (c, d) を動く端にして、歩数を倍々に伸ばしてから二分で決める。pred の呼び出しは O(log n) 回。
+// procon-judge の 3 問で 5 通りの形を比べ、pred の呼び出しが最も少なく、条件が重い atcoder-abc294-f で速かった形。
 template <class Pred>
 inline std::array<unsigned long long, 4> sb_search(unsigned long long n, const Pred& pred) {
  using namespace stern_brocot_internal;
  using stern_brocot_internal::u64;
- u64 a= 0, b= 1, c= 1, d= 0;
- while(search_dfs(true, a, b, c, d, n, pred) || search_dfs(false, c, d, a, b, n, pred));
+ u64 a= 0, b= 1, c= 1, d= 0, cx= 0, cy= 0;
+ bool cached= false, cval= false;  // cached なら、pred(cx, cy) は cval と分かっている
+ while(c <= n - a && d <= n - b) {
+  const u64 mx= a + c, my= b + d;
+  if(cached && mx == cx && my == cy ? cval : pred(mx, my)) {
+   const u64 t= search_run(true, a, b, c, d, n, pred, cx, cy, cached);
+   cval= false;
+   a+= t * c, b+= t * d;
+  } else {
+   const u64 t= search_run(false, c, d, a, b, n, pred, cx, cy, cached);
+   cval= true;
+   c+= t * a, d+= t * b;
+  }
+ }
  return {a, b, c, d};
 }
