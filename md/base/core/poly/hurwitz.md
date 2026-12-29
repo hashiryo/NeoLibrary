@@ -17,7 +17,7 @@ template <class Conv, class Crt, class K> std::vector<K> hurwitz::exp(const std:
 - `hurwitz::convolve<Conv, Crt>(a, b)`: 二項畳み込み $c_n = \sum_k \binom{n}{k} a_k b_{n-k}$ の全体。どちらかが空なら空。
 - `hurwitz::inv<Conv, Crt>(f, n)`: 二項畳み込みの環で $f g \equiv 1 \pmod{x^n}$ を満たす $g$ の先頭 $n$ 項。`f[0]` は逆元を持つことが要ります。
 - `hurwitz::log<Conv, Crt>(f, n)`: $\log f$ の先頭 $n$ 項。`f[0] = 1` が要ります。
-- `hurwitz::exp<Conv, Crt>(f, n)`: $\exp f$ の先頭 $n$ 項。`f[0] = 0` が要ります。
+- `hurwitz::exp<Conv, Crt>(f, n)`: $\exp f$ の先頭 $n$ 項。`f[0] = 0` が要ります。この 3 つは $n \ge 1$ が要ります。
 
 `Conv` は普通の畳み込みの核、`Crt` は多素数の核です。どちらも省くと、include した核の既定になります (`convolve.hpp` の `kernel_t` と、`crt.hpp` の `default_crt_engine`)。
 

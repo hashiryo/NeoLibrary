@@ -24,7 +24,7 @@ std::vector<K> compositional_power_column(const std::vector<K>& f, unsigned long
 - `cp.column(k)`: $[x^{n-1}] f^{\langle k+i \rangle}$ ($i = 0, \dots, n-1$) の $n$ 項。
 - `compositional_power<Conv>(f, k, n)`: `CompositionalPower<K, Conv>(f, n).power(k)` を呼ぶだけの関数です。
 - `compositional_power_column<Conv>(f, k, n)`: `CompositionalPower<K, Conv>(f, n).column(k)` を呼ぶだけの関数です。
-- $K$ は法 $p$ が素数の `ZMod` で、$n < p$ であることが要ります。法は `mod()` で読みます。
+- $K$ は法 $p$ が素数の `ZMod` で、$1 \le n < p$ であることが要ります。法は `mod()` で読みます。
 - 核はテンプレート引数 `Conv` で受けます。省くと、include した核のうち `K` を受け持つ既定の核になります。
 - 指数 $k$ は `unsigned long long` で受けます。$a^k$ の指数には $k$ をそのまま使い、流れ $R_k$ には $k \bmod p$ を渡します。
 - $n = 1$ のときは $f$ を読まず、`power` も `column` も 0 を 1 つ返します。

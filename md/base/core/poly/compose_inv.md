@@ -10,8 +10,8 @@ template <class Conv, class K>
 std::vector<K> compose_inv(const std::vector<K>& f, int n);
 ```
 
-- `compose_inv<Conv>(f, n)`: 合成の逆の先頭 $n$ 項 ($g[0] = 0$)。手間は $O(M(n) \log n)$。
-- $K$ は素数体の元で、$-1/(n-1)$ 乗の指数に法を読むので `mod()` が要ります (`ZMod` なら満たします)。$n$ は法以下であることが要ります。
+- `compose_inv<Conv>(f, n)`: 合成の逆の先頭 $n$ 項 ($g[0] = 0$)。手間は $O(M(n) \log n)$。`f[0] = 0` が要り、$n \ge 2$ なら `f[1] != 0` も要ります。
+- $K$ は素数体の元で、$-1/(n-1)$ 乗の指数に法を読むので `mod()` が要ります (`ZMod` なら満たします)。$n$ は 1 以上、法以下であることが要ります。
 - 核はテンプレート引数 `Conv` で受けます。省くと既定の核になります。
 
 ## 中身
