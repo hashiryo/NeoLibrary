@@ -11,6 +11,8 @@
 // の並び es と、辺の番号で引く重みの並び w を受ける (w[i] が辺 i の重み)。es は要素を構造化束縛で 2 つの端点に分けられる
 // 並びなら何でもよい (EdgeRange)。多重辺、自己ループ (使わない)、重み 0 の辺があってもよく、つながっていなければ 0、n が
 // 1 以下なら 0 を返す。重みの型 (w の要素の型) は整数の型で、各頂点の重み付きの次数がその型に収まること。
+// まとめた頂点の次数やなめる途中のカットの値は、頂点の次数より大きくなって型を超えることがある。
+// そのため、重みの総和の 2 倍が型に収まらないときは、中の計算を long long か __int128 で行う (返す値は次数の最小以下なので、型に収まる)。
 // Nagamochi-Ono-Ibaraki の方法。上界 λ (はじめは重み付きの次数の最小) を持ち、maximum adjacency の順に頂点をなめる。頂点 v を
 // なめたとき、隣の未訪問の w への重みの和 r(w) (なめた頂点から w へ) が λ を越えたら、v と w をまとめる (r(w) は v と w の
 // 局所連結度の下界で、λ 以上なら、λ より小さいカットは v と w を分けない)。なめた頂点の集合のカットの値でも λ を下げる。1 回
@@ -102,13 +104,10 @@ template <class Cap> Cap dense(int n, const std::vector<Edge<Cap>>& edges, Cap l
  }
  return lam;
 }
-}  // namespace global_min_cut_internal
-template <EdgeRange Es, class Ws> std::ranges::range_value_t<Ws> global_min_cut(int n, const Es& es, const Ws& w) {
- using Cap= std::ranges::range_value_t<Ws>;
- assert(es.size() == w.size());
- if(n <= 1) return 0;
+// n >= 2。Cap は、まとめた頂点の次数やカットの値が収まる型 (重みの総和の 2 倍が収まる)。
+template <class Cap, class Es, class Ws> Cap solve(int n, const Es& es, const Ws& w, Cap inf) {
  int k= n;
- using E= global_min_cut_internal::Edge<Cap>;
+ using E= Edge<Cap>;
  std::vector<E> edges, ne, srt;  // 今のグラフの辺。u < v で、同じ組はまとめてある
  edges.reserve(es.size());
  for(std::size_t i= 0; i < es.size(); ++i) {
@@ -165,13 +164,13 @@ template <EdgeRange Es, class Ws> std::ranges::range_value_t<Ws> global_min_cut(
  for(int v= 0; v < n; ++v) par[v]= v;
  // 密かどうかは、隣接の列を組む前に見る。始めから密なら、多重辺もまとめずに行列で解く。
  auto is_dense= [&](int k) { return k <= 4096 && (long long)edges.size() * 20 >= (long long)k * k; };
- if(is_dense(n)) return global_min_cut_internal::dense<Cap>(n, edges, std::numeric_limits<Cap>::max());
+ if(is_dense(n)) return dense<Cap>(n, edges, inf);
  rebuild();
- Cap lam= std::numeric_limits<Cap>::max();
+ Cap lam= inf;
  std::vector<std::pair<Cap, int>> heap;
  for(;;) {
   if(k <= 1) return lam;
-  if(is_dense(k)) return global_min_cut_internal::dense<Cap>(k, edges, lam);
+  if(is_dense(k)) return dense<Cap>(k, edges, lam);
   build_adj();
   lam= std::min(lam, *std::min_element(deg.begin(), deg.end()));
   if(lam == 0) return 0;
@@ -207,4 +206,17 @@ template <EdgeRange Es, class Ws> std::ranges::range_value_t<Ws> global_min_cut(
   if(!any) unite(last, prev);
   rebuild();
  }
+}
+}  // namespace global_min_cut_internal
+template <EdgeRange Es, class Ws> std::ranges::range_value_t<Ws> global_min_cut(int n, const Es& es, const Ws& w) {
+ using Cap= std::ranges::range_value_t<Ws>;
+ assert(es.size() == w.size());
+ if(n <= 1) return 0;
+ __int128 total= 0;  // 重みの総和。中で作る値はどれも total の 2 倍以下。
+ for(std::size_t i= 0; i < es.size(); ++i)
+  if(const Cap c= w[i]; c > 0) total+= c;
+ const __int128 twice= 2 * total;
+ if(twice <= (__int128)std::numeric_limits<Cap>::max()) return global_min_cut_internal::solve<Cap>(n, es, w, Cap(total));
+ if(sizeof(Cap) < sizeof(long long) && twice <= (__int128)std::numeric_limits<long long>::max()) return Cap(global_min_cut_internal::solve<long long>(n, es, w, (long long)total));
+ return Cap(global_min_cut_internal::solve<__int128>(n, es, w, total));
 }

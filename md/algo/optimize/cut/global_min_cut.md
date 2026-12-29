@@ -9,7 +9,7 @@ documentation_of: ../../neo/algo/optimize/cut/global_min_cut.hpp
 template <EdgeRange Es, class Ws> Cap global_min_cut(int n, const Es& es, const Ws& w);  // Cap は w の要素の型
 ```
 
-頂点 n 個と、無向辺の並び `es`、辺の番号で引く重みの並び `w` を受けます (`w[i]` が辺 i の重み)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、辺の受け方は gomory_hu と同じです。`Cap` は `w` の要素の型で、整数の型です。重みは 0 以上で、各頂点の重み付きの次数が `Cap` に収まる必要があります。多重辺、自己ループ (使いません)、重み 0 の辺があってもかまいません。`w` の長さが辺の数と違えば assert で止まります。つながっていなければ 0 を返し、n が 1 以下でも 0 を返します。
+頂点 n 個と、無向辺の並び `es`、辺の番号で引く重みの並び `w` を受けます (`w[i]` が辺 i の重み)。`es` の要素は構造化束縛で 2 つの端点に分けられる型なら何でもよく ([EdgeRange](../../../base/core/graph/EdgeRange.md) で、`vector<Edge>`、`vector<std::array<int, 2>>`、`vector<std::pair<int, int>>` など)、辺の受け方は gomory_hu と同じです。`Cap` は `w` の要素の型で、整数の型です。重みは 0 以上で、各頂点の重み付きの次数が `Cap` に収まる必要があります。多重辺、自己ループ (使いません)、重み 0 の辺があってもかまいません。まとめた頂点の次数やなめる途中のカットの値は次数より大きくなるので、重みの総和の 2 倍が `Cap` に収まらないときは、中の計算を `long long` か `__int128` で行います。返す値は次数の最小以下なので `Cap` に収まります。`w` の長さが辺の数と違えば assert で止まります。つながっていなければ 0 を返し、n が 1 以下でも 0 を返します。
 
 返すのは値だけです。カットの片側の頂点集合は返しません。
 
