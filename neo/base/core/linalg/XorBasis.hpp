@@ -3,6 +3,7 @@
 #include <bit>
 #include <cstdint>
 #include <iterator>
+#include <utility>
 #include <vector>
 #include "neo/base/core/util/simd.hpp"
 // GF(2) 上の線形空間の基底 (xor 基底)。U は 128 bit までの符号なし整数で、U の値を W bit (W は U の bit 数) のベクトルとみる。
@@ -368,6 +369,19 @@ template <class U= std::uint64_t> class RangeXorBasis {
  int n= 0, L= 0;
  std::vector<U> a, sb;  // sb[k L + h] は a[0..kB) の基底の欄 h の元 (無ければ 0)
  std::vector<int> sp;   // sp[k L + h] はその位置 (無ければ -1)
+ // 接頭辞の基底 (欄 h の元 b[h] と、それを作った元の位置 p[h]。空の欄は 0 と -1) に、位置 i の元 x を入れる。空の欄に入れると
+ // 流す位置が -1 になり、以後どの欄も変えない。
+ static void push(U* b, int* p, U x, int i) {
+  int pos= i;
+  // x の最上位の bit から下へ見て、x が 0 になるか空の欄に入ったら止める。選びはマスクの算術で書く (三項演算子だと gcc が
+  // 分岐にする)。欄 h の元は最上位の bit が h なので、x の更新は min の形。
+  for(int h= x ? xor_basis_internal::top(x) : 0; x && pos >= 0; --h) {
+   const U bh= b[h];
+   const int ph= p[h], hm= -int(x >> h & 1), sm= hm & -int(pos > ph);
+   b[h]= bh ^ ((x ^ bh) & (U(0) - U(sm & 1))), p[h]= ph ^ ((pos ^ ph) & sm);
+   pos= std::min(pos, ph ^ ((ph ^ 0x7fffffff) & ~hm)), x= std::min<U>(x, x ^ bh);
+  }
+ }
  // e[0..B) に a[max(kB, l)..r) を置き、f(m) を写し k の位置が l 以上の欄の元 m (上の bit から順、ほかの欄は 0) で呼び
  // ながら e を消し、e を入れた順に互いに消す。e の数を返す。U が 64 bit か 32 bit なら、e を AVX2 の 4 本か 1 本に持って欄ごとに
  // 消す。欄 h の元は最上位の bit が h なので、e の bit h を符号の位置へずらし、それが立っている lane だけ m との xor に取り替える。
@@ -445,21 +459,53 @@ public:
   int p[W];
   std::fill(p, p + W, -1);
   for(int i= 0; i < n; ++i) {
-   // 空の欄 (位置 -1) に入れると、流す位置が -1 になり、以後どの欄も変えない。
-   U x= a[i];
-   int pos= i;
-   // x の最上位の bit から下へ見て、x が 0 になるか空の欄に入ったら止める。選びはマスクの算術で書く (三項演算子だと gcc が
-   // 分岐にする)。欄 h の元は最上位の bit が h なので、x の更新は min の形。
-   for(int h= x ? xor_basis_internal::top(x) : 0; x && pos >= 0; --h) {
-    const U bh= b[h];
-    const int ph= p[h], hm= -int(x >> h & 1), sm= hm & -int(pos > ph);
-    b[h]= bh ^ ((x ^ bh) & (U(0) - U(sm & 1))), p[h]= ph ^ ((pos ^ ph) & sm);
-    pos= std::min(pos, ph ^ ((ph ^ 0x7fffffff) & ~hm)), x= std::min<U>(x, x ^ bh);
-   }
+   push(b, p, a[i], i);
    if((i + 1) % B == 0) {
     const std::size_t o= std::size_t(i + 1) / B * L;
     std::copy(b, b + L, sb.begin() + o), std::copy(p, p + L, sp.begin() + o);
    }
+  }
+ }
+ // 問いを全部先に受け取れるときの版。queries[i] = (l, r) (0 <= l <= r <= a.size()) ごとに、a[l..r) の元が張る空間の基底を
+ // f(i, basis) で渡す。呼ぶ順は r の小さい順 (同じ r なら i の小さい順) で、basis は呼び出しのあいだだけ使える。同じ接頭辞の
+ // 基底を左から 1 本だけ育て、r を通るたびに位置が l 以上の欄を集めるので、写しを持たない。
+ template <class Queries, class F> static void offline(const std::vector<U>& a, const Queries& queries, F&& f) {
+  const int n= a.size(), q= std::size(queries);
+  // 問いを右端の順に並べる (数え上げ)。左端と番号は並べた順に読むので、組にして持つ。
+  std::vector<int> st(n + 1, 0);
+  for(int i= 0; i < q; ++i) {
+   const auto& [l, r]= queries[i];
+   ++st[r];
+  }
+  for(int i= 1; i <= n; ++i) st[i]+= st[i - 1];
+  std::vector<std::pair<int, int>> order(q);
+  for(int i= q; i--;) {
+   const auto& [l, r]= queries[i];
+   order[--st[r]]= {int(l), i};
+  }
+  U all= 0;
+  for(U x: a) all|= x;
+  const int L= all ? xor_basis_internal::top(all) + 1 : 0;
+  U b[W]{};
+  int p[W];
+  std::fill(p, p + W, -1);
+  XorBasis<U> res;
+  // ここでは st[r] は、右端が r の問いの並びの先頭。
+  for(int r= 0, k= 0; r <= n; ++r) {
+   const int e= r < n ? st[r + 1] : q;
+   for(; k < e; ++k) {
+    const auto [l, i]= order[k];
+    // 空でない欄は位置が 0 以上なので、位置が l 以上の欄だけを詰める (分岐なし)。
+    int c= 0;
+    U piv= 0;
+    for(int h= L; h--;) {
+     const bool in= p[h] >= l;
+     res.v[c]= b[h], c+= in, piv|= U(in) << h;
+    }
+    res.r= c, res.piv= piv;
+    f(i, static_cast<const XorBasis<U>&>(res));
+   }
+   if(r < n) push(b, p, a[r], r);
   }
  }
  int size() const { return n; }
