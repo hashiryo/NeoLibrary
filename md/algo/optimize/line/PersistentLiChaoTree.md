@@ -18,7 +18,7 @@ static bool pool_empty();
 static void gc(std::vector<PersistentLiChaoTree>& vs);
 ```
 
-`F` の決まりは [LiChaoTree](LiChaoTree.md) と同じです。x の範囲 `[lo, hi)` を渡します。全体に足す関数は O(log)、線分は O(log^2) 節を写します。`query` は版を写しません。
+`F` の決まりは [LiChaoTree](LiChaoTree.md) と同じです。x の範囲 `[lo, hi)` を渡します。幅 `hi - lo` と `hi` は $2^{62}$ 以下にします。全体に足す関数は O(log)、線分は O(log^2) 節を写します。`query` は版を写しません。
 
 ```cpp
 PersistentLiChaoTree<long long> t0(lo, hi);

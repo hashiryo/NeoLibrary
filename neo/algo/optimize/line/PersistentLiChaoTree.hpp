@@ -114,6 +114,8 @@ template <class T= long long, bool MAX= false, class F= LiChaoLine<T, MAX>> clas
 public:
  PersistentLiChaoTree()= default;
  PersistentLiChaoTree(long long lo, long long hi): lo_(lo), hi_(hi) {
+  // 根の幅を 2 の冪に切り上げて lo に足すので、幅と hi は 2^62 以下にする。
+  assert(hi <= (1LL << 62) && (unsigned long long)hi - (unsigned long long)lo <= (1ULL << 62));
   while((1LL << depth_) < hi - lo) ++depth_;
  }
  // 関数 f を全体に足した新しい版。

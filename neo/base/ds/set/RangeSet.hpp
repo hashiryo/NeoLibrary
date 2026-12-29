@@ -10,14 +10,20 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <type_traits>
 #include <utility>
 #include "neo/base/core/util/node_alloc.hpp"
 
 template <class Int, bool merge = true> class RangeSet {
+ private:
+  // 点の数は符号なしで足し引きする。座標が型の端にあっても桁あふれが未定義にならず、Int に収まる数は正しく出る。
+  using U = std::make_unsigned_t<Int>;
+  static U count(Int l, Int r) { return U(U(r) - U(l) + U(1)); }
+
  public:
   struct Section {
     Int l, r;
-    Int length() const { return r - l + 1; }
+    Int length() const { return Int(count(l, r)); }
     operator bool() const { return l <= r; }
   };
 
@@ -62,9 +68,9 @@ template <class Int, bool merge = true> class RangeSet {
       if (p->second >= sub(l, GAP)) {
         auto nx = std::next(p);
         if (nx == mp_.end() || nx->first > add(r, GAP)) {
-          const Int add_len = r - p->second;
+          const U add_len = U(U(r) - U(p->second));
           p->second = r;
-          return add_len;
+          return Int(add_len);
         }
       }
     }
@@ -73,15 +79,16 @@ template <class Int, bool merge = true> class RangeSet {
       auto p = std::prev(it);
       if (p->second >= sub(l, GAP)) it = p;
     }
-    Int nl = l, nr = r, covered = 0;
+    Int nl = l, nr = r;
+    U covered = 0;
     while (it != mp_.end() && it->first <= add(r, GAP)) {
       if (it->first < nl) nl = it->first;
       if (it->second > nr) nr = it->second;
-      covered += it->second - it->first + 1;
+      covered += count(it->first, it->second);
       it = mp_.erase(it);
     }
     mp_.emplace(nl, nr);
-    return nr - nl + 1 - covered;
+    return Int(U(count(nl, nr) - covered));
   }
   Int insert(Int x) { return insert(x, x); }
   Int insert(const Section &s) { return insert(s.l, s.r); }
@@ -94,16 +101,16 @@ template <class Int, bool merge = true> class RangeSet {
       auto p = std::prev(it);
       if (p->second >= l) it = p;
     }
-    Int removed = 0;
+    U removed = 0;
     while (it != mp_.end() && it->first <= r) {
       const Int a = it->first, b = it->second;
       it = mp_.erase(it);
       const Int lo = a > l ? a : l, hi = b < r ? b : r;
-      if (lo <= hi) removed += hi - lo + 1;
+      if (lo <= hi) removed += count(lo, hi);
       if (a < l) mp_.emplace(a, sub(l, 1));
       if (b > r) mp_.emplace(add(r, 1), b);
     }
-    return removed;
+    return Int(removed);
   }
   Int erase(Int x) { return erase(x, x); }
 

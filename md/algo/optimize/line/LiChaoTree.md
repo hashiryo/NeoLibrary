@@ -37,7 +37,7 @@ p.query_index(i);                       // 並べて重複を除いた i 番目�
 
 | 口 | 中身 |
 | --- | --- |
-| `LiChaoTree(lo, hi, reserve_nodes= 0)` | x の範囲。`reserve_nodes` は節の数の見込み (全体に足す関数 1 つにつき高々 1 つ) |
+| `LiChaoTree(lo, hi, reserve_nodes= 0)` | x の範囲。幅 `hi - lo` と `hi` は $2^{62}$ 以下にします。`reserve_nodes` は節の数の見込み (全体に足す関数 1 つにつき高々 1 つ) |
 | `LiChaoTreePoints(xs)` | 問いの x の列。並べて重複を除く |
 | `LiChaoTreePoints(xs, SortedUnique{})` | 並べて重複を除いた x の列をそのまま使う |
 | `add_line(a, b)` | 直線を足す |
