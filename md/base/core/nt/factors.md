@@ -22,7 +22,9 @@ constexpr unsigned long long lambda_like(unsigned long long m);
 
 `totient` は $\varphi(n)$ です。`lambda_like` は、$2^e$ を $e \le 3$ なら $\varphi(2^e)$、$e \ge 4$ なら $\lambda(2^e) = 2^{e-2}$、奇数の素数べきを $\varphi(p^e)$ として、素数べきごとの値を lcm で束ねた値です。テトレーションの指数の法と、`ModIntExp` の指数の法に使います。
 
-組は 16 個で、64 bit の数の素因数は 15 個までなので足ります。今の Library の `Factors` と同じ算法で、neo では素数判定と gcd を base のものに替え、Montgomery を 128 bit の積の 1 本にまとめました。`Factors` は、定数評価と 1,000 未満の数の分解に使います。実行時に分解するなら、[factorize](../../../algo/compute/nt/factorize.md) のほうが速いです。手元 (M2) で乱数を分解すると、1 個あたり、1,000 未満で 0.09 us と 0.23 us、$10^6$ 未満で 0.49 us と 0.25 us、$10^{18}$ 未満で 20 us と 7.7 us でした (前が `Factors`)。
+組は 16 個で、64 bit の数の素因数は 15 個までなので足ります。今の Library の `Factors` と同じ算法で、neo では素数判定と gcd を base のものに替え、Montgomery を 128 bit の積の 1 本にまとめました。区間の整数をまとめて分解するなら [factorize_between](factorize_between.md) を使います。
+
+`Factors` は、定数評価と 1,000 未満の数の分解に使います。実行時に分解するなら、[factorize](../../../algo/compute/nt/factorize.md) のほうが速いです。手元 (M2) で乱数を分解すると、1 個あたり、1,000 未満で 0.09 us と 0.23 us、$10^6$ 未満で 0.49 us と 0.25 us、$10^{18}$ 未満で 20 us と 7.7 us でした (前が `Factors`)。
 
 定数評価では、2 つの大きい素数の積 (10^9 どうしの積など) は rho の回数が多く、判定サイトの constexpr の上限 (GCC の `-fconstexpr-ops-limit` が 2M、Clang の `-fconstexpr-steps` が 524288) を超えます。定数評価には `p - 1` の分解のような小さい数を使い、大きい数は実行時に分解してください。
 

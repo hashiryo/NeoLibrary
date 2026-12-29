@@ -11,7 +11,7 @@ std::vector<unsigned long long> enumerate_primes_between(unsigned long long lo, 
 
 $0 \le lo \le hi < 2^{64}$ を受け、両端を含みます。$lo > hi$ では空を返します。`enumerate_primes_between(1, 10)` は 2、3、5、7 を返し、`enumerate_primes_between(999999000000, 1000000000000)` はその区間の 36400 個の素数を返します。
 
-1 からの列挙で値が 32 bit に収まるなら、[enumerate_primes](enumerate_primes.md) のほうが返す列のメモリが半分で済みます。1 つの数が素数かどうかだけなら [is_prime](is_prime.md) を使います。
+1 からの列挙で値が 32 bit に収まるなら、[enumerate_primes](enumerate_primes.md) のほうが返す列のメモリが半分で済みます。1 つの数が素数かどうかだけなら [is_prime](is_prime.md) を使います。区間の整数を全部素因数分解するなら [factorize_between](factorize_between.md) です。
 
 ## 速さ
 
