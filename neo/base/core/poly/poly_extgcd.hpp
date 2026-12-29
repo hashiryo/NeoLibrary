@@ -270,7 +270,7 @@ template <class Conv= convolve_internal::Auto, class K>
 std::vector<K> poly_extgcd(const std::vector<K>& f, const std::vector<K>& g, std::vector<K>& x, std::vector<K>& y) {
  using namespace poly_extgcd_internal;
  std::vector<K> a= f, b= g;
- trim(a), trim(b);
+ trim_internal::trim(a), trim_internal::trim(b);
  assert(!a.empty() && !b.empty());
  std::vector<K> *xa= &x, *xb= &y;
  if (a.size() < b.size()) std::swap(a, b), std::swap(xa, xb);
@@ -286,7 +286,7 @@ std::vector<K> poly_extgcd(const std::vector<K>& f, const std::vector<K>& g, std
  for (std::size_t i= 0; i < d.size(); ++i) d[i]+= e[i];
  e= convolve<Conv>(v, q), u.resize(std::max(u.size(), e.size()));
  for (std::size_t i= 0; i < e.size(); ++i) u[i]-= e[i];
- trim(u), *xa= std::move(v), *xb= std::move(u);
+ trim_internal::trim(u), *xa= std::move(v), *xb= std::move(u);
  return d;
 }
 

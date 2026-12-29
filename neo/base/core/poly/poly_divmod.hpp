@@ -47,14 +47,14 @@ template <class Z> void divmod_monic(std::vector<u32>& a, const std::vector<u32>
   a[i]= 0;
  }
  a.resize(std::min<std::size_t>(a.size(), db));
- trim(a);
+ trim_internal::trim(a);
 }
 }  // namespace polydiv_internal
 // a = q b + r (deg r < deg b) の (q, r)。b は 0 でないこと。
 template <class K> std::pair<std::vector<K>, std::vector<K>> poly_divmod(std::vector<K> a, std::vector<K> b) {
  using namespace polydiv_internal;
  using polydiv_internal::u32;  // 利用者が先に書いた同じ名前の別名と、あいまいにしない
- trim(a), trim(b);
+ trim_internal::trim(a), trim_internal::trim(b);
  assert(!b.empty());
  if(a.size() < b.size()) return {std::vector<K>{}, a};
  const K il= K(1) / b.back();
@@ -81,14 +81,14 @@ template <class K> std::pair<std::vector<K>, std::vector<K>> poly_divmod(std::ve
    for(int j= 0; j < db; ++j) a[i - db + j]-= c * b[j];
    a[i]= K();
   }
-  a.resize(db), trim(a);
+  a.resize(db), trim_internal::trim(a);
   return {q, a};
  }
 }
 // monic な gcd (両方 0 なら空)。
 template <class K> std::vector<K> poly_gcd(std::vector<K> a, std::vector<K> b) {
  using namespace polydiv_internal;
- trim(a), trim(b);
+ trim_internal::trim(a), trim_internal::trim(b);
  auto monic= [](std::vector<K>& v) {
   const K il= K(1) / v.back();
   for(auto& x: v) x*= il;

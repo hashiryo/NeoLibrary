@@ -44,7 +44,7 @@ template <class F> BinaryBigInt bitwise(const BinaryBigInt& a, const BinaryBigIn
  const std::size_t m= b.d.size();
  for (std::size_t i= 0; i < m; ++i) d[i]= f(d[i], b.d[i]);
  for (std::size_t i= m; i < d.size(); ++i) d[i]= f(d[i], 0u);
- trim(d);
+ trim_internal::trim(d);
  return BinaryBigInt::with_sign(std::move(d), false);
 }
 }  // namespace bigint_internal

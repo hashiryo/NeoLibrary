@@ -92,20 +92,20 @@ template <u64 BASE> struct Mag {
    c= a[i] < t, a[i]= u32(a[i] + (c ? BASE : 0) - t);
   }
   for (std::size_t i= b.size(); c; ++i) c= !a[i], a[i]= c ? u32(BASE - 1) : a[i] - 1;
-  trim(a);
+  trim_internal::trim(a);
  }
  static Vec mul_small(const Vec& a, u32 m) {
   Vec r(a.size() + 1);
   u64 c= 0;
   for (std::size_t i= 0; i < a.size(); ++i) c+= u64(a[i]) * m, r[i]= u32(c % BASE), c/= BASE;
-  r[a.size()]= u32(c), trim(r);
+  r[a.size()]= u32(c), trim_internal::trim(r);
   return r;
  }
  // a を m で割り、余りを返す。
  static u32 div_small(Vec& a, u32 m) {
   u64 r= 0;
   for (std::size_t i= a.size(); i--;) r= r * BASE + a[i], a[i]= u32(r / m), r%= m;
-  trim(a);
+  trim_internal::trim(a);
   return u32(r);
  }
 
@@ -122,7 +122,7 @@ template <u64 BASE> struct Mag {
    Crt::template conv_at<P>(pa, n, square ? pa : residues<P>(b.data(), m, tb), m, 0, int(len), rs.data() + T * len);
   });
   Vec r(len + 1);
-  r[len]= u32(carry_out(rs.data(), int(len), r.data())), trim(r);
+  r[len]= u32(carry_out(rs.data(), int(len), r.data())), trim_internal::trim(r);
   return r;
  }
  // 位ごとに積を足す。10^9 進では 8 個足すたびに、8 BASE^2 以上なら 1 つ上の位の 8 BASE に移して 64 bit に収める。
@@ -144,7 +144,7 @@ template <u64 BASE> struct Mag {
    for (; i < e; ++i) s+= u64(a[i]) * b[k - i];
    r[k]= u32(s % BASE), s= s / BASE + over * 8 * BASE;
   }
-  r[n + m - 1]= u32(s), trim(r);
+  r[n + m - 1]= u32(s), trim_internal::trim(r);
   return r;
  }
  // 桁の列を、素数 P の下の値 (2P 未満) の列として返す。2^30 未満の桁はそのまま使え、2^32 進の桁は剰余を t に作る。
@@ -246,8 +246,8 @@ template <u64 BASE> struct Mag {
    }
    u[m]= 0, q[j]= u32(h);
   }
-  A.resize(m), trim(A), div_small(A, s);
-  r= std::move(A), trim(q);
+  A.resize(m), trim_internal::trim(A), div_small(A, s);
+  r= std::move(A), trim_internal::trim(q);
  }
 
  // 正規化した (最上位の桁が BASE / 2 以上の) m 桁の B の逆数。X = BASE^(m+P) / B に対して X - 3 < I < X となる整数 I を返す。
@@ -268,13 +268,13 @@ template <u64 BASE> struct Mag {
   Spectrum fd(B.data() + (m - h), h, L);
   Vec E= cyclic_mul(fd, fx);
   for (u32& d: E) d= u32(BASE - 1 - d);
-  wrap(E, (h + p) % L, 1), trim(E);
+  wrap(E, (h + p) % L, 1), trim_internal::trim(E);
   Vec I(P - p);
   I.insert(I.end(), x.begin(), x.end());
   if (const int cut= std::max(0, h + p - P - 1); int(E.size()) > cut) {
    Spectrum fe(E.data() + cut, int(E.size()) - cut, L);
    Vec T= cyclic_mul(fe, fx);
-   T.erase(T.begin(), T.begin() + (h + 2 * p - P - cut)), trim(T), add(I, T);
+   T.erase(T.begin(), T.begin() + (h + 2 * p - P - cut)), trim_internal::trim(T), add(I, T);
   }
   sub(I, {1});
   return I;
@@ -319,24 +319,24 @@ template <u64 BASE> struct Mag {
    q.assign(at, 0);
    while (at) {
     const int t= std::min(P, at);
-    at-= t, cur.assign(A.begin() + at, A.begin() + at + t), cur.insert(cur.end(), rem.begin(), rem.end()), trim(cur);
+    at-= t, cur.assign(A.begin() + at, A.begin() + at + t), cur.insert(cur.end(), rem.begin(), rem.end()), trim_internal::trim(cur);
     Vec c;  // この塊の商
     if (int(cur.size()) >= m) {
      // cur の下の m - 1 桁は商に効かないので落とす。
      Spectrum fc(cur.data() + (m - 1), int(cur.size()) - (m - 1), fi->L);
-     c= cyclic_mul(fc, *fi), c.erase(c.begin(), c.begin() + (P + 1)), trim(c);
+     c= cyclic_mul(fc, *fi), c.erase(c.begin(), c.begin() + (P + 1)), trim_internal::trim(c);
     }
     if (c.empty()) rem= std::move(cur);
     else {
      Spectrum fq(c.data(), int(c.size()), fb->L);
      rem= cyclic_mul(fq, *fb), rsub_cyclic(rem, cur);
      if (rem.back() == BASE - 1) rem.clear();  // 余りは 5 B 未満なので、最上位が BASE - 1 なら 0 のもう 1 つの表し方
-     trim(rem);
+     trim_internal::trim(rem);
     }
     while (cmp(rem, b) >= 0) sub(rem, b), add(c, {1});
     std::copy(c.begin(), c.end(), q.begin() + at);
    }
-   trim(q), div_small(rem, s), r= std::move(rem);
+   trim_internal::trim(q), div_small(rem, s), r= std::move(rem);
   }
  };
  // a を b で割った商 q と余り r。b > 0。
@@ -392,7 +392,7 @@ template <u64 BASE> struct Mag {
    dv[j - 1]->divmod(x, q, r), Vec().swap(x);
    self(self, std::move(q), j - 1, l + (std::size_t(LEAF) << (j - 1))), self(self, std::move(r), j - 1, l);
   };
-  rec(rec, a, int(w.size()), 0), trim(out);
+  rec(rec, a, int(w.size()), 0), trim_internal::trim(out);
   return out;
  }
 
@@ -410,7 +410,7 @@ template <u64 BASE> struct Mag {
     for (std::size_t j= e > w ? e - w : 0; j < e; ++j) x= x * R + u32(R == 10 || s[j] <= '9' ? s[j] - '0' : (s[j] | 32) - 'a' + 10);
    e-= std::min<std::size_t>(e, w);
   }
-  trim(b);
+  trim_internal::trim(b);
   if constexpr (NATIVE<R>) return b;
   else return from_base(b, R == 10 ? 1000000000 : 1u << (4 * WIDTH<16>));
  }
@@ -475,7 +475,7 @@ template <u64 BASE> struct Mag {
    if (d < 0) d+= base;
    r[i]= u32(d), c= (c - d) / base;
   }
-  assert(c == 0), trim(r);
+  assert(c == 0), trim_internal::trim(r);
   return r;
  }
 };

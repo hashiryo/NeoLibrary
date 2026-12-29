@@ -51,7 +51,7 @@ template <class Z> struct ModF {
   }
  }
  poly reduce(poly c) const {
-  trim(c);
+  trim_internal::trim(c);
   if(int(c.size()) <= N) return c;
   const int dc= int(c.size()) - 1, L= dc - N + 1;
   poly cr(L);
@@ -62,18 +62,18 @@ template <class Z> struct ModF {
   const poly qf= mul_low<Z>(qr, f, N);
   poly r(N);
   for(int k= 0; k < N; ++k) r[k]= (Z::raw(c[k]) - Z::raw(k < int(qf.size()) ? qf[k] : 0)).val();
-  trim(r);
+  trim_internal::trim(r);
   return r;
  }
  // a (x + s) mod f
  poly mul_linear(const poly& a, u32 s) const {
   poly r(a.size() + 1);
   for(size_t i= 0; i < a.size(); ++i) r[i + 1]= (Z::raw(r[i + 1]) + Z::raw(a[i])).val(), r[i]= (Z::raw(r[i]) + Z::raw(a[i]) * Z::raw(s)).val();
-  trim(r);
+  trim_internal::trim(r);
   if(int(r.size()) > N) {
    const Z lc= Z::raw(r[N]);
    for(int i= 0; i < N; ++i) r[i]= (Z::raw(r[i]) - lc * Z::raw(f[i])).val();
-   r.resize(N), trim(r);
+   r.resize(N), trim_internal::trim(r);
   }
   return r;
  }
@@ -98,7 +98,7 @@ template <class Z> poly add_scalar(const poly& h, Z d) {
  poly r(std::max<std::size_t>(h.size(), 1), 0);
  std::copy(h.begin(), h.end(), r.begin());
  r[0]= (Z::raw(r[0]) + d).val();
- trim(r);
+ trim_internal::trim(r);
  return r;
 }
 template <class Z> poly gcd(const poly& a, const poly& b) { return convolve_internal::to_u32(poly_gcd(to_z<Z>(a), to_z<Z>(b))); }
