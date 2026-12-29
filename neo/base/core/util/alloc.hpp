@@ -1,13 +1,33 @@
 #pragma once
 #include <cstddef>
+#include <cstdlib>
 #include <new>
 #include <utility>
+#ifdef _WIN32
+#include <malloc.h>
+#endif
 #ifdef __linux__
 #include <sys/mman.h>
 #endif
 // 1 MB 以上の確保は 2 MB 境界に寄せ、Linux では huge page を頼む。1 MB 未満は 64 byte 境界にする。
 // OFF は配列の先頭をずらす byte 数で、2 本の配列を同じ 2 MB 境界から始めないために使う。
 namespace alloc_internal {
+// align の倍数の番地を返す確保と解放。std::aligned_alloc は Windows (MinGW) に無いので、そこでは _aligned_malloc を使う。
+// bytes は align の倍数にして渡し、aligned_malloc で取った領域は aligned_free で返す。
+inline void* aligned_malloc(std::size_t align, std::size_t bytes) {
+#ifdef _WIN32
+ return _aligned_malloc(bytes, align);
+#else
+ return std::aligned_alloc(align, bytes);
+#endif
+}
+inline void aligned_free(void* p) {
+#ifdef _WIN32
+ _aligned_free(p);
+#else
+ std::free(p);
+#endif
+}
 template <class T, std::size_t OFF= 0>
 struct Alloc {
  using value_type= T;

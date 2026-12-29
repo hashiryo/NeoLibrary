@@ -2,10 +2,10 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
-#include <cstdlib>
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/set_fps/ranked_xor.hpp"
 // 有向グラフの部分集合ごとの数え上げ (graph.hpp の strongly_connected_digraph と acyclic_digraph) の内部の核。直接は使わない。
 // どちらも、頂点の集合 S ごとの値を
@@ -194,8 +194,8 @@ template <bool P2> std::vector<u32> twisted_simd_t(int n, const std::vector<u32>
   }
  }
  // Cd[U_h][d] (8 レーン): [d ⊆ S_l] F(S_l^d → U_h) X(U_h ↔ d) X(U_h)。X(U_h) は組ごとの値から外してここで掛ける
- V* Cd= static_cast<V*>(std::aligned_alloc(32, NH * 8 * sizeof(V)));
- V* Gd= static_cast<V*>(std::aligned_alloc(32, NH * 8 * sizeof(V)));
+ V* Cd= static_cast<V*>(alloc_internal::aligned_malloc(32, NH * 8 * sizeof(V)));
+ V* Gd= static_cast<V*>(alloc_internal::aligned_malloc(32, NH * 8 * sizeof(V)));
  for(std::size_t uh= 0; uh < NH; ++uh)
   for(int d= 0; d < 8; ++d) {
    alignas(32) u32 lane[8];
@@ -267,7 +267,7 @@ template <bool P2> std::vector<u32> twisted_simd_t(int n, const std::vector<u32>
    Gd[sh * 8 + d]= _mm256_load_si256((const V*)lane);
   }
  }
- std::free(Cd), std::free(Gd);
+ alloc_internal::aligned_free(Cd), alloc_internal::aligned_free(Gd);
  return h;
 }
 template <class T> std::vector<T> twisted(int n, const std::vector<std::pair<int, int>>& es, const std::vector<T>& w, bool rev, bool WX, T h0) {

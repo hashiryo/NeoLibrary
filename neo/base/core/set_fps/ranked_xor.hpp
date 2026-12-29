@@ -1,10 +1,10 @@
 #pragma once
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/simd.hpp"
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <type_traits>
 #include <utility>
@@ -96,13 +96,13 @@ SPS_AI V mpc(int j) {
 inline u32* huge_alloc(std::size_t bytes) {
  const std::size_t H= std::size_t(1) << 21;
  bytes= (bytes + H - 1) & ~(H - 1);
- void* p= std::aligned_alloc(H, bytes);
+ void* p= alloc_internal::aligned_malloc(H, bytes);
 #ifdef __linux__
  madvise(p, bytes, MADV_HUGEPAGE);
 #endif
  return static_cast<u32*>(p);
 }
-inline u32* small_alloc(std::size_t bytes) { return static_cast<u32*>(std::aligned_alloc(32, (bytes + 31) & ~std::size_t(31))); }
+inline u32* small_alloc(std::size_t bytes) { return static_cast<u32*>(alloc_internal::aligned_malloc(32, (bytes + 31) & ~std::size_t(31))); }
 // 塊には rank r の値を場所 r - sb に置き、場所は [0, ns) だけを持つ。
 // 入力 16 個 (rank は lo + popcount) を置いてレーンの WHT まで済ませた 5 本 (rank lo + 0..4 の値)。lo は塊の上の bit の数 (+ 全体の
 // rank のずれ) で、置き場所だけに効く。
@@ -539,7 +539,7 @@ template <int N> void convolve_n(const u32* f, const u32* g, u32* out, const MK&
    }
    inv_column(cA, A, j, N, 0, 2, NM1, BS, k, XS, CM);
   }
-  std::free(cA), std::free(cB);
+  alloc_internal::aligned_free(cA), alloc_internal::aligned_free(cB);
  }
  const V Kc= cst(u32(u64(k.inv2pow(N - 1)) * k.R2 % k.P)), F0= cst(u32(u64(f[0] % k.P) * k.R1 % k.P)), G0= cst(u32(u64(g[0] % k.P) * k.R1 % k.P));
  inv_chunks(A, N, 0, 2, NM1, XS, k, [&](std::size_t q, const V* v) {
@@ -552,7 +552,7 @@ template <int N> void convolve_n(const u32* f, const u32* g, u32* out, const MK&
   }
  }, CM);
  out[0]= u32(u64(f[0] % k.P) * (g[0] % k.P) % k.P);
- std::free(A), std::free(B);
+ alloc_internal::aligned_free(A), alloc_internal::aligned_free(B);
 }
 
 // ---- exp ----
@@ -613,7 +613,7 @@ template <int N> void exp_n(const u32* b, u32* out, const MK& k0) {
   fwd_chunks(Fs, bs + (std::size_t(1) << i), i, 0, 0, i + 1, BS, k);
   for(std::size_t q= 0; q < cnt; ++q) exp_step(Glo + q * XS, Glo + (q + cnt) * XS, Fs + q * BS, i, k);
  }
- std::free(Fs);
+ alloc_internal::aligned_free(Fs);
  // 上の段。f̂_i の区画の変換を G の空いた塊に置き、列ごとに全部の段を済ませて逆変換の上の段の結果を G に書く
  if constexpr(H > 0) {
   auto Fi= [&](int i) { return G + ((std::size_t(1) << (i - 4 - KC)) - 1) * CB * XS; };
@@ -633,14 +633,14 @@ template <int N> void exp_n(const u32* b, u32* out, const MK& k0) {
    }
    inv_column(cG, G, j, N, 0, 1, NS, BS, k, XS, CM);
   }
-  std::free(cG), std::free(cF);
+  alloc_internal::aligned_free(cG), alloc_internal::aligned_free(cF);
  }
  const V Kc= cst(u32(u64(k.inv2pow(N - 1)) * k.R1 % k.P));
  inv_chunks(G, N, 0, 1, NS, XS, k, [&](std::size_t q, const V* v) {
   for(int t= 0; t < 2; ++t) _mm256_storeu_si256((V*)(out + 16 * q + 8 * t), norm1(mont(v[t], Kc, k), k));
  }, CM);
  out[0]= 1;
- std::free(G), std::free(bs);
+ alloc_internal::aligned_free(G), alloc_internal::aligned_free(bs);
 }
 
 // ---- 割り算 (log と逆元と割り算の共通) ----
@@ -733,7 +733,7 @@ template <int N> void log_n(const u32* h, u32* out, const MK& k0) {
   for(std::size_t q= 0; q < cnt; ++q) div_step(Fs + q * BSF, Blo + q * XS, Blo + (q + cnt) * XS, i, i + 1 < N, k);
   put(i, Fs, BSF, false);
  }
- std::free(Fs);
+ alloc_internal::aligned_free(Fs);
  if constexpr(H > 0) {
   auto Fi= [&](int i) { return Fb + ((std::size_t(1) << (i - 4 - KC)) - 1) * CB * XS; };
   for(int i= KC + 4; i < N; ++i) fwd_chunks(Fi(i), hs + (std::size_t(1) << i), i, 0, 0, i + 1, XS, k, CM);
@@ -752,10 +752,10 @@ template <int N> void log_n(const u32* h, u32* out, const MK& k0) {
     col_inv(cF, Fi(i), j, i, BSF, k, XS, CM);
    }
   }
-  std::free(cB), std::free(cF);
+  alloc_internal::aligned_free(cB), alloc_internal::aligned_free(cF);
   for(int i= KC + 4; i < N; ++i) put(i, Fi(i), XS, CM);
  }
- std::free(Fb), std::free(hs);
+ alloc_internal::aligned_free(Fb), alloc_internal::aligned_free(hs);
 }
 // 割り算 f / g (g[0] は 1)。変換の領域の各点で割って 1 回だけ逆変換する。
 template <int N> void div_n(const u32* f, const u32* g, u32* out, const MK& k0) {
@@ -792,13 +792,13 @@ template <int N> void div_n(const u32* f, const u32* g, u32* out, const MK& k0) 
    }
    inv_column(cA, A, j, N, 0, 0, NS, BS, k, XS, CM);
   }
-  std::free(cA), std::free(cB);
+  alloc_internal::aligned_free(cA), alloc_internal::aligned_free(cB);
  }
  const V Kc= cst(k.inv2pow(N - 1));
  inv_chunks(A, N, 0, 0, NS, XS, k, [&](std::size_t q, const V* v) {
   for(int t= 0; t < 2; ++t) _mm256_storeu_si256((V*)(out + 16 * q + 8 * t), norm1(mont(v[t], Kc, k), k));
  }, CM);
- std::free(A), std::free(B), std::free(gs), std::free(fs);
+ alloc_internal::aligned_free(A), alloc_internal::aligned_free(B), alloc_internal::aligned_free(gs), alloc_internal::aligned_free(fs);
 }
 
 // ---- 合成 (EGF) ----
@@ -872,7 +872,7 @@ template <int N> void egf_comp_n(const u32* g, const u32* e, u32* out, const MK&
    comp_step(gp, gh, Fs + q * BSF, i, J, k);
   }
  }
- std::free(Fs);
+ alloc_internal::aligned_free(Fs);
  if constexpr(H > 0) {
   auto Fi= [&](int i) { return G0 + ((std::size_t(1) << (i - 4 - KC)) - 1) * CB * XS; };
   for(int i= KC + 4; i < N; ++i) fwd_chunks(Fi(i), gs + (std::size_t(1) << i), i, 0, 0, i + 1, XS, k, CM);
@@ -898,16 +898,16 @@ template <int N> void egf_comp_n(const u32* g, const u32* e, u32* out, const MK&
    }
    inv_column(cG[0], G0, c, N, 0, 0, NS, BS, k, XS, CM);
   }
-  for(int j= 0; j <= H; ++j) std::free(cG[j]);
-  std::free(cF);
+  for(int j= 0; j <= H; ++j) alloc_internal::aligned_free(cG[j]);
+  alloc_internal::aligned_free(cF);
  }
  const V Kc= cst(u32(u64(k.inv2pow(N - 1)) * k.R1 % k.P));
  inv_chunks(G0, N, 0, 0, NS, XS, k, [&](std::size_t q, const V* v) {
   for(int t= 0; t < 2; ++t) _mm256_storeu_si256((V*)(out + 16 * q + 8 * t), norm1(mont(v[t], Kc, k), k));
  }, CM);
  out[0]= e[0];
- for(int j= 1; j <= N - 4; ++j) std::free(G[j]);
- std::free(G0), std::free(gs);
+ for(int j= 1; j <= N - 4; ++j) alloc_internal::aligned_free(G[j]);
+ alloc_internal::aligned_free(G0), alloc_internal::aligned_free(gs);
 }
 
 // ---- 合成の転置 (power projection) ----
@@ -1003,8 +1003,8 @@ template <int N> std::vector<u32> egf_proj_n(const u32* g, const u32* w, const M
    }
    for(int j= 0; j <= H; ++j) std::memcpy(D[j] + c * bsj[j], cD[j], bsj[j] * 4);
   }
-  for(int j= 0; j <= H; ++j) std::free(cD[j]);
-  std::free(W), std::free(Fb), std::free(cF);
+  for(int j= 0; j <= H; ++j) alloc_internal::aligned_free(cD[j]);
+  alloc_internal::aligned_free(W), alloc_internal::aligned_free(Fb), alloc_internal::aligned_free(cF);
  }
  // 下の段 (区画の中で閉じる)
  u32* Fs= small_alloc((CB >> 1) * BSF * 4);
@@ -1018,7 +1018,7 @@ template <int N> std::vector<u32> egf_proj_n(const u32* g, const u32* w, const M
    proj_step(zl, zh, yy, Fs + q * BSF, i, J + 1, k);
   }
  }
- std::free(Fs);
+ alloc_internal::aligned_free(Fs);
  // 段 4 の双対 (各 j に塊 1 つ、rank 0..4) を 4 bit の素朴な形に戻し、g^m / m! と内積を取る
  std::vector<std::vector<u32>> c= egf_powers(4, g, k.P);
  std::vector<u32> vk(N + 1, 0);
@@ -1034,8 +1034,8 @@ template <int N> std::vector<u32> egf_proj_n(const u32* g, const u32* w, const M
  }
  const u64 sc= k.inv2pow(N - 1);
  for(auto& x: vk) x= u32(x * sc % k.P);
- for(int j= 0; j <= N - 4; ++j) std::free(D[j]);
- std::free(gs);
+ for(int j= 0; j <= N - 4; ++j) alloc_internal::aligned_free(D[j]);
+ alloc_internal::aligned_free(gs);
  return vk;
 }
 
@@ -1072,7 +1072,7 @@ inline std::vector<u32> taylor(const u32* f, int M, u32 c0, int n, const MK& k0)
   for(int m= 0; m + 1 < len; m+= 8) _mm256_storeu_si256((V*)(d + m), norm1(mont(_mm256_loadu_si256((const V*)(d + m + 1)), ld(mr + m), k), k));
   for(int m= len - 1; m < len + 8 && m < int(L); ++m) d[m]= 0;
  }
- std::free(d), std::free(pc), std::free(mr);
+ alloc_internal::aligned_free(d), alloc_internal::aligned_free(pc), alloc_internal::aligned_free(mr);
  return e;
 }
 // ans_m = sum_{k=0}^{n} V_k u_k(m) (m = 0..M-1)、u_k(m) = (m)_k c0^{m-k} ((m)_k は下降階乗)。

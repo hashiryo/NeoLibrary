@@ -1,9 +1,9 @@
 #pragma once
+#include "neo/base/core/util/alloc.hpp"
 #include "neo/base/core/util/simd.hpp"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <type_traits>
 #include <vector>
 #ifdef __linux__
@@ -45,11 +45,11 @@ SPS_OR64_AI V fin(V lo, V c) { return add(lo, _mm256_slli_epi64(c, 32)); }
 // u64 の積の和 (区画と列の形): bs は b の 32 bit の半分を入れ替えたもの。c は 32 bit ごとの和。結果は lo + ((c_lo + c_hi) << 32)
 SPS_OR64_AI void mac2(V& lo, V& c, V a, V b, V bs) { lo= add(lo, _mm256_mul_epu32(a, b)), c= _mm256_add_epi32(c, _mm256_mullo_epi32(a, bs)); }
 SPS_OR64_AI V fin2(V lo, V c) { return add(lo, _mm256_slli_epi64(add(c, _mm256_srli_epi64(c, 32)), 32)); }
-inline V* valloc(std::size_t n) { return static_cast<V*>(std::aligned_alloc(32, std::max<std::size_t>(n, 1) * sizeof(V))); }
+inline V* valloc(std::size_t n) { return static_cast<V*>(alloc_internal::aligned_malloc(32, std::max<std::size_t>(n, 1) * sizeof(V))); }
 inline V* huge_alloc(std::size_t n) {
  const std::size_t H= std::size_t(1) << 21;
  const std::size_t bytes= (n * sizeof(V) + H - 1) & ~(H - 1);
- void* p= std::aligned_alloc(H, bytes);
+ void* p= alloc_internal::aligned_malloc(H, bytes);
 #ifdef __linux__
  madvise(p, bytes, MADV_HUGEPAGE);
 #endif
@@ -142,7 +142,7 @@ template <class U> inline void exp_small(const U* f, U* h, int n) {
   }
   rz_inv(A, h + L, i, S, [&](std::size_t q) { return std::min(i, 2 * __builtin_popcountll(q) + 4); });
  }
- std::free(A), std::free(B);
+ alloc_internal::aligned_free(A), alloc_internal::aligned_free(B);
 }
 // g = log(f) (f[0] = 1) の先頭 2^n 個
 template <class U> inline void log_small(const U* f, U* g, int n) {
@@ -180,7 +180,7 @@ template <class U> inline void log_small(const U* f, U* g, int n) {
   }
   rz_inv(A, g + L, i, S, [&](std::size_t) { return i; });
  }
- std::free(A), std::free(Bf);
+ alloc_internal::aligned_free(A), alloc_internal::aligned_free(Bf);
 }
 // ---- 区画と列の形 ----
 constexpr int KC= 9, M0= KC + 2, NB= 1 << KC;
@@ -388,7 +388,7 @@ template <class U> inline void exp_big(const U* f, U* h, int n) {
   col_scatter(big, Z, S, NJ, c);
  }
  for(int j= 1; j < NJ; ++j) chunk_inv(big + std::size_t(j) * CS, h + (std::size_t(j) << M0));
- std::free(Z), std::free(big);
+ alloc_internal::aligned_free(Z), alloc_internal::aligned_free(big);
 }
 template <class U> inline void log_big(const U* f, U* g, int n) {
  const int U_= n - M0, NJ= 1 << U_, S= n + 1;
@@ -440,7 +440,7 @@ template <class U> inline void log_big(const U* f, U* g, int n) {
   col_scatter(big, Z, S, NJ, c);
  }
  for(int j= 1; j < NJ; ++j) chunk_inv(big + std::size_t(j) * CS, g + (std::size_t(j) << M0));
- std::free(Z), std::free(big);
+ alloc_internal::aligned_free(Z), alloc_internal::aligned_free(big);
 }
 // 整数の型 T の f から exp(f) か log(f) を法 2^64 で (32 bit は切り詰めて) 求める
 template <bool LOG, class T> std::vector<T> run(const std::vector<T>& f, int n) {
