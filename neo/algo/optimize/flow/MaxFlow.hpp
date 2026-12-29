@@ -46,7 +46,7 @@ template <class Cap> class MaxFlow {
 public:
  struct Edge {
   int from, to;
-  Cap cap, rev_cap, flow;  // flow は from から to へ正、逆向きに流れていれば負
+  Cap cap, rev_cap, flow;  // flow は from から to へ正、逆向きに流れていれば負 (符号なしの Cap では 2 の累乗を法にした値)
  };
  explicit MaxFlow(int n= 0): n_(n) {}
  int add_vertex() { return finish(), built_= false, n_++; }
@@ -143,11 +143,19 @@ public:
   }
   A &a= as_[pos_[i]], &b= as_[a.rev];
   int u= b.to, v= a.to;
-  Cap f= cap_of(i) - a.cap, ext= 0;
+  const Cap c0= cap_of(i);
+  Cap ext= 0;
   set_kind(i, cap, rev_cap);
-  if(f > cap) ext= f - cap, f= cap;
-  else if(f < -rev_cap) ext= -rev_cap - f, f= -rev_cap, std::swap(u, v);
-  a.cap= cap - f, b.cap= rev_cap + f;
+  // 流れの向きと量を、大小を比べてから引いて出す (符号なしの Cap でも使えるように)。
+  if(a.cap <= c0) {  // from から to へ f 流れている
+   Cap f= c0 - a.cap;
+   if(f > cap) ext= f - cap, f= cap;
+   a.cap= cap - f, b.cap= rev_cap + f;
+  } else {  // to から from へ g 流れている
+   Cap g= a.cap - c0;
+   if(g > rev_cap) ext= g - rev_cap, g= rev_cap, std::swap(u, v);
+   a.cap= cap + g, b.cap= rev_cap - g;
+  }
   if(ext == 0) return 0;
   // u に ext だけ余り、v に ext だけ足りない。
   ext-= flow(u, v, ext);
@@ -167,10 +175,12 @@ public:
   std::vector<Cap> rem(m);
   std::vector<int> head(n_ + 1, 0), arc;
   // 流れのある辺の、流れの向きでの始点と終点。
-  auto tail= [&](int i) { const Edge e= edge_at(i); return e.flow > 0 ? e.from : e.to; };
-  auto tip= [&](int i) { const Edge e= edge_at(i); return e.flow > 0 ? e.to : e.from; };
+  // 逆向きに流れているか。符号なしの Cap では負の flow が巻き戻るので、flow の符号でなく残りの容量を比べる。
+  auto back= [&](const Edge& e, int i) { return i < m_ && pos_[i] >= 0 && as_[pos_[i]].cap > e.cap; };
+  auto tail= [&](int i) { const Edge e= edge_at(i); return back(e, i) ? e.to : e.from; };
+  auto tip= [&](int i) { const Edge e= edge_at(i); return back(e, i) ? e.from : e.to; };
   for(int i= 0; i < m; ++i)
-   if(const Edge e= edge_at(i); e.flow != 0 && e.from != e.to) rem[i]= e.flow > 0 ? e.flow : -e.flow, ++head[tail(i) + 1];
+   if(const Edge e= edge_at(i); e.flow != 0 && e.from != e.to) rem[i]= back(e, i) ? Cap(Cap(0) - e.flow) : e.flow, ++head[tail(i) + 1];
   for(int x= 0; x < n_; ++x) head[x + 1]+= head[x];
   arc.resize(head[n_]);
   {
