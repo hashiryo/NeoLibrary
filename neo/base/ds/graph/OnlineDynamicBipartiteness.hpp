@@ -5,7 +5,7 @@
 // だから二重被覆の成分の数 C と元の連結成分の数 P と二部でない成分の数 O の間には C = 2P - O が成り立ち、
 // O は二重被覆の成分の数の変化から更新できる。元のグラフの自己ループ (v, v) は、二重被覆で (v, v + n) の
 // 平行な 2 本になり、2 つの成分を 1 つに縮めるので、その頂点の成分は二部でなくなる。
-//   RandomizedOnlineDynamicBipartiteness f(n);
+//   OnlineDynamicBipartiteness f(n);
 //   int id = f.link(u, v);      // 辺 (u, v) を足し、辺の番号 (link した順に 0 から) を返す。平行辺と自己ループもよい
 //   f.cut(id);                  // 辺の番号 id の辺を消す。生きている辺を指すこと
 //   f.cut(u, v);                // 生きている辺 (u, v) のうち、最後に link したものを消す
@@ -17,13 +17,13 @@
 #include <vector>
 #include "neo/base/ds/tree/OnlineDynamicConnectivity.hpp"
 
-class RandomizedOnlineDynamicBipartiteness {
+class OnlineDynamicBipartiteness {
  OnlineDynamicConnectivity<> cover_;  // 辺 id の 2 本は、番号が 2 id と 2 id + 1
  int n_, odd_= 0;                     // odd_ は二部でない連結成分の数
  std::vector<int> eu_;                // 辺の端点の一方
 
  public:
- explicit RandomizedOnlineDynamicBipartiteness(int n= 0): cover_(2 * n), n_(n) {}
+ explicit OnlineDynamicBipartiteness(int n= 0): cover_(2 * n), n_(n) {}
  int size() const { return n_; }
  // 辺 (u, v) を足し、辺の番号 (link した順に 0 から) を返す。平行辺と自己ループもよい。
  int link(int u, int v) {

@@ -1,14 +1,14 @@
 ---
-title: 全動的二部判定 (オンライン、乱択)
-documentation_of: ../../neo/base/ds/graph/RandomizedOnlineDynamicBipartiteness.hpp
+title: 全動的二部判定 (オンライン)
+documentation_of: ../../neo/base/ds/graph/OnlineDynamicBipartiteness.hpp
 ---
 
 無向の辺を足したり消したりしながら、その時点でグラフ全体が二部グラフかをオンラインで答えます。二重被覆 (各頂点 $v$ を $v_0$ と $v_1$ の 2 枚に分け、辺 $u$-$v$ の代わりに $u_0$-$v_1$ と $u_1$-$v_0$ の 2 本を張ったグラフ。$v_0$ は $v$、$v_1$ は $v + n$ の頂点) を [OnlineDynamicConnectivity](../tree/OnlineDynamicConnectivity.md) で持ち、二部でない連結成分の数を 1 つの整数で数えます。`OfflineDynamicBipartiteness` の口にそろえ、問いはその場で答えます。自己ループは二部でなくし、平行辺は辺の番号で区別します。
 
 ```cpp
-class RandomizedOnlineDynamicBipartiteness {
+class OnlineDynamicBipartiteness {
  public:
-  explicit RandomizedOnlineDynamicBipartiteness(int n);
+  explicit OnlineDynamicBipartiteness(int n);
   int size() const;
   int link(int u, int v);       // 辺 (u, v) を足し、辺の番号 (link した順に 0 から) を返す。平行辺と自己ループもよい
   void cut(int id);             // 辺の番号 id の辺を消す。生きている辺を指すこと
@@ -25,7 +25,7 @@ class RandomizedOnlineDynamicBipartiteness {
 `bipartite()` は、その時点のグラフ全体が二部グラフかを返します。`bipartite(v)` は、頂点 $v$ の連結成分だけを見て二部グラフかを返します。ある成分が二部グラフかは、二重被覆で $v_0$ と $v_1$ がつながっていないかと同じです。2 頂点の色が同じかを聞く口はありません (使う問題が決まったら足します)。
 
 ```cpp
-RandomizedOnlineDynamicBipartiteness f(4);
+OnlineDynamicBipartiteness f(4);
 int a = f.link(0, 1);  // 0 番
 int b = f.link(1, 2);  // 1 番
 f.bipartite();         // 2 本の辺の道は二部なので true

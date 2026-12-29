@@ -71,6 +71,6 @@ x64-gcc での、一番重いケースの時間です。直す前の版と今の
 | aoj-2893 | EPYC 9V45 | 172 ms | 2115 ms | 2718 ms |
 | aoj-2235 | EPYC 9V74 | 11 ms | 116 ms | 141 ms |
 
-同じ回に、yosupo の問題を [RandomizedOnlineDynamicConnectivity](RandomizedOnlineDynamicConnectivity.md) で解くと 428 ms でした。代わりの辺が遠くにある入力を集めた self-online-dc-worst では、この版が 5.9 ms、RandomizedOnlineDynamicConnectivity が 1212 ms です。
+同じ回に、全域森を Link-Cut Tree で持って代わりの辺を乱数の xor で判定する以前の版は、yosupo の問題が 428 ms でした。代わりの辺が遠くにある入力を集めた self-online-dc-worst では、この版が 5.9 ms、以前の版が 1212 ms です。以前の版は、この版より速い問題が無かったのでライブラリから外し、procon-judge に比較用の写し (old-neo-xor) を残しています。
 
 直す前の版は、1 つの頂点に非木辺が集まると、1 回の操作に次数に比例する時間が掛かっていました。
