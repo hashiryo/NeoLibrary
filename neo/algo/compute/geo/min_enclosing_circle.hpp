@@ -7,7 +7,7 @@
 #include "neo/base/core/util/splitmix64.hpp"
 // 最小包含円を、円を決める 1〜3 点 (支援集合) として返す。点をランダムな順に足し、いまの円の外に出た点があれば、
 // その点を円周に載せた形で作り直す。円が変わったときに円の式を作って使い回す。
-// 整数の座標なら、直径と外接円の内外を 1 段広い型の行列式で exact に判定する。符号つき整数で、座標の絶対値がすべて 14000 以下なら
+// 整数の座標なら、直径と外接円の内外を 1 段広い型 (int 以下の座標は __int128) の行列式で exact に判定する。符号つき整数で、座標の絶対値がすべて 14000 以下なら
 // 64 bit で判定する (結果は広い型の判定と同じ)。
 // 浮動小数なら、式の値と一緒に丸めの誤差の上限に比例する量を求め、その範囲は円の上とみなす。固定の EPS と比べると、同じ円の上に
 // 点が並ぶ入力 (格子など) で、丸めだけで外と判定され、作り直しが何度も起きる。
@@ -24,6 +24,8 @@ template <class K> void shuffle(std::vector<Point<K>>& a, u64 seed= 0x9E3779B97F
   if(i != j) std::swap(a[i], a[j]);
  }
 }
+// 4 次の式を計算する型。int 以下の座標では wide_t<K> (long long) に収まらないので、__int128 にする。
+template <class K> using quad_t= std::conditional_t<std::is_integral_v<K> && (sizeof(K) <= 4), __int128, wide_t<K>>;
 // |x|, |y| がこの値以下なら、下の CircleEq の式は 64 bit で溢れない (4 次の式で、絶対値は 192 B^4 以下)。
 inline constexpr long long SMALL= 14000;
 template <class K> constexpr bool is_small(const Point<K>& p) { return p.x >= -SMALL && p.x <= SMALL && p.y >= -SMALL && p.y <= SMALL; }
@@ -64,14 +66,14 @@ template <class K, class T> struct CircleEq {
 template <class K> inline constexpr bool use_circle_eq= std::is_signed_v<K> || std::is_floating_point_v<K>;
 // 整数の座標の判定。+1: 内, 0: 上, -1: 外
 template <class K> constexpr int diameter_side(const Point<K>& a, const Point<K>& b, const Point<K>& p) {
- using W= wide_t<K>;
+ using W= quad_t<K>;
  W ux= W(p.x) * 2 - a.x - b.x, uy= W(p.y) * 2 - a.y - b.y;
  W lhs= ux * ux + uy * uy, rhs= dist2(a, b);
  return lhs < rhs ? 1 : lhs == rhs ? 0 : -1;
 }
 // a, b, c の外接円に対する p の、向きを直した incircle 行列式。
-template <class K> constexpr wide_t<K> incircle_det(const Point<K>& a, const Point<K>& b, const Point<K>& c, const Point<K>& p) {
- using W= wide_t<K>;
+template <class K> constexpr quad_t<K> incircle_det(const Point<K>& a, const Point<K>& b, const Point<K>& c, const Point<K>& p) {
+ using W= quad_t<K>;
  W ax= a.x - p.x, ay= a.y - p.y;
  W bx= b.x - p.x, by= b.y - p.y;
  W cx= c.x - p.x, cy= c.y - p.y;
@@ -120,7 +122,7 @@ template <class K> struct MecSupport {
 // a, b, c が一直線なら、最も遠い 2 点を直径とする形に直す。
 template <class K> void mec_reduce_if_collinear(MecSupport<K>& s) {
  if(s.m != 3) return;
- if(mec_internal::CircleEq<K, std::conditional_t<std::is_floating_point_v<K>, K, wide_t<K>>> e; e.three(s.a, s.b, s.c)) return;
+ if(mec_internal::CircleEq<K, std::conditional_t<std::is_floating_point_v<K>, K, mec_internal::quad_t<K>>> e; e.three(s.a, s.b, s.c)) return;
  auto dab= dist2(s.a, s.b), dbc= dist2(s.b, s.c), dac= dist2(s.a, s.c);
  if(dab >= dbc && dab >= dac) s.m= 2;
  else if(dbc >= dab && dbc >= dac) s.m= 2, s.a= s.b, s.b= s.c;
@@ -158,7 +160,7 @@ template <class K> MecSupport<K> min_enclosing_circle(std::vector<Point<K>> ps) 
   bool small= true;
   for(const auto& p: ps) small&= mec_internal::is_small(p);
   if(small) return mec_internal::incremental<long long>(ps);
-  return mec_internal::incremental<wide_t<K>>(ps);
+  return mec_internal::incremental<mec_internal::quad_t<K>>(ps);
  }
  MecSupport<K> s;
  for(int i= 0; i < (int)ps.size(); ++i) {

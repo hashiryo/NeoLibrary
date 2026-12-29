@@ -10,12 +10,13 @@
 // ドロネー三角形分割 (Guibas–Stolfi の分割統治を、切る向きを x と y で交互にした Dwyer の形)。点の半分ずつを
 // 別々に分割して、共通接線で繋ぐ。細長い三角形を作って消す回数が、x だけで切るより少ない。
 // 辺は quad-edge 構造で両方向に持ち (e と e ^ 1 が逆向き)、辺を消すときは両方向を消して番号を使い回す。
-// 座標が整数なら、外接円の内側かの判定は wide_t<K> の行列式で exact。同じ座標の点は 1 つにまとめ、
+// 座標が整数なら、外接円の内側かの判定は行列式で exact (64 bit の座標は wide_t<K>、32 bit 以下の座標は __int128)。同じ座標の点は 1 つにまとめ、
 // 元の添字との辺 (長さ 0) も返す。返すのは三角形分割の辺 (点の添字の組)。
 namespace delaunay_internal {
 template <class K> struct Builder {
  using P= Point<K>;
- using W= wide_t<K>;
+ // 行列式は座標の 4 次なので、int 以下の座標では 1 段広い型 (long long) に収まらない。__int128 で計算する。
+ using W= std::conditional_t<std::is_integral_v<K> && (sizeof(K) <= 4), __int128, wide_t<K>>;
  struct Edge {
   int to, ccw, cw;  // to < 0 なら消した辺
  };

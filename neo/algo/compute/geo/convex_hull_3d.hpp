@@ -10,7 +10,7 @@
 #include "neo/base/core/geo/Point3D.hpp"
 #include "neo/base/core/util/splitmix64.hpp"
 // 3 次元凸包 (面ごとに見える点の一覧 (競合の一覧) を持つ乱択の逐次添加、Clarkson–Shor)。
-// 整数の座標だけを受け、向きの判定は orient3d だけで exact に行う。
+// 整数の座標だけを受け、向きの判定は orient3d の符号で exact に行う (int 以下の座標は、絶対値が 10^9 以下なら exact)。
 // 返すのは凸包の表面の三角形の面で、頂点は入力の添字、外から見て反時計回り (外向き)。
 // 同じ点は 1 つにまとめ、その座標の点のうち入力の添字がいちばん小さいものを代表にする。
 // 全部の点が同一平面か同一直線か、異なる点が 3 個以下なら空を返す。面の中や辺の上にある点は
@@ -33,6 +33,27 @@ template <class T> void shuffle(std::vector<T>& a, u64 seed= shuffle_seed) {
 inline constexpr u64 make_handle(int id, int gen) { return (u64((unsigned)gen) << 32) | u64((unsigned)id); }
 inline constexpr int handle_id(u64 h) { return (int)(unsigned)h; }
 inline constexpr int handle_gen(u64 h) { return (int)(unsigned)(h >> 32); }
+// orient3d の符号。int 以下の座標では値が wide_t<K> (long long) に収まらないので、法線は long long、内積は __int128 で計算する。
+// 座標の絶対値が 10^9 以下なら、差は 2 × 10^9 以下で、法線の成分は 8 × 10^18 以下。
+// narrow は座標の絶対値がすべて NARROW 以下の印で、そのときは値が long long に収まる (48 B^3 以下) ので orient3d をそのまま使う。
+inline constexpr long long NARROW= 500000;
+template <class K> [[gnu::always_inline]] inline int orient(bool narrow, const Point3D<K>& a, const Point3D<K>& b, const Point3D<K>& c, const Point3D<K>& d) {
+ if constexpr(std::is_integral_v<K> && (sizeof(K) <= 4)) {
+  if(narrow) {
+   const auto v= orient3d(a, b, c, d);
+   return (v > 0) - (v < 0);
+  }
+  using L= long long;
+  const L abx= L(b.x) - a.x, aby= L(b.y) - a.y, abz= L(b.z) - a.z;
+  const L acx= L(c.x) - a.x, acy= L(c.y) - a.y, acz= L(c.z) - a.z;
+  const L nx= aby * acz - abz * acy, ny= abz * acx - abx * acz, nz= abx * acy - aby * acx;
+  const __int128 v= __int128(nx) * (L(d.x) - a.x) + __int128(ny) * (L(d.y) - a.y) + __int128(nz) * (L(d.z) - a.z);
+  return (v > 0) - (v < 0);
+ } else {
+  const auto v= orient3d(a, b, c, d);
+  return (v > 0) - (v < 0);
+ }
+}
 // 境界の辺 (u, v) の向きは、可視の面が持つ向きと同じ。外の面は (v, u) を持つ。
 struct HorizonEdge {
  int u, v;
@@ -63,6 +84,7 @@ template <class K> struct Builder {
  std::vector<int> vis, touched, hor_start, seen_stamp;
  std::vector<HorizonEdge> hor;
  std::vector<int> cyc, new_ids;
+ bool narrow= false;  // 座標の絶対値がすべて NARROW 以下 (int 以下の型のときだけ使う)
  explicit Builder(const std::vector<P>& src): src(src) {}
  int add_face(int u, int v, int w) {
   int id;
@@ -99,6 +121,11 @@ template <class K> struct Builder {
   }
   const int m= (int)pts.size();
   if(m < 4) return {};
+  if constexpr(std::is_integral_v<K> && (sizeof(K) <= 4)) {
+   narrow= true;
+   for(const P& p: pts)
+    for(const long long x: {(long long)p.x, (long long)p.y, (long long)p.z}) narrow&= -NARROW <= x && x <= NARROW;
+  }
   order.resize(m);
   std::iota(order.begin(), order.end(), 0);
   shuffle(order);
@@ -114,7 +141,7 @@ template <class K> struct Builder {
   const int ic= order[ic_pos];
   int id_pos= -1;
   for(int t= ic_pos + 1; t < m; ++t) {
-   if(orient3d(pts[ia], pts[ib], pts[ic], pts[order[t]]) != 0) {
+   if(orient(narrow, pts[ia], pts[ib], pts[ic], pts[order[t]]) != 0) {
     id_pos= t;
     break;
    }
@@ -123,7 +150,7 @@ template <class K> struct Builder {
   const int idd= order[id_pos];
   auto orient_out= [&](int a, int b, int c, int opp) {
    std::array<int, 3> f= {a, b, c};
-   if(orient3d(pts[a], pts[b], pts[c], pts[opp]) > 0) std::swap(f[1], f[2]);
+   if(orient(narrow, pts[a], pts[b], pts[c], pts[opp]) > 0) std::swap(f[1], f[2]);
    return f;
   };
   const std::array<int, 3> init[4]= {
@@ -160,7 +187,7 @@ template <class K> struct Builder {
   for(int q : ins) {
    for(int i= 0; i < 4; ++i) {
     const Face& f= faces[init_id[i]];
-    if(orient3d(pts[f.v[0]], pts[f.v[1]], pts[f.v[2]], pts[q]) > 0) {
+    if(orient(narrow, pts[f.v[0]], pts[f.v[1]], pts[f.v[2]], pts[q]) > 0) {
      faces[init_id[i]].conf.push_back(q);
      pconf[q].push_back(make_handle(init_id[i], f.gen));
     }
@@ -250,7 +277,7 @@ template <class K> struct Builder {
      for(const int q : from) {
       if(done[q] || seen_stamp[q] == cstamp) continue;
       seen_stamp[q]= cstamp;
-      if(orient3d(pts[f.v[0]], pts[f.v[1]], pts[f.v[2]], pts[q]) > 0) {
+      if(orient(narrow, pts[f.v[0]], pts[f.v[1]], pts[f.v[2]], pts[q]) > 0) {
        f.conf.push_back(q);
        add_pconf(q, make_handle(id, f.gen));
       }
@@ -289,8 +316,8 @@ template <class K> struct Builder {
      const int nid= handle_id(gh), ngen= handle_gen(gh);
      if(nid < 0 || nid >= (int)faces.size() || !faces[nid].alive || faces[nid].gen != ngen || used[nid]) continue;
      const Face& nf= faces[nid];
-     if(orient3d(pts[sa], pts[sb], pts[sc], pts[nf.v[0]]) == 0 && orient3d(pts[sa], pts[sb], pts[sc], pts[nf.v[1]]) == 0 &&
-        orient3d(pts[sa], pts[sb], pts[sc], pts[nf.v[2]]) == 0) {
+     if(orient(narrow, pts[sa], pts[sb], pts[sc], pts[nf.v[0]]) == 0 && orient(narrow, pts[sa], pts[sb], pts[sc], pts[nf.v[1]]) == 0 &&
+        orient(narrow, pts[sa], pts[sb], pts[sc], pts[nf.v[2]]) == 0) {
       used[nid]= 1;
       stack.push_back(nid);
      }
