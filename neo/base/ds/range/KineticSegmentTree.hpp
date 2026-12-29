@@ -135,6 +135,7 @@ public:
  int size() const { return n; }
  // i in [l, r) に y_i += a x_i + b。a は 0 以上。
  [[gnu::always_inline]] void add(int l, int r, i64 a, i64 b) {
+  assert(a >= 0);  // 傾きを下げる向きの加算は、次に入れ替わる時刻がずれて黙って誤る
   if(l >= r) return;
   add_rec(1, 0, sz, l, r, a, b);
  }

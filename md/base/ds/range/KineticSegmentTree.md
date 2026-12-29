@@ -9,7 +9,7 @@ documentation_of: ../../neo/base/ds/range/KineticSegmentTree.hpp
 template <bool MAX = true> class KineticSegmentTree;
 explicit KineticSegmentTree(const std::vector<long long>& x, const std::vector<long long>& y);
 int size() const;
-void add(int l, int r, long long a, long long b);  // 0 <= a。i in [l, r) に y_i += a x_i + b
+void add(int l, int r, long long a, long long b);  // 0 <= a (負なら assert)。i in [l, r) に y_i += a x_i + b
 void set(int i, long long x, long long y);         // (x_i, y_i) = (x, y)。y は今の時刻の値
 long long prod(int l, int r);                      // MAX なら max(y_l, ..., y_{r - 1})、でなければ最小。l < r
 long long all_prod();                              // 全体の最大 (最小)

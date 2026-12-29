@@ -1,4 +1,5 @@
 #pragma once
+#include <cassert>
 #include <utility>
 #include <vector>
 // 添字つきの d 分ヒープ (decrease-key あり)。鍵は比べられる型なら何でもよく、頂点は 0 以上 n 未満の int。
@@ -15,6 +16,7 @@ template <class Key, int D= 4> class DaryHeap {
   [[gnu::always_inline]] void push_or_decrease(int v, Key key) {
    int i= pos_[v];
    if(i >= 0) {
+    assert(!(key_[i] < key));  // 上げる向きの書き換えはヒープを壊すので、下げるときだけ呼ぶ
     key_[i]= key;
    } else {
     i= size_++;

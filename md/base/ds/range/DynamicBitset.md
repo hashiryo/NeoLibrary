@@ -23,9 +23,9 @@ class DynamicBitset {
   std::size_t intersection_count(const DynamicBitset& other) const;
   bool intersection_parity(const DynamicBitset& other) const;
   DynamicBitset& shift_or(std::size_t shift);              // 自身に自身の左シフトを OR
-  std::size_t find_first() const noexcept;
-  std::size_t find_next(std::size_t pos) const noexcept;
-  std::size_t find_prev(std::size_t pos) const noexcept;
+  std::size_t find_first() const noexcept;                 // 最初の 1 の位置。無ければ size()
+  std::size_t find_next(std::size_t pos) const noexcept;  // pos より後の最初の 1。無ければ size()
+  std::size_t find_prev(std::size_t pos) const noexcept;  // pos より前の最後の 1。無ければ size()
   void resize(std::size_t n, bool value = false);
   std::string to_string() const;
   // ほかに &= |= ^= と & | ^ ~、==、<< <<= >> >>=、set() reset() flip() all() any() none() など

@@ -1,4 +1,5 @@
 #pragma once
+#include <cassert>
 #include <cstddef>
 #include <vector>
 // 傾きが単調な順に直線 y = a x + b を足しながら、点 x での最小 (MAX が true なら最大) を引く Convex Hull Trick。
@@ -28,6 +29,7 @@ public:
  void reserve(std::size_t n) { h_.reserve(n); }
  [[gnu::always_inline]] void add_line(T a, T b) {
   if constexpr(MAX) a= -a, b= -b;
+  assert(h_.empty() || a <= h_.back().a);  // 傾きが逆の順だと黙って誤った値になる
   if(!h_.empty() && h_.back().a == a) {
    if(h_.back().b <= b) return;
    h_.pop_back();

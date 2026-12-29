@@ -1,4 +1,5 @@
 #pragma once
+#include <cassert>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -22,6 +23,7 @@ template <class Key, class Value> class RadixHeap {
   [[gnu::always_inline]] int size() const { return size_; }
   // 鍵は、前に取り出した鍵以上にする。
   [[gnu::always_inline]] void push(Key key, Value value) {
+   assert(key >= last_);  // 前に取り出した鍵より小さい鍵は、黙って順序が崩れる
    put({key, value});
    ++size_;
   }

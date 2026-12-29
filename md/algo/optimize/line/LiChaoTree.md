@@ -43,7 +43,7 @@ p.query_index(i);                       // 並べて重複を除いた i 番目�
 | `add_line(a, b)` | 直線を足す |
 | `add_segment(l, r, a, b)` | x in `[l, r)` の線分を足す |
 | `add(f)`、`add(f, l, r)` | 関数 `f` を全体に、または x in `[l, r)` に足す |
-| `query(x)` | x での最小 (最大) |
+| `query(x)` | x での最小 (最大)。`LiChaoTreePoints` は先に渡した x だけ (ほかは `assert`) |
 | `index(x)`、`add_index(f, l, r)`、`query_index(i)` | `LiChaoTreePoints` だけ。点の添字で足し引きする |
 
 ## 直線でない関数

@@ -14,7 +14,7 @@ void push_or_decrease(int v, Key key);  // v がヒープにあれば鍵を下�
 std::pair<Key, int> pop();              // 最小の (鍵, 頂点)
 ```
 
-`push_or_decrease(v, key)` の `key` は、`v` がすでにヒープにあるときは今の鍵より小さくしてください。同じ鍵はかまいません。`pop` は空のときは呼ばないでください。
+`push_or_decrease(v, key)` の `key` は、`v` がすでにヒープにあるときは今の鍵より小さくしてください。同じ鍵はかまいません (大きい鍵を渡すと `assert` で止まります)。`pop` は空のときは呼ばないでください。
 
 `push_or_decrease` は親をたどるので $O(\log_D n)$ です。`pop` は根を最後の要素で置き換えて、子を D 個見ながら下りるので $O(D \log_D n)$ です。D を大きくすると木が浅くなり、1 段あたりは重くなります。既定の 4 は、procon-judge の yosupo-shortest-path の書き比べで 2 より速かった値です。
 

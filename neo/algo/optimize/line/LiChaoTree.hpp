@@ -226,5 +226,9 @@ public:
   return res;
  }
  // 先に渡した点 x での最小 (MAX なら最大)。
- [[gnu::always_inline]] T query(long long x) const { return query_index(index(x)); }
+ [[gnu::always_inline]] T query(long long x) const {
+  const int i= index(x);
+  assert(i < m_ && xs_[i] == x);  // 渡していない x は、次の点での値になってしまう
+  return query_index(i);
+ }
 };
