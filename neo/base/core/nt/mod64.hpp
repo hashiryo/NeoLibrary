@@ -72,8 +72,15 @@ class RuntimeMod64 {
  [[gnu::always_inline]] RuntimeMod64& operator+=(RuntimeMod64 r) { return v+= r.v, v= v >= m_ ? v - m_ : v, *this; }
  [[gnu::always_inline]] RuntimeMod64& operator-=(RuntimeMod64 r) { return v= v < r.v ? v + (m_ - r.v) : v - r.v, *this; }
  // 法が 2^32 以下なら積は 64 bit に収まるので、64 bit の割り算 1 回で済む (mul_mod の 128 bit の割り算は libgcc の呼び出しになる)。
- // それより大きい法の道は、ループに展開しないように分ける。
- [[gnu::always_inline]] RuntimeMod64& operator*=(RuntimeMod64 r) { return v= m_ <= (u64(1) << 32) ? v * r.v % m_ : mul_large(v, r.v), *this; }
+ // それより大きい法の道は、ループに展開しないように分ける。x64 の clang は、この形だと大きいループで遅くなった
+ // (luogu-P3768 で 1.2 倍) ので、mul_mod のままにする。
+ [[gnu::always_inline]] RuntimeMod64& operator*=(RuntimeMod64 r) {
+#if defined(__clang__) && defined(__x86_64__)
+  return v= mul_mod(v, r.v, m_), *this;
+#else
+  return v= m_ <= (u64(1) << 32) ? v * r.v % m_ : mul_large(v, r.v), *this;
+#endif
+ }
  private:
  [[gnu::noinline]] static u64 mul_large(u64 a, u64 b) { return mul_mod(a, b, m_); }
  public:
