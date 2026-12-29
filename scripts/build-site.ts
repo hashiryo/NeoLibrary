@@ -167,6 +167,7 @@ function renderPage(
   <nav class="top-nav">
     <a href="${BASE_PATH}/" class="site-title">Hashiryo's NeoLibrary</a>
     <div id="search"></div>
+    <a href="${BASE_PATH}/list.html">部品の一覧</a>
     <a href="${BASE_PATH}/graph.html">依存関係グラフ</a>
     <a href="https://github.com/hashiryo/NeoLibrary">GitHub</a>
   </nav>
@@ -707,6 +708,97 @@ function generateIndexPages(md: MarkdownIt, sidebar: string): void {
 }
 
 // ============================================================
+// 部品の一覧のページ (題と、説明の最初の 1 文)
+// ============================================================
+
+/** md の本文の最初の段落の最初の文。見出し、コード、表、箇条書き、数式の行は飛ばす。 */
+function firstSentence(content: string): string {
+  let inFence = false;
+  for (const line of content.split("\n")) {
+    const t = line.trim();
+    if (t.startsWith("```")) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence || !t || /^(#|\||[-*] |\d+\. |>|<|\$\$)/.test(t)) continue;
+    const i = t.indexOf("。");
+    return i >= 0 ? t.slice(0, i + 1) : t;
+  }
+  return "";
+}
+
+/**
+ * 全部の部品を、サイドバーと同じ分け方と順で 1 ページに並べる。ディレクトリの中は、
+ * 部品を先に、下のディレクトリをあとに出す。検索には入れない (同じ部品が 2 度出るため)。
+ */
+function generateListPage(md: MarkdownIt, sidebar: string): void {
+  const byOrder = <T extends { order: number; title: string }>(a: T, b: T) =>
+    a.order !== b.order ? a.order - b.order : a.title.localeCompare(b.title);
+
+  function walk(rel: string, depth: number): { html: string; count: number } {
+    const entries = fs.readdirSync(path.join(SRC_DIR, rel), {
+      withFileTypes: true,
+    });
+    const parts = entries
+      .filter((e) => e.isFile() && e.name.endsWith(".hpp"))
+      .map((e) => {
+        const name = e.name.replace(/\.hpp$/, "");
+        const mdPath = path.join(MD_DIR, rel, name + ".md");
+        const fm = readFrontmatter(mdPath);
+        const content = fs.existsSync(mdPath)
+          ? matter(fs.readFileSync(mdPath, "utf-8")).content
+          : "";
+        return {
+          name,
+          title: fm.title || name,
+          order: fm.order ?? 999,
+          sentence: firstSentence(content),
+        };
+      })
+      .sort(byOrder);
+    const dirs = entries
+      .filter((e) => e.isDirectory())
+      .map((e) => {
+        const fm = readFrontmatter(path.join(MD_DIR, rel, e.name, "_index.md"));
+        return { name: e.name, title: fm.title || e.name, order: fm.order ?? 999 };
+      })
+      .sort(byOrder);
+
+    let html = "";
+    let count = parts.length;
+    if (parts.length > 0) {
+      html += `<ul class="part-list">\n`;
+      for (const p of parts) {
+        const link = `${BASE_PATH}/${path.posix.join(rel, p.name)}.html`;
+        const sentence = p.sentence
+          ? rewriteLinks(md.renderInline(p.sentence), rel)
+          : "";
+        html += `<li><a href="${link}">${renderInlineKatex(escapeHtml(p.title))}</a> <code>${escapeHtml(p.name)}</code> ${sentence}</li>\n`;
+      }
+      html += `</ul>\n`;
+    }
+    for (const d of dirs) {
+      const sub = walk(path.posix.join(rel, d.name), depth + 1);
+      if (sub.count === 0) continue;
+      const h = Math.min(depth + 2, 5);
+      html += `<h${h}>${renderInlineKatex(escapeHtml(d.title))} <code>${escapeHtml(path.posix.join(rel, d.name))}</code></h${h}>\n`;
+      html += sub.html;
+      count += sub.count;
+    }
+    return { html, count };
+  }
+
+  const all = walk("", 0);
+  const body =
+    `<div data-pagefind-ignore>\n<h1>部品の一覧</h1>\n` +
+    `<p>全部で ${all.count} 個です。題を押すと説明のページを開きます。名前で探すときは、ブラウザのページ内検索を使ってください。</p>\n` +
+    all.html +
+    `</div>`;
+  fs.writeFileSync(path.join(OUT_DIR, "list.html"), renderPage("部品の一覧", body, sidebar));
+  console.log(`Generated: list.html (${all.count} parts)`);
+}
+
+// ============================================================
 // ホームページ生成
 // ============================================================
 
@@ -716,7 +808,8 @@ function generateHomePage(sidebar: string): void {
   <h1>Hashiryo's NeoLibrary</h1>
   <p>競技プログラミング用C++ライブラリ</p>
   <div class="hero-actions">
-    <a href="${BASE_PATH}/graph.html" class="btn btn-primary">依存関係グラフ</a>
+    <a href="${BASE_PATH}/list.html" class="btn btn-primary">部品の一覧</a>
+    <a href="${BASE_PATH}/graph.html" class="btn">依存関係グラフ</a>
     <a href="https://github.com/hashiryo/NeoLibrary" class="btn">GitHub</a>
   </div>
 </div>`;
@@ -933,6 +1026,9 @@ async function main() {
   // 本文のある _index.md は、ディレクトリの目次のページとして出す
   generateIndexPages(md, sidebar);
 
+  // 全部の部品の題と最初の 1 文を並べたページ
+  generateListPage(md, sidebar);
+
   console.timeEnd("Total build");
 }
 
@@ -979,6 +1075,8 @@ body {
 }
 
 a { color: var(--c-brand); text-decoration: none; }
+.part-list li { margin: 0.25rem 0; }
+.part-list code { color: var(--c-text-2); font-size: 0.85em; }
 a:hover { text-decoration: underline; }
 
 .top-nav {
