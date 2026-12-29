@@ -28,13 +28,13 @@ auto offline_lifetimes(int n_time, S& s, const Add& add,
 
 ```cpp
 // 寿命つきの辺を足して、各時刻の連結成分の大きさを答える。
-UndoableUnionFind uf(n);
+UndoableUnionFind<> uf(n);
 std::vector<Timed<std::pair<int, int>>> items;  // {link の時刻, cut の時刻, (u, v)}
 std::vector<TimedAsk<int>> asks;                // {時刻, 頂点}
 auto ans = offline_lifetimes(n_time, uf,
-  [](UndoableUnionFind& s, const std::pair<int, int>& e) { s.unite(e.first, e.second); },
+  [](UndoableUnionFind<>& s, const std::pair<int, int>& e) { s.unite(e.first, e.second); },
   items, asks,
-  [](const UndoableUnionFind& s, int v) { return s.size(v); });
+  [](const UndoableUnionFind<>& s, int v) { return s.size(v); });
 ```
 
 ## 中身

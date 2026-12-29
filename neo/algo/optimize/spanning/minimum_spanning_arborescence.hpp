@@ -82,7 +82,7 @@ template <EdgeRange Es, class Ws> std::pair<std::ranges::range_value_t<Ws>, std:
   top[d]= heap.merge(top[d], i);
  }
  ::UnionFind uf(n);
- UndoableUnionFind uf2(n);
+ UndoableUnionFind<> uf2(n);
  Cost sum= 0;
  for(int i= n; i--;) {
   if(i == root) continue;
