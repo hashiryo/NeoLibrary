@@ -3,7 +3,7 @@ title: 巡回シフトの辞書順
 documentation_of: ../../neo/base/ds/string/cyclic_rotation.hpp
 ---
 
-文字列の巡回シフト (回転) を辞書順に並べます。接尾辞配列を同梱しています。
+文字列の巡回シフト (回転) を辞書順に並べます。接尾辞配列には公開の [suffix_array](suffix_array.md) と `lcp_array` を使います。
 
 ```cpp
 std::vector<int> cyclic_rotation_ranks(std::string_view text);                       // 各開始位置の回転の順位
@@ -16,6 +16,6 @@ std::uint64_t count_cyclic_rotation_pairs(std::string_view first, std::string_vi
 
 ## 出典と測った値
 
-reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `String/Cyclic_Rotation_Order.cpp` (CC0-1.0) の写しです。写すときに、名前空間 `sirkit` を `cyclic_rotation_internal` に改名して (同梱の接尾辞配列もこの中) 外には上の 3 つの関数だけを出し、二重読み込みの防ぎのマクロに `NEO_CYCLIC_ROTATION_` を付け直しました。入力の検査は `NDEBUG` のときに省くようにしました。中のコメントと書式は元のままです。
+reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `String/Cyclic_Rotation_Order.cpp` (CC0-1.0) の写しです。写すときに、名前空間 `sirkit` を `cyclic_rotation_internal` に改名して外には上の関数だけを出しました。同梱されていた接尾辞配列は公開の `suffix_array` と `lcp_array` に替えました。入力の検査は `NDEBUG` のときに省くようにしました。中のコメントと書式は元のままです。
 
-AtCoder ABC272 F で、手元 (M2) では、前に [RollingHash](RollingHash.md) で回転を比べて並べた NeoLibrary の提出が 981 ms、この関数を使う提出が 54 ms でした (どちらも入出力は Scanner と Printer)。
+AtCoder ABC272 F で、手元 (M2、23 ケースの最大) では、この関数を使う提出が 36 ms、替える前の写し (old-neo) が 49 ms でした (どちらも入出力は Scanner と Printer)。

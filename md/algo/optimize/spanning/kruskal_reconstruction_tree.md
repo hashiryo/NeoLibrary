@@ -41,6 +41,6 @@ class KruskalReconstructionTree {
 
 ## 出典と測った値
 
-reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Graph/Kruskal_Reconstruction_Tree.cpp` (CC0-1.0) の写しです。同梱の LCA、最小全域森、UnionFind も含めて名前空間 `spanning_tree_internal` に閉じ、外には `KruskalOrder`、`KruskalReconstructionTree`、`SpanningTreeEdge` を `using` で出しました。二重読み込みの防ぎのマクロに `NEO_SPANNING_` を付け直し、入力の検査は `NDEBUG` のときに省きます。中のコメントと書式は元のままです。
+reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `Graph/Kruskal_Reconstruction_Tree.cpp` (CC0-1.0) の写しです。同梱の最小全域森も含めて名前空間 `spanning_tree_internal` に閉じ、外には `KruskalOrder`、`KruskalReconstructionTree`、`SpanningTreeEdge` を `using` で出しました。同梱の LCA と UnionFind は公開の `LCA` (と `Tree`) と `UnionFind` に替え、`component_at` の深さと k 個上の祖先は公開の `Tree` から引きます。最小全域森の写しは `mst_sensitivity.hpp` と同じマクロで共有するので残しています。入力の検査は `NDEBUG` のときに省きます。中のコメントと書式は元のままです。
 
-AtCoder ABC394 G で、24 ケースの最大が手元 (M2、pj run --env local) で 180 ms、写しが 121 ms でした (入力と出力を含む値)。
+AtCoder ABC394 G で、24 ケースの最大が手元 (M2、pj run --env local) で 110 ms、替える前の写し (old-neo) が 131 ms でした (入力と出力を含む値)。
