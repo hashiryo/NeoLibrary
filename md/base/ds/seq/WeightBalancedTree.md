@@ -55,7 +55,7 @@ static void gc(WeightBalancedTree& v, ...);           // 版を並べて渡す�
 `PERSIST` を真にすると、どの操作も道の上の節を写して新しい根を作るので、木の値を写せば版の写しになります ($O(1)$)。永続では操作のたびに節が増えるので、置き場が伸びたら、生きている版を渡して `gc` を呼びます。
 
 ```cpp
-using P = WeightBalancedTree<M, true, true>;
+using P = WeightBalancedTree<monoid::Sum<long long>, true, true>;  // 区間和の例
 vector<P> ver(q + 1);
 ver[i] = ver[j];          // 版の写し
 ver[i].insert(p, v);
