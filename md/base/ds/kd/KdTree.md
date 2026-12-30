@@ -41,7 +41,7 @@ long long nearest2(const Pos& c) const;                                       //
 
 今の Library の `KDTree` から移すときは、直方体が半開 `[lo, hi)` なのに注意します。今の Library の `prod_cuboid` と `apply_cuboid` と `enum_cuboid` は閉区間を受けるので、`hi` を 1 足します。
 
-前の KdLazy と KdDual はこの型にまとめました。KdLazy のモノイドと作用は `M` 1 つ (`T`、`E`、`mp`、`cp` を並べる) に、KdDual の環と (a, b) は作用の構造体と `E` に置き換えます。座標だけの口は `M = void` で使えます (KdBall も残しています)。
+前の KdLazy、KdDual、KdBall はこの型にまとめました。KdLazy のモノイドと作用は `M` 1 つ (`T`、`E`、`mp`、`cp` を並べる) に、KdDual の環と (a, b) は作用の構造体と `E` に置き換えます。KdBall は `M = void` の `KdTree<pos_t, K>` に置き換え、`count` と `search` は `count_ball` と `search_ball` と読み替えます (`nearest2` は同じです)。
 
 `M` には、区間の木と同じ形の構造体がそのまま渡せます。例えば、点の値に作用して読むだけなら [monoid::Affine](../../core/algebra/monoid/Affine.md)、作用と和なら `monoid::AffineSum`、加算と最小値なら [monoid::AddMin](../../core/algebra/monoid/AddMin.md) です。
 
