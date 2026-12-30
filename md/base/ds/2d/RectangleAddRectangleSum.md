@@ -58,6 +58,6 @@ CI の x64-gcc (EPYC 9V74) では、yosupo-static-rectangle-add-rectangle-sum �
 
 ## 使い分け
 
-オンラインの長方形の加算と点の取得は [RectangleAddPointGet](RectangleAddPointGet.md) か [OfflineRectangleAddPointGet](OfflineRectangleAddPointGet.md) です。点の集合への矩形の作用と矩形の和 (作用が affine で、点を後から足す形を含む) は [KdLazy](../kd/KdLazy.md) で解きます。
+オンラインの長方形の加算と点の取得は [RectangleAddPointGet](RectangleAddPointGet.md) か [OfflineRectangleAddPointGet](OfflineRectangleAddPointGet.md) です。点の集合への矩形の作用と矩形の和 (作用が affine で、点を後から足す形を含む) は [KdTree](../kd/KdTree.md) で解きます。
 
 procon-judge の yosupo-static-rectangle-add-rectangle-sum の `lib-neo` で、重みを mod 998244353 の `ZMod` にして測っています。
