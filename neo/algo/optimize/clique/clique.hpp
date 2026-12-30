@@ -10,12 +10,14 @@
 #include <utility>
 #include <vector>
 #include "neo/algo/optimize/clique/sparse_independent_set.hpp"
+#include "neo/algo/optimize/matching/BipartiteMatching.hpp"
 #include "neo/base/core/graph/EdgeRange.hpp"
 // 無向グラフの最大クリーク、最大独立集合、最小頂点被覆、クリークの列挙。
 // 頂点は 0 から n - 1 の番号で、es は辺 {u, v} の並び (EdgeRange)。自己ループは無視し、多重辺は 1 本として扱う。
 // - max_clique(n, es): 最大クリークを 1 つ返す。
-// - max_independent_set(n, es): 最大独立集合を 1 つ返す。補グラフの最大クリークと、sparse_independent_set.hpp の
-//   branch-and-reduce (max_independent_set_sparse) のうち、n と辺の本数から選んだほうで解く。
+// - max_independent_set(n, es): 最大独立集合を 1 つ返す。二部グラフは最大マッチングから求める。それ以外は、
+//   補グラフの最大クリークと sparse_independent_set.hpp の branch-and-reduce (max_independent_set_sparse) のうち、
+//   n と辺の本数から選んだほうで解く。
 // - min_vertex_cover(n, es): 最小頂点被覆を 1 つ返す (最大独立集合の補集合)。
 // - enumerate_cliques(n, es, out): 空でないクリークを 1 つずつ out(clique) に渡す。
 // 返す頂点の並びは探索で選んだ順で、番号の昇順ではない。最大のものは複数あることがあり、そのうちの 1 つを返す。
@@ -388,7 +390,7 @@ template <bool COMP, EdgeRange Es, class Wt> std::vector<int> solve(int n, const
   if(vs.size() > 512) return solve_split(es, w, vs, id);
  return with_words(int(vs.size()), [&]<int W>() { return solve_whole<W, COMP>(es, w, vs, id); });
 }
-// 最大独立集合を sparse_independent_set.hpp の branch-and-reduce で解くかどうか。m は es の長さ。
+// 二部でないグラフの最大独立集合を sparse_independent_set.hpp の branch-and-reduce で解くかどうか。m は es の長さ。
 // n が補グラフのビット列の上限 (512 * 64 語) を超えるとき、平均次数 2m/n が 4 以下のとき、
 // n が 4096 以上で辺の密度 m / (n(n - 1) / 2) が 1% 以下のときに使う。測った表は md/algo/optimize/clique/clique.md にある。
 [[gnu::always_inline]] inline bool use_sparse_independent_set(int n, std::size_t m) {
@@ -421,9 +423,12 @@ template <EdgeRange Es> inline std::vector<u128> build(int n, const Es& es) {
 }  // namespace clique_internal
 // 最大クリークを 1 つ返す。頂点の並びは選んだ順で、番号の昇順ではない。
 template <EdgeRange Es> inline std::vector<int> max_clique(int n, const Es& es) { return clique_internal::solve<false>(n, es, clique_internal::Unit()); }
-// 最大独立集合を 1 つ返す。n が大きいときと辺が少ないときは branch-and-reduce、それ以外は補グラフの最大クリークで解く。
-// 頂点の並びは選んだ順で、番号の昇順ではない。
+// 最大独立集合を 1 つ返す。二部グラフは最大マッチングから多項式時間で求める。それ以外は、n が大きいときと辺が少ないときに
+// branch-and-reduce、残りは補グラフの最大クリークで解く。返す頂点の並びは番号の昇順とは限らない。
 template <EdgeRange Es> inline std::vector<int> max_independent_set(int n, const Es& es) {
+ // 二部グラフの辺は、多重辺を除けば n^2 / 4 本以下。それより多いときは塗り分けを試さず、下の解き方に回す。
+ if(es.size() <= std::size_t(n) * n / 4)
+  if(const std::vector<int> color= bipartite_coloring(n, es); !color.empty()) return BipartiteMatching(color, es).max_independent_set();
  if(clique_internal::use_sparse_independent_set(n, es.size())) return max_independent_set_sparse(n, es);
  return clique_internal::solve<true>(n, es, clique_internal::Unit());
 }
