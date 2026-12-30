@@ -43,6 +43,8 @@ long long nearest2(const Pos& c) const;                                       //
 
 前の KdLazy と KdDual はこの型にまとめました。KdLazy のモノイドと作用は `M` 1 つ (`T`、`E`、`mp`、`cp` を並べる) に、KdDual の環と (a, b) は作用の構造体と `E` に置き換えます。座標だけの口は `M = void` で使えます (KdBall も残しています)。
 
+`M` には、区間の木と同じ形の構造体がそのまま渡せます。例えば、点の値に作用して読むだけなら [monoid::Affine](../../core/algebra/monoid/Affine.md)、作用と和なら `monoid::AffineSum`、加算と最小値なら [monoid::AddMin](../../core/algebra/monoid/AddMin.md) です。
+
 CI の x64-gcc (run 52638507661) で、同じ問題の前の型の提出と比べました (左が新しい型、右が前の型)。直方体の積は、yuki 1600 が 255 ms 対 746 ms、yuki 1625 が 246 ms 対 517 ms、grid-xor-query が 295 ms 対 913 ms、joisc 2019 が 643 ms 対 1328 ms でした。作用と和 (yosupo の affine と和) は最大 1419 ms 対 1660 ms、合計 7227 ms 対 12141 ms、作用と点の取得 (yuki 2342) は 404 ms 対 942 ms、球の列挙と最近傍は 277 ms 対 499 ms でした。
 
 ```cpp

@@ -25,3 +25,5 @@ reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-l
 procon-judge の CI (run 51742078958) で、同じ中身の写し (Library Checker の dynamic_point_set_rectangle_affine_rectangle_sum の 422756) は、x64 (EPYC 7763) の gcc でケースの最大 640.9 ms、[KdTree](KdTree.md) (当時は KdLazy) を使う提出は 2355.4 ms でした。
 
 この型を使う NeoLibrary の提出 (lib-neo-kdaffine) は、次の回 (run 51747124932、EPYC 7763) の gcc で 644.5 ms でした。同じ回の KdTree (当時は KdLazy) を使う提出は 2326.0 ms で、3.6 倍速くなっています。
+
+8 分の木にまとめた今の [KdTree](KdTree.md) と比べても、run 52638507661 の x64-gcc (EPYC 9V45) で、KdTree の提出は 1419.3 ms、この型の提出は 414.8 ms (3.4 倍) でした。

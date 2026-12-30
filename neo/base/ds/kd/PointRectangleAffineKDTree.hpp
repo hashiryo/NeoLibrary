@@ -5,7 +5,7 @@
 //   tree.set(id, w)                               // 点 id (登録の順の番号) を有効にして値を w にする。O(log M)
 //   tree.range_affine(rect, a, b)                 // Rectangle{left, bottom, right, top} (半開) の中の有効な点を a w + b に。O(√M)
 //   tree.range_sum(rect)                          // 長方形の中の有効な点の和。O(√M)
-// 同じことは KdLazy (kd/KdLazy.hpp) に作用を載せてもできる。それと並べて置いている (どちらを残すかは後で決める)。
+// 同じことは KdTree (kd/KdTree.hpp) に作用を載せてもできる。こちらのほうが 3 倍ほど速いので残している。
 // reinsirk の sirkit-cpp-library の DataStructure/Point_Rectangle_Affine_KD_Tree.cpp (CC0-1.0、
 // https://github.com/reinsirk/sirkit-cpp-library) の写し。Library Checker の dynamic_point_set_rectangle_affine_rectangle_sum の
 // 422756 (2026-12-10、633 ms) が使う。
