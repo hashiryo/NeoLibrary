@@ -212,7 +212,7 @@ template <class M, bool REV= false, int B= 0> class Sequence {
  static const sequence_internal::u32* raw(const T* a) { return reinterpret_cast<const sequence_internal::u32*>(a); }
  // dst[0, n) に src[0, n) を逆順に写す (dst と src は重ならない)。
  static void rev_copy(T* dst, const T* src, int n) {
-#if defined(__AVX2__)
+#if defined(__x86_64__)  // 機能マクロ (__AVX2__) は #pragma の target では立たないことがある (simd.hpp)
   if constexpr(FA) {
    static_assert(sizeof(T) == 4, "FA の道の値は 32 bit");
    sequence_internal::u32* d= raw(dst);
