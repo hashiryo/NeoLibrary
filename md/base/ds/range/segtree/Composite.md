@@ -15,4 +15,4 @@ seg.set(i, {c, d});                  // f[i] = (x -> c x + d)
 Z y= CM::eval(seg.prod(l, r), x);    // f[r - 1](...f[l](x)...)
 ```
 
-[SegmentTree](../SegmentTree.md) に渡しても中身は二分木の汎用の形のままで、区間の積は覆う節を分岐なしで集めてから 2 本の鎖で畳みます。procon-judge の yosupo-point-set-range-composite では、この形が Montgomery で書いた書き比べの首位と並びました。`eval` を持つので、`SegmentTree<CM>` の `prod_eval(l, r, x)` も使えます。区間代入と合わせるときは [AssignProd](AssignProd.md) に渡します。
+[SegmentTree](../SegmentTree.md) に渡しても中身は二分木の汎用の形のままで、区間の積は覆う節へ飛んで左右の 2 本の鎖を交互に畳みます。procon-judge の yosupo-point-set-range-composite では、この形が Montgomery で書いた書き比べの提出より速いです。`eval` を持つので `SegmentTree<CM>` の `prod_eval(l, r, x)` も使えますが、この問題では `prod` してから `eval` するほうが速いです。区間代入と合わせるときは [AssignProd](AssignProd.md) に渡します。
