@@ -6,10 +6,8 @@
 //   data.get(i)、data.size()
 // 値の絶対値の上限を M として、構築は O(n log M)、add と gcd は O(log n log M)。加算のあとの値は T に収まること。
 // NDEBUG でないときは、範囲外の添字と区間が例外で止まる。
-// 階差の和の木は公開の Fenwick、差の絶対値の区間の最大公約数の木は公開の SegmentTree に gcd のモノイド
-// (GcdMonoid) を渡したもの。どちらも公開の部品に替えた。
-// 本体は reinsirk の sirkit-cpp-library の DataStructure/Range_Add_Range_Gcd.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library)
-// の写し。
+// 階差の和の木は公開の Fenwick、差の絶対値の区間の最大公約数の木は公開の SegmentTree に gcd のモノイド (GcdMonoid) を渡したもの。
+// 本体は reinsirk の sirkit-cpp-library の DataStructure/Range_Add_Range_Gcd.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library) の写し。
 // AtCoder ARC017 D の提出が使う。
 // Library: DataStructure/Range_Add_Range_Gcd.cpp
 // SPDX-License-Identifier: CC0-1.0
