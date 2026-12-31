@@ -21,8 +21,8 @@
 // モノイドだけなら点の更新と区間の積、両方あれば遅延セグ木、作用だけなら双対セグ木になる。
 // neo/base/ds/range/segtree/ の標準の構造体 (monoid::Sum など) を渡すと、そのヘッダが中身を速い形に替える。
 // ここにあるのは、それ以外の構造体を受ける二分木の汎用の形 (inv と commute を持つ可換な群は segtree/Group.hpp の 8 分の接頭辞積の木になる)。大きさは 2 の冪に揃え、ACL と同じ非再帰で書く。
-// 区間の積は、値が算術型なら覆う節へ countr_zero で飛んで左右の鎖を交互に畳み、それ以外は覆う節の番号を分岐なしで
-// 集めてから左と右の 2 本の鎖で畳む。作用が残っているかは別の配列の印で持つので、作用の型に恒等元は要らない。
+// 区間の積は、覆う節へ countr_zero で飛んで左右の鎖を交互に畳む (覆う節 1 つにつき演算 1 回)。畳んだ値は op へ
+// 移して渡すので、op が値で受ける型でも写しは増えない。作用が残っているかは別の配列の印で持つので、作用の型に恒等元は要らない。
 namespace segment_tree_internal {
 // モノイドと作用の判定は neo/base/core/algebra/concepts.hpp (Monoid、Action)。作用の型は ActionOf から取る。
 // どちらでもよい構造は、1 つの concept にしてから見る (足りないメンバをコンパイラが両方の理由で出す)。
@@ -201,92 +201,73 @@ public:
   static_assert(MO, "prod はモノイドがあるときだけ");
   l+= sz, r+= sz;
   if constexpr(AC) push_ends(l, r);
-  if constexpr(std::is_arithmetic_v<T>) {
-   // 覆う節へ countr_zero で飛び、左右の鎖を交互に畳む (覆う節 1 つにつき演算 1 回)。分岐は覆う節の数で決まり、
-   // 段ごとに if (l & 1) と if (r & 1) を見る形のように予測が外れない。gcd のように重い演算では段ごとに畳む形より
-   // 速く、軽い演算でも覆う節の数だけの周回で済むので遅くならない (procon-judge の self-segtree-point-set-range-gcd と
-   // self-segtree-point-set-range-min)。
-   if(l == r) return M::ti();
-   const auto node= [](unsigned v) {
-    if(v == 0) __builtin_unreachable();
-    return v >> std::countr_zero(v);
-   };
-   unsigned first= unsigned(l), last= unsigned(r);
-   unsigned step= first & (~first + 1);
-   if(step > last - first) {
-    // first の整列幅より残りが短ければ、右端の下位 bit を落として first へ戻れる。
-    T res= d[node(last) - 1];
+  // 覆う節へ countr_zero で飛び、左右の鎖を交互に畳む (覆う節 1 つにつき演算 1 回)。分岐は覆う節の数で決まり、
+  // 段ごとに if (l & 1) と if (r & 1) を見る形のように予測が外れない。畳んだ値は op へ移して渡すので、op が
+  // 値で受ける型でも写しは増えない。演算の依存が長い型 (1 次関数の合成や行列の積) でも左右の鎖が並んで進む。
+  // 速さは procon-judge の yosupo-point-set-range-composite、self-range-product-affine、self-segtree-point-set-range-gcd、
+  // self-segtree-point-set-range-min で確かめた。
+  if(l == r) return M::ti();
+  const auto node= [](unsigned v) {
+   if(v == 0) __builtin_unreachable();
+   return v >> std::countr_zero(v);
+  };
+  unsigned first= unsigned(l), last= unsigned(r);
+  unsigned step= first & (~first + 1);
+  if(step > last - first) {
+   // first の整列幅より残りが短ければ、右端の下位 bit を落として first へ戻れる。
+   T res= d[node(last) - 1];
+   last-= last & (~last + 1);
+   while(first < last) {
+    res= M::op(d[node(last) - 1], std::move(res));
     last-= last & (~last + 1);
-    while(first < last) {
-     res= M::op(d[node(last) - 1], res);
-     last-= last & (~last + 1);
-    }
-    return res;
    }
-   // 左から最大の整列ブロックを選ぶ。最初は節の値を写し、単位元との積を省く。
-   T left= d[node(first)];
-   first+= step;
+   return res;
+  }
+  // 左から最大の整列ブロックを選ぶ。最初は節の値を写し、単位元との積を省く。
+  T left= d[node(first)];
+  first+= step;
+  if(first == last) return left;
+  // 短い残区間では分割点の計算を省く。
+  if(last - first <= 32) {
+   while(first < last && (step= first & (~first + 1)) <= last - first) {
+    left= M::op(std::move(left), d[node(first)]);
+    first+= step;
+   }
    if(first == last) return left;
-   // 短い残区間では分割点の計算を省く。
-   if(last - first <= 32) {
-    while(first < last && (step= first & (~first + 1)) <= last - first) {
-     left= M::op(left, d[node(first)]);
-     first+= step;
-    }
-    if(first == last) return left;
-    T right= d[node(last) - 1];
-    last-= last & (~last + 1);
-    while(first < last) {
-     right= M::op(d[node(last) - 1], right);
-     last-= last & (~last + 1);
-    }
-    return M::op(left, right);
-   }
-   // 左走査が止まる整列境界を先に求め、独立な左右の積を交互に進める。
-   const unsigned stop= last & (0U - std::bit_floor((first - 1) ^ (last - 1)));
-   if(stop == last) {
-    while(first < stop) {
-     left= M::op(left, d[node(first)]);
-     first+= first & (~first + 1);
-    }
-    return left;
-   }
    T right= d[node(last) - 1];
    last-= last & (~last + 1);
-   while(first < stop && last > stop) {
-    left= M::op(left, d[node(first)]);
-    first+= first & (~first + 1);
-    right= M::op(d[node(last) - 1], right);
+   while(first < last) {
+    right= M::op(d[node(last) - 1], std::move(right));
     last-= last & (~last + 1);
    }
+   return M::op(std::move(left), std::move(right));
+  }
+  // 左走査が止まる整列境界を先に求め、独立な左右の積を交互に進める。
+  const unsigned stop= last & (0U - std::bit_floor((first - 1) ^ (last - 1)));
+  if(stop == last) {
    while(first < stop) {
-    left= M::op(left, d[node(first)]);
+    left= M::op(std::move(left), d[node(first)]);
     first+= first & (~first + 1);
    }
-   while(last > stop) {
-    right= M::op(d[node(last) - 1], right);
-    last-= last & (~last + 1);
-   }
-   return M::op(left, right);
+   return left;
   }
-  // 覆う節を分岐なしで集める。左は見つけた順 (左から右)、右は見つけた順 (右から左)。重い演算 (1 次関数の合成や
-  // 行列の積) では、分岐の予測の外れが無くなるぶん、こちらが速い (procon-judge の yosupo-point-set-range-composite)。
-  int L[32], R[32], nl= 0, nr= 0;
-  for(; l < r; l>>= 1, r>>= 1) {
-   L[nl]= l, nl+= l & 1, l+= l & 1;
-   R[nr]= r - 1, nr+= r & 1, r-= r & 1;
+  T right= d[node(last) - 1];
+  last-= last & (~last + 1);
+  while(first < stop && last > stop) {
+   left= M::op(std::move(left), d[node(first)]);
+   first+= first & (~first + 1);
+   right= M::op(d[node(last) - 1], std::move(right));
+   last-= last & (~last + 1);
   }
-  // 単位元から始めると演算が 2 回増えるので、左右とも最初の節の値から始める。
-  if(!nl && !nr) return M::ti();
-  const auto right= [&] {
-   T s= d[R[0]];
-   for(int i= 1; i < nr; ++i) s= M::op(d[R[i]], s);
-   return s;
-  };
-  if(!nl) return right();
-  T s= d[L[0]];
-  for(int i= 1; i < nl; ++i) s= M::op(s, d[L[i]]);
-  return nr ? M::op(s, right()) : s;
+  while(first < stop) {
+   left= M::op(std::move(left), d[node(first)]);
+   first+= first & (~first + 1);
+  }
+  while(last > stop) {
+   right= M::op(d[node(last) - 1], std::move(right));
+   last-= last & (~last + 1);
+  }
+  return M::op(std::move(left), std::move(right));
  }
  // 区間 [l, r) の積を求めずに x に当てた結果を返す。M が static な eval(f, x) を持つときだけ使える。
  // eval(op(f, g), x) = eval(g, eval(f, x)) を仮定し、返す値は M::eval(prod(l, r), x) と同じ。
