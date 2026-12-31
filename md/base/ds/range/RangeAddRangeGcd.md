@@ -24,6 +24,6 @@ class RangeAddRangeGcd {
 
 ## 出典と測った値
 
-reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `DataStructure/Range_Add_Range_Gcd.cpp` (CC0-1.0) の写しです。本体と同梱のセグメント木の写しを名前空間 `range_add_range_gcd_internal` に閉じ、外には `RangeAddRangeGcd` だけを `using` で出しました。同梱の Fenwick 木は公開の `Fenwick` (和のモノイド `monoid::Sum`、型は `T` の符号なし型) に替えました。セグメント木は公開の `SegmentTree` に替えると区間の最大公約数の積が写しより 3 倍ほど遅かったので、写しを残しています。入力の検査は `NDEBUG` のときに省きます。
+reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `DataStructure/Range_Add_Range_Gcd.cpp` (CC0-1.0) の写しです。本体は名前空間 `range_add_range_gcd_internal` に閉じ、外には `RangeAddRangeGcd` だけを `using` で出しました。同梱の Fenwick 木は公開の `Fenwick` (和のモノイド `monoid::Sum`、型は `T` の符号なし型) に、同梱のセグメント木は公開の `SegmentTree` に `gcd` のモノイド (`GcdMonoid`) を渡したものに替えました。入力の検査は `NDEBUG` のときに省きます。
 
 AtCoder ARC017 D で、このクラスを使う提出が手元 (M2、22 ケースの最大) で 27 ms、替える前の写し (old-neo) が 29 ms でした。
