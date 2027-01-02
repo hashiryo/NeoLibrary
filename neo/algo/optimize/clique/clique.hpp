@@ -12,7 +12,7 @@
 #include "neo/algo/optimize/clique/sparse_independent_set.hpp"
 #include "neo/algo/optimize/matching/BipartiteMatching.hpp"
 #include "neo/base/core/graph/EdgeRange.hpp"
-// 無向グラフの最大クリーク、最大独立集合、最小頂点被覆、クリークの列挙。
+// 無向グラフの最大クリーク、最大独立集合、最小頂点被覆、クリークの列挙と、重み付きの最大クリーク、最大独立集合。
 // 頂点は 0 から n - 1 の番号で、es は辺 {u, v} の並び (EdgeRange)。自己ループは無視し、多重辺は 1 本として扱う。
 // - max_clique(n, es): 最大クリークを 1 つ返す。
 // - max_independent_set(n, es): 最大独立集合を 1 つ返す。二部グラフは最大マッチングから求める。それ以外は、
@@ -20,10 +20,13 @@
 //   n と辺の本数から選んだほうで解く。
 // - min_vertex_cover(n, es): 最小頂点被覆を 1 つ返す (最大独立集合の補集合)。
 // - enumerate_cliques(n, es, out): 空でないクリークを 1 つずつ out(clique) に渡す。
+// - max_weight_clique(n, es, w): 重みの和が最大のクリークを 1 つ返す。w は各頂点の重み (0 以上) の並びで、大きさは n。
+//   重みが 0 の頂点は探索から除く。重みがすべて 0 のときは空の列を返す。
+// - max_weight_independent_set(n, es, w): 重みの和が最大の独立集合を 1 つ返す。補グラフの最大重みクリークとして求める。
 // 返す頂点の並びは探索で選んだ順で、番号の昇順ではない。最大のものは複数あることがあり、そのうちの 1 つを返す。
 //
 // 最大クリークは、候補の頂点を貪欲に彩色し、色の数を上界にする分枝限定 (BBMC, San Segundo 2011) で求める。
-// 重み付きの max_weight_clique (weighted_clique.hpp) も同じ探索を使い、色ごとの最大の重みの和を上界にする。
+// 重み付きの max_weight_clique も同じ探索を使い、色ごとの最大の重みの和を上界にする。
 // 隣接と候補はビット列で持つ。1 行の語数は 1、2、4、8、16、64、512 のうち頂点の数に足りるものをテンプレート引数で選び、短い行のループを展開させる。
 // 頂点は根で 1 回だけ並べ直す。重みなしでは、次数の小さい頂点から順に外した順の逆に並べ、その順に彩色した色の順に並べ直す。
 // 二部グラフの独立集合のように、形のあるグラフでは、この並べ方でないと上界が緩んで終わらないことがある。
@@ -484,3 +487,26 @@ template <EdgeRange Es, class F> inline void enumerate_cliques(int n, const Es& 
   for(const int u: nbd) --deg[u];
  }
 }
+// 重み付きの最大クリークと最大独立集合。
+// 頂点は 0 から n - 1 の番号で、es は辺 {u, v} の並び (EdgeRange)、w は各頂点の重み (0 以上) の並びで、大きさは n。
+// 返すのは重みの和が最大のクリーク (独立集合) の頂点の列で、並びは探索で選んだ順 (番号の昇順ではない)。
+// 和が最大のものは複数あることがあり、そのうちの 1 つを返す。
+// 重みが 0 の頂点は、含んでも和が増えないので探索から除く。そのため重みがすべて 0 のときは空の列を返す。
+// 自己ループは無視し、多重辺は 1 本として扱う。端点が 0 <= v < n の外、w の大きさが n でない、負の重みがあるときは assert で止まる。
+// 探索は上の max_clique と同じもので、色の数の代わりに、色ごとの最大の重みの和を上界にする。計算量は最悪 2^n。
+namespace weighted_clique_internal {
+struct Weights {
+ using S= long long;
+ const std::vector<long long>& w;
+ [[gnu::always_inline]] S operator[](int v) const { return w[v]; }
+};
+template <bool COMP, EdgeRange Es> std::vector<int> solve(int n, const Es& es, const std::vector<long long>& w) {
+ assert(w.size() == std::size_t(n));
+ for(int v= 0; v < n; ++v) assert(w[v] >= 0);
+ return clique_internal::solve<COMP>(n, es, Weights{w});
+}
+}  // namespace weighted_clique_internal
+// 重み付きの最大クリークを 1 つ返す。重みは 0 以上で、和が最大のクリークの頂点の列を選んだ順 (昇順でない) に返す。
+template <EdgeRange Es> inline std::vector<int> max_weight_clique(int n, const Es& es, const std::vector<long long>& w) { return weighted_clique_internal::solve<false>(n, es, w); }
+// 重み付きの最大独立集合を 1 つ返す。補グラフの最大重みクリーク。頂点の並びは選んだ順 (昇順でない)。
+template <EdgeRange Es> inline std::vector<int> max_weight_independent_set(int n, const Es& es, const std::vector<long long>& w) { return weighted_clique_internal::solve<true>(n, es, w); }
