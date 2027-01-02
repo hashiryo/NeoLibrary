@@ -278,6 +278,55 @@ template <class Kern, u32 P> void evaluate8(const std::vector<u32>& c, int n, co
  Kern::forward(reinterpret_cast<ZMod<P>*>(out), 8 * n);
 }
 
+// evaluate8 の 2 本版。2 本の多項式 c0, c1 の評価を 1 つのループで回し、V^t の読み出しを共有する。j は 2 つずつ進める。
+template <class Kern, u32 P> void evaluate8x2(const std::vector<u32>& c0, const std::vector<u32>& c1, int n, const u32* v, u32* out0, u32* out1, std::vector<u32>& pw) {
+ using M= Mont<P>;
+ using V= __m256i;
+ const auto splat= [](u32 x) { return _mm256_set1_epi32(int(x)); };
+ const V pv= splat(P), niv= splat(M::ni), rv= splat(M::r1), mask= _mm256_set1_epi64x(0xffffffff), zero= _mm256_setzero_si256();
+ const auto redc= [&](V s) { return _mm256_add_epi64(s, _mm256_mul_epu32(_mm256_mul_epu32(s, niv), pv)); };
+ const auto join= [&](V e, V o) { return _mm256_blend_epi32(_mm256_srli_epi64(redc(e), 32), redc(o), 0xAA); };
+ const auto mul= [&](V a, V b) {  // a b / R の P 未満の値。a < 4P、b < P
+  const V r= join(_mm256_mul_epu32(a, b), _mm256_mul_epu32(_mm256_srli_epi64(a, 32), _mm256_srli_epi64(b, 32)));
+  return _mm256_min_epu32(r, _mm256_sub_epi32(r, pv));
+ };
+ const auto fold= [&](V s) { return _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(s, 32), rv), _mm256_and_si256(s, mask)); };
+ alignas(32) u32 vm[8];
+ for (int i= 0; i < 8; ++i) vm[i]= M::to(v[i]);
+ const V x= _mm256_load_si256(reinterpret_cast<const V*>(vm));
+ V big= x;
+ for (int m= 1; m < n; m*= 2) big= mul(big, big);
+ const int T= int(c0.size()) / n;
+ pw.resize(16 * std::size_t(T));
+ V* const p= reinterpret_cast<V*>(pw.data());  // V^t と、その奇数レーンを偶数レーンに寄せたものを交互に置く
+ V y= splat(M::to(1));
+ for (int t= 0; t < T; ++t) _mm256_storeu_si256(p + 2 * t, y), _mm256_storeu_si256(p + 2 * t + 1, _mm256_srli_epi64(y, 32)), y= mul(y, big);
+ V fj0= splat(M::to(1)), fj1= x, step= mul(x, x);  // v^j, v^{j+1}, v^2
+ for (int j= 0; j < n; j+= 2) {
+  V e[4]= {zero, zero, zero, zero}, o[4]= {zero, zero, zero, zero};
+  for (int t0= 0; t0 < T; t0+= 16) {
+   V se[4]= {zero, zero, zero, zero}, so[4]= {zero, zero, zero, zero};
+   for (int t= t0, te= std::min(T, t0 + 16); t < te; ++t) {
+    const V ye= _mm256_loadu_si256(p + 2 * t), yo= _mm256_loadu_si256(p + 2 * t + 1);
+    const V a0= splat(c0[j + n * t]), a1= splat(c0[j + 1 + n * t]), a2= splat(c1[j + n * t]), a3= splat(c1[j + 1 + n * t]);
+    se[0]= _mm256_add_epi64(se[0], _mm256_mul_epu32(a0, ye)), so[0]= _mm256_add_epi64(so[0], _mm256_mul_epu32(a0, yo));
+    se[1]= _mm256_add_epi64(se[1], _mm256_mul_epu32(a1, ye)), so[1]= _mm256_add_epi64(so[1], _mm256_mul_epu32(a1, yo));
+    se[2]= _mm256_add_epi64(se[2], _mm256_mul_epu32(a2, ye)), so[2]= _mm256_add_epi64(so[2], _mm256_mul_epu32(a2, yo));
+    se[3]= _mm256_add_epi64(se[3], _mm256_mul_epu32(a3, ye)), so[3]= _mm256_add_epi64(so[3], _mm256_mul_epu32(a3, yo));
+   }
+   if (T > 8)
+    for (int i= 0; i < 4; ++i) se[i]= fold(_mm256_add_epi64(e[i], fold(se[i]))), so[i]= fold(_mm256_add_epi64(o[i], fold(so[i])));
+   for (int i= 0; i < 4; ++i) e[i]= se[i], o[i]= so[i];
+  }
+  _mm256_storeu_si256(reinterpret_cast<V*>(out0 + 8 * j), mul(join(e[0], o[0]), fj0));
+  _mm256_storeu_si256(reinterpret_cast<V*>(out0 + 8 * (j + 1)), mul(join(e[1], o[1]), fj1));
+  _mm256_storeu_si256(reinterpret_cast<V*>(out1 + 8 * j), mul(join(e[2], o[2]), fj0));
+  _mm256_storeu_si256(reinterpret_cast<V*>(out1 + 8 * (j + 1)), mul(join(e[3], o[3]), fj1));
+  fj0= mul(fj0, step), fj1= mul(fj1, step);
+ }
+ Kern::forward(reinterpret_cast<ZMod<P>*>(out0), 8 * n), Kern::forward(reinterpret_cast<ZMod<P>*>(out1), 8 * n);
+}
+
 // 呼び出し側が条件を満たすときだけ使う (monic、deg >= 2、f(0) != 0、法が NTT の核向き)。
 template <class Kern, class K> struct GraeffeSolver {
  using poly= std::vector<K>;
@@ -298,6 +347,7 @@ template <class Kern, class K> struct GraeffeSolver {
  std::vector<u32> vr_, fo_;          // coset の v^r (Montgomery 表現) と、畳み込んだ値
  std::vector<u32> ca_, cx_, cb_, va_, vx_, vb_;  // 評価する多項式の係数と、8 つの coset での値
  u32 vn_= 0, vq_= 0;                 // coset の v^n と、その Shoup の商
+ u32 root_m_[30]= {};                // root_^(2^i) の Montgomery 表現 (8 レーンでの base のべき)
 
  // 調べる段の A_j、x A_j'、B_j の係数。段 0 では A_0 = g だけ。長さは、その段で評価する点の数 n の倍数に、0 で延ばしておく (evaluate8 が使う)。
  struct Level {
@@ -376,6 +426,46 @@ template <class Kern, class K> struct GraeffeSolver {
    for (int q= 0; q < n; ++q) out[8 * q + i]= t[perm[q]].val();
   }
  }
+ void base_powers(const u64* base, int cnt, K* v) const {
+  if constexpr (Kern::LANES == 8) {
+   using V= __m256i;
+   alignas(32) u32 e_[8]= {};
+   for (int i= 0; i < cnt; ++i) e_[i]= u32(base[i]);
+   const V e= _mm256_load_si256(reinterpret_cast<const V*>(e_));
+   const V pv= _mm256_set1_epi32(int(P)), niv= _mm256_set1_epi32(int(Mont<P>::ni)), one= _mm256_set1_epi32(1);
+   const auto mul= [&](V a, V b) {
+    const V s= _mm256_add_epi64(_mm256_mul_epu32(a, b), _mm256_mul_epu32(_mm256_mul_epu32(_mm256_mul_epu32(a, b), niv), pv));
+    const V t= _mm256_add_epi64(_mm256_mul_epu32(_mm256_srli_epi64(a, 32), _mm256_srli_epi64(b, 32)),
+                                _mm256_mul_epu32(_mm256_mul_epu32(_mm256_mul_epu32(_mm256_srli_epi64(a, 32), _mm256_srli_epi64(b, 32)), niv), pv));
+    const V r= _mm256_blend_epi32(_mm256_srli_epi64(s, 32), t, 0xAA);
+    return _mm256_min_epu32(r, _mm256_sub_epi32(r, pv));
+   };
+   V r= _mm256_set1_epi32(int(Mont<P>::to(1))), ee= e;
+   for (int i= 0; i < 30; ++i) {
+    const V bit= _mm256_cmpeq_epi32(_mm256_and_si256(ee, one), one);
+    r= _mm256_blendv_epi8(r, mul(r, _mm256_set1_epi32(int(root_m_[i]))), bit);
+    ee= _mm256_srli_epi32(ee, 1);
+   }
+   alignas(32) u32 out[8];
+   _mm256_store_si256(reinterpret_cast<V*>(out), mul(r, one));
+   for (int i= 0; i < cnt; ++i) v[i]= K::raw(out[i]);
+   for (int i= cnt; i < 8; ++i) v[i]= K(1);
+  } else {
+   for (int i= 0; i < 8; ++i) v[i]= i < cnt ? pow_mod(root_, base[i]) : K(1);
+  }
+ }
+ // 2 本の多項式 c0, c1 を同じ v の 8 つの coset で評価する (AVX2 のときは 1 つのループで回す)。
+ void evaluate2(const std::vector<u32>& c0, const std::vector<u32>& c1, int n, const K* v, std::vector<u32>& out0, std::vector<u32>& out1) {
+  out0.resize(8 * std::size_t(n)), out1.resize(8 * std::size_t(n));
+  if constexpr (Kern::LANES == 8)
+   if (n >= 4 && (P - 1) % (8u * unsigned(n)) == 0) {
+    u32 w[8];
+    for (int i= 0; i < 8; ++i) w[i]= v[i].val();
+    return evaluate8x2<Kern, P>(c0, c1, n, w, out0.data(), out1.data(), pw_);
+   }
+  evaluate(c0, n, v, out0);
+  evaluate(c1, n, v, out1);
+ }
  static u32 reverse(u32 q, int s) {
   u32 r= 0;
   for (int i= 0; i < s; ++i) r= r << 1 | (q >> i & 1);
@@ -388,6 +478,12 @@ template <class Kern, class K> struct GraeffeSolver {
   u32 q= P - 1;
   m_= __builtin_ctz(q), odd_= q >> m_;
   root_= ntt_internal::primitive_root<P>();
+  using M= Mont<P>;
+  u32 rm= M::to(root_.val());
+  for (int i= 0; i < 30; ++i) {
+   root_m_[i]= rm >= P ? rm - P : rm;
+   rm= M::mul(rm, rm);
+  }
  }
 
  // 部分群の指数を決める。|H| = odd * 2^l >= 4 (d + 1) を満たす最小の l と、2^l >= (d + 1) / 8 ほどになる l (bit_width(d) - 3) の大きい方。
@@ -406,16 +502,26 @@ template <class Kern, class K> struct GraeffeSolver {
  void search(const Level& lv, bool top, int n, const u64* base, int cnt, u64 step, bool first, std::vector<u64>& next) {
   const int s= __builtin_ctz(unsigned(n));
   K v[8];
-  for (int i= 0; i < 8; ++i) v[i]= i < cnt ? pow_mod(root_, base[i]) : K(1);
+  base_powers(base, cnt, v);
   evaluate(lv.a, n, v, va_);
   int need= 0;
   std::vector<int> zs[8];
-  for (int i= 0; i < cnt; ++i) {
-   for (int q= 0; q < n; ++q)
-    if (zero(va_[8 * q + i])) zs[i].push_back(q);
-   need+= top && (zs[i].size() >= 2 || (first && !zs[i].empty()));
+  if constexpr (Kern::LANES == 8) {
+   const __m256i z= _mm256_setzero_si256(), vp= _mm256_set1_epi32(int(P)), vp2= _mm256_set1_epi32(int(P) * 2);
+   const unsigned valid= (1u << cnt) - 1;
+   for (int q= 0; q < n; ++q) {
+    const __m256i w= _mm256_loadu_si256(reinterpret_cast<const __m256i*>(va_.data() + 8 * q));
+    const __m256i eq= _mm256_or_si256(_mm256_or_si256(_mm256_cmpeq_epi32(w, z), _mm256_cmpeq_epi32(w, vp)), _mm256_cmpeq_epi32(w, vp2));
+    unsigned m= unsigned(_mm256_movemask_ps(_mm256_castsi256_ps(eq))) & valid;
+    for (; m; m&= m - 1) zs[__builtin_ctz(m)].push_back(q);
+   }
+  } else {
+   for (int i= 0; i < cnt; ++i)
+    for (int q= 0; q < n; ++q)
+     if (zero(va_[8 * q + i])) zs[i].push_back(q);
   }
-  if (need) evaluate(lv.x, n, v, vx_), evaluate(lv.b, n, v, vb_);
+  for (int i= 0; i < cnt; ++i) need+= top && (zs[i].size() >= 2 || (first && !zs[i].empty()));
+  if (need) evaluate2(lv.x, lv.b, n, v, vx_, vb_);
   const K w= pow_mod(root_, step);
   for (int i= 0; i < cnt; ++i) {
    if (zs[i].empty()) continue;  // F_p に根が無い (共役な根だけ) か、起きない
@@ -471,7 +577,8 @@ template <class Kern, class K> struct GraeffeSolver {
   std::vector<Level> lv= run_graeffe(g, stops);
   for (std::size_t s= 0; s < lv.size(); ++s) {
    const std::size_t n= std::size_t(1) << (s ? stops[s - 1] - stops[s] : l_);
-   for (std::vector<u32>* c : {&lv[s].a, &lv[s].x, &lv[s].b}) c->resize((c->size() + n - 1) / n * n);
+   const std::size_t len= (std::size_t(d_) + n) / n * n;
+   for (std::vector<u32>* c : {&lv[s].a, &lv[s].x, &lv[s].b}) c->resize(len);
   }
   evaluate_level(lv[0]);
   for (int s= 1; s <= stages && !tracked_.empty(); ++s) climb(lv[s], stops[s - 1], stops[s]);
