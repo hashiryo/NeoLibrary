@@ -5,7 +5,7 @@ documentation_of: ../../neo/base/ds/tree/EulerTourTree.hpp
 
 `EulerTourTree` は、森の辺を切り貼りしながら、連結成分の積と、辺 (v, p) について p を親とした v の部分木の積を答える Euler Tour Tree です。部分木への作用も遅延で当てられます。
 
-値の積に逆元と可換があるとき (和など) は、Link-Cut Tree のほうが 2 倍以上速いので、[SubtreeLinkCutTree](LinkCutTree.md) か、部分木への作用も使うなら [SubtreeAddLinkCutTree](SubtreeAddLinkCutTree.md) を使ってください。こちらは、最小値のように逆元の無いモノイドのときに使います。
+値の積に逆元と可換があるとき (和など) は、Link-Cut Tree のほうが 2 倍以上速いので、[SubtreeLinkCutTree](LinkCutTree.md) か、部分木への作用も使うなら [SubtreeAddLinkCutTree](LinkCutTree.md) を使ってください。こちらは、最小値のように逆元の無いモノイドのときに使います。
 
 ```cpp
 template <class M> class EulerTourTree {
