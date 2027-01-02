@@ -87,3 +87,15 @@ $x$ の座標を、値の種類の中での順位に直し、その bit を上�
 | yuki-924 (実行) | 358 ms | 792 ms | 811 ms |
 | yuki-1649 (実行) | 838 ms | 1384 ms | 1333 ms |
 | atcoder-s8pc-1-h (実行) | 750 ms | 2110 ms | 1740 ms |
+
+上の 2 つの表の「今の Library」は、`monoid::Sum` の速い形を入れる前の汎用の形の値です。
+
+`monoid::Sum` を渡したときの速さを、procon-judge の CI (run 53307216041、x64-gcc、AMD EPYC 9V45) で、切り替える前の写し (`old-neo-seg2d.hpp`) と同じ提出どうしで比べました。数は algo 時間の最大 / 合計 (ms) です。
+
+| 問題 | 和の型 | 新しい形 (`monoid::Sum`) | 前の写し | 比 (最大 / 合計) |
+| --- | --- | --- | --- | --- |
+| yosupo-point-add-rectangle-sum | `monoid::Sum<long long>` | 116.8 / 691.2 | 139.2 / 917.0 | 0.84 / 0.75 |
+| aoj-2842 | `monoid::Sum<Counts>` (int 2 つの組) | 176.9 / 1295.1 | 223.6 / 1570.3 | 0.79 / 0.82 |
+| joisc-2019-examination | `monoid::Sum<int>` | 133.5 / 3137.5 | 167.6 / 3566.2 | 0.80 / 0.88 |
+
+x64-clang でも新の方が速く (比は最大 0.64〜0.76、合計 0.72〜0.89)、arm の 2 環境でも最大は速くなりました (arm-gcc の比は 0.68〜0.78、arm-clang は 0.80〜0.91)。合計も arm-gcc は 0.70〜0.87 でしたが、arm-clang の joisc-2019-examination だけは 1.03 倍でした。
