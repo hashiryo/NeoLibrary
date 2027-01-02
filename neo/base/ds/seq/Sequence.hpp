@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <tuple>
@@ -14,27 +15,25 @@
 #include "neo/base/core/algebra/monoid/Affine.hpp"
 #include "neo/base/core/util/simd.hpp"
 #include "neo/base/core/util/alloc.hpp"
-// 列の木 (塊の形)。節が連続する値の配列 (塊、最大 CAP 個) を持つ treap で、木が扱う節の数を値の数の CAP 分の 1 ほどにして、木を
-// 下りる段数を減らす。構造体 M の決まりは SegmentTree と同じで、モノイドは T、ti、op、作用は E、mp、cp (mp は区間の長さを受けて
-// もよい)。M の代わりに int などの型を渡すと値を並べるだけの列になる。REV で反転を選び、可換でないモノイドを反転するときは逆順の
-// 積も持つ (M に using commute = void を書くと省く)。永続にはできない (永続は WeightBalancedTree)。
+// 列の木。構造体 M の決まりは SegmentTree と同じで、モノイドは T、ti、op、作用は E、mp、cp (mp は区間の長さを受けてもよい)。
+// M の代わりに int などの型を渡すと値を並べるだけの列になる。REV で反転を選び、可換でないモノイドを反転するときは逆順の積も持つ
+// (M に using commute = void を書くと省く)。永続にはできない (永続は WeightBalancedTree)。
 // - 同じ型の木は節と塊の置き場を共有するので、別の木どうしで切り貼りできる。木を写すと中身ごと写す (std::vector と同じ)。split、
 //   split3、+、+= は中身を移すので、元の木は空になる (const の木から作るときは写す)。同じ木をつなぐときは、右の側を写す。
-// - 塊の長さは、列の両端を除いて MIN 以上に保つ。併合では、境目の短い塊を MIN 以上になるまで続けてまとめ、1 つに収まらなければ
-//   2 つの塊で半分ずつに分け直す (各節に部分木の左端と右端の塊の長さを持つ)。満杯の塊への挿入は塊を半分ずつに割り、空になった
-//   節は外す。
-// - 区間の和と作用は形を変えずに根から下り、端の塊だけを触る。塊の遅延 (自分の塊へ当てる作用と反転の印) は子へ配る遅延と別に
-//   持ち、塊の反転の印は添字の読み替えで済ませる。作用のあとの節は、長さも並びも変わらないので積だけを求め直す。
-// - 区間の反転は、両端の塊のうち区間の外にある部分を逆順にして互いの塊へ移してから、塊の境目で割って印を付ける。移したあとの塊が
-//   CAP を超えるときだけ区間の端で塊を割り、MIN より短くなった塊はつなぎ直すときに隣の塊とまとめる。移す 2 つの塊は、反転の印を
-//   残したまま外の部分だけを書き換える。移す 2 つの外の部分のうち短い方だけを一時の配列に写し、長い方は写し先へ直接写す。
-//   塊の境目で割るときは、両端の塊へ下りた 2 本の道を下からたどる (根から下り直さない)。下りた向きは下りの途中で記録する。
-//   どれも Library Checker の nandhagk の 402977 の方法。
-// - monoid::AffineSum<ZMod<P>> (法が定数) では、塊の大きさを 512 (MIN は 64、作るときは 128 ずつ) にし、塊の中の和、作用、遅延の
-//   当て直しを AVX2 で 8 個ずつ行う (値は 2P 未満のそのままの値、掛け算は Shoup の方法)。塊の一部への作用は残っている塊の遅延と
-//   合わせて 1 回の走査で書き、部分の和は短い側を足して求める。作用は恒等写像で初めて、印で分けずに合成する。反転で移す外の
-//   部分の逆順の写しも AVX2 で 8 個ずつ行う。ほかの型では、MIN は CAP / 4、作るときは CAP * 3 / 4 ずつ。
-// - 節は、塊の長さを 16 bit、印を 1 byte にし、使わない欄を消して小さくする (AffineSum<ZMod<P>> で 48 byte)。
+// - monoid::AffineSum<ZMod<P>> (法が定数) の道は、葉が値の配列の範囲 (最大 CAP 個、既定は 512) を持ち、範囲を同じ置き場の別の
+//   葉と共有できる AVL 木。分割では範囲を分けるだけで値を写さない。高さの差の許容は 1 から始め、反転が挿入と削除の半分以上で
+//   256 回を超えたら 8 に広げる。葉が増えて木が粗くなったら、全体を平らにして作り直す。区間の和は印を配らずに根から下り、
+//   先祖の作用を和に当てて求める。区間の反転は、2 つの境界で木を 3 つに割り、真ん中に反転の印を付けてつなぎ直す。区間への
+//   作用は端の葉だけを配列に当て、残りは印を残す。葉の中の和と作用は AVX2 で 8 個ずつ行う (値は 2P 未満のままの値、掛け算は
+//   Shoup の方法)。葉の一部の和は 64 bit で足してから P で割る。
+// - ほかの型の道は、節が連続する値の配列 (塊、最大 CAP 個) を持つ treap。木が扱う節の数を値の数の CAP 分の 1 ほどにして、
+//   木を下りる段数を減らす。塊の長さは、列の両端を除いて MIN 以上に保つ。併合では、境目の短い塊を MIN 以上になるまで続けて
+//   まとめ、1 つに収まらなければ 2 つの塊で半分ずつに分け直す (各節に部分木の左端と右端の塊の長さを持つ)。満杯の塊への挿入は
+//   塊を半分ずつに割り、空になった節は外す。区間の和と作用は形を変えずに根から下り、端の塊だけを触る。塊の遅延 (自分の塊へ
+//   当てる作用と反転の印) は子へ配る遅延と別に持ち、塊の反転の印は添字の読み替えで済ませる。作用のあとの節は、長さも並びも
+//   変わらないので積だけを求め直す。区間の反転は、両端の塊のうち区間の外にある部分を逆順にして互いの塊へ移してから、塊の
+//   境界で割って印を付ける (Library Checker の nandhagk の 402977 の方法)。移したあとの塊が CAP を超えるときだけ区間の端で
+//   塊を割り、MIN より短くなった塊はつなぎ直すときに隣の塊とまとめる。ほかの型では、MIN は CAP / 4、作るときは CAP * 3 / 4 ずつ。
 // procon-judge の dynamic-sequence-range-affine-range-sum などで書き比べた (記録は algo-notes の notes/sequence-tree.md)。
 namespace sequence_internal {
 // モノイド、作用、可換の判定は neo/base/core/algebra/concepts.hpp (Monoid、Action、Commutative)。
@@ -50,7 +49,6 @@ using u64= unsigned long long;
 // 塊の中の和と 1 次関数の作用を AVX2 で 8 個ずつ行う核。値はそのままの値を 2P 未満で持つ (ZMod と同じ)。
 template <unsigned P> struct Kern {
  static constexpr u32 P2= 2 * P;
- // x -> m x + c。m と c は P 未満で、q は Shoup の商の近似 floor(m 2^32 / P)。
  struct Act {
   __m256i m, q, c;
  };
@@ -58,13 +56,11 @@ template <unsigned P> struct Kern {
   const u32 w= f[0].val();
   return {_mm256_set1_epi32(int(w)), _mm256_set1_epi32(int(u32((u64(w) << 32) / P))), _mm256_set1_epi32(int(f[1].val()))};
  }
- // x m mod P を 2P 未満で。m と q はどのレーンも同じ値であること (奇数のレーンの積にも偶数のレーンの q を使う)。
  [[gnu::always_inline]] static __m256i mul(__m256i x, __m256i m, __m256i q) {
   const __m256i e= _mm256_mul_epu32(x, q), o= _mm256_mul_epu32(_mm256_srli_epi64(x, 32), q);
   const __m256i h= _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xaa);
   return _mm256_sub_epi32(_mm256_mullo_epi32(x, m), _mm256_mullo_epi32(h, _mm256_set1_epi32(int(P))));
  }
- // mul で、m と q がレーンごとに違ってよい形。
  [[gnu::always_inline]] static __m256i mul_lanes(__m256i x, __m256i m, __m256i q) {
   const __m256i e= _mm256_mul_epu32(x, q), o= _mm256_mul_epu32(_mm256_srli_epi64(x, 32), _mm256_srli_epi64(q, 32));
   const __m256i h= _mm256_blend_epi32(_mm256_srli_epi64(e, 32), o, 0xaa);
@@ -85,9 +81,10 @@ template <unsigned P> struct Kern {
   return u32(_mm_cvtsi128_si32(t));
  }
  [[gnu::always_inline]] static __m256i iota8() { return _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7); }
- [[gnu::always_inline]] static __m256i ld(const u32* p) { return _mm256_load_si256((const __m256i*)p); }
- [[gnu::always_inline]] static void st(u32* p, __m256i x) { _mm256_store_si256((__m256i*)p, x); }
- // a[lo, hi) の和を 2P 未満で。
+ // 葉の範囲は配列の途中から始まることがあるので、ずれていても読める命令を使う。
+ [[gnu::always_inline]] static __m256i ld(const u32* p) { return _mm256_loadu_si256((const __m256i*)p); }
+ [[gnu::always_inline]] static void st(u32* p, __m256i x) { _mm256_storeu_si256((__m256i*)p, x); }
+ // a[lo, hi) の和を 2P 未満で。hi を越えるレーンは 0 に伏せて足す。
  static u32 sum_range(const u32* a, int lo, int hi) {
   if(lo >= hi) return 0;
   const __m256i L= _mm256_set1_epi32(lo - 1), H= _mm256_set1_epi32(hi), step= _mm256_set1_epi32(8);
@@ -105,16 +102,40 @@ template <unsigned P> struct Kern {
   if(k < ke) s0= add(s0, _mm256_and_si256(ld(a + (k << 3)), _mm256_and_si256(_mm256_cmpgt_epi32(idx, L), _mm256_cmpgt_epi32(H, idx))));
   return hsum(add(s0, s1));
  }
- // a[0, len) に f を当てる。
+ // a[0, len) に f を当てる。別の葉と配列を共有するので、len から先には書かない。
  static void transform_all(u32* a, int len, const Act& f) {
-  for(int k= 0; k < len; k+= 8) st(a + k, add(mul(ld(a + k), f.m, f.q), f.c));
+  int k= 0;
+  for(; k + 8 <= len; k+= 8) st(a + k, add(mul(ld(a + k), f.m, f.q), f.c));
+  if(k < len) {
+   const u32 fm= u32(_mm256_cvtsi256_si32(f.m)), fq= u32(_mm256_cvtsi256_si32(f.q)), fc= u32(_mm256_cvtsi256_si32(f.c));
+   for(; k < len; ++k) {
+    const u64 x= a[k];
+    const u64 h= (x * fq) >> 32;
+    const u32 r= u32(x * fm) - u32(h * P) + fc;
+    a[k]= r >= P2 ? r - P2 : r;
+   }
+  }
  }
- // a[lo, hi) に f を当て、当てる前の和を 2P 未満で返す。
+ // a[lo, hi) に f を当て、当てる前の和を 2P 未満で返す。範囲の外のレーンはそのまま書き戻す。
+ // 範囲に収まる 8 個の並びは伏せる処理を省き、端の並びだけを伏せる。
  static u32 transform_range(u32* a, int lo, int hi, const Act& f) {
   const __m256i L= _mm256_set1_epi32(lo - 1), H= _mm256_set1_epi32(hi), step= _mm256_set1_epi32(8);
   int k= lo >> 3;
-  const int ke= (hi + 7) >> 3;
+  const int ke= (hi + 7) >> 3, kf= (lo + 7) >> 3, kl= hi >> 3;
   __m256i idx= _mm256_add_epi32(iota8(), _mm256_set1_epi32(k << 3)), s= _mm256_setzero_si256();
+  for(; k < ke && k < kf; ++k) {
+   const __m256i x= ld(a + (k << 3));
+   const __m256i msk= _mm256_and_si256(_mm256_cmpgt_epi32(idx, L), _mm256_cmpgt_epi32(H, idx));
+   st(a + (k << 3), _mm256_blendv_epi8(x, add(mul(x, f.m, f.q), f.c), msk));
+   s= add(s, _mm256_and_si256(x, msk));
+   idx= _mm256_add_epi32(idx, step);
+  }
+  for(; k < ke && k < kl; ++k) {
+   const __m256i x= ld(a + (k << 3));
+   st(a + (k << 3), add(mul(x, f.m, f.q), f.c));
+   s= add(s, x);
+  }
+  if(k < ke) idx= _mm256_add_epi32(iota8(), _mm256_set1_epi32(k << 3));
   for(; k < ke; ++k) {
    const __m256i x= ld(a + (k << 3));
    const __m256i msk= _mm256_and_si256(_mm256_cmpgt_epi32(idx, L), _mm256_cmpgt_epi32(H, idx));
@@ -129,11 +150,13 @@ template <unsigned P> struct Kern {
   const __m256i L= _mm256_set1_epi32(lo - 1), H= _mm256_set1_epi32(hi), N= _mm256_set1_epi32(len), step= _mm256_set1_epi32(8);
   __m256i idx= iota8(), s= _mm256_setzero_si256();
   for(int k= 0; k < len; k+= 8) {
+   const __m256i x= ld(a + k);
    const __m256i msk= _mm256_and_si256(_mm256_cmpgt_epi32(idx, L), _mm256_cmpgt_epi32(H, idx));
    const __m256i m= _mm256_blendv_epi8(out.m, in.m, msk), q= _mm256_blendv_epi8(out.q, in.q, msk), c= _mm256_blendv_epi8(out.c, in.c, msk);
-   const __m256i y= add(mul_lanes(ld(a + k), m, q), c);
-   st(a + k, y);
-   s= add(s, _mm256_and_si256(y, _mm256_cmpgt_epi32(N, idx)));
+   const __m256i y= add(mul_lanes(x, m, q), c);
+   const __m256i inlen= _mm256_cmpgt_epi32(N, idx);
+   st(a + k, _mm256_blendv_epi8(x, y, inlen));
+   s= add(s, _mm256_and_si256(y, inlen));
    idx= _mm256_add_epi32(idx, step);
   }
   return hsum(s);
@@ -145,8 +168,7 @@ template <class M, bool FA= fast_affine<M>::value> struct kern_of {
 template <class M> struct kern_of<M, true> {
  using type= Kern<M::T::mod()>;
 };
-}  // namespace sequence_internal
-template <class M, bool REV= false, int B= 0> class Sequence {
+template <class M, bool REV= false, int B= 0> class SequenceTreap {
  using T= typename ValueOf<M>::type;
  using E= typename ActionOf<M>::type;
  static constexpr bool MO= Monoid<M>, AC= Action<M>;
@@ -694,8 +716,8 @@ template <class M, bool REV= false, int B= 0> class Sequence {
  }
  // 中身を取り出して、s を空にする。const の左辺値は写す。ほかの型 (std::vector など) は木にしてから取り出す。
  template <class X> static int take(X&& s) {
-  if constexpr(!std::is_same_v<std::remove_cvref_t<X>, Sequence>) {
-   Sequence t(std::forward<X>(s));
+  if constexpr(!std::is_same_v<std::remove_cvref_t<X>, SequenceTreap>) {
+   SequenceTreap t(std::forward<X>(s));
    return std::exchange(t.root, 0);
   } else if constexpr(std::is_const_v<std::remove_reference_t<X>>) return clone(s.root);
   else return std::exchange(s.root, 0);
@@ -703,33 +725,33 @@ template <class M, bool REV= false, int B= 0> class Sequence {
  // a の中身のあとに b の中身をつないだ木の根。a と b が同じ木なら b の側は写す。
  template <class X, class Y> static int joined(X&& a, Y&& b) {
   bool same= false;
-  if constexpr(std::is_same_v<std::remove_cvref_t<Y>, Sequence>) same= std::addressof(a) == std::addressof(b);
+  if constexpr(std::is_same_v<std::remove_cvref_t<Y>, SequenceTreap>) same= std::addressof(a) == std::addressof(b);
   const int x= take(std::forward<X>(a));
   const int y= same ? clone(x) : take(std::forward<Y>(b));
   return merge(x, y);
  }
  int root= 0;
- static Sequence of(int rt) {
-  Sequence s;
+ static SequenceTreap of(int rt) {
+  SequenceTreap s;
   s.root= rt;
   return s;
  }
 public:
- Sequence()= default;
+ SequenceTreap()= default;
  // 写すと中身ごと写し、移すと元は空になる。代入で上書きした中身の節は置き場に戻す。
- Sequence(const Sequence& o): root(clone(o.root)) {}
- Sequence(Sequence&& o) noexcept: root(std::exchange(o.root, 0)) {}
- Sequence& operator=(const Sequence& o) {
+ SequenceTreap(const SequenceTreap& o): root(clone(o.root)) {}
+ SequenceTreap(SequenceTreap&& o) noexcept: root(std::exchange(o.root, 0)) {}
+ SequenceTreap& operator=(const SequenceTreap& o) {
   if(this != &o) drop(root), root= clone(o.root);
   return *this;
  }
- Sequence& operator=(Sequence&& o) noexcept {
+ SequenceTreap& operator=(SequenceTreap&& o) noexcept {
   if(this != &o) drop(root), root= std::exchange(o.root, 0);
   return *this;
  }
- explicit Sequence(int n, const T& v= T()) { root= build([&](int) { return v; }, n); }
- Sequence(const std::vector<T>& v) { root= build([&](int i) { return v[i]; }, (int)v.size()); }
- template <class It, std::enable_if_t<!std::is_integral_v<It>, int> = 0> Sequence(It bg, It ed) {
+ explicit SequenceTreap(int n, const T& v= T()) { root= build([&](int) { return v; }, n); }
+ SequenceTreap(const std::vector<T>& v) { root= build([&](int i) { return v[i]; }, (int)v.size()); }
+ template <class It, std::enable_if_t<!std::is_integral_v<It>, int> = 0> SequenceTreap(It bg, It ed) {
   const std::vector<T> v(bg, ed);
   root= build([&](int i) { return v[i]; }, (int)v.size());
  }
@@ -740,25 +762,25 @@ public:
  // この型の木を全部捨て、置き場を空にする。前に作った木は使えなくなる。
  static void reset() { nd.resize(1), freed.clear(); }
  // split、split3、+、+= は中身を移すので、この列 (+ と += は右の列も) は空になる。const の列は写してから使う。
- std::pair<Sequence, Sequence> split(int k) {
+ std::pair<SequenceTreap, SequenceTreap> split(int k) {
   int a, b;
   split(take(*this), k, a, b);
   return {of(a), of(b)};
  }
- std::tuple<Sequence, Sequence, Sequence> split3(int l, int r) {
+ std::tuple<SequenceTreap, SequenceTreap, SequenceTreap> split3(int l, int r) {
   int a, b, c;
   split(take(*this), r, b, c);
   split(b, l, a, b);
   return {of(a), of(b), of(c)};
  }
- template <class Y> requires std::is_convertible_v<Y&&, Sequence>
- Sequence& operator+=(Y&& rhs) { return root= joined(*this, std::forward<Y>(rhs)), *this; }
- template <class Y> requires std::is_convertible_v<Y&&, Sequence>
- Sequence operator+(Y&& rhs) & { return of(joined(*this, std::forward<Y>(rhs))); }
- template <class Y> requires std::is_convertible_v<Y&&, Sequence>
- Sequence operator+(Y&& rhs) && { return of(joined(*this, std::forward<Y>(rhs))); }
- template <class Y> requires std::is_convertible_v<Y&&, Sequence>
- Sequence operator+(Y&& rhs) const& { return of(joined(std::as_const(*this), std::forward<Y>(rhs))); }
+ template <class Y> requires std::is_convertible_v<Y&&, SequenceTreap>
+ SequenceTreap& operator+=(Y&& rhs) { return root= joined(*this, std::forward<Y>(rhs)), *this; }
+ template <class Y> requires std::is_convertible_v<Y&&, SequenceTreap>
+ SequenceTreap operator+(Y&& rhs) & { return of(joined(*this, std::forward<Y>(rhs))); }
+ template <class Y> requires std::is_convertible_v<Y&&, SequenceTreap>
+ SequenceTreap operator+(Y&& rhs) && { return of(joined(*this, std::forward<Y>(rhs))); }
+ template <class Y> requires std::is_convertible_v<Y&&, SequenceTreap>
+ SequenceTreap operator+(Y&& rhs) const& { return of(joined(std::as_const(*this), std::forward<Y>(rhs))); }
  void insert(int k, const T& v) {
   if(!root) {
    root= make(rnd());
@@ -967,3 +989,813 @@ public:
   return out;
  }
 };
+
+// 高速な道 (monoid::AffineSum<ZMod<P>>) の木。葉が値の配列の範囲 (最大 CAP 個) を持ち、分割では範囲を分けるだけで値を写さない。
+// 節は高さを持ち、左右の高さの差を許容 (始めは 1、反転が多いときは 8) 以下に保つ AVL 木。併合は高い方の背を下りて間の節をはさむ。
+// 葉の範囲は同じ置き場の別の葉と共有でき、範囲を延ばすときだけ複製する。葉が増えて木が粗くなったら全体を平らにして作り直す。
+// 区間の反転は 2 つの境界で木を 3 つに割り、真ん中に反転の印を付けてつなぎ直す (値を写さない)。
+// 区間の和は印を配らずに根から下り、先祖の作用を和に当てながら求める。
+template <class M, bool REV, int B> class SequenceAvl {
+ using T= typename ValueOf<M>::type;
+ using E= typename ActionOf<M>::type;
+ static constexpr bool MO= Monoid<M>, AC= Action<M>;
+ static_assert(MO && AC, "SequenceAvl はモノイドと作用があるときだけ");
+ using K= Kern<M::T::mod()>;
+ static constexpr u32 P= M::T::mod(), P2= 2 * P;
+ static constexpr int CAP= B ? B : 512, PAD= 8, kShortReverse= 32;
+ static_assert(CAP % 8 == 0, "AVX2 の核は塊の大きさが 8 の倍数であること");
+ static_assert(0 < CAP && CAP < 65536, "塊の長さは 16 bit に収める");
+ enum : unsigned char { FM= 1, FR= 2 };  // FM: 子へ配る作用が残っている、FR: 子の列が逆順
+ struct Branch {
+  int ch[2], cnt, lcnt;  // ch[0] が左 (FR のときは flip で入れ替え済み)、lcnt は左の要素数
+  T sum;
+  E pend;
+  unsigned char h, fl;
+ };
+ struct Leaf {
+  int storage, cnt;
+  T sum;
+  E pend;
+  unsigned short off;
+  unsigned char fl;
+ };
+ struct Storage {
+  u32 v[CAP + PAD];  // PAD は 8 個ずつの読み書きが端を越えないための余白
+  int owners;        // 使用中はこの貯蔵を指す葉の数、空きのときは次の空きの番号
+  using no_init= void;
+ };
+ template <class U> using Vec= std::vector<U, alloc_internal::Alloc<U>>;
+ template <class U> using VecN= std::vector<U, alloc_internal::AllocNoInit<U>>;
+ static inline Vec<Branch> br= Vec<Branch>(1);
+ static inline Vec<Leaf> lf= Vec<Leaf>(1);
+ static inline VecN<Storage> st= VecN<Storage>();
+ static inline std::vector<int> fbr, flf;
+ static inline int fst= -1;
+ static inline VecN<T> buf;
+ // 高さの差の許容と、反転・挿入削除の回数 (同じ型の木で共有する。reset で戻る)。
+ static inline int imb= 1;
+ static inline unsigned revs= 0, pts= 0;
+ [[gnu::always_inline]] static T sum_of(int r) { return r > 0 ? br[r].sum : lf[-r].sum; }
+ [[gnu::always_inline]] static int sz(int r) { return r > 0 ? br[r].cnt : lf[-r].cnt; }
+ [[gnu::always_inline]] static int ht(int r) { return r > 0 ? br[r].h : (r < 0 ? 1 : 0); }
+ [[gnu::always_inline]] static u32* raw(T* a) { return reinterpret_cast<u32*>(a); }
+ [[gnu::always_inline]] static const u32* raw(const T* a) { return reinterpret_cast<const u32*>(a); }
+ [[gnu::always_inline]] static u32* data_of(const Leaf& l) { return st[l.storage].v + l.off; }
+ [[gnu::always_inline]] static u32* data_of_slot(int slot) { return data_of(lf[slot]); }
+ // 生の値の列の [lo, hi) の和。値は 2P 未満なので、64 bit で足してから P で割る。
+ static u32 scalar_sum(const u32* a, int lo, int hi) {
+  u64 s= 0;
+  for(int i= lo; i < hi; ++i) s+= a[i];
+  return u32(s % P);
+ }
+ // 和に作用を当てる (和は区間の長さとともに 1 次に変わる)。値は P 未満に直す。
+ [[gnu::always_inline]] static T affine_sum(T s, const E& e, int len) {
+  const u64 m= e[0].val(), c= e[1].val();
+  return T::raw(u32((m * s.val() + c * u64(len)) % P));
+ }
+ // pre のあとに suf を当てる合成 (pre <- suf o pre)。
+ [[gnu::always_inline]] static void compose(E& pre, const E& suf) {
+  const u64 a= suf[0].val(), b= suf[1].val(), x= pre[0].val(), y= pre[1].val();
+  pre[0]= T::raw(u32(a * x % P));
+  pre[1]= T::raw(u32((a * y + b) % P));
+ }
+ template <class N> [[gnu::always_inline]] static void apply_body(N& n, const E& e) {
+  n.sum= affine_sum(n.sum, e, n.cnt);
+  if(n.fl & FM) compose(n.pend, e);
+  else n.pend= e, n.fl|= FM;
+ }
+ [[gnu::always_inline]] static void apply_node(int r, const E& e) {
+  if(r > 0) apply_body(br[r], e);
+  else apply_body(lf[-r], e);
+ }
+ [[gnu::always_inline]] static void flip(int r) {
+  if constexpr(REV) {
+   if(r > 0) {
+    Branch& b= br[r];
+    const int c= b.ch[0];
+    b.ch[0]= b.ch[1], b.ch[1]= c;
+    b.lcnt= b.cnt - b.lcnt;
+    b.fl^= FR;
+   } else lf[-r].fl^= FR;
+  }
+ }
+ [[gnu::always_inline]] static void push(int r) {
+  const unsigned f= br[r].fl;
+  if constexpr(REV) {
+   if(f == FR) {
+    flip(br[r].ch[0]), flip(br[r].ch[1]);
+    br[r].fl= 0;
+    return;
+   }
+  }
+  if(f & (FM | (REV ? FR : 0))) push_slow(r, f);
+ }
+ [[gnu::noinline]] static void push_slow(int r, unsigned f) {
+  Branch& b= br[r];
+  unsigned nf= f;
+  if(f & FM) {
+   const E e= b.pend;
+   apply_node(b.ch[0], e), apply_node(b.ch[1], e);
+   nf&= ~unsigned(FM);
+  }
+  if constexpr(REV) if(f & FR) {
+   flip(b.ch[0]), flip(b.ch[1]);
+   nf&= ~unsigned(FR);
+  }
+  b.fl= (unsigned char)nf;
+ }
+ [[gnu::always_inline]] static void pull(int x) {
+  Branch& b= br[x];
+  const int l= b.ch[0], r= b.ch[1], cl= sz(l), cr= sz(r), hl= ht(l), hr= ht(r);
+  b.lcnt= cl, b.cnt= cl + cr;
+  b.h= (unsigned char)((hl > hr ? hl : hr) + 1);
+  b.sum= sum_of(l) + sum_of(r);
+ }
+ [[gnu::always_inline]] static void pull_sum(int x) {
+  Branch& b= br[x];
+  b.sum= sum_of(b.ch[0]) + sum_of(b.ch[1]);
+ }
+ static int pivot(int root, int dir) {
+  const int child= br[root].ch[dir];
+  push(child);
+  br[root].ch[dir]= br[child].ch[dir ^ 1];
+  br[child].ch[dir ^ 1]= root;
+  pull(root), pull(child);
+  return child;
+ }
+ static int balance(int root) {
+  const int l= br[root].ch[0], r= br[root].ch[1];
+  const int d= ht(l) - ht(r);
+  if(d > imb || d < -imb) {
+   const int dir= d < 0;
+   const int child= br[root].ch[dir];
+   push(child);
+   if(ht(br[child].ch[dir ^ 1]) > ht(br[child].ch[dir])) br[root].ch[dir]= pivot(child, dir ^ 1);
+   return pivot(root, dir);
+  }
+  pull(root);
+  return root;
+ }
+ static int join_rec(int l, int r, int mid) {
+  const int d= ht(l) - ht(r);
+  if(d > imb) {
+   push(l);
+   br[l].ch[1]= join_at(br[l].ch[1], r, mid);
+   return balance(l);
+  }
+  if(d < -imb) {
+   push(r);
+   br[r].ch[0]= join_at(l, br[r].ch[0], mid);
+   return balance(r);
+  }
+  br[mid].ch[0]= l, br[mid].ch[1]= r;
+  pull(mid);
+  return mid;
+ }
+ [[gnu::always_inline]] static int join_at(int l, int r, int mid) {
+  const int d= ht(l) - ht(r);
+  if(d > imb || d < -imb) return join_rec(l, r, mid);
+  br[mid].ch[0]= l, br[mid].ch[1]= r;
+  pull(mid);
+  return mid;
+ }
+ static int new_branch() {
+  int x;
+  if(!fbr.empty()) x= fbr.back(), fbr.pop_back();
+  else x= (int)br.size(), br.emplace_back();
+  br[x].fl= 0;
+  return x;
+ }
+ static int raw_join(int l, int r) {
+  if(!l || !r) return l ? l : r;
+  const int top= new_branch();
+  return join_at(l, r, top);
+ }
+ static int new_storage() {
+  int slot;
+  if(fst < 0) slot= (int)st.size(), st.emplace_back();
+  else slot= fst, fst= st[slot].owners;
+  st[slot].owners= 1;
+  return slot;
+ }
+ static void release_storage(int slot) {
+  if(--st[slot].owners == 0) st[slot].owners= fst, fst= slot;
+ }
+ static int leaf_handle(const Leaf& x) {
+  int slot;
+  if(!flf.empty()) slot= flf.back(), flf.pop_back(), lf[slot]= x;
+  else slot= (int)lf.size(), lf.push_back(x);
+  return -slot;
+ }
+ static void release_leaf(int ref) {
+  const int slot= -ref;
+  release_storage(lf[slot].storage);
+  flf.push_back(slot);
+ }
+ // dst[0, n) に src[0, n) を逆順に写す (dst と src は重ならない)。
+ static void rev_copy(u32* dst, const u32* src, int n) {
+#if defined(__x86_64__)
+  const __m256i idx= _mm256_setr_epi32(7, 6, 5, 4, 3, 2, 1, 0);
+  int i= 0;
+  for(; i + 8 <= n; i+= 8) {
+   const __m256i v= _mm256_loadu_si256((const __m256i*)(src + (n - i - 8)));
+   _mm256_storeu_si256((__m256i*)(dst + i), _mm256_permutevar8x32_epi32(v, idx));
+  }
+  for(; i < n; ++i) dst[i]= src[n - 1 - i];
+#else
+  std::reverse_copy(src, src + n, dst);
+#endif
+ }
+ // 葉の遅延 (作用と反転) を配列に当てて、配列を列の順に並べる。
+ static void materialize(int slot) {
+  Leaf& l= lf[slot];
+  const unsigned f= l.fl;
+  if(!(f & (FM | (REV ? FR : 0)))) return;
+  u32* p= data_of(l);
+  if(f & FM) K::transform_all(p, l.cnt, K::act(l.pend));
+  unsigned nf= f & ~unsigned(FM);
+  if constexpr(REV) if(f & FR) {
+   std::reverse(p, p + l.cnt);
+   nf&= ~unsigned(FR);
+  }
+  l.fl= (unsigned char)nf;
+ }
+ // 葉を割る: pos を境に 2 つの葉が同じ貯蔵の範囲を分ける。値を写さない。
+ // 葉を pos を境に 2 つの葉に割る (0 < pos < cnt)。2 つの葉は同じ貯蔵の範囲を分け、値を写さない。
+ static std::pair<int, int> split_leaf(int ref, int pos) {
+  const int slot= -ref;
+  Leaf& large= lf[slot];
+  Leaf small= large;
+  const int old= large.cnt;
+  const bool rv= REV && (large.fl & FR);
+  const bool first_is_small= pos <= old - pos;
+  const bool small_at_start= first_is_small != rv;
+  small.cnt= std::min(pos, old - pos);
+  if(!small_at_start) small.off= (unsigned short)(small.off + old - small.cnt);
+  T ss= T::raw(scalar_sum(data_of(small), 0, small.cnt));
+  if(small.fl & FM) ss= affine_sum(ss, small.pend, small.cnt);
+  small.sum= ss;
+  if(small_at_start) large.off= (unsigned short)(large.off + small.cnt);
+  large.cnt= old - small.cnt;
+  large.sum= large.sum - ss;
+  ++st[small.storage].owners;
+  const int smaller= leaf_handle(small);
+  return first_is_small ? std::pair{smaller, ref} : std::pair{ref, smaller};
+ }
+ static std::pair<int, int> raw_split(int ref, int pos) {
+  if(pos == 0) return {0, ref};
+  if(pos == sz(ref)) return {ref, 0};
+  if(ref < 0) return split_leaf(ref, pos);
+  push(ref);
+  const int l= br[ref].ch[0], r= br[ref].ch[1], mid= br[ref].lcnt;
+  if(pos < mid) {
+   const auto [first, after]= raw_split(l, pos);
+   return {first, join_at(after, r, ref)};
+  }
+  if(pos > mid) {
+   const auto [before, last]= raw_split(r, pos - mid);
+   return {join_at(l, before, ref), last};
+  }
+  fbr.push_back(ref);
+  return {l, r};
+ }
+ struct Cut {
+  int L, mid, R;
+ };
+ // 木を [0, from)、[from, to)、[to, n) に割る。境界が同じ子に入る間は 1 回の下りで済ませる。
+ static Cut split_range(int ref, int from, int to) {
+  if(from == 0) {
+   const auto [inside, right]= raw_split(ref, to);
+   return {0, inside, right};
+  }
+  if(to == sz(ref)) {
+   const auto [left, inside]= raw_split(ref, from);
+   return {left, inside, 0};
+  }
+  if(ref < 0) {
+   const auto [left, rest]= raw_split(ref, from);
+   const auto [inside, right]= raw_split(rest, to - from);
+   return {left, inside, right};
+  }
+  push(ref);
+  const int l= br[ref].ch[0], r= br[ref].ch[1], boundary= br[ref].lcnt;
+  if(to <= boundary) {
+   const Cut c= split_range(l, from, to);
+   if(c.R == 0) {
+    fbr.push_back(ref);
+    return {c.L, c.mid, r};
+   }
+   return {c.L, c.mid, join_at(c.R, r, ref)};
+  }
+  if(from >= boundary) {
+   const Cut c= split_range(r, from - boundary, to - boundary);
+   if(c.L == 0) {
+    fbr.push_back(ref);
+    return {l, c.mid, c.R};
+   }
+   return {join_at(l, c.L, ref), c.mid, c.R};
+  }
+  const auto [before, li]= raw_split(l, from);
+  const auto [ri, after]= raw_split(r, to - boundary);
+  return {before, join_at(li, ri, ref), after};
+ }
+ // 葉の partial な作用: 遅延を配ってから配列の [lo, hi) に当てる。
+ static void update(int ref, int ql, int qr, const E& e) {
+  if(ref > 0) {
+   if(ql == 0 && qr == br[ref].cnt) {
+    apply_node(ref, e);
+    return;
+   }
+   push(ref);
+   const int split= br[ref].lcnt, c0= br[ref].ch[0], c1= br[ref].ch[1];
+   if(ql < split) update(c0, ql, qr < split ? qr : split, e);
+   if(qr > split) update(c1, ql > split ? ql - split : 0, qr - split, e);
+   pull_sum(ref);
+   return;
+  }
+  const int slot= -ref;
+  Leaf& l= lf[slot];
+  if(ql == 0 && qr == l.cnt) {
+   apply_node(ref, e);
+   return;
+  }
+  // 葉の遅延は配列の物理の順に当て、反転の印は残したまま添字を読み替える (配列を並べ替えない)。
+  if(l.fl & FM) {
+   K::transform_all(data_of(l), l.cnt, K::act(l.pend));
+   l.fl&= ~unsigned(FM);
+  }
+  int pl= ql, pr= qr;
+  if constexpr(REV) if(l.fl & FR) pl= l.cnt - qr, pr= l.cnt - ql;
+  const u32 old= K::transform_range(data_of(l), pl, pr, K::act(e));
+  l.sum= l.sum + (e[0] - T(1)) * T::raw(old) + e[1] * T(qr - ql);
+ }
+ // 葉の partial な和。印は配らない。
+ static T leaf_sum(const Leaf& l, int ql, int qr) {
+  int pl= ql, pr= qr;
+  if constexpr(REV) if(l.fl & FR) pl= l.cnt - qr, pr= l.cnt - ql;
+  T s= T::raw(scalar_sum(data_of(l), pl, pr));
+  if(l.fl & FM) s= affine_sum(s, l.pend, qr - ql);
+  return s;
+ }
+ [[gnu::always_inline]] static T query_side(int c, int l, int r, bool rv) {
+  if constexpr(!REV) return query(c, l, r);
+  else if(!rv) return query(c, l, r);
+  else {
+   const int n= sz(c);
+   return query(c, n - r, n - l);
+  }
+ }
+ static T query(int ref, int ql, int qr) {
+  if(ref > 0) {
+   const Branch& b= br[ref];
+   if(ql == 0 && qr == b.cnt) return b.sum;
+   const int split= b.lcnt, c0= b.ch[0], c1= b.ch[1];
+   const bool rv= REV && (b.fl & FR);
+   T res;
+   if(qr <= split) res= query_side(c0, ql, qr, rv);
+   else if(ql >= split) res= query_side(c1, ql - split, qr - split, rv);
+   else res= query_side(c0, ql, split, rv) + query_side(c1, 0, qr - split, rv);
+   if(b.fl & FM) res= affine_sum(res, b.pend, qr - ql);
+   return res;
+  }
+  const Leaf& l= lf[-ref];
+  if(ql == 0 && qr == l.cnt) return l.sum;
+  return leaf_sum(l, ql, qr);
+ }
+ // 木を列の順の値の列 (u32 の生の値) に平らにする。枝の印は子へ配るが、葉の配列と印は変えない。
+ static void flatten(int ref, u32* out) {
+  if(ref < 0) {
+   const Leaf& l= lf[-ref];
+   const int c= l.cnt;
+   const u32* src= data_of(l);
+   if constexpr(REV) {
+    if(l.fl & FR) rev_copy(out, src, c);
+    else std::copy(src, src + c, out);
+   } else std::copy(src, src + c, out);
+   if(l.fl & FM) K::transform_all(out, c, K::act(l.pend));
+   return;
+  }
+  push(ref);
+  const int c0= br[ref].ch[0], c1= br[ref].ch[1];
+  flatten(c0, out);
+  flatten(c1, out + br[ref].lcnt);
+ }
+ // 新しい葉を作る。src は生の値の列。
+ static int make_leaf(const u32* src, int c, bool align_right) {
+  Leaf l{};
+  l.storage= new_storage();
+  l.cnt= c;
+  l.off= align_right ? (unsigned short)(CAP - c) : 0;
+  u32* p= st[l.storage].v + l.off;
+  std::copy(src, src + c, p);
+  l.sum= T::raw(scalar_sum(p, 0, c));
+  return leaf_handle(l);
+ }
+ static int build_rec(const u32* a, int n, int lo, int hi) {
+  if(hi - lo == 1) {
+   const int s= lo * CAP;
+   return make_leaf(a + s, std::min(CAP, n - s), false);
+  }
+  const int m= (lo + hi) / 2;
+  const int l= build_rec(a, n, lo, m), r= build_rec(a, n, m, hi);
+  const int x= new_branch();
+  br[x].ch[0]= l, br[x].ch[1]= r;
+  pull(x);
+  return x;
+ }
+ static int build(const u32* a, int n) {
+  if(!n) return 0;
+  return build_rec(a, n, 0, n / CAP + (n % CAP != 0));
+ }
+ static void drop(int ref) {
+  if(!ref) return;
+  if(ref < 0) {
+   release_leaf(ref);
+   return;
+  }
+  const int c0= br[ref].ch[0], c1= br[ref].ch[1];
+  drop(c0), drop(c1);
+  fbr.push_back(ref);
+ }
+ static int clone(int ref) {
+  if(!ref) return 0;
+  const int n= sz(ref);
+  buf.resize(n);
+  flatten(ref, raw(buf.data()));
+  return build(raw(buf.data()), n);
+ }
+ static void reserve_pools(std::size_t n) {
+  br.reserve(n), lf.reserve(n), st.reserve(n), fbr.reserve(n), flf.reserve(n);
+ }
+ // 置き場に余裕を足し、葉が増えて木が粗くなっていたら全体を平らにして作り直す。
+ static bool prepare_structure(int& root) {
+  const std::size_t slots= std::max({br.size(), lf.size(), st.size()}) + 16;
+  const std::size_t cap= std::min({br.capacity(), lf.capacity(), st.capacity(), fbr.capacity(), flf.capacity()});
+  if(slots > cap) reserve_pools(slots + slots / 2);
+  const int n= sz(root);
+  const std::size_t live= lf.size() - 1 - flf.size();
+  if(live <= std::size_t(imb == 1 ? 3 : 4) * std::size_t(n / CAP) + 16) return false;
+  buf.resize(n);
+  if(n) flatten(root, raw(buf.data()));
+  drop(root), root= 0;
+  if(n) root= build(raw(buf.data()), n);
+  return true;
+ }
+ // 木の遅延を配ってから [l, r) の値を dst に写す (kShortReverse 以下の反転で使う)。
+ static void copy_out(int ref, int ql, int qr, T* dst) {
+  if(ref < 0) {
+   const int slot= -ref;
+   materialize(slot);
+   const u32* p= data_of_slot(slot);
+   for(int i= ql; i < qr; ++i) dst[i - ql]= T::raw(p[i]);
+   return;
+  }
+  push(ref);
+  const int split= br[ref].lcnt, c0= br[ref].ch[0], c1= br[ref].ch[1];
+  if(ql < split) copy_out(c0, ql, qr < split ? qr : split, dst);
+  if(qr > split) copy_out(c1, ql > split ? ql - split : 0, qr - split, dst + (ql < split ? split - ql : 0));
+ }
+ static void assign_range(int ref, int ql, int qr, const T* src) {
+  if(ref < 0) {
+   const int slot= -ref;
+   materialize(slot);
+   Leaf& l= lf[slot];
+   u32* p= data_of(l);
+   for(int i= ql; i < qr; ++i) p[i]= *raw(&src[i - ql]);
+   l.sum= T::raw(scalar_sum(p, 0, l.cnt));
+   return;
+  }
+  push(ref);
+  const int split= br[ref].lcnt, c0= br[ref].ch[0], c1= br[ref].ch[1];
+  if(ql < split) assign_range(c0, ql, qr < split ? qr : split, src);
+  if(qr > split) assign_range(c1, ql > split ? ql - split : 0, qr - split, src + (ql < split ? split - ql : 0));
+  pull_sum(ref);
+ }
+ template <class X> static int take(X&& s) {
+  if constexpr(!std::is_same_v<std::remove_cvref_t<X>, SequenceAvl>) {
+   SequenceAvl t(std::forward<X>(s));
+   return std::exchange(t.root, 0);
+  } else if constexpr(std::is_const_v<std::remove_reference_t<X>>) return clone(s.root);
+  else return std::exchange(s.root, 0);
+ }
+ template <class X, class Y> static int joined(X&& a, Y&& b) {
+  bool same= false;
+  if constexpr(std::is_same_v<std::remove_cvref_t<Y>, SequenceAvl>) same= std::addressof(a) == std::addressof(b);
+  const int x= take(std::forward<X>(a));
+  const int y= same ? clone(x) : take(std::forward<Y>(b));
+  return raw_join(x, y);
+ }
+ static SequenceAvl of(int rt) {
+  SequenceAvl s;
+  s.root= rt;
+  return s;
+ }
+ int root= 0;
+public:
+ SequenceAvl()= default;
+ SequenceAvl(const SequenceAvl& o): root(clone(o.root)) {}
+ SequenceAvl(SequenceAvl&& o) noexcept: root(std::exchange(o.root, 0)) {}
+ SequenceAvl& operator=(const SequenceAvl& o) {
+  if(this != &o) drop(root), root= clone(o.root);
+  return *this;
+ }
+ SequenceAvl& operator=(SequenceAvl&& o) noexcept {
+  if(this != &o) drop(root), root= std::exchange(o.root, 0);
+  return *this;
+ }
+ explicit SequenceAvl(int n, const T& v= T()) {
+  if(n <= 0) return;
+  buf.resize(n);
+  u32* p= raw(buf.data());
+  const u32 vv= *raw(&v);
+  for(int i= 0; i < n; ++i) p[i]= vv;
+  root= build(p, n);
+ }
+ SequenceAvl(const std::vector<T>& v) {
+  if(!v.empty()) root= build(raw(v.data()), (int)v.size());
+ }
+ template <class It, std::enable_if_t<!std::is_integral_v<It>, int> = 0> SequenceAvl(It bg, It ed) {
+  const std::vector<T> v(bg, ed);
+  if(!v.empty()) root= build(raw(v.data()), (int)v.size());
+ }
+ int size() const { return sz(root); }
+ bool empty() const { return !root; }
+ void clear() { drop(root), root= 0; }
+ static void reset() {
+  br.resize(1), lf.resize(1), st.clear(), fbr.clear(), flf.clear(), fst= -1;
+  imb= 1, revs= 0, pts= 0;
+ }
+ std::pair<SequenceAvl, SequenceAvl> split(int k) {
+  const int rest= take(*this);
+  const auto [a, b]= raw_split(rest, k);
+  return {of(a), of(b)};
+ }
+ std::tuple<SequenceAvl, SequenceAvl, SequenceAvl> split3(int l, int r) {
+  const int rest= take(*this);
+  const auto [b0, c]= raw_split(rest, r);
+  const auto [a, b]= raw_split(b0, l);
+  return {of(a), of(b), of(c)};
+ }
+ template <class Y> requires std::is_convertible_v<Y&&, SequenceAvl>
+ SequenceAvl& operator+=(Y&& rhs) {
+  root= joined(*this, std::forward<Y>(rhs));
+  return *this;
+ }
+ template <class Y> requires std::is_convertible_v<Y&&, SequenceAvl>
+ SequenceAvl operator+(Y&& rhs) & {
+  return of(joined(*this, std::forward<Y>(rhs)));
+ }
+ template <class Y> requires std::is_convertible_v<Y&&, SequenceAvl>
+ SequenceAvl operator+(Y&& rhs) && {
+  return of(joined(*this, std::forward<Y>(rhs)));
+ }
+ template <class Y> requires std::is_convertible_v<Y&&, SequenceAvl>
+ SequenceAvl operator+(Y&& rhs) const& {
+  return of(joined(std::as_const(*this), std::forward<Y>(rhs)));
+ }
+ static void leaf_insert(int x, int pos, const T& v) {
+  const int slot= -x;
+  materialize(slot);
+  Leaf& l= lf[slot];
+  const int c= l.cnt;
+  const bool front= pos <= c - pos;  // 前寄りは左に、後ろ寄りは右に寄せて写す
+  if(st[l.storage].owners != 1) {
+   const int prev= l.storage, ns= new_storage();
+   const int noff= front ? CAP - c : 0;
+   const u32* src= st[prev].v + l.off;
+   std::copy(src, src + c, st[ns].v + noff);
+   --st[prev].owners;
+   l.storage= ns, l.off= (unsigned short)noff;
+  }
+  if(l.off && (front || l.off + c >= CAP)) {
+   if(l.off + c >= CAP && !front) {
+    // 後ろ寄りで右に空きが無い: 前に寄せて右の空きを作る。
+    u32* base= st[l.storage].v;
+    std::memmove(base, base + l.off, std::size_t(c) * 4);
+    l.off= 0;
+   } else {
+    // 左の空きを使い、挿す位置より前の要素だけを 1 つ左へ移す。
+    u32* p= data_of_slot(slot);
+    if(pos) std::memmove(p - 1, p, std::size_t(pos) * 4);
+    --l.off;
+    (p - 1)[pos]= *raw(&v);
+    ++l.cnt, l.sum+= v;
+    return;
+   }
+  }
+  u32* p= data_of_slot(slot);
+  std::copy_backward(p + pos, p + c, p + c + 1);
+  p[pos]= *raw(&v);
+  ++l.cnt, l.sum+= v;
+ }
+ // 満杯の葉を真ん中で 2 つに割り、値は増えた空間のある側の葉へ入れて、道を下からたどって釣り合いを直す。
+ static void insert_full_leaf(int& root, int x, int pos, const T& v, const int* path, const unsigned char* dl, int d) {
+  const auto [left, right]= split_leaf(x, CAP / 2);
+  if(pos <= CAP / 2) leaf_insert(left, pos, v);
+  else leaf_insert(right, pos - CAP / 2, v);
+  const int m= new_branch();
+  br[m].ch[0]= left, br[m].ch[1]= right;
+  pull(m);
+  int cur= m;
+  for(int i= d; i--;) {
+   const int p= path[i];
+   br[p].ch[dl[i]]= cur;
+   cur= balance(p);
+  }
+  root= cur;
+ }
+ void insert(int k, const T& v) {
+  if(pts != ~0u) ++pts;
+  if(!root) {
+   root= make_leaf(raw(&v), 1, true);
+   return;
+  }
+  int path[512];
+  unsigned char dl[512];
+  int x= root, pos= k, d= 0;
+  while(x > 0) {
+   push(x);
+   const int lcnt= br[x].lcnt;
+   path[d]= x;
+   if(pos < lcnt) dl[d]= 0, x= br[x].ch[0];
+   else dl[d]= 1, pos-= lcnt, x= br[x].ch[1];
+   ++d;
+  }
+  if(lf[-x].cnt < CAP) {
+   leaf_insert(x, pos, v);
+   for(int i= d; i--;) {
+    Branch& b= br[path[i]];
+    if(!dl[i]) ++b.lcnt;
+    ++b.cnt;
+    b.sum+= v;
+   }
+   return;
+  }
+  if(prepare_structure(root)) {
+   x= root, pos= k, d= 0;
+   while(x > 0) {
+    push(x);
+    const int lcnt= br[x].lcnt;
+    path[d]= x;
+    if(pos < lcnt) dl[d]= 0, x= br[x].ch[0];
+    else dl[d]= 1, pos-= lcnt, x= br[x].ch[1];
+    ++d;
+   }
+   if(lf[-x].cnt < CAP) {
+    leaf_insert(x, pos, v);
+    for(int i= d; i--;) {
+     Branch& b= br[path[i]];
+     if(!dl[i]) ++b.lcnt;
+     ++b.cnt;
+     b.sum+= v;
+    }
+    return;
+   }
+  }
+  insert_full_leaf(root, x, pos, v, path, dl, d);
+ }
+ static void make_room(int slot) {
+  Leaf& l= lf[slot];
+  if(st[l.storage].owners != 1) {
+   const int prev= l.storage, ns= new_storage();
+   u32* p= data_of_slot(slot);
+   std::copy(p, p + l.cnt, st[ns].v);
+   --st[prev].owners;
+   l.storage= ns, l.off= 0;
+  } else if(l.off + l.cnt == CAP) {
+   u32* p= st[l.storage].v;
+   std::memmove(p, p + l.off, std::size_t(l.cnt) * 4);
+   l.off= 0;
+  }
+ }
+ void push_back(const T& v) { insert(size(), v); }
+ void push_front(const T& v) { insert(0, v); }
+ T erase(int k) {
+  if(pts != ~0u) ++pts;
+  prepare_structure(root);
+  int path[512];
+  unsigned char dl[512];
+  int x= root, pos= k, d= 0;
+  while(x > 0) {
+   push(x);
+   const int lcnt= br[x].lcnt;
+   path[d]= x;
+   if(pos < lcnt) dl[d]= 0, x= br[x].ch[0];
+   else dl[d]= 1, pos-= lcnt, x= br[x].ch[1];
+   ++d;
+  }
+  const int slot= -x;
+  if(lf[slot].cnt > 1) {
+   materialize(slot);
+   Leaf& l= lf[slot];
+   u32* p= data_of_slot(slot);
+   const T removed= T::raw(p[pos]);
+   std::memmove(p + pos, p + pos + 1, std::size_t(l.cnt - pos - 1) * 4);
+   --l.cnt, l.sum-= removed;
+   for(int i= d; i--;) {
+    Branch& b= br[path[i]];
+    if(!dl[i]) --b.lcnt;
+    --b.cnt;
+    b.sum-= removed;
+   }
+   return removed;
+  }
+  const auto [left, tail]= raw_split(root, k);
+  const auto [one, right]= raw_split(tail, 1);
+  const T removed= lf[-one].sum;
+  release_leaf(one);
+  root= raw_join(left, right);
+  return removed;
+ }
+ T pop_back() { return erase(size() - 1); }
+ T pop_front() { return erase(0); }
+ T get(int k) { return query(root, k, k + 1); }
+ T operator[](int k) { return get(k); }
+ void set(int k, const T& v) {
+  int path[512];
+  int x= root, pos= k, d= 0;
+  while(x > 0) {
+   push(x);
+   const int lcnt= br[x].lcnt;
+   path[d++]= x;
+   if(pos < lcnt) x= br[x].ch[0];
+   else pos-= lcnt, x= br[x].ch[1];
+  }
+  const int slot= -x;
+  materialize(slot);
+  Leaf& l= lf[slot];
+  u32* p= data_of_slot(slot);
+  const T delta= v - T::raw(p[pos]);
+  p[pos]= *raw(&v);
+  l.sum+= delta;
+  for(int i= d; i--;) br[path[i]].sum+= delta;
+ }
+ void mul(int k, const T& v) {
+  int path[512];
+  int x= root, pos= k, d= 0;
+  while(x > 0) {
+   push(x);
+   const int lcnt= br[x].lcnt;
+   path[d++]= x;
+   if(pos < lcnt) x= br[x].ch[0];
+   else pos-= lcnt, x= br[x].ch[1];
+  }
+  const int slot= -x;
+  materialize(slot);
+  Leaf& l= lf[slot];
+  u32* p= data_of_slot(slot);
+  const T nv= T::raw(p[pos]) + v;
+  p[pos]= *raw(&nv);
+  l.sum+= v;
+  for(int i= d; i--;) br[path[i]].sum+= v;
+ }
+ T prod(int l, int r) {
+  static_assert(MO, "prod はモノイドがあるときだけ");
+  if(l >= r) return M::ti();
+  return query(root, l, r);
+ }
+ T all_prod() const { return sum_of(root); }
+ void apply(int l, int r, const E& e) {
+  static_assert(AC, "apply は作用があるときだけ");
+  if(l < r) update(root, l, r, e);
+ }
+ void reverse() {
+  static_assert(REV, "reverse は REV のときだけ");
+  if constexpr(REV) if(root) flip(root);
+ }
+ void reverse(int l, int r) {
+  static_assert(REV, "reverse は REV のときだけ");
+  if constexpr(REV) {
+   if(r - l < 2) return;
+   if(r - l <= kShortReverse) {
+    T tmpb[kShortReverse];
+    copy_out(root, l, r, tmpb);
+    std::reverse(tmpb, tmpb + (r - l));
+    assign_range(root, l, r, tmpb);
+    return;
+   }
+   if(imb == 1) {
+    if(revs != ~0u) ++revs;
+    if(revs >= 256 && revs >= pts / 2) imb= 8;
+   }
+   prepare_structure(root);
+   const Cut c= split_range(root, l, r);
+   flip(c.mid);
+   root= raw_join(raw_join(c.L, c.mid), c.R);
+  }
+ }
+ std::vector<T> dump() {
+  const int n= sz(root);
+  std::vector<T> out;
+  out.reserve(n);
+  if(!n) return out;
+  buf.resize(n);
+  flatten(root, raw(buf.data()));
+  const u32* p= raw(buf.data());
+  for(int i= 0; i < n; ++i) out.push_back(T::raw(p[i]));
+  return out;
+ }
+};
+}  // namespace sequence_internal
+// 高速な道 (monoid::AffineSum<ZMod<P>>) は範囲を共有する AVL 木、ほかの型は treap を使う。
+template <class M, bool REV= false, int B= 0> using Sequence= std::conditional_t<sequence_internal::fast_affine<M>::value, sequence_internal::SequenceAvl<M, REV, B>, sequence_internal::SequenceTreap<M, REV, B>>;
