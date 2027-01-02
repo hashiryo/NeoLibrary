@@ -6,7 +6,7 @@
 //   data.get(i)、data.size()
 // 値の絶対値の上限を M として、構築は O(n log M)、add と gcd は O(log n log M)。加算のあとの値は T に収まること。
 // NDEBUG でないときは、範囲外の添字と区間が例外で止まる。
-// 階差の和の木は公開の Fenwick、差の絶対値の区間の最大公約数の木は公開の SegmentTree に gcd のモノイド (GcdMonoid) を渡したもの。
+// 階差の和の木は公開の Fenwick、差の絶対値の区間の最大公約数の木は公開の SegmentTree に monoid::Gcd を渡したもの。
 // 本体は reinsirk の sirkit-cpp-library の DataStructure/Range_Add_Range_Gcd.cpp (CC0-1.0、https://github.com/reinsirk/sirkit-cpp-library) の写し。
 // AtCoder ARC017 D の提出が使う。
 // Library: DataStructure/Range_Add_Range_Gcd.cpp
@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
+#include "neo/base/core/algebra/monoid/Gcd.hpp"
 #include "neo/base/core/algebra/monoid/Sum.hpp"
 #include "neo/base/ds/range/Fenwick.hpp"
 #include "neo/base/ds/range/SegmentTree.hpp"
@@ -29,22 +30,6 @@ namespace range_add_range_gcd_internal {
 
 #ifndef NEO_RANGE_ADD_RANGE_GCD_RANGE_ADD_RANGE_GCD_DEFINED
 #define NEO_RANGE_ADD_RANGE_GCD_RANGE_ADD_RANGE_GCD_DEFINED
-
-template <class U>
-struct GcdMonoid
-{
-    using T = U;
-
-    static constexpr T ti() noexcept
-    {
-        return 0;
-    }
-
-    static constexpr T op(T a, T b) noexcept
-    {
-        return std::gcd(a, b);
-    }
-};
 
 template <std::signed_integral T = std::int64_t>
 class RangeAddRangeGcd
@@ -163,7 +148,7 @@ private:
     }
 
     ::Fenwick<::monoid::Sum<Unsigned>> modular_;
-    SegmentTree<GcdMonoid<Unsigned>> magnitude_;
+    SegmentTree<::monoid::Gcd<Unsigned>> magnitude_;
 };
 
 template <std::signed_integral T>

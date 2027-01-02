@@ -24,6 +24,6 @@ class RangeAddRangeGcd {
 
 ## 出典と測った値
 
-reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `DataStructure/Range_Add_Range_Gcd.cpp` (CC0-1.0) の写しです。本体は名前空間 `range_add_range_gcd_internal` に閉じ、外には `RangeAddRangeGcd` だけを `using` で出しました。同梱の Fenwick 木は公開の `Fenwick` (和のモノイド `monoid::Sum`、型は `T` の符号なし型) に、同梱のセグメント木は公開の `SegmentTree` に `gcd` のモノイド (`GcdMonoid`) を渡したものに替えました。入力の検査は `NDEBUG` のときに省きます。
+reinsirk さんの [sirkit-cpp-library](https://github.com/reinsirk/sirkit-cpp-library) の `DataStructure/Range_Add_Range_Gcd.cpp` (CC0-1.0) の写しです。本体は名前空間 `range_add_range_gcd_internal` に閉じ、外には `RangeAddRangeGcd` だけを `using` で出しました。同梱の Fenwick 木は公開の `Fenwick` (和のモノイド `monoid::Sum`、型は `T` の符号なし型) に、同梱のセグメント木は公開の `SegmentTree` に [monoid::Gcd](../../core/algebra/monoid/Gcd.md) を渡したものに替えました。入力の検査は `NDEBUG` のときに省きます。
 
 AtCoder ARC017 D の提出 (`lib-neo.cpp`) の 22 ケースの最大は、x64-gcc で 28 ms、x64-clang で 22 ms、arm-gcc で 37 ms、arm-clang で 35 ms でした (procon-judge の run 52900038787)。
