@@ -27,6 +27,8 @@ void mul(X x, X y, T v);
 
 `LIGHT` は、演算が軽いとみなすかどうかです。既定では値の型の大きさで決めます。値が整数でも演算が重いとき (最大公約数など) は、`PointSegmentTree2D<M, int, false>` のように `false` を渡すと、演算の回数が少ない形になります。手元で、`long long` の最大公約数の `prod` と `set` が 1.5〜1.8 倍速くなりました。
 
+値のモノイドが `monoid::Sum<W>` で、`W` が `+`、`-`、`+=`、`-=` を持つ型 (整数や `ZMod` など) で浮動小数でなく、座標の型 `X` が整数 (`bool` を除く) なら、和に特化した速い形に切り替わります。[PointAddRectangleSum](PointAddRectangleSum.md) と同じ wavelet matrix と段ごとの BIT で持ち、点の今の値と `(x, y, 番号)` の並びを別に持って `get`、`set`、`find` をそのまま使えるようにしています。この形では `LIGHT` は使いません。`std::pair` のように `+=` と `-=` を持たない型、浮動小数の重み、整数でない座標では、下の汎用の形のままです。
+
 ```cpp
 struct Sum {
  using T = long long;
@@ -41,6 +43,8 @@ t.mul(-3, 1, 5);      // (-3, 1) の点のうち、番号の小さい点 0 の�
 t.prod(-4, 0, 6, 3);  // 52
 ```
 
+例の `Sum` は利用者が定義した型なので汎用の形で動きます。`PointSegmentTree2D<monoid::Sum<long long>, long long>` のようにライブラリの `monoid::Sum` を渡すと、上の速い形に切り替わります。
+
 同じ座標の点が複数あっても、値はまとめず、別々の点として数えます。座標で指したときに触るのは、番号が最小の 1 点です。
 
 **引数の順に注意してください。** 今の Library の `SegmentTree_2D` は `prod(l, r, d, u)` ($x$ の範囲、$y$ の範囲の順) ですが、この型は `prod(l, d, r, u)` (左下の隅、右上の隅の順) です。
@@ -49,7 +53,7 @@ t.prod(-4, 0, 6, 3);  // 52
 
 ## 使い分け
 
-- 値が群 (足し引きできるもの) で、1 点の加算と長方形の和だけなら、[PointAddRectangleSum](PointAddRectangleSum.md) と [Fenwick2D](Fenwick2D.md) のほうが速く動きます。
+- 和のモノイドを使うなら、`monoid::Sum<W>` を渡すと和に特化した速い形に切り替わります (条件は上に書いたとおりです)。和だけを扱うなら [PointAddRectangleSum](PointAddRectangleSum.md) と [Fenwick2D](Fenwick2D.md) も使えます。
 - 値を変えないなら、[RectangleSum](RectangleSum.md) と [RectangleCount](RectangleCount.md) を使います。
 - 格子の全部のマスに値があるなら、[GridSegmentTree2D](GridSegmentTree2D.md) を使います。
 

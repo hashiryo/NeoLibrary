@@ -5,6 +5,8 @@ documentation_of: ../../neo/base/ds/2d/PointAddRectangleSum.hpp
 
 座標が先に決まった 2 次元の点の集合について、点の重みに足すことと、長方形 `[xl, xr) × [yl, yr)` に入る点の重みの和を引くことを、交互に行えます。あとから足す点の座標も、作るときに渡しておきます。
 
+この型の中身 (wavelet matrix と段ごとの BIT) は、[PointSegmentTree2D](PointSegmentTree2D.md) に `monoid::Sum<W>` を渡したときの速い形にも使っています (`W` は加減のできる型で浮動小数でなく、座標の型が整数のとき)。
+
 ```cpp
 template <class T = int, class W = long long> class PointAddRectangleSum;
 PointAddRectangleSum(const std::vector<T>& x, const std::vector<T>& y, const std::vector<W>& w);  // 重み w[i] の点 (x[i], y[i]) の集合から作る

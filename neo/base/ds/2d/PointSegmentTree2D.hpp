@@ -15,21 +15,26 @@
 // とき (最大公約数など) は、3 番目の引数に false を渡すと 2 個ずつの木になる。
 // 構築 O(N log N)、1 点の更新と長方形の積は O(log^2 N)。記憶は 1 段あたり値 1.1 N 個ほど (2 個ずつなら 2 N 個) と 2 N bit。
 // 書き方は procon-judge の yosupo-point-add-rectangle-sum、yuki-1625、atcoder-s8pc-1-h で比べた (seg2d_g*)。
+// M が monoid::Sum<W> で、W が加減のできる型 (+、-、+=、-=) で浮動小数でなく、座標の型 X が整数 (bool を除く) なら、
+// 和に特化した速い形 (PointAddRectangleSum と同じ wavelet matrix と段ごとの BIT) に切り替わる。LIGHT は使わない。
+// それ以外の M と W は、下の汎用の形のまま。
 #include <algorithm>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "neo/base/core/algebra/monoid/Sum.hpp"
 #include "neo/base/core/util/argsort.hpp"
 #include "neo/base/core/util/compress.hpp"
 #include "neo/base/core/util/sort_unique.hpp"
+#include "neo/base/ds/2d/PointAddRectangleSum.hpp"
 
 namespace point_segment_tree_2d_internal {
 // 写しと演算が軽いとみなす値の型。
 template <class T> inline constexpr bool light= std::is_trivially_copy_constructible_v<T> && std::is_trivially_destructible_v<T> && sizeof(T) <= 8;
-}  // namespace point_segment_tree_2d_internal
-template <class M, class X= int, bool LIGHT= point_segment_tree_2d_internal::light<typename M::T>> class PointSegmentTree2D {
+template <class M, class X, bool LIGHT> class Generic {
  using T= typename M::T;
  using u64= unsigned long long;
  static constexpr bool fixed= LIGHT && std::is_arithmetic_v<T>;            // 端の組を決まった回数で回すか
@@ -117,8 +122,8 @@ template <class M, class X= int, bool LIGHT= point_segment_tree_2d_internal::lig
  }
 
 public:
- PointSegmentTree2D() {}
- PointSegmentTree2D(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v): n(x.size()), ys(n), at(n), id(n), rx(n), lo(n) {
+ Generic() {}
+ Generic(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v): n(x.size()), ys(n), at(n), id(n), rx(n), lo(n) {
   if(!n) return;
   std::vector<int> cur, yr, nxt(n);
   xs= ranks(x, cur);
@@ -243,4 +248,66 @@ public:
   }
   return acc;
  }
+};
+// 和の重みの型: 既定で作れて、+= と -= と二項の - ができる (PointAddRectangleSum が使う)。
+template <class W> concept sum_weight= std::default_initializable<W> && requires(W a, const W& b) {
+ a+= b;
+ a-= b;
+ { a - b } -> std::convertible_to<W>;
+};
+// monoid::Sum<W> を速い形に替える条件。浮動小数の重みは足す順が変わると端の桁が変わるので汎用の形のまま。
+template <class W, class X> inline constexpr bool use_fast_sum= std::is_integral_v<X> && !std::is_same_v<X, bool> && !std::is_floating_point_v<W> && !std::is_same_v<W, bool> && sum_weight<W>;
+// monoid::Sum<W> の和に特化した形。PointAddRectangleSum と同じ中身で、点の今の値と (x, y, 番号) の並びを別に持ち、
+// set は v - 今の値を add で足し、find は (x, y, 番号) の並びを二分探索する。
+template <class W, class X> class FastSum {
+ using T= W;
+ struct Entry { X x, y; int i; };
+ PointAddRectangleSum<X, W> rs;
+ std::vector<T> cur;     // 点の今の値
+ std::vector<Entry> ord;  // 点を (x, y, 番号) の昇順に並べたもの
+public:
+ FastSum()= default;
+ FastSum(const std::vector<X>& x, const std::vector<X>& y, const std::vector<T>& v): rs(x, y, v), cur(v), ord(x.size()) {
+  const int n= int(x.size());
+  for(int i= 0; i < n; ++i) ord[i]= {x[i], y[i], i};
+  std::sort(ord.begin(), ord.end(), [](const Entry& a, const Entry& b) { return a.x != b.x ? a.x < b.x : a.y != b.y ? a.y < b.y : a.i < b.i; });
+ }
+ int size() const { return rs.size(); }
+ // 座標 (x, y) の点の番号。同じ座標に複数あれば最小の番号。無ければ -1。
+ int find(X x, X y) const {
+  int lo= 0, hi= int(ord.size());
+  while(lo < hi) {
+   const int m= (lo + hi) / 2;
+   if(ord[m].x < x || (ord[m].x == x && ord[m].y < y)) lo= m + 1;
+   else hi= m;
+  }
+  return lo < int(ord.size()) && ord[lo].x == x && ord[lo].y == y ? ord[lo].i : -1;
+ }
+ T get(int i) const { return cur[i]; }
+ T get(X x, X y) const {
+  const int i= find(x, y);
+  return i < 0 ? T() : get(i);
+ }
+ void set(int i, T v) { rs.add(i, v - cur[i]), cur[i]= v; }
+ void mul(int i, T v) { rs.add(i, v), cur[i]+= v; }
+ void set(X x, X y, T v) {
+  if(const int i= find(x, y); i >= 0) set(i, v);
+ }
+ void mul(X x, X y, T v) {
+  if(const int i= find(x, y); i >= 0) mul(i, v);
+ }
+ // [l, r) x [d, u) に入る点の値の和。空なら 0。
+ T prod(X l, X d, X r, X u) const { return rs.sum(l, r, d, u); }
+};
+}  // namespace point_segment_tree_2d_internal
+template <class M, class X= int, bool LIGHT= point_segment_tree_2d_internal::light<typename M::T>> class PointSegmentTree2D: public point_segment_tree_2d_internal::Generic<M, X, LIGHT> {
+ using Base= point_segment_tree_2d_internal::Generic<M, X, LIGHT>;
+public:
+ using Base::Base;
+};
+// monoid::Sum<W> は、W と X の条件がそろえば和に特化した速い形を、そろわなければ汎用の形を使う。
+template <class W, class X, bool LIGHT> class PointSegmentTree2D<monoid::Sum<W>, X, LIGHT>: public std::conditional_t<point_segment_tree_2d_internal::use_fast_sum<W, X>, point_segment_tree_2d_internal::FastSum<W, X>, point_segment_tree_2d_internal::Generic<monoid::Sum<W>, X, LIGHT>> {
+ using Base= std::conditional_t<point_segment_tree_2d_internal::use_fast_sum<W, X>, point_segment_tree_2d_internal::FastSum<W, X>, point_segment_tree_2d_internal::Generic<monoid::Sum<W>, X, LIGHT>>;
+public:
+ using Base::Base;
 };
